@@ -248,8 +248,8 @@ internal static class Descriptors
     /// <summary>The LS1018 descriptor: Static helper class in Domain.</summary>
     public static readonly DiagnosticDescriptor LS1018 = Create("LS1018", DomainCategory, StaticHelpers,
         "Static helper class in Domain",
-        "'{0}' is a static class in Domain; make it a value object method, a closed set, a policy class, or move it out of Domain",
-        "Domain holds no procedural static class. A single-value check or calculation is a method or factory of a value object, a set of named constants is a closed set, a rule over several concepts is a stateless policy class, and a report shaper or cross-aggregate read moves to Application. A class whose members are all extension methods is allowed.");
+        "'{0}' holds only static members in Domain; make it a value object method, a closed set, a policy class, or move it out of Domain",
+        "Domain holds no procedural static class. A single-value check or calculation is a method or factory of a value object, a set of named constants is a closed set, a rule over several concepts is a stateless policy class, and a report shaper or cross-aggregate read moves to Application. A class that declares only static members counts as a static helper too. A class whose members are all extension methods is allowed.");
 
     /// <summary>The LS1019 descriptor: Asynchronous method in Domain.</summary>
     public static readonly DiagnosticDescriptor LS1019 = Create("LS1019", DomainCategory, AsynchronousReads,

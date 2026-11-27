@@ -75,17 +75,39 @@ public sealed class DomainStaticClassAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
-    /// <summary>LS1018 accepts a non-static class holding static members.</summary>
+    /// <summary>LS1018 reports a non-static class whose declared members are all static, a constructor aside.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain</proves>
-    [Fact(DisplayName = "LS1018 accepts a non-static class holding static members")]
-    public Task AcceptsANonStaticClassHoldingStaticMembers() =>
+    [Fact(DisplayName = "LS1018 reports a class that declares only static members")]
+    public Task ReportsAClassThatDeclaresOnlyStaticMembers() =>
         Verify.AnalyzerAsync<DomainStaticClassAnalyzer>("""
             namespace Shop.Orders;
 
-            public sealed class OrderTotals
+            internal sealed class {|LS1018:OrderTotals|}
             {
+                public OrderTotals()
+                {
+                }
+
+                public const int Limit = 10;
+
                 public static int Total(int first, int second) => first + second;
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1018 accepts a class with an instance member beside its static members.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain</proves>
+    [Fact(DisplayName = "LS1018 accepts a class with an instance member beside static members")]
+    public Task AcceptsAClassWithAnInstanceMemberBesideStaticMembers() =>
+        Verify.AnalyzerAsync<DomainStaticClassAnalyzer>("""
+            namespace Shop.Orders;
+
+            internal sealed class OrderTotals
+            {
+                public static OrderTotals Standard { get; } = new();
+
+                public int Total(int first, int second) => first + second;
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 

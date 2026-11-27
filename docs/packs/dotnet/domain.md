@@ -268,13 +268,13 @@ public sealed class OrderLine : Entity<OrderLineId>
 
 **Applies to:** artifact: any
 
-**Statement:** Domain code MUST hold no `static class` unless every member is an extension method.
+**Statement:** Domain code MUST hold no class whose declared members are all static, whether a `static class` or a class that declares only static members, unless every member is an extension method.
 
-**Rationale:** A procedural `static class` in Domain hides a concept that needs a home: a single-value check belongs on its value object, a constant bag belongs in a closed set or a rulebook constant, and a multi-concept rule belongs in a `Policies/` service. An extension-method class adds no state and only adapts an existing type at its boundary, so it stays the one allowed form. This provision binds `litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules` for .NET. Settled by [decision/0128-domain-use-case-folders-and-rulebooks](decision/0128-domain-use-case-folders-and-rulebooks).
+**Rationale:** A procedural `static class` in Domain hides a concept that needs a home: a single-value check belongs on its value object, a constant bag belongs in a closed set or a rulebook constant, and a multi-concept rule belongs in a `Policies/` service. An extension-method class adds no state and only adapts an existing type at its boundary, so it stays the one allowed form. A class that only gains a constructor around the same static members is the same procedural helper, so it counts too: a policy class carries its rule in instance methods. This provision binds `litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules` for .NET. Settled by [decision/0128-domain-use-case-folders-and-rulebooks](decision/0128-domain-use-case-folders-and-rulebooks).
 
 **Example:** In Claimwick, the receipt total check lives as a method on the `Money` value object in `Values/`, the receipt categorization rule lives as a stateless sealed class in `Policies/`, and a `Money` formatting helper lives as an extension-method class that only adapts it for display.
 
-**Checked by:** `dotnet build` reports `LS1018` for a `static class` in Domain where any member is not an extension method, including a nested `static class`.
+**Checked by:** `dotnet build` reports `LS1018` for a class in Domain whose declared members, constructors and nested types aside, are all static, unless they are all extension methods.
 
 ### Keep Asynchronous Reads Out of Domain
 

@@ -39,7 +39,7 @@ public sealed class DomainStaticClassAnalyzer : LayerAnalyzer
         }
 
         var type = (INamedTypeSymbol)context.Symbol;
-        if (type.TypeKind != TypeKind.Class || !type.IsStatic)
+        if (type.TypeKind != TypeKind.Class || !(type.IsStatic || IsStaticOnly(type)))
         {
             return;
         }
@@ -50,6 +50,32 @@ public sealed class DomainStaticClassAnalyzer : LayerAnalyzer
         }
 
         context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1018, type.Locations[0], type.Name));
+    }
+
+    /// <summary>Returns true when a non-static class declares at least one static member and no instance member, constructors and nested types aside; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when every declared member other than a constructor or a nested type is static.</returns>
+    private static bool IsStaticOnly(INamedTypeSymbol type)
+    {
+        var found = false;
+        foreach (var member in type.GetMembers())
+        {
+            if (member.IsImplicitlyDeclared
+                || member is INamedTypeSymbol
+                || member is IMethodSymbol { MethodKind: MethodKind.Constructor or MethodKind.StaticConstructor or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove })
+            {
+                continue;
+            }
+
+            if (!member.IsStatic)
+            {
+                return false;
+            }
+
+            found = true;
+        }
+
+        return found;
     }
 
     /// <summary>Returns true when every declared member is an extension method; otherwise false.</summary>

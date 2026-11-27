@@ -12282,15 +12282,15 @@
       "anchor": "keep-static-helper-classes-out-of-domain",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060dotnet build\u0060 reports \u0060LS1018\u0060 for a \u0060static class\u0060 in Domain where any member is not an extension method, including a nested \u0060static class\u0060.",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS1018\u0060 for a class in Domain whose declared members, constructors and nested types aside, are all static, unless they are all extension methods.",
       "stack": "dotnet",
       "concern": "domain",
       "artifact": "any",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "Domain code MUST hold no \u0060static class\u0060 unless every member is an extension method.",
-      "rationale": "A procedural \u0060static class\u0060 in Domain hides a concept that needs a home: a single-value check belongs on its value object, a constant bag belongs in a closed set or a rulebook constant, and a multi-concept rule belongs in a \u0060Policies/\u0060 service. An extension-method class adds no state and only adapts an existing type at its boundary, so it stays the one allowed form. This provision binds \u0060litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules\u0060 for .NET. Settled by [decision/0128-domain-use-case-folders-and-rulebooks](decision/0128-domain-use-case-folders-and-rulebooks).",
+      "statement": "Domain code MUST hold no class whose declared members are all static, whether a \u0060static class\u0060 or a class that declares only static members, unless every member is an extension method.",
+      "rationale": "A procedural \u0060static class\u0060 in Domain hides a concept that needs a home: a single-value check belongs on its value object, a constant bag belongs in a closed set or a rulebook constant, and a multi-concept rule belongs in a \u0060Policies/\u0060 service. An extension-method class adds no state and only adapts an existing type at its boundary, so it stays the one allowed form. A class that only gains a constructor around the same static members is the same procedural helper, so it counts too: a policy class carries its rule in instance methods. This provision binds \u0060litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules\u0060 for .NET. Settled by [decision/0128-domain-use-case-folders-and-rulebooks](decision/0128-domain-use-case-folders-and-rulebooks).",
       "example": "In Claimwick, the receipt total check lives as a method on the \u0060Money\u0060 value object in \u0060Values/\u0060, the receipt categorization rule lives as a stateless sealed class in \u0060Policies/\u0060, and a \u0060Money\u0060 formatting helper lives as an extension-method class that only adapts it for display."
     },
     {
