@@ -1,6 +1,6 @@
 # Overview
 
-The `LiteSpec.Analyzers` package checks .NET server code against the LiteSpec standard while the compiler runs, and reports each break in the editor and the build. The package checks layer boundaries, modeling in Domain (the layer that holds business rules), naming across the Kernel, Platform, and module projects, and traceability from code to records in every layer, with one assertion rule for test projects. Every diagnostic links to the provision it enforces, and the [Analyzer rules overview](rules/README.md) lists all 69 rules, each with its own reference page.
+The `LiteSpec.Analyzers` package checks .NET server code against the LiteSpec standard while the compiler runs, and reports each break in the editor and the build. The package checks layer boundaries, modeling in Domain (the layer that holds business rules), naming across the Kernel, Platform, and module projects, and traceability from code to records in every layer, with one assertion rule for test projects. Every diagnostic links to the provision it enforces, and the [Analyzer rules overview](rules/README.md) lists all 70 rules, each with its own reference page.
 
 ## How the Pages Fit Together
 
@@ -28,9 +28,9 @@ A rulebook model project under a `Rulebooks/` folder named `<Product>.<Area>` re
 
 Each rule runs only in the layers its provision covers:
 
-- Domain rules run on Domain files, except `LS1014`, which runs in every production layer.
+- Domain rules (`LS1001` to `LS1019`) run on Domain files, except `LS1014`, which runs in every production layer.
 - `LS2001` runs on Application, Infrastructure, WebApi, and Worker files.
-- `LS2004`, `LS2005`, `LS2007`, `LS2009` to `LS2016`, `LS2032` to `LS2034`, and `LS2037` run on Application, Infrastructure, and Worker files.
+- `LS2004`, `LS2005`, `LS2007`, `LS2009` to `LS2016`, `LS2032` to `LS2034`, `LS2037`, and `LS2042` run on Application, Infrastructure, and Worker files.
 - `LS2035` runs on Application and Infrastructure files. `LS2036` runs on Application, Ports, Infrastructure, WebApi, and Worker files.
 - `LS2003` and `LS2006` run on WebApi files.
 - `LS2018` runs on Application, Ports, and WebApi files.
@@ -103,8 +103,6 @@ System.Text.Json
 System.Runtime.Serialization
 System.Xml.Serialization
 ```
-
-Inside a rulebook model, `LS1001` allows `Microsoft.Extensions.DependencyInjection`, `Microsoft.Extensions.Logging` and `Microsoft.Extensions.Options`, because the model owns its registry, composition and startup validation; every other prefix above still reports there.
 
 A namespace that only shares a prefix, such as `MartenStore`, does not match. Base class library namespaces outside this list, such as `System`, `System.Collections.Generic`, and `System.Linq`, never match.
 

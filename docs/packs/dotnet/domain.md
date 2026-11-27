@@ -136,7 +136,7 @@ public sealed class OrderPricingDomainService
 
 Every module raises events, throws domain exceptions, and identifies aggregates, so the shared kernel Domain folder declares those contracts a single time: `IDomainEvent`, `DomainException`, `IStronglyTypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>`. `DomainException` takes the message in its constructor and declares `Code` abstract, so each refusal code lands as an override in the partial exception. Generic handling constrains its parameters with `IAggregateRoot`. `ClearDomainEvents` is event-delivery mechanics, and Infrastructure calls it after the delivery path accepts the pending events.
 
-A root grows with every business action it owns. A root past 500 lines becomes a partial class with one folder per use case under `UseCases/`, holding the partial file with the action's inputs and its private rules. In Claimwick, the expense root keeps its identity and state in `Expense.cs`, its submission factory and allocation rules in `UseCases/Submit/Expense.Submit.cs`, and its approval in `UseCases/Approve/Expense.Approve.cs`. Each folder name is the declared use case in PascalCase, so `Domain/Expenses/UseCases/Approve/` mirrors `Application/Expenses/Approve/` and `WebApi/Expenses/Approve/`, and the action rules stay private to the root.
+A root grows with every business action it owns. A root past 500 lines becomes a partial class with one folder per use case under `UseCases/`, holding the partial file with the action's inputs and its private rules. In Claimwick, the expense root keeps its identity and state in `Expense.cs`, its submission factory and allocation rules in `UseCases/SubmitExpense/Expense.SubmitExpense.cs`, and its approval in `UseCases/ApproveExpense/Expense.ApproveExpense.cs`. Each folder name is the declared use case in PascalCase, so `Domain/Expenses/UseCases/ApproveExpense/` mirrors `Application/Expenses/ApproveExpense/` and `WebApi/Expenses/ApproveExpense/`, and the action rules stay private to the root.
 
 ## Standards
 
@@ -164,7 +164,7 @@ A root grows with every business action it owns. A root past 500 lines becomes a
 
 **Applies to:** artifact: aggregate
 
-**Statement:** A file outside an aggregate's `Domain/` folder MUST NOT construct a type from that folder other than the root's input records, typed identifiers, and the types the interfaces its class implements name in their member signatures (a repository building the query result its Domain interface returns, an adapter building the result its port returns).
+**Statement:** A file outside an aggregate's `Domain/` folder MUST NOT construct a type from that folder other than the root's input records, typed identifiers, and the types the interfaces its class implements name in their member signatures (a repository building the query result its Domain interface returns, an adapter building the result its port returns), and a repository constructing the not-found refusal from its own aggregate's `Exceptions/` folder.
 
 **Rationale:** The root factories and methods form the single entry point to the aggregate. A caller that constructs an entity or value object of the aggregate builds a part the root did not validate, and a caller that builds a part to pass it in takes over behavior the root owns. Callers pass plain inputs instead, and the root builds its own parts behind that boundary. A nested value object reachable from an input record counts as an input, so a handler builds nested inputs directly instead of calling a pass-through factory on the root. This provision binds `litespec/core/backend-domain#reach-an-aggregate-only-through-its-root` for .NET.
 
@@ -717,9 +717,9 @@ In the example, `ClearDomainEvents` is event-delivery mechanics, and Infrastruct
 
 **Replacement:** A project names its own large-root layout in its Domain documentation.
 
-**Rationale:** A root grows with every business action it owns, and one file holding every action reads as one long listing. Splitting the root into one folder per use case keeps each action readable on its own while the root stays the single entry point to its aggregate. Each folder name is the declared use case in PascalCase, so `Domain/Expenses/UseCases/Approve/` mirrors `Application/Expenses/Approve/` and `WebApi/Expenses/Approve/`, and the action rules stay private to the root.
+**Rationale:** A root grows with every business action it owns, and one file holding every action reads as one long listing. Splitting the root into one folder per use case keeps each action readable on its own while the root stays the single entry point to its aggregate. Each folder name is the declared use case in PascalCase, so `Domain/Expenses/UseCases/ApproveExpense/` mirrors `Application/Expenses/ApproveExpense/` and `WebApi/Expenses/ApproveExpense/`, and the action rules stay private to the root.
 
-**Example:** In the Claimwick product, the expense root keeps its identity and state in `Expense.cs`, its submission factory and allocation rules in `UseCases/Submit/Expense.Submit.cs`, and its approval in `UseCases/Approve/Expense.Approve.cs`:
+**Example:** In the Claimwick product, the expense root keeps its identity and state in `Expense.cs`, its submission factory and allocation rules in `UseCases/SubmitExpense/Expense.SubmitExpense.cs`, and its approval in `UseCases/ApproveExpense/Expense.ApproveExpense.cs`:
 
 ```csharp
 // UseCases/Submit/Expense.Submit.cs

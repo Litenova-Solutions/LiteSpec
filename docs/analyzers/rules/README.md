@@ -4,7 +4,7 @@ When a build error names a rule ID, open the page with the same ID below. Each r
 
 ## Domain Rules
 
-Rules `LS1001` to `LS1017` check Domain modeling. `LS1014` runs in every production layer; the rest run in Domain only.
+Rules `LS1001` to `LS1019` check Domain modeling. `LS1014` runs in every production layer; the rest run in Domain only.
 
 - [LS1001: Domain References an Outer-Layer Concern](ls1001.md): reports a Domain use of an outer-layer namespace.
 - [LS1002: Domain Declares an Enum](ls1002.md): reports any enum declared in Domain.
@@ -28,7 +28,7 @@ Rules `LS1001` to `LS1017` check Domain modeling. `LS1014` runs in every product
 
 ## Outer-Layer Rules
 
-Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2041` run across layers, as each page states.
+Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2042` run across layers, as each page states.
 
 - [LS2001: Implementation Type Is Not Internal Sealed](ls2001.md): reports an implementation type visible outside its assembly or open to extension.
 - [LS2003: WebApi Uses an MVC Controller](ls2003.md): reports a class derived from `ControllerBase` or carrying `ApiController`.

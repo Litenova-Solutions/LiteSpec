@@ -1,6 +1,6 @@
 type: decision
 id: decision/0098-rule-tables
-title: Rule Tables Tables
+title: Rule Tables
 context: "Behavior rules stated dated business values in prose: amounts, deadlines, and time zones written into statements. No record held the tables behind those values, so each statement carried its own copy and no check saw which statements held a value."
 options:
   - name: "Hold dated values in rule tables cited by key"

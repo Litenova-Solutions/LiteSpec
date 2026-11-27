@@ -1,4 +1,4 @@
-# Rule Tables Tables
+# Rule Tables
 
 Dated business values live in tables the rules cite, not in rule prose. This decision adds the rule-table record type: one dated table per value set under its module, with each row carrying its value, its effective dates, and the record behind it.
 
