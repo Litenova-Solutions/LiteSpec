@@ -79,6 +79,12 @@ internal static partial class ClosedFolderChecks
         {
             var name = Path.GetFileName(child);
 
+            if (string.Equals(name, "i18n", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckLocaleFolders(config, child, findings);
+                continue;
+            }
+
             if (AppGroups.Contains(name))
             {
                 CheckUseCaseFilesOnly(config, child, "grouping", findings);
@@ -187,5 +193,38 @@ internal static partial class ClosedFolderChecks
         }
 
         CheckUngrouped(config, components, children, child => UiComponentGroups.Contains(Path.GetFileName(child)), "group them into fields/, overlays/, layout/, data/, values/ or feedback/", findings);
+    }
+
+    /// <summary>Reports every folder under the frame <c>i18n/</c> folder that names no locale, and every subfolder of a locale folder: the dictionaries sit in one folder per locale, files only.</summary>
+    /// <param name="config">The consumer configuration the check reads.</param>
+    /// <param name="i18n">The absolute <c>i18n/</c> folder.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale</follows>
+    private static void CheckLocaleFolders(ConsumerConfig config, string i18n, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(i18n))
+        {
+            if (!IsLocaleName(Path.GetFileName(child)))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no locale; the i18n folder holds one folder per locale, such as en/ or nl/.", child, 1, null));
+                continue;
+            }
+
+            CheckUseCaseFilesOnly(config, child, "locale", findings);
+        }
+    }
+
+    /// <summary>Returns true when the folder name is a language tag: two or three lowercase letters, optionally a hyphen and a two-letter uppercase region.</summary>
+    /// <param name="name">The folder name.</param>
+    /// <returns>True when the name is a locale; otherwise false.</returns>
+    private static bool IsLocaleName(string name)
+    {
+        var parts = name.Split('-');
+        if (parts.Length > 2 || parts[0].Length is < 2 or > 3 || !parts[0].All(char.IsAsciiLetterLower))
+        {
+            return false;
+        }
+
+        return parts.Length == 1 || (parts[1].Length == 2 && parts[1].All(char.IsAsciiLetterUpper));
     }
 }

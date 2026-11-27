@@ -959,6 +959,36 @@ public sealed class FolderGroupingCheckTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>Locale folders under the frame i18n folder pass, one per language tag.</summary>
+    /// <proves>litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale</proves>
+    [Fact]
+    public void LocaleFoldersUnderI18nPass()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "i18n", "en", "spending.ts"), "export {};\n");
+        WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "i18n", "pt-BR", "spending.ts"), "export {};\n");
+        WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "i18n", "language.ts"), "export {};\n");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A folder under i18n that names no locale reports drift.</summary>
+    /// <proves>litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale</proves>
+    [Fact]
+    public void NonLocaleFolderUnderI18nReportsDrift()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        var folder = Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "i18n", "spending");
+        WriteSource(Path.Combine(folder, "en.ts"), "export {};\n");
+
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Contains("names no locale", finding.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Shared App Root File Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]

@@ -131,6 +131,12 @@ public static class Naming
             return "people";
         }
 
+        // A word that is already plural, such as the settings of a loan desk, keeps its form.
+        if (word is "settings" or "series" or "news")
+        {
+            return word;
+        }
+
         if (word.Length > 1 && word.EndsWith("y", StringComparison.Ordinal) && "aeiou".IndexOf(word[word.Length - 2]) < 0)
         {
             return word.Substring(0, word.Length - 1) + "ies";

@@ -13086,10 +13086,10 @@
       "example": "The Claimwick API package exports generated Zod schemas and query options beside its client, so the expense list and the expense page share one list key."
     },
     {
-      "id": "litespec/packs/svelte/data#keep-dictionaries-in-one-language-folder",
-      "heading": "Keep Dictionaries in One Language Folder",
+      "id": "litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale",
+      "heading": "Keep Dictionaries in One Folder per Locale",
       "page": "docs/packs/svelte/data.md",
-      "anchor": "keep-dictionaries-in-one-language-folder",
+      "anchor": "keep-dictionaries-in-one-folder-per-locale",
       "kind": "rule",
       "mark": "guidance",
       "evidence": "Does every dictionary live in a locale folder under \u0060src/lib/app/i18n/\u0060, split by module or frame area, with no file over about 250 lines? Check the frame tree and the copy call sites.",

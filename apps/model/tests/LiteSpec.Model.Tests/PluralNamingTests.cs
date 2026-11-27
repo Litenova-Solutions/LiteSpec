@@ -20,6 +20,9 @@ public sealed class PluralNamingTests
     [InlineData("icp-declaration", "icp-declarations", "IcpDeclarations")]
     [InlineData("day", "days", "Days")]
     [InlineData("x", "xes", "Xes")]
+    [InlineData("loan-settings", "loan-settings", "LoanSettings")]
+    [InlineData("reading-series", "reading-series", "ReadingSeries")]
+    [InlineData("status", "statuses", "Statuses")]
     public void PluralizesTheHeadWord(string name, string kebab, string pascal)
     {
         Assert.Equal(kebab, Naming.PluralKebab(name));

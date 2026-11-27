@@ -139,9 +139,9 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Reviewed for:** Does any route or module copy contract types, keys, or schemas by hand or cast payloads with an unchecked wrapper? Check the route and module sources.
 
-### Keep Dictionaries in One Language Folder
+### Keep Dictionaries in One Folder per Locale
 
-**ID:** `litespec/packs/svelte/data#keep-dictionaries-in-one-language-folder`
+**ID:** `litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale`
 
 **Strength:** required
 
