@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Claimwick.Platform.Http;
 using Claimwick.Spending.Application.Expenses.ApproveExpense;
 using Claimwick.Spending.Contracts.Expenses;
@@ -24,12 +23,12 @@ internal sealed class ApproveExpenseEndpoint : IEndpoint
 
     private static async Task<NoContent> HandleAsync(
         ExpenseId expenseId,
-        ClaimsPrincipal user,
+        VerifiedSession session,
         ICommandMediator mediator,
         CancellationToken cancellationToken)
     {
-        // The approver is the signed-in manager, read from verified claims, never from the request body.
-        var approverId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        // The approver is the signed-in manager, read from the verified session, never from the request body.
+        var approverId = session.EmployeeId;
         await mediator.SendAsync(new ApproveExpenseCommand(expenseId, approverId, DateTimeOffset.UtcNow), cancellationToken);
 
         return TypedResults.NoContent();

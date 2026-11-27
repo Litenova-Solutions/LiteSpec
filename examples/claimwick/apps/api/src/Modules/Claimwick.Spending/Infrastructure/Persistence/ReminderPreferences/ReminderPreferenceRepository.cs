@@ -1,5 +1,6 @@
 using Claimwick.Spending.Domain.ReminderPreferences;
 using Claimwick.Spending.Domain.ReminderPreferences.Exceptions;
+using Claimwick.Spending.Domain.ReminderPreferences.Values;
 using Marten;
 
 namespace Claimwick.Spending.Infrastructure.Persistence.ReminderPreferences;
@@ -15,15 +16,15 @@ internal sealed class ReminderPreferenceRepository : IReminderPreferenceReposito
         _session = session;
     }
 
-    public async Task<ReminderPreference> GetByIdAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<ReminderPreference> GetByIdAsync(ReminderPreferenceId id, CancellationToken cancellationToken)
     {
         var preference = await _session.LoadAsync<ReminderPreference>(id, cancellationToken);
         return preference ?? throw new ReminderPreferenceNotFoundException(id);
     }
 
-    public async Task<ReminderPreference?> FindByManagerAsync(Guid managerId, CancellationToken cancellationToken) =>
+    public async Task<ReminderPreference?> FindByManagerAsync(ReminderPreferenceId managerId, CancellationToken cancellationToken) =>
         await _session.Query<ReminderPreference>()
-            .Where(preference => preference.ManagerId == managerId)
+            .Where(preference => preference.ManagerId.Value == managerId.Value)
             .FirstOrDefaultAsync(cancellationToken);
 
     public void Store(ReminderPreference preference)

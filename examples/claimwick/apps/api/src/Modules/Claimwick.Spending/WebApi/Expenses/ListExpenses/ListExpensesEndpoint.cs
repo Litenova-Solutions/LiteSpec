@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Claimwick.Platform.Http;
 using Claimwick.Spending.Application.Expenses.ListExpenses;
 using Claimwick.Spending.WebApi.Expenses.ListExpenses.Models;
@@ -22,12 +21,12 @@ internal sealed class ListExpensesEndpoint : IEndpoint
     }
 
     private static async Task<Ok<ListExpensesResponseModel>> HandleAsync(
-        ClaimsPrincipal user,
+        VerifiedSession session,
         IQueryMediator mediator,
         CancellationToken cancellationToken)
     {
-        // The reader is the signed-in employee, read from verified claims, never from the query string.
-        var employeeId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        // The reader is the signed-in employee, read from the verified session, never from the query string.
+        var employeeId = session.EmployeeId;
         var result = await mediator.QueryAsync(new ListExpensesQuery(employeeId), cancellationToken);
 
         return TypedResults.Ok(new ListExpensesResponseModel(

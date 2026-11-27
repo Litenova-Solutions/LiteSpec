@@ -1,4 +1,5 @@
 using Claimwick.Kernel.Domain;
+using Claimwick.Spending.Domain.ReminderPreferences.Values;
 
 namespace Claimwick.Spending.Domain.ReminderPreferences.Exceptions;
 
@@ -7,7 +8,7 @@ namespace Claimwick.Spending.Domain.ReminderPreferences.Exceptions;
 internal sealed class ReminderPreferenceNotFoundException : DomainException
 {
     /// <summary>Creates the rejection for one unknown reminder preference identity.</summary>
-    public ReminderPreferenceNotFoundException(Guid id)
+    public ReminderPreferenceNotFoundException(ReminderPreferenceId id)
         : base($"No reminder preference with id '{id}'.")
     {
     }

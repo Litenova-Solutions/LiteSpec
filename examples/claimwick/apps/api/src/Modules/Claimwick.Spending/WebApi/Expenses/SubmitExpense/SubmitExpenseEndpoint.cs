@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Claimwick.Platform.Http;
 using Claimwick.Spending.Application.Expenses.SubmitExpense;
 using Claimwick.Spending.Contracts.Expenses;
@@ -26,12 +25,12 @@ internal sealed class SubmitExpenseEndpoint : IEndpoint
 
     private static async Task<Results<Created<SubmitExpenseResponseModel>, ProblemHttpResult>> HandleAsync(
         SubmitExpenseRequestModel request,
-        ClaimsPrincipal user,
+        VerifiedSession session,
         ICommandMediator mediator,
         CancellationToken cancellationToken)
     {
-        // The submitter is the signed-in employee, read from verified claims, never from the request body.
-        var employeeId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        // The submitter is the signed-in employee, read from the verified session, never from the request body.
+        var employeeId = session.EmployeeId;
         var result = await mediator.SendAsync(
             new SubmitExpenseCommand(ExpenseId.From(Guid.CreateVersion7()), employeeId, request.Amount, request.Currency, ToReceiptId(request.ReceiptId)),
             cancellationToken);

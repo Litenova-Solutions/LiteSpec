@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Claimwick.Platform.Http;
 using Claimwick.Spending.Application.ReminderPreferences.ChangeReminderPreference;
+using Claimwick.Spending.Domain.ReminderPreferences.Values;
 using LiteBus.Commands.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,15 +23,17 @@ internal sealed class ChangeReminderPreferenceEndpoint : IEndpoint
     }
 
     private static async Task<NoContent> HandleAsync(
-        Guid managerId,
+        ReminderPreferenceId managerId,
         bool receivesReminders,
         string? reason,
+        VerifiedSession session,
         ClaimsPrincipal user,
         ICommandMediator mediator,
         CancellationToken cancellationToken)
     {
-        // The changer is the signed-in caller, read from verified claims, never from the request body.
-        var changerId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        // The changer is the signed-in caller, read from the verified session, never from the request body.
+        // Finance membership still reads the verified roles beside the session, which carries the employee alone.
+        var changerId = session.EmployeeId;
         var changerIsFinance = user.IsInRole("finance");
         await mediator.SendAsync(new ChangeReminderPreferenceCommand(managerId, changerId, changerIsFinance, receivesReminders, reason, DateTimeOffset.UtcNow), cancellationToken);
 

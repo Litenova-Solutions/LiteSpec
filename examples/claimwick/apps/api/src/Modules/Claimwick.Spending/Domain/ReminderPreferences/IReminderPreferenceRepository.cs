@@ -1,3 +1,4 @@
+using Claimwick.Spending.Domain.ReminderPreferences.Values;
 
 namespace Claimwick.Spending.Domain.ReminderPreferences;
 
@@ -5,10 +6,10 @@ namespace Claimwick.Spending.Domain.ReminderPreferences;
 internal interface IReminderPreferenceRepository
 {
     /// <summary>Loads one preference by its identity, refusing an unknown one.</summary>
-    Task<ReminderPreference> GetByIdAsync(Guid id, CancellationToken cancellationToken);
+    Task<ReminderPreference> GetByIdAsync(ReminderPreferenceId id, CancellationToken cancellationToken);
 
     /// <summary>Loads the preference of one manager, when the manager holds one.</summary>
-    Task<ReminderPreference?> FindByManagerAsync(Guid managerId, CancellationToken cancellationToken);
+    Task<ReminderPreference?> FindByManagerAsync(ReminderPreferenceId managerId, CancellationToken cancellationToken);
 
     /// <summary>Stages a new or changed preference for the pipeline's one commit.</summary>
     void Store(ReminderPreference preference);

@@ -389,7 +389,7 @@ public ApproveExpenseCommandHandler(IExpenseRepository expenseRepository, IExecu
 
 **Rationale:** One verb per job keeps every repository shaped alike: the throwing load serves commands continuing past the read, the nullable find serves lookups where absence is normal, and the void stage marks the unit of work without async ceremony. Reporting queries and file stores leave aggregate repositories, so the aggregate surface holds one capability. Identifiers on every verb are typed ID structs, and caller-caused failures surface as validator findings or Domain refusals instead of raw invalid-operation throws.
 
-**Example:** The Claimwick expense repository throws its not-found refusal from `GetByIdAsync`, stages through `void Store`, and erases tenant scope through `EraseWorkspaceAsync`:
+**Example:** The Claimwick expense repository throws its not-found refusal from `GetByIdAsync` and stages through `void Store`:
 
 ```csharp
 internal interface IExpenseRepository
@@ -397,7 +397,6 @@ internal interface IExpenseRepository
     Task<Expense> GetByIdAsync(ExpenseId id, CancellationToken cancellationToken);
     void Store(Expense expense);
     void Remove(Expense expense);
-    Task EraseWorkspaceAsync(WorkspaceId workspace, CancellationToken cancellationToken);
 }
 ```
 

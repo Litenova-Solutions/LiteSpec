@@ -15,9 +15,11 @@ internal sealed class SpendingStoreContribution : IStoreContribution
     {
         options.Schema.For<Expense>().Identity(x => x.Id);
         options.Schema.For<Expense>().UseOptimisticConcurrency(true);
+        options.Schema.For<Policy>().Identity(x => x.Id);
         options.Schema.For<Policy>().UseOptimisticConcurrency(true);
         options.Schema.For<Receipt>().Identity(x => x.Id);
         options.Schema.For<Receipt>().UseOptimisticConcurrency(true);
+        options.Schema.For<ReminderPreference>().Identity(x => x.Id);
         options.Schema.For<ReminderPreference>().UseOptimisticConcurrency(true);
     }
 }
