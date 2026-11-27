@@ -29,21 +29,23 @@ public sealed class HandlerLoopWriteAnalyzer : LayerAnalyzer
 
     /// <summary>
     ///     Registers the analysis actions for the handler loop write analyzer rule with the compilation
-    ///     context.
+    ///     context. The records load once per compilation, on the first loop write the rule reports on.
     /// </summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        var records = CompilationRecords.Load(context.Options, context.CancellationToken);
+        var options = context.Options;
+        var cancellationToken = context.CancellationToken;
+        var records = new Lazy<CompilationRecords?>(() => CompilationRecords.Load(options, cancellationToken));
         context.RegisterOperationAction(c => AnalyzeLoop(c, scope, records), OperationKind.Loop);
     }
 
     /// <summary>Analyzes the loop.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
-    /// <param name="records">The consumer's records, or null when no project file is in reach.</param>
-    private static void AnalyzeLoop(OperationAnalysisContext context, FileScope scope, CompilationRecords? records)
+    /// <param name="records">The consumer's records, loaded once per compilation on the first loop write the rule reports on.</param>
+    private static void AnalyzeLoop(OperationAnalysisContext context, FileScope scope, Lazy<CompilationRecords?> records)
     {
         if (!scope.AppliesTo(context.Operation.Syntax?.SyntaxTree))
         {
@@ -62,20 +64,31 @@ public sealed class HandlerLoopWriteAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (IsPerRecordCommand(handler, records))
+        var writes = new List<IInvocationOperation>();
+        CollectWrites(loop.Body, writes);
+
+        var reportable = new List<IInvocationOperation>(writes.Count);
+
+        foreach (var write in writes)
+        {
+            if (!IsFollowedByLeave(write, loop))
+            {
+                reportable.Add(write);
+            }
+        }
+
+        if (reportable.Count == 0)
         {
             return;
         }
 
-        var writes = new List<IInvocationOperation>();
-        CollectWrites(loop.Body, writes);
-        foreach (var write in writes)
+        if (IsPerRecordCommand(handler, records.Value))
         {
-            if (IsFollowedByLeave(write, loop))
-            {
-                continue;
-            }
+            return;
+        }
 
+        foreach (var write in reportable)
+        {
             context.ReportDiagnostic(Diagnostic.Create(
                 Descriptors.LS2015, MemberLocation(write), handler.Name, write.TargetMethod.Name));
         }
