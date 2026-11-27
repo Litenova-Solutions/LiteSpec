@@ -45,6 +45,22 @@ public sealed class PartCheckTests
         Assert.DoesNotContain("part-parent-missing", TestModel.Codes(model));
     }
 
+    /// <summary>A domain service in the module's Domain/Services folder and a table in Domain/Rulebooks are not orphaned parts.</summary>
+    /// <proves>litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules</proves>
+    [Fact]
+    public void ModuleServicesAndRulebooksFoldersHoldNoOrphans()
+    {
+        using var temp = TestCli.Temp("checks");
+        WriteProject(temp.Path);
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+        var service = Path.Combine(temp.Path, "src", "Modules", "Library.Lending", "Domain", "Services", "LoanFees.cs");
+        var table = Path.Combine(temp.Path, "src", "Modules", "Library.Lending", "Domain", "Rulebooks", "LoanPeriods.cs");
+        AddType(model, service, "LoanFees", "Library.Lending.Domain.Services", 3, false);
+        AddType(model, table, "LoanPeriods", "Library.Lending.Domain.Rulebooks", 3, false);
+
+        Assert.DoesNotContain("part-parent-missing", TestModel.Codes(model));
+    }
+
     /// <summary>Type In A Module Folder With No Root Reports.</summary>
     /// <proves>litespec/core/backend-domain#place-every-part-type-in-its-aggregates-folder</proves>
     [Fact]

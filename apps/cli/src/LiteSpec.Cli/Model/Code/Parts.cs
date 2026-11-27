@@ -83,6 +83,10 @@ static class Parts
             {
                 Add(grouped, aggregate, Entry(model, type));
             }
+            else if (ModuleDomainFolder(folder, domain) is { } moduleFolder)
+            {
+                Add(grouped, moduleFolder, Entry(model, type));
+            }
             else
             {
                 orphans.Add(type);
@@ -221,6 +225,29 @@ static class Parts
         }
 
         return found;
+    }
+
+    /// <summary>
+    ///     The module-level Domain folder holding the type when it is one of the two that hold no aggregate:
+    ///     <c>Domain/Rulebooks/</c> for the tables only the module reads, and <c>Domain/Services/</c> for a domain
+    ///     service that spans the module's aggregates. Null for any other folder.
+    /// </summary>
+    /// <param name="folder">The folder that holds the type.</param>
+    /// <param name="domain">The Domain scope folder the type sits under.</param>
+    /// <returns>The grouping key of the module folder, or null when the type sits in neither.</returns>
+    /// <follows>litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules</follows>
+    private static string? ModuleDomainFolder(string folder, string domain)
+    {
+        var segments = Path.GetRelativePath(domain, folder).Split('/', '\\');
+        for (var index = 0; index + 1 < segments.Length; index++)
+        {
+            if (segments[index] == "Domain" && segments[index + 1] is "Rulebooks" or "Services")
+            {
+                return string.Join("/", segments, 0, index + 2);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
