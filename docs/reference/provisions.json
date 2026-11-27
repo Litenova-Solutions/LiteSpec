@@ -12282,7 +12282,7 @@
       "anchor": "keep-static-helper-classes-out-of-domain",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060dotnet build\u0060 reports \u0060LS1018\u0060 for a class in Domain whose declared members, constructors and nested types aside, are all static, unless they are all extension methods.",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS1018\u0060 for a class in Domain whose declared members, constructors and nested types aside, are all static, unless they are all extension methods or the class derives from another type.",
       "stack": "dotnet",
       "concern": "domain",
       "artifact": "any",

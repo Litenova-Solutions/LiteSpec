@@ -57,6 +57,12 @@ public sealed class DomainStaticClassAnalyzer : LayerAnalyzer
     /// <returns>True when every declared member other than a constructor or a nested type is static.</returns>
     private static bool IsStaticOnly(INamedTypeSymbol type)
     {
+        // A class with a base type of its own, such as an exception or a record case, carries instance behavior from it.
+        if (type.BaseType is not null && type.BaseType.SpecialType != SpecialType.System_Object)
+        {
+            return false;
+        }
+
         var found = false;
         foreach (var member in type.GetMembers())
         {

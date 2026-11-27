@@ -111,6 +111,25 @@ public sealed class DomainStaticClassAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
+    /// <summary>LS1018 accepts a derived class that declares only a constructor and a static factory, such as a refusal.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain</proves>
+    [Fact(DisplayName = "LS1018 accepts a derived class with only a static factory")]
+    public Task AcceptsADerivedClassWithOnlyAStaticFactory() =>
+        Verify.AnalyzerAsync<DomainStaticClassAnalyzer>("""
+            namespace Shop.Orders;
+
+            public sealed class OrderNotFoundException : System.Exception
+            {
+                private OrderNotFoundException(string message)
+                    : base(message)
+                {
+                }
+
+                public static OrderNotFoundException For(int order) => new($"Order {order} was not found.");
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
     /// <summary>LS1018 stays quiet outside Domain.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain</proves>
