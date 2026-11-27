@@ -85,6 +85,21 @@ public sealed class CodeMapTests
         Assert.Null(map.ModuleOf(path));
     }
 
+    /// <summary>An Mcp folder below a module's Infrastructure folder is Infrastructure plumbing, not a transport layer.</summary>
+    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi</proves>
+    [Fact]
+    public void McpFolderInsideInfrastructureStaysInfrastructure()
+    {
+        const string path = "Claimwick.Modules/Spending/Infrastructure/Pipeline/Mcp/McpAuthenticationMiddleware.cs";
+        var map = MapFor(
+            "Claimwick.Modules",
+            (path, "namespace Fixture;\n"),
+            ("Claimwick.Modules/Spending/Domain/Expenses/Expense.cs", "namespace Fixture;\n"));
+
+        Assert.False(CodeMap.IsMcp(path));
+        Assert.Equal(ArchitectureLayer.Infrastructure, map.LayerOf(path));
+    }
+
     /// <summary>Builds the code map for one compilation holding the named files.</summary>
     /// <param name="assemblyName">The compilation assembly name.</param>
     /// <param name="files">The source files, each with its path and text.</param>

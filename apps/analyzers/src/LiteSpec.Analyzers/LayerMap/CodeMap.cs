@@ -263,9 +263,9 @@ internal sealed class CodeMap
         return folders;
     }
 
-    /// <summary>Returns true when the file sits under a module Mcp folder: a transport adapter beside WebApi; otherwise false. A Platform Mcp folder reads as platform plumbing through <see cref="IsPlatformFile"/> instead.</summary>
+    /// <summary>Returns true when the file sits under a module Mcp layer folder: a transport adapter beside WebApi; otherwise false. An Mcp folder below another layer folder, such as <c>Infrastructure/Pipeline/Mcp/</c>, belongs to that layer, and a Platform Mcp folder reads as platform plumbing through <see cref="IsPlatformFile"/> instead.</summary>
     /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
-    /// <returns>True when an Mcp folder holds the file; otherwise false.</returns>
+    /// <returns>True when an Mcp layer folder holds the file; otherwise false.</returns>
     public static bool IsMcp(string? filePath)
     {
         if (string.IsNullOrEmpty(filePath))
@@ -278,6 +278,11 @@ internal sealed class CodeMap
             if (segment.Equals("Mcp", StringComparison.Ordinal))
             {
                 return true;
+            }
+
+            if (segment is "Domain" or "Application" or "Ports" or "Infrastructure" or "WebApi" or "Contracts")
+            {
+                return false;
             }
         }
 
