@@ -1,10 +1,6 @@
-import { browser } from "$app/environment";
-import { QueryClient } from "@tanstack/svelte-query";
 import type { LayoutLoad } from "./$types";
+import { createAppQueryClient } from "#lib/app/api/client.ts";
 
 export const load: LayoutLoad = async () => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { enabled: browser, staleTime: 60_000 } },
-  });
-  return { queryClient };
+  return { queryClient: createAppQueryClient() };
 };

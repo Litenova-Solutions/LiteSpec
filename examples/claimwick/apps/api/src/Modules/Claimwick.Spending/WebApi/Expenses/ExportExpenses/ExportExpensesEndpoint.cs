@@ -1,5 +1,6 @@
 using Claimwick.Platform.Http;
 using Claimwick.Spending.Application.Expenses.ExportExpenses;
+using Claimwick.Spending.WebApi.Expenses.ExportExpenses.Models;
 using LiteBus.Queries.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;

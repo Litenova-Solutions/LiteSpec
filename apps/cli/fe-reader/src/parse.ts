@@ -31,6 +31,10 @@ export interface FileFacts {
   marks: MarkSite[];
   calls: CallSite[];
   imports: string[];
+  // The names each import specifier brings in, or ["*"] for a namespace or side-effect import.
+  namedImports: Record<string, string[]>;
+  // For an entry file that only re-exports: each exported name and the specifier it comes from. Empty otherwise.
+  reexports: Record<string, string>;
   functions: string[];
   route: string | null;
   navigations: NavigationSite[];
@@ -185,6 +189,49 @@ export function collectImports(sourceFile: ts.SourceFile): string[] {
     }
   }
   return [...specifiers].sort();
+}
+
+// The names each value import specifier brings in: named and default imports by
+// their exported name, ["*"] for a namespace or side-effect import.
+export function collectNamedImports(sourceFile: ts.SourceFile): Record<string, string[]> {
+  const result: Record<string, string[]> = {};
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || isTypeOnly(statement)) continue;
+    const specifier = plainText(statement.moduleSpecifier);
+    if (specifier === null) continue;
+    const names = result[specifier] ?? [];
+    const clause = statement.importClause;
+    if (clause === undefined || (clause.namedBindings !== undefined && ts.isNamespaceImport(clause.namedBindings))) {
+      names.push("*");
+    } else {
+      if (clause.name !== undefined) names.push("default");
+      if (clause.namedBindings !== undefined && ts.isNamedImports(clause.namedBindings)) {
+        for (const element of clause.namedBindings.elements) {
+          if (!element.isTypeOnly) names.push((element.propertyName ?? element.name).text);
+        }
+      }
+    }
+    result[specifier] = names;
+  }
+  return result;
+}
+
+// The re-exports of an entry file whose statements are all re-exports
+// (`export { a, b as c } from "./x"`), by exported name; empty for any other
+// file, so an ordinary module is followed whole.
+export function collectReexports(sourceFile: ts.SourceFile): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const statement of sourceFile.statements) {
+    if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier === undefined || statement.exportClause === undefined || !ts.isNamedExports(statement.exportClause)) {
+      return {};
+    }
+    const specifier = plainText(statement.moduleSpecifier);
+    if (specifier === null) return {};
+    for (const element of statement.exportClause.elements) {
+      if (!element.isTypeOnly && !statement.isTypeOnly) result[element.name.text] = specifier;
+    }
+  }
+  return result;
 }
 
 function isFunctionValue(node: ts.Expression): boolean {
@@ -450,6 +497,8 @@ function extractTypeScript(text: string, fileName: string): FileFacts | null {
     marks: collectMarks(sourceFile),
     calls: collectCalls(sourceFile, 0),
     imports: collectImports(sourceFile),
+    namedImports: collectNamedImports(sourceFile),
+    reexports: collectReexports(sourceFile),
     functions: collectExportedFunctions(sourceFile),
     route: null,
     navigations: collectNavigations(sourceFile, 0, collectGotoNames(sourceFile)),
@@ -463,6 +512,7 @@ function extractSvelte(text: string): FileFacts | null {
   const calls: CallSite[] = [];
   const navigations: NavigationSite[] = [];
   const imports = new Set<string>();
+  const namedImports: Record<string, string[]> = {};
   const sources: { sourceFile: ts.SourceFile; script: SvelteScript }[] = [];
   for (const script of parsed.scripts) {
     const sourceFile = parseTypeScript("script.ts", script.content);
@@ -482,11 +532,14 @@ function extractSvelte(text: string): FileFacts | null {
     for (const site of collectCalls(sourceFile, script.startLine - 1)) calls.push(site);
     for (const site of collectNavigations(sourceFile, script.startLine - 1, gotoNames)) navigations.push(site);
     for (const specifier of collectImports(sourceFile)) imports.add(specifier);
+    for (const [specifier, names] of Object.entries(collectNamedImports(sourceFile))) {
+      namedImports[specifier] = [...(namedImports[specifier] ?? []), ...names];
+    }
   }
   for (const site of collectSvelteMarkupNavigations(parsed.fragment, text)) navigations.push(site);
   calls.sort((a, b) => a.line - b.line);
   navigations.sort((a, b) => a.line - b.line);
-  return { marks, calls, imports: [...imports].sort(), functions: [], route: null, navigations };
+  return { marks, calls, imports: [...imports].sort(), namedImports, reexports: {}, functions: [], route: null, navigations };
 }
 
 // The line of the first mark site of a file, or 1 when the file carries none.

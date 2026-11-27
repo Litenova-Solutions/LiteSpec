@@ -159,7 +159,7 @@ Each refusal id reads `refusal/<module>.<noun>-<state>`, naming the state meetin
 
 A refusal code in use retires with its replacement named, and no retired code returns for another state. Refusals stand in precedence order with the first match winning: the derived refusals first, unauthenticated, forbidden, sign-in-too-old, invalid input, not found, rule-not-stated, then conflict, followed by the written refusals in the order the page lists them.
 
-Generic refusals come from derivation rather than writing: `forbidden` from the grant in `access`, `invalid-input` from the rules in `inputs`, `not-found` from the named target, `conflict` from the state the call met, `unauthenticated` from the missing caller, `sign-in-too-old` from the sign-in window, and `rule-not-stated` from the knowledge the use case reads. A success with recorded outcomes lists them in `codes`: the checked-out result lists `borrow` and `renew`. Each refusal sentence names only a way out the product provides, a use case, screen, setting, or input that exists, or holds the refusal without one.
+Generic refusals come from derivation rather than writing: `forbidden` from the grant in `access`, `invalid-input` from the rules in `inputs`, `not-found` from the named target, `conflict` from the state the call met, `unauthenticated` from the missing caller, `sign-in-too-old` from the sign-in window, and `rule-not-stated` from the rulebooks the use case reads. A success with recorded outcomes lists them in `codes`: the checked-out result lists `borrow` and `renew`. Each refusal sentence names only a way out the product provides, a use case, screen, setting, or input that exists, or holds the refusal without one.
 
 ### Scenarios
 
@@ -715,7 +715,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** A use case MUST NOT write a generic refusal as a record.
 
-**Rationale:** Hand-written generic refusals multiply: hundreds of pages each declare their own forbidden, and each drifts in wording and code. Deriving them keeps one of each per use case, current with the grant, the inputs, the target, the state, the knowledge, the caller, and the sign-in.
+**Rationale:** Hand-written generic refusals multiply: hundreds of pages each declare their own forbidden, and each drifts in wording and code. Deriving them keeps one of each per use case, current with the grant, the inputs, the target, the state, the rulebooks, the caller, and the sign-in.
 
 **Example:** The library takes `rule/library.unknown-copy` on the id input of each use case loading a copy. Each use case derives `result/<use-case>.not-found` carrying `refusal/library.unknown-copy`, so a handler throwing `library.unknown-copy` is declared with no written result.
 

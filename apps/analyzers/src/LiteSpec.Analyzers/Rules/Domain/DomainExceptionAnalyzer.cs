@@ -8,9 +8,9 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed DomainException subclasses. LS1005 does not apply inside a knowledge model.</summary>
+/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed DomainException subclasses. LS1005 does not apply inside a rulebook model.</summary>
 /// <follows>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</follows>
-/// <follows>litespec/core/knowledge#check-shape-at-compile-time-and-dates-at-startup</follows>
+/// <follows>litespec/core/rulebooks#check-shape-at-compile-time-and-dates-at-startup</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainExceptionAnalyzer : LayerAnalyzer
 {
@@ -91,8 +91,8 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         }
 
         // A set that fails validation is a startup configuration failure, not a business
-        // violation, so LS1005 does not apply inside a knowledge model.
-        if (Knowledge.IsModelFile(context.Operation.Syntax?.SyntaxTree.FilePath))
+        // violation, so LS1005 does not apply inside a rulebook model.
+        if (Rulebooks.IsModelFile(context.Operation.Syntax?.SyntaxTree.FilePath))
         {
             return;
         }

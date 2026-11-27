@@ -384,7 +384,7 @@ public sealed class PlacementCheckTests
         Assert.Contains(placed, finding => finding.Message.EndsWith("holds a command of no public use case; only public use cases sit in Contracts.", StringComparison.Ordinal));
     }
 
-    /// <summary>An aggregate WebApi folder reports that it names no Events, Exceptions, Parts, Facts or root-action folder.</summary>
+    /// <summary>An aggregate WebApi folder reports that it names no Domain grouping folder.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
     public void ModuleLayoutAggregateWebApiFolderReportsLayerDrift()
@@ -398,7 +398,7 @@ public sealed class PlacementCheckTests
 
         // The response model is also a transport model outside its use case folder.
         Assert.Equal(2, placed.Count);
-        Assert.Contains(placed, finding => finding.Message == "Folder 'apps/api/src/Library.Modules/Lending/Domain/Loans/WebApi' names no Events, Exceptions, Parts, Facts or root-action folder.");
+        Assert.Contains(placed, finding => finding.Message == "Folder 'apps/api/src/Library.Modules/Lending/Domain/Loans/WebApi' names no Domain grouping folder; an aggregate holds States/, Entities/, Values/, Snapshots/, Policies/, Events/, Exceptions/ and UseCases/.");
         Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/Domain/Loans/WebApi/LoanResponseModel.cs' holds a message, result or transport model outside a use case folder.");
     }
 

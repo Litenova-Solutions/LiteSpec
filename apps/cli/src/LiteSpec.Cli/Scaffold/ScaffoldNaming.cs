@@ -61,6 +61,27 @@ static class ScaffoldNaming
         return fieldName;
     }
 
+    /// <summary>The C# type of an identity: the typed identifier for an aggregate or an actor, Guid otherwise.</summary>
+    /// <param name="identifies">The identifies value the record states, or null.</param>
+    /// <returns>The C# type name.</returns>
+    public static string IdType(string? identifies)
+    {
+        if (identifies is not null && (identifies.StartsWith("aggregate/", StringComparison.Ordinal) || identifies.StartsWith("actor/", StringComparison.Ordinal)))
+        {
+            var slash = identifies.LastIndexOf('/');
+            var tail = slash >= 0 ? identifies[(slash + 1)..] : identifies;
+            var dot = tail.LastIndexOf('.');
+            var name = dot >= 0 ? tail[(dot + 1)..] : tail;
+
+            if (name.Length > 0)
+            {
+                return Naming.Pascal(name) + "Id";
+            }
+        }
+
+        return "Guid";
+    }
+
     /// <summary>The C# type of a record contract type, such as Guid for id and string for text.</summary>
     /// <param name="recordType">The record field type.</param>
     /// <param name="required">Whether the field is required; an optional field is nullable.</param>

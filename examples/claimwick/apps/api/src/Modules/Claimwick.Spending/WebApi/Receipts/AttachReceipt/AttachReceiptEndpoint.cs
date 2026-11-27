@@ -1,6 +1,7 @@
 using Claimwick.Platform.Http;
 using Claimwick.Spending.Application.Receipts.AttachReceipt;
 using Claimwick.Spending.Contracts.Expenses;
+using Claimwick.Spending.Domain.Receipts.Values;
 using LiteBus.Commands.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,12 +23,12 @@ internal sealed class AttachReceiptEndpoint : IEndpoint
     }
 
     private static async Task<NoContent> HandleAsync(
-        Guid receiptId,
-        Guid expenseId,
+        ReceiptId receiptId,
+        ExpenseId expenseId,
         ICommandMediator mediator,
         CancellationToken cancellationToken)
     {
-        await mediator.SendAsync(new AttachReceiptCommand(receiptId, ExpenseId.From(expenseId), DateTimeOffset.UtcNow), cancellationToken);
+        await mediator.SendAsync(new AttachReceiptCommand(receiptId, expenseId, DateTimeOffset.UtcNow), cancellationToken);
 
         return TypedResults.NoContent();
     }

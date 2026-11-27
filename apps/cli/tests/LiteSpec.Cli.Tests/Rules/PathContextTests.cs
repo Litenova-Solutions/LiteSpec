@@ -150,39 +150,39 @@ public sealed class PathContextTests
     }
 
 
-    /// <summary>A C# file in a Product.Area project under Knowledge derives the knowledge-model artifact.</summary>
+    /// <summary>A C# file in a Product.Area project under Rulebooks derives the rulebook-model artifact.</summary>
     /// <proves>litespec/core/scopes#name-the-artifact-of-every-provision-on-a-page-that-names-one</proves>
     [Fact]
-    public void RulesKnowledgeModelFileDerivesKnowledgeModelArtifact()
+    public void RulesRulebookModelFileDerivesRulebookModelArtifact()
     {
         using var root = CopyFixtureWithFile(
-            "apps/api/src/Knowledge/Demo.Travel/PerDiem/PerDiemRate.cs", "sealed record PerDiemRate;\n");
+            "apps/api/src/Rulebooks/Demo.Travel/PerDiem/PerDiemRate.cs", "sealed record PerDiemRate;\n");
         var result = TestCli.Run(
             "rules",
             "--root", root.Path,
-            "apps/api/src/Knowledge/Demo.Travel/PerDiem/PerDiemRate.cs");
+            "apps/api/src/Rulebooks/Demo.Travel/PerDiem/PerDiemRate.cs");
 
         Assert.Equal(0, result.Status);
-        Assert.Contains("concern: application, artifact: knowledge-model", result.Output);
+        Assert.Contains("concern: application, artifact: rulebook-model", result.Output);
     }
 
-    /// <summary>A C# file in a Product.Area.Variant project whose model exists derives the knowledge-set artifact.</summary>
+    /// <summary>A C# file in a Product.Area.Variant project whose model exists derives the variant-set artifact.</summary>
     /// <proves>litespec/core/scopes#name-the-artifact-of-every-provision-on-a-page-that-names-one</proves>
     [Fact]
-    public void RulesKnowledgeSetFileDerivesKnowledgeSetArtifact()
+    public void RulesVariantSetFileDerivesVariantSetArtifact()
     {
         using var root = CopyFixtureWithFile(
-            "apps/api/src/Knowledge/Demo.Travel.Germany/Germany.cs", "sealed class Germany;\n");
-        var modelFile = Path.Combine(root.Path, "apps", "api", "src", "Knowledge", "Demo.Travel", "TravelRules.cs");
+            "apps/api/src/Rulebooks/Demo.Travel.Germany/Germany.cs", "sealed class Germany;\n");
+        var modelFile = Path.Combine(root.Path, "apps", "api", "src", "Rulebooks", "Demo.Travel", "TravelRules.cs");
         Directory.CreateDirectory(Path.GetDirectoryName(modelFile)!);
         File.WriteAllText(modelFile, "sealed class TravelRules;\n");
         var result = TestCli.Run(
             "rules",
             "--root", root.Path,
-            "apps/api/src/Knowledge/Demo.Travel.Germany/Germany.cs");
+            "apps/api/src/Rulebooks/Demo.Travel.Germany/Germany.cs");
 
         Assert.Equal(0, result.Status);
-        Assert.Contains("concern: application, artifact: knowledge-set", result.Output);
+        Assert.Contains("concern: application, artifact: variant-set", result.Output);
     }
 
     /// <summary>Copies the rules-basic fixture to a temporary root and adds one file.</summary>

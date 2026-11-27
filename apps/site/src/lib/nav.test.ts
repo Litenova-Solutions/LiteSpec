@@ -67,7 +67,7 @@ describe("pageOrder", () => {
         "backend-application.md",
         "backend-persistence.md",
         "backend-api.md",
-        "knowledge.md",
+        "rulebooks.md",
         "testing.md",
         "privacy.md",
         "access.md",

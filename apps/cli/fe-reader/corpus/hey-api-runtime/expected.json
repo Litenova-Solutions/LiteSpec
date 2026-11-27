@@ -1,6 +1,6 @@
 {
   "protocol": 1,
-  "reader": "1.2.0",
+  "reader": "1.3.0",
   "typescript": "6.0.3",
   "svelte": "5.57.2",
   "frontends": [

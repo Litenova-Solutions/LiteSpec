@@ -19,11 +19,13 @@ public static class ScaffoldCommand
         Usage: litespec scaffold <use-case-id> [--root <consumer>] [--diff] [--help]
 
         Writes the code files of one use case from its record: the command or query
-        message, its handler, a validator for a command with inputs, the result, and one
+        message, its handler, a validator for a command with structural input rules, the
+        command or query result, complex sub-types in the Models subfolder, and one
         definition file each for authorization, audit, tenancy and, for a command,
-        idempotency, plus the endpoint with its request and response models when a web
-        entry point reaches the use case. An existing file is skipped and listed. With
-        --diff it writes nothing and prints each file it would create with its full content.
+        idempotency in the Definitions subfolder, plus the endpoint with its request and
+        response models when a web entry point reaches the use case. An existing file is
+        skipped and listed. With --diff it writes nothing and prints each file it would
+        create with its full content.
 
           <use-case-id>  The use case to scaffold, with or without the use-case/ prefix.
           --root      The consumer repository to read. Defaults to the working directory.

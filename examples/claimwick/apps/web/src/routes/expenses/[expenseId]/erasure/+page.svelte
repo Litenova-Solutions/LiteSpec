@@ -7,8 +7,9 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { erasePersonalData } from "@claimwick/api";
   import { ListPage } from "@claimwick/ui/floorplans";
+  import { words } from "#lib/app/i18n/en.ts";
+  import { erasePersonalDataCommand } from "#lib/modules/spending/index.ts";
   import { sentenceFor } from "../refusals.ts";
 
   const expenseId = page.params.expenseId ?? "";
@@ -20,19 +21,20 @@
     erasing = true;
     eraseNotice = null;
     try {
-      await erasePersonalData({ throwOnError: true, path: { expenseId } });
+      await erasePersonalDataCommand(expenseId);
       await goto("/expenses");
     } catch (error) {
-      eraseNotice = sentenceFor(
-        "erase",
-        error,
-        "The personal data could not be erased. Try again in a moment.",
-      );
+      eraseNotice = sentenceFor("erase", error, words.expenses.eraseFailed);
     } finally {
       erasing = false;
     }
   }
 </script>
+
+<svelte:head>
+  <title>Erasure</title>
+  <meta name="robots" content="noindex" />
+</svelte:head>
 
 <ListPage title="Erasure">
   <nav aria-label="Breadcrumb">

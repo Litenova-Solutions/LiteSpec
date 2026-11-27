@@ -1,0 +1,409 @@
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Checks.Implementation.Placement;
+using LiteSpec.Cli.Model.Code;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Tests.Support;
+using LiteSpec.Model;
+
+namespace LiteSpec.Cli.Tests.Model.Checks;
+
+/// <summary>Proves the domain closed-folder check: a module Domain folder holds one plural folder per declared aggregate beside its rulebook tables, and each aggregate holds only its fixed grouping folders with one exact-PascalCase folder per declared use case under UseCases.</summary>
+public sealed class DomainFolderCheckTests
+{
+    /// <summary>An aggregate with the fixed grouping folders and its use case folder under UseCases reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void AggregateWithGroupingFoldersAndUseCaseFolderReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        var loans = ProductFile(temp.Path, "Lending", "Domain", "Loans");
+        WriteCode(Path.Combine(loans, "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(Path.Combine(loans, "States", "LoanState.cs"), "Library.Lending.Domain.Loans.States", "LoanState");
+        WriteCode(Path.Combine(loans, "Events", "LoanBorrowedEvent.cs"), "Library.Lending.Domain.Loans.Events", "LoanBorrowedEvent");
+        WriteCode(Path.Combine(loans, "Exceptions", "LoanNotFoundException.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundException");
+        Directory.CreateDirectory(Path.Combine(loans, "Entities"));
+        Directory.CreateDirectory(Path.Combine(loans, "Values"));
+        Directory.CreateDirectory(Path.Combine(loans, "Snapshots"));
+        Directory.CreateDirectory(Path.Combine(loans, "Policies"));
+        var act = Path.Combine(loans, "UseCases", "BorrowCopy", "Loan.BorrowCopy.cs");
+        WriteCode(act, "Library.Lending.Domain.Loans.UseCases.BorrowCopy", "Loan");
+        model.Code.Elements.Add(Element(CodeKind.AggregateMethod, "Loan", act, "use-case/lending.borrow-copy"));
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A Domain Rulebooks folder beside the aggregate folders reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void DomainRulebooksFolderBesideAggregatesReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        Directory.CreateDirectory(ProductFile(temp.Path, "Lending", "Domain", "Rulebooks"));
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A Parts folder under the aggregate reports that it names no grouping folder.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void PartsFolderUnderAggregateReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var parts = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Parts");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(parts, finding.Path);
+    }
+
+    /// <summary>A Facts folder under the aggregate reports that it names no grouping folder.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void FactsFolderUnderAggregateReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var facts = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Facts");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(facts, finding.Path);
+    }
+
+    /// <summary>An exception file beside the aggregate root reports that it belongs in Exceptions.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ExceptionFileBesideRootReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "LoanNotFoundException.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans", "LoanNotFoundException");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+    }
+
+    /// <summary>An event file beside the aggregate root reports that it belongs in Events.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void EventFileBesideRootReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "LoanBorrowedEvent.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans", "LoanBorrowedEvent");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+    }
+
+    /// <summary>A state file beside the aggregate root reports that it belongs in States.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void StateFileBesideRootReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "LoanState.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans", "LoanState");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+    }
+
+    /// <summary>A concept-grouped folder under UseCases names no declared use case and reports drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ConceptGroupedFolderUnderUseCasesReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var grouped = ProductDir(temp.Path, "Lending", "Domain", "Loans", "UseCases", "Erasure");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(grouped, finding.Path);
+    }
+
+    /// <summary>A kebab-case folder under UseCases names no declared use case in exact PascalCase and reports drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void KebabCaseFolderUnderUseCasesReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var kebab = ProductDir(temp.Path, "Lending", "Domain", "Loans", "UseCases", "borrow-copy");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(kebab, finding.Path);
+    }
+
+    /// <summary>A shortened folder under UseCases names no declared use case and reports drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ShortenedFolderUnderUseCasesReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var shortened = ProductDir(temp.Path, "Lending", "Domain", "Loans", "UseCases", "Borrow");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(shortened, finding.Path);
+    }
+
+    /// <summary>A use case folder carrying implements marks for two use cases reports drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void UseCaseFolderWithTwoMarksReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path, ReturnCopy(temp.Path));
+        var folder = ProductDir(temp.Path, "Lending", "Domain", "Loans", "UseCases", "BorrowCopy");
+        var first = Path.Combine(folder, "Loan.BorrowCopy.cs");
+        var second = Path.Combine(folder, "Loan.ReturnCopy.cs");
+        WriteCode(first, "Library.Lending.Domain.Loans.UseCases.BorrowCopy", "Loan");
+        WriteCode(second, "Library.Lending.Domain.Loans.UseCases.BorrowCopy", "Loan");
+        model.Code.Elements.Add(Element(CodeKind.AggregateMethod, "Loan", first, "use-case/lending.borrow-copy"));
+        model.Code.Elements.Add(Element(CodeKind.AggregateMethod, "Loan", second, "use-case/lending.return-copy"));
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(folder, finding.Path);
+    }
+
+    /// <summary>A use case folder carrying the implements mark of another use case reports drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void UseCaseFolderWithForeignMarkReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path, ReturnCopy(temp.Path));
+        var folder = ProductDir(temp.Path, "Lending", "Domain", "Loans", "UseCases", "BorrowCopy");
+        var file = Path.Combine(folder, "Loan.ReturnCopy.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans.UseCases.BorrowCopy", "Loan");
+        model.Code.Elements.Add(Element(CodeKind.AggregateMethod, "Loan", file, "use-case/lending.return-copy"));
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(folder, finding.Path);
+    }
+
+    /// <summary>A loose root partial carrying a use case mark while UseCases exists reports drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void LoosePartialWithUseCasesReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        ProductDir(temp.Path, "Lending", "Domain", "Loans", "UseCases", "BorrowCopy");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.BorrowCopy.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans", "Loan");
+        model.Code.Elements.Add(Element(CodeKind.AggregateMethod, "Loan", file, "use-case/lending.borrow-copy"));
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+    }
+
+    /// <summary>A loose root partial carrying a use case mark with no UseCases folder reports nothing: a small aggregate keeps its methods on the root.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void LoosePartialWithoutUseCasesReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.BorrowCopy.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans", "Loan");
+        model.Code.Elements.Add(Element(CodeKind.AggregateMethod, "Loan", file, "use-case/lending.borrow-copy"));
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>An aggregate with twenty files and no grouping folder reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void AggregateWithTwentyFilesAndNoGroupingFolderReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        var loans = ProductDir(temp.Path, "Lending", "Domain", "Loans");
+
+        for (var index = 1; index <= 20; index++)
+        {
+            WriteCode(Path.Combine(loans, $"File{index:00}.cs"), "Library.Lending.Domain.Loans", $"File{index:00}");
+        }
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>An aggregate with twenty-one files and no grouping folder reports that it needs grouping.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void AggregateWithTwentyOneFilesAndNoGroupingFolderReportsUngrouped()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        var loans = ProductDir(temp.Path, "Lending", "Domain", "Loans");
+
+        for (var index = 1; index <= 21; index++)
+        {
+            WriteCode(Path.Combine(loans, $"File{index:00}.cs"), "Library.Lending.Domain.Loans", $"File{index:00}");
+        }
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("folder-ungrouped", finding.Code);
+        Assert.Equal(loans, finding.Path);
+    }
+
+    /// <summary>Runs the closed-folder check and keeps the domain drift findings.</summary>
+    /// <param name="model">The project model to check.</param>
+    /// <returns>The code placement and ungrouped findings.</returns>
+    static List<Finding> Run(ProjectModel model)
+    {
+        var findings = new List<Finding>();
+        ClosedFolderChecks.Run(model, findings);
+
+        return findings.Where(finding => finding.Code is "code-placement-drift" or "folder-ungrouped").ToList();
+    }
+
+    /// <summary>A model with the modules root and the lending loan aggregate holding the borrow-copy use case.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <param name="extra">The extra records the model holds.</param>
+    /// <returns>The project model holding the records.</returns>
+    static ProjectModel DomainModel(string root, params LiteSpec.Cli.Model.Records.Record[] extra)
+    {
+        File.WriteAllText(
+            Path.Combine(root, ".litespec/project.yaml"),
+            "{\"owners\": [\"lending-team\"], \"marks\": \"xml\", \"paths\": {\"testRoots\": [\"apps/api/tests\"]}, \"stackConfig\": {\"dotnet\": {\"modules\": \"apps/api/src/Library.Modules\", \"kernel\": \"apps/api/src/Library.Kernel\", \"platform\": \"apps/api/src/Library.Platform\", \"webapi\": \"apps/api/src/Library.WebApi\"}}}");
+        var model = new ProjectModel { Config = ConsumerConfig.Load(root) };
+
+        model.Records.Add(Rec(RecordTypes.Module, "module/lending", "lending", root));
+        model.Records.Add(Rec(RecordTypes.Aggregate, "aggregate/lending.loan", "lending/loans", root));
+        model.Records.Add(Rec(RecordTypes.UseCase, "use-case/lending.borrow-copy", "lending/loans/use-case/borrow-copy", root));
+        model.Records.AddRange(extra);
+
+        return model;
+    }
+
+    /// <summary>The return-copy use case record under the lending loans aggregate.</summary>
+    /// <param name="root">The fixture root folder the record file sits under.</param>
+    /// <returns>The use case record.</returns>
+    static LiteSpec.Cli.Model.Records.Record ReturnCopy(string root) =>
+        Rec(RecordTypes.UseCase, "use-case/lending.return-copy", "lending/loans/use-case/return-copy", root);
+
+    /// <summary>One backend element carrying one implements mark.</summary>
+    /// <param name="kind">The code element kind.</param>
+    /// <param name="class">The class name carrying the mark.</param>
+    /// <param name="file">The file the element sits in.</param>
+    /// <param name="recordId">The record id the mark names.</param>
+    /// <returns>The marked code element.</returns>
+    static MarkedElement Element(CodeKind kind, string @class, string file, string recordId) =>
+        new(kind, @class, null, file, 3, [new CodeMark(recordId, MarkStyle.Xml, MarkVerb.Implements, file, 1)], InTests: false);
+
+    /// <summary>One folder under the modules root, created on disk.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <param name="segments">The path segments under the modules root.</param>
+    /// <returns>The full path to the folder.</returns>
+    static string ProductDir(string root, params string[] segments)
+    {
+        var parts = new List<string> { root, "apps", "api", "src", "Library.Modules" };
+        parts.AddRange(segments);
+        var dir = Path.Combine([.. parts]);
+        Directory.CreateDirectory(dir);
+
+        return dir;
+    }
+
+    /// <summary>One file under the modules root.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <param name="segments">The path segments under the modules root.</param>
+    /// <returns>The full path to the file.</returns>
+    static string ProductFile(string root, params string[] segments)
+    {
+        var parts = new List<string> { root, "apps", "api", "src", "Library.Modules" };
+        parts.AddRange(segments);
+
+        return Path.Combine([.. parts]);
+    }
+
+    /// <summary>Writes one C# file declaring the namespace and the class.</summary>
+    /// <param name="file">The full path of the file to write.</param>
+    /// <param name="namespace">The declared namespace.</param>
+    /// <param name="class">The declared class name.</param>
+    static void WriteCode(string file, string @namespace, string @class)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "namespace " + @namespace + ";\n\npublic sealed class " + @class + "\n{\n}\n");
+    }
+
+    /// <summary>One record with its placement path.</summary>
+    /// <param name="type">The record type.</param>
+    /// <param name="id">The record id.</param>
+    /// <param name="qualified">The placement path: module, aggregate and name joined by dots.</param>
+    /// <param name="root">The fixture root folder the record file sits under.</param>
+    /// <param name="raw">The raw record JSON.</param>
+    /// <returns>The record.</returns>
+    static LiteSpec.Cli.Model.Records.Record Rec(string type, string id, string qualified, string root, string raw = """{"status": "reviewed"}""")
+    {
+        using var document = JsonDocument.Parse(raw);
+
+        return new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = type,
+            Id = id,
+            Folder = FolderOf(type, qualified),
+            Module = ModuleOf(type, qualified),
+            Title = id,
+            File = Path.Combine(root, ".litespec", "record.md"),
+            Line = 1,
+            Raw = document.RootElement.Clone(),
+        };
+    }
+
+    /// <summary>The module a record with the placement path sits under: its first segment, when the path names one.</summary>
+    /// <param name="type">The record type.</param>
+    /// <param name="qualified">The placement path: module, aggregate and name joined by dots.</param>
+    /// <returns>The module name, or null when the identifier names no module.</returns>
+    static string? ModuleOf(string type, string qualified)
+    {
+        var segments = qualified.Split('/');
+
+        return segments.Length >= 2 && segments[0] != type ? segments[0] : null;
+    }
+
+    /// <summary>The folder a record with the placement path sits in, under the behavior modules folder.</summary>
+    /// <param name="type">The record type.</param>
+    /// <param name="qualified">The placement path: module, aggregate and name joined by dots.</param>
+    /// <returns>The folder path, or empty when the identifier names no module.</returns>
+    static string FolderOf(string type, string qualified)
+    {
+        var module = ModuleOf(type, qualified);
+
+        if (module is null)
+        {
+            return "";
+        }
+
+        var segments = qualified.Split('/');
+
+        return segments.Length >= 2 && segments[1] != type && segments[1] != RecordTypes.UseCase
+            ? $".litespec/behavior/modules/{module}/{segments[1]}"
+            : $".litespec/behavior/modules/{module}";
+    }
+}

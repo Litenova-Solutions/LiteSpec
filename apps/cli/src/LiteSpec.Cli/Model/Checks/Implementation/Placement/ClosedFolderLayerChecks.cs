@@ -172,6 +172,49 @@ internal static partial class ClosedFolderChecks
         }
     }
 
+    /// <summary>Reports every folder under a module Mcp folder that names no declared aggregate or module-level use case of the module.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="mcp">The absolute Mcp folder of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="declared">The declared use cases by module, aggregate and name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckMcpLevel(ConsumerConfig config, string mcp, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, List<Finding> findings)
+    {
+        var owned = declared
+            .Where(useCase => SameName(moduleName, useCase.Module))
+            .ToList();
+
+        foreach (var child in ChildFolders(mcp))
+        {
+            if (owned.Count == 0)
+            {
+                CheckUseCaseFolder(config, child, "Mcp", findings);
+                continue;
+            }
+
+            if (CheckLayerChildFolder(config, child, "Mcp", moduleName, aggregates, owned, findings))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding(
+                "code-placement-drift",
+                $"Folder '{PathText.Relative(config.Root, child)}' names no declared use case.",
+                child,
+                1,
+                null));
+        }
+
+        foreach (var file in ChildFiles(mcp))
+        {
+            if (owned.Count > 0)
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Mcp/, which holds only one folder per aggregate and use case.", file, 1, null));
+            }
+        }
+    }
+
     /// <summary>
     ///     Checks one folder under a use case layer folder: a module-level use case folder holds its use case files, a plural
     ///     aggregate folder of an aggregate that has use cases holds only its use case folders, and anything else reports.
@@ -179,7 +222,7 @@ internal static partial class ClosedFolderChecks
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="child">The absolute child folder under the layer folder.</param>
-    /// <param name="layer">The layer folder holding the child: Application or WebApi.</param>
+    /// <param name="layer">The layer folder holding the child: Application, WebApi or Mcp.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="owned">The declared use cases of the module.</param>
@@ -241,7 +284,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregate">The absolute aggregate folder under the layer folder.</param>
     /// <param name="name">The aggregate folder name as written on disk.</param>
     /// <param name="under">The declared use case names under the aggregate.</param>
-    /// <param name="layer">The layer folder holding the aggregate folder: Application or WebApi.</param>
+    /// <param name="layer">The layer folder holding the aggregate folder: Application, WebApi or Mcp.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckAggregateUseCaseLevel(ConsumerConfig config, string aggregate, string name, IReadOnlyList<string> under, string layer, List<Finding> findings)
     {
@@ -345,23 +388,54 @@ internal static partial class ClosedFolderChecks
     }
 
     /// <summary>
-    ///     Reports the layout of one use case folder: any subfolder, each file that sits in the
-    ///     wrong layer, and the folder past 20 files. A transport type, such as an endpoint or a
-    ///     request or response model, belongs in WebApi, and every other file belongs in
-    ///     Application. The folder decides what a model or row is: beside the endpoint it shapes
-    ///     the wire contract, while in Application it is a result part the query projects. The
-    ///     folder stays flat and small once fan-out lives in a job.
+    ///     Reports the layout of one use case folder: any subfolder outside its allowed closed set,
+    ///     each file that sits in the wrong layer, and the folder past 20 files. An Application use
+    ///     case folder holds optional Models/ and Definitions/ subfolders with files only, and a
+    ///     WebApi or Mcp use case folder holds an optional Models/ subfolder with files only. A
+    ///     transport type, such as an endpoint or a request or response model, belongs in WebApi,
+    ///     and every other file belongs in Application. The folder decides what a model or row is:
+    ///     beside the endpoint it shapes the wire contract, while in Application it is a result part
+    ///     the query projects. The folder stays flat and small once fan-out lives in a job.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
-    /// <param name="useCase">The absolute use case folder under Application or WebApi.</param>
-    /// <param name="layer">The layer folder holding the use case folder: Application or WebApi.</param>
+    /// <param name="useCase">The absolute use case folder under Application, WebApi or Mcp.</param>
+    /// <param name="layer">The layer folder holding the use case folder: Application, WebApi or Mcp.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <follows>litespec/core/backend-application#use-this-use-case-layout</follows>
     private static void CheckUseCaseFolder(ConsumerConfig config, string useCase, string layer, List<Finding> findings)
     {
-        CheckUseCaseFilesOnly(config, useCase, "use case", findings);
+        var allowed = string.Equals(layer, "Application", StringComparison.OrdinalIgnoreCase)
+            ? ApplicationUseCaseSubFolders
+            : TransportUseCaseSubFolders;
+        CheckUseCaseSubfolders(config, useCase, layer, allowed, findings);
         CheckTransportFiles(config, useCase, layer, findings);
-        CheckUngrouped(config, useCase, ChildFolders(useCase), _ => false, "a use case folder stays flat and small, so move fan-out into a job", findings, [".cs"]);
+        CheckUngrouped(config, useCase, ChildFolders(useCase), child => allowed.Contains(Path.GetFileName(child)), "a use case folder stays flat and small, so move fan-out into a job", findings, [".cs"]);
+    }
+
+    /// <summary>Reports every subfolder under one use case folder outside its allowed closed set, and every folder under an allowed subfolder, which holds files only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="useCase">The absolute use case folder under Application, WebApi or Mcp.</param>
+    /// <param name="layer">The layer folder holding the use case folder: Application, WebApi or Mcp.</param>
+    /// <param name="allowed">The allowed subfolders of the use case folder: Models and Definitions under Application, Models under WebApi and Mcp.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/core/backend-application#use-this-use-case-layout</follows>
+    private static void CheckUseCaseSubfolders(ConsumerConfig config, string useCase, string layer, HashSet<string> allowed, List<Finding> findings)
+    {
+        var name = Path.GetFileName(useCase);
+        var only = string.Equals(layer, "Application", StringComparison.OrdinalIgnoreCase)
+            ? "'Models/' and 'Definitions/'"
+            : "'Models/'";
+
+        foreach (var child in ChildFolders(useCase))
+        {
+            if (allowed.Contains(Path.GetFileName(child)))
+            {
+                CheckUseCaseFilesOnly(config, child, "use case subfolder", findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in use case '{name}', which holds only {only}.", child, 1, null));
+        }
     }
 
     /// <summary>

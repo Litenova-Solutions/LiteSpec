@@ -106,11 +106,11 @@ public sealed class FolderGroupingCheckTests
     /// <summary>Platform Country Packs Areas Pass.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void PlatformCountryPacksAreasPass()
+    public void PlatformRulebooksAreasPass()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        WriteSource(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "CountryPacks", "Tax", "TaxRates.cs"), "namespace Library.Platform.CountryPacks.Tax;\n\npublic sealed class TaxRates\n{\n}\n");
+        WriteSource(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Rulebooks", "Tax", "TaxRates.cs"), "namespace Library.Platform.Rulebooks.Tax;\n\npublic sealed class TaxRates\n{\n}\n");
 
         Assert.Empty(Run(model));
     }
@@ -118,11 +118,11 @@ public sealed class FolderGroupingCheckTests
     /// <summary>Platform Country Packs Past Twenty Files Reports Ungrouped.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void PlatformCountryPacksPastTwentyFilesReportsUngrouped()
+    public void PlatformRulebooksPastTwentyFilesReportsUngrouped()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "CountryPacks"), "PackPart", 21, ".cs");
+        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Rulebooks"), "PackPart", 21, ".cs");
 
         var finding = Assert.Single(Run(model));
 
@@ -133,12 +133,12 @@ public sealed class FolderGroupingCheckTests
     /// <summary>Platform Country Packs Past Twenty Files With Subarea Passes.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void PlatformCountryPacksPastTwentyFilesWithSubareaPasses()
+    public void PlatformRulebooksPastTwentyFilesWithSubareaPasses()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "CountryPacks"), "PackPart", 21, ".cs");
-        WriteSource(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "CountryPacks", "Tax", "TaxRates.cs"), "namespace Library.Platform.CountryPacks.Tax;\n\npublic sealed class TaxRates\n{\n}\n");
+        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Rulebooks"), "PackPart", 21, ".cs");
+        WriteSource(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Rulebooks", "Tax", "TaxRates.cs"), "namespace Library.Platform.Rulebooks.Tax;\n\npublic sealed class TaxRates\n{\n}\n");
 
         Assert.Empty(Run(model));
     }
@@ -200,35 +200,38 @@ public sealed class FolderGroupingCheckTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>Domain Parts And Facts Pass.</summary>
+    /// <summary>Domain States And Entities Pass.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void DomainPartsAndFactsPass()
+    public void DomainStatesAndEntitiesPass()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        WriteSource(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "Parts", "LoanLine.cs"), "namespace Library.Lending.Domain.Loans.Parts;\n\npublic sealed class LoanLine\n{\n}\n");
-        WriteSource(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "Facts", "CountryRate.cs"), "namespace Library.Lending.Domain.Loans.Facts;\n\npublic sealed class CountryRate\n{\n}\n");
+        WriteSource(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "States", "LoanState.cs"), "namespace Library.Lending.Domain.Loans.States;\n\npublic abstract record LoanState;\n");
+        WriteSource(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "Entities", "LoanLine.cs"), "namespace Library.Lending.Domain.Loans.Entities;\n\npublic sealed class LoanLine\n{\n}\n");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>Domain Act Folder With Partial Passes.</summary>
+    /// <summary>Domain Use Cases Folder With Partial Passes.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void DomainActFolderWithPartialPasses()
+    public void DomainUseCasesFolderWithPartialPasses()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        WriteSource(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "PostLoan", "Loan.PostLoan.cs"), "namespace Library.Lending.Domain.Loans.PostLoan;\n\npublic sealed partial class Loan\n{\n}\n");
+        model.Records.Add(Rec("module/lending", "lending", temp.Path));
+        model.Records.Add(AggregateRec("aggregate/lending.loan", "lending", "loans", temp.Path));
+        model.Records.Add(UseCaseRec("use-case/lending.borrow-copy", "lending", "loans", "borrow-copy", temp.Path));
+        WriteSource(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "UseCases", "BorrowCopy", "Loan.BorrowCopy.cs"), "namespace Library.Lending.Domain.Loans.UseCases.BorrowCopy;\n\npublic sealed partial class Loan\n{\n}\n");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>Domain Act Folder Without Partial Reports Drift.</summary>
+    /// <summary>Domain Root Action Folder Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void DomainActFolderWithoutPartialReportsDrift()
+    public void DomainRootActionFolderReportsDrift()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
@@ -237,7 +240,7 @@ public sealed class FolderGroupingCheckTests
         var finding = Assert.Single(Run(model));
 
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("root-action folder", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("names no Domain grouping folder", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Domain Invented Folder Reports Drift.</summary>
@@ -252,7 +255,7 @@ public sealed class FolderGroupingCheckTests
         var finding = Assert.Single(Run(model));
 
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("Parts, Facts or root-action folder", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("names no Domain grouping folder", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Domain Aggregate Past Twenty Files Reports Ungrouped.</summary>
@@ -284,10 +287,10 @@ public sealed class FolderGroupingCheckTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>Domain State Beside Root Reports Parts.</summary>
+    /// <summary>Domain State Beside Root Reports States.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void DomainStateBesideRootReportsParts()
+    public void DomainStateBesideRootReportsStates()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
@@ -298,18 +301,18 @@ public sealed class FolderGroupingCheckTests
 
         Assert.Equal("code-placement-drift", finding.Code);
         Assert.Equal(state, finding.Path);
-        Assert.Contains("belongs in 'Parts/'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("belongs in 'States/'", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Domain States In Parts Pass.</summary>
+    /// <summary>Domain States In States Folder Pass.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void DomainStatesInPartsPass()
+    public void DomainStatesInStatesFolderPass()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        WriteSource(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "Parts", "LoanState.cs"), "namespace Library.Lending.Domain.Loans.Parts;\n\npublic abstract record LoanState;\n");
-        WriteSource(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "Parts", "LoanActiveState.cs"), "namespace Library.Lending.Domain.Loans.Parts;\n\npublic sealed record LoanActiveState : LoanState;\n");
+        WriteSource(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "States", "LoanState.cs"), "namespace Library.Lending.Domain.Loans.States;\n\npublic abstract record LoanState;\n");
+        WriteSource(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "States", "LoanActiveState.cs"), "namespace Library.Lending.Domain.Loans.States;\n\npublic sealed record LoanActiveState : LoanState;\n");
 
         Assert.Empty(Run(model));
     }
@@ -357,15 +360,15 @@ public sealed class FolderGroupingCheckTests
         Assert.Contains("declares 2 store interfaces ('ILoanArchiveRepository', 'ILoanRepository')", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Domain Parts Event File Reports Drift.</summary>
+    /// <summary>Domain States Event File Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void DomainPartsEventFileReportsDrift()
+    public void DomainStatesEventFileReportsDrift()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        var stray = ModuleFile(temp.Path, "Lending", "Domain", "Loans", "Parts", "LoanFiledEvent.cs");
-        WriteSource(stray, "namespace Library.Lending.Domain.Loans.Parts;\n\npublic sealed record LoanFiledEvent;\n");
+        var stray = ModuleFile(temp.Path, "Lending", "Domain", "Loans", "States", "LoanFiledEvent.cs");
+        WriteSource(stray, "namespace Library.Lending.Domain.Loans.States;\n\npublic sealed record LoanFiledEvent;\n");
 
         var finding = Assert.Single(Run(model));
 
@@ -374,15 +377,15 @@ public sealed class FolderGroupingCheckTests
         Assert.Contains("belongs in 'Events/'", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Domain Facts Exception File Reports Drift.</summary>
+    /// <summary>Domain States Exception File Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void DomainFactsExceptionFileReportsDrift()
+    public void DomainStatesExceptionFileReportsDrift()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        var stray = ModuleFile(temp.Path, "Lending", "Domain", "Loans", "Facts", "LoanLimitException.cs");
-        WriteSource(stray, "namespace Library.Lending.Domain.Loans.Facts;\n\npublic sealed class LoanLimitException : Exception\n{\n}\n");
+        var stray = ModuleFile(temp.Path, "Lending", "Domain", "Loans", "States", "LoanLimitException.cs");
+        WriteSource(stray, "namespace Library.Lending.Domain.Loans.States;\n\npublic sealed class LoanLimitException : Exception\n{\n}\n");
 
         var finding = Assert.Single(Run(model));
 

@@ -20,7 +20,7 @@ public static class RecordFolders
     public static readonly HashSet<string> BehaviorModuleFolders = new(StringComparer.Ordinal)
     {
         "aggregates", "use-cases", "rules", "reactions", "jobs", "notifications", "settings",
-        "external-systems", "read-models", "reference-data",
+        "external-systems", "read-models", "rule-tables",
     };
 
     /// <summary>The typed folders an aggregate holds beside its aggregate record: its use cases, its events, its published facts and its rules.</summary>
@@ -59,7 +59,7 @@ public static class RecordFolders
         Scaffold("actor", "intent/actors/{name}", "{name}.yaml"),
         Scaffold("role", "intent/roles/{name}", "{name}.yaml"),
         Scaffold("module", "behavior/modules/{name}", "module.yaml"),
-        Scaffold("knowledge-area", "behavior/knowledge/{name}", "knowledge-area.yaml"),
+        Scaffold("rulebook", "behavior/rulebooks/{name}", "rulebook.yaml"),
         At("term", "", "glossary.yaml"),
         At("cast", "", "cast.yaml"),
         At("party", "", "cast.yaml"),
@@ -88,8 +88,8 @@ public static class RecordFolders
         Scaffold("module-event", "behavior/modules/{module}/aggregates/{aggregate}/module-events/{name}", "{name}.yaml"),
         Scaffold("integration-event", "behavior/modules/{module}/aggregates/{aggregate}/integration-events/{name}", "{name}.yaml"),
         Scaffold("read-model", "behavior/modules/{module}/read-models/{name}", "{name}.yaml"),
-        Scaffold("reference-data", "behavior/modules/{module}/reference-data/{name}", "{name}.yaml"),
-        At("reference-data", "behavior/knowledge/{area}/reference-data/{name}", "{name}.yaml"),
+        Scaffold("rule-table", "behavior/modules/{module}/rule-tables/{name}", "{name}.yaml"),
+        At("rule-table", "behavior/rulebooks/{area}/rule-tables/{name}", "{name}.yaml"),
         At("permission", "behavior/modules/{module}", "permissions.yaml"),
         At("refusal-set", "behavior/modules/{module}/aggregates/{aggregate}", "refusals.yaml"),
         At("refusal-set", "behavior/modules/{module}", "refusals.yaml"),

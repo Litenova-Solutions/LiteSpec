@@ -43,6 +43,18 @@ A Claimwick approver signs in through the company identity provider and approves
 
 Each host composes its process in `Program.cs`: the `AddPlatform` call, then the `AddModules` call, then the endpoint map, with middleware in registration order. Authentication registered after endpoints misses the request, so the file shows the whole order at a glance. OpenAPI and Scalar map in Development only, and forwarded headers appear only where the deployment boundary uses trusted proxies.
 
+### Typed Bindings Keep Endpoints Thin
+
+A .NET endpoint binds route and query identifiers directly to their typed identifiers through `IParsable<TId>`, so the Claimwick expense route binds `expenseId` to `ExpenseId` with no `Guid` parameter in the signature. The verified session and workspace arrive through the shared Minimal API parameter binder or route-group filter, so the Claimwick approval endpoint receives verified values with no claim reads in the endpoint. Each endpoint returns compile-time `TypedResults`, so the Claimwick read endpoint declares `Ok` and `NotFound` in its signature and the generator reads each status from there.
+
+### Transport Files Sit with Their Use Case
+
+Each `WebApi/{Aggregates}/{UseCase}/` folder holds its endpoint with its transport sub-models in `Models/`, so the Claimwick submit folder holds its endpoint with its request and response in `Models/` in a `Models` namespace with one top-level type per file. An MCP tool adapter lives in the sibling `Mcp/{Aggregates}/{UseCase}/` folder with shared plumbing in `Platform/Mcp/`, so the Claimwick reimburse tool adapter sits beside its HTTP endpoint with no tool code in `WebApi/`. No endpoint carries an empty per-endpoint marker interface for discovery, and `WebApi/` lists no `Domain/` type.
+
+### OpenAPI Transformers Publish Strict Schemas
+
+The Platform registers OpenAPI schema transformers that derive wire shapes from code, so the Claimwick contract publishes closed sets as `enum` unions, typed identifiers with explicit formats, decimals with strict schema types, and empty operations as `204 No Content` or concrete models. The sign-in consent request the browser calls appears in the same document with its operation metadata, so generated clients model the full flow from consent through approval.
+
 ## Standards
 
 ### Exclude MVC Controllers from the Stack
@@ -106,7 +118,7 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Strength:** required
 
-**Applies to:** artifact: any
+**Applies to:** artifact: port
 
 **Statement:** The one `IExceptionHandler` MUST map each failure to the status the exception-to-status map declares for it.
 
@@ -115,6 +127,150 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 **Example:** The global handler answers an unknown expense with 404 and its problem detail, a malformed expense identifier with 400, and a fault no refusal covers with 500. That 500 carries the exception type and message when the host runs in Development, and the stable `internal_error` code with no exception detail in any other environment.
 
 **Checked by:** `dotnet build` reports `LS2035` for an exception type the global handler leaves outside the status map.
+
+### Bind Typed Identifiers with Parsable Routes
+
+**ID:** `litespec/packs/dotnet/api#bind-typed-identifiers-with-parsable-routes`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** A .NET endpoint MUST bind each route and query identifier through `IParsable<TId>` with no raw `Guid` route parameter.
+
+**Rationale:** A raw `Guid` parameter parses inside the endpoint, so each endpoint repeats the same parse and the contract shows a generic string. Parsable binding parses once at the boundary, so the contract shows the identifier shape and a malformed value answers 400 with no handler code.
+
+**Example:** The Claimwick expense route binds `expenseId` to `ExpenseId`. A malformed value answers 400 at binding, and the handler receives only a valid `ExpenseId`.
+
+**Reviewed for:** Does every route and query identifier bind through `IParsable<TId>` with no raw `Guid` parameter? Look at each endpoint signature beside its route template.
+
+### Bind Session and Workspace with a Shared Parameter Binder
+
+**ID:** `litespec/packs/dotnet/api#bind-session-and-workspace-with-a-shared-parameter-binder`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** A .NET endpoint MUST obtain the verified session and workspace through the shared Minimal API parameter binder or route-group filter with no per-endpoint claim extraction.
+
+**Rationale:** A claim read in each endpoint copies authentication logic across the boundary, so one endpoint checks expiry while another misses it. One shared binder verifies once, so every endpoint receives the same verified values.
+
+**Example:** The Claimwick approval endpoint receives the verified session and workspace from the shared binder. The handler checks the approval rule against those values with no claim code in the endpoint.
+
+**Reviewed for:** Does every endpoint receive the verified session and workspace from the shared binder with no claim extraction in the endpoint? Look at each endpoint signature and the binder or filter beside the route group.
+
+### Return Typed Results from Each Endpoint
+
+**ID:** `litespec/packs/dotnet/api#return-typed-results-from-each-endpoint`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** A .NET endpoint MUST return compile-time `TypedResults` with no untyped result call.
+
+**Rationale:** An untyped result hides the status in a runtime value, so the generator guesses the contract and a client misses a status. A typed result fixes each status in the signature, so the contract lists every status the endpoint answers.
+
+**Example:** The Claimwick read endpoint declares `Ok` with its response model and `NotFound` with its problem detail. A missing expense answers 404 with the shape the signature states.
+
+**Reviewed for:** Does every endpoint return compile-time `TypedResults` with no untyped result call? Look at each endpoint return type beside its route handler.
+
+### Keep Domain Types Out of WebApi
+
+**ID:** `litespec/packs/dotnet/api#keep-domain-types-out-of-webapi`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** WebApi code MUST reference only its own use case message and result, Kernel values, typed identifiers, and Platform `Http/` and `Access/` types.
+
+**Rationale:** A Domain type in WebApi couples the transport to behavior, so a transport edit pulls behavior code with it and the Application guard sits outside the call. The edge converts to the message, so Application decides and WebApi maps.
+
+**Example:** The Claimwick submit endpoint maps its request to the submit command, dispatches it, and maps the command result to the response. It lists no Domain expense type.
+
+**Checked by:** `dotnet build` reports `LS2018` for a WebApi type naming a Domain type.
+
+### Place MCP Tool Adapters Beside WebApi
+
+**ID:** `litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi`
+
+**Strength:** required
+
+**Applies to:** artifact: port
+
+**Statement:** An MCP tool adapter MUST live in `Mcp/{Aggregates}/{UseCase}/` beside `WebApi/` with shared plumbing in `Platform/Mcp/` and no tool code in `WebApi/`.
+
+**Rationale:** An HTTP endpoint and a tool adapter map through different models, so one folder holding both forces a reviewer to check two contracts together. A sibling folder keeps each transport beside the use case it serves, so the HTTP contract stays clean and tool discovery reads one place.
+
+**Example:** The Claimwick reimburse tool adapter lives in `Mcp/Expenses/ReimburseExpense/` while its HTTP endpoint stays in `WebApi/Expenses/ReimburseExpense/`. Shared tool plumbing lives in `Platform/Mcp/`.
+
+**Reviewed for:** Does every MCP adapter live in `Mcp/{Aggregates}/{UseCase}/` with shared plumbing in `Platform/Mcp/` and no tool code in `WebApi/`? Look at each module beside its `WebApi/` folders.
+
+### Keep Endpoint Models in Models Folders
+
+**ID:** `litespec/packs/dotnet/api#keep-endpoint-models-in-models-folders`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** Each `WebApi/{Aggregates}/{UseCase}/` folder MUST hold its endpoint with its transport sub-models in `Models/` with one top-level type per file in a namespace ending in `Models`.
+
+**Rationale:** A loose sub-model beside the endpoint hides its owner, so two use cases grow same-named files that collide in review. A `Models/` folder shows what the endpoint carries, so each file holds one type and the namespace tracks its folder.
+
+**Example:** The Claimwick submit folder holds its endpoint with its request and response in `Models/` under the submit use case `Models` namespace. Each file holds one top-level type.
+
+**Reviewed for:** Does every `WebApi/{Aggregates}/{UseCase}/` folder hold only its endpoint with sub-models in `Models/` with one top-level type per file? Look at each use case WebApi folder.
+
+### Refuse Empty Endpoint Marker Interfaces
+
+**ID:** `litespec/packs/dotnet/api#refuse-empty-endpoint-marker-interfaces`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** An endpoint MUST carry no empty per-endpoint marker interface for discovery or layering.
+
+**Rationale:** An empty interface adds a file with no behavior, so a reader hunts for a contract that states nothing and discovery hides behind per-endpoint types. The platform discovers each endpoint through the shared endpoint contract, so no per-endpoint interface adds meaning.
+
+**Example:** The Claimwick submit endpoint implements the shared endpoint contract directly. No submit marker interface exists beside it.
+
+**Reviewed for:** Does any endpoint carry an empty per-endpoint marker interface? Look at each endpoint declaration beside its use case folder.
+
+### Register OpenAPI Schema Transformers in Platform
+
+**ID:** `litespec/packs/dotnet/api#register-openapi-schema-transformers-in-platform`
+
+**Strength:** required
+
+**Applies to:** artifact: port
+
+**Statement:** The Platform MUST register OpenAPI schema transformers that publish closed sets as `enum` unions, typed identifiers with explicit formats, decimals with strict schema types, and empty responses as `204 No Content` or concrete models.
+
+**Rationale:** Default generation emits generic strings, numbers, and open maps, so clients coerce values and code generators emit loose types. Transformers derive each shape from code, so the contract stays strict with no handwritten copies.
+
+**Example:** The Claimwick contract publishes the review outcome as an `enum`, `ExpenseId` with its format, the total with its strict decimal type, and approval with `204 No Content`. The transformers in `Platform/Http/` produce each shape from code.
+
+**Reviewed for:** Does the Platform register transformers publishing closed sets, typed identifiers, decimals, and empty responses in those shapes with no union or open-map gaps? Look at `Platform/Http/` beside the generated contract.
+
+### Publish Every Client Read Operation in OpenAPI
+
+**ID:** `litespec/packs/dotnet/api#publish-every-client-read-operation-in-openapi`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** Every operation a client reads MUST appear in the published OpenAPI document, including the sign-in consent request.
+
+**Rationale:** A client generates its calls from the contract, so a missing operation forces a handwritten call that drifts from the server and skips generated failure models. A published consent request keeps the full sign-in flow in one contract from consent through approval.
+
+**Example:** The Claimwick browser reads the sign-in consent request to start approval. The operation appears with its operation id, authorization, request, success, and problem metadata.
+
+**Reviewed for:** Does every client-read operation including the consent request appear in the published OpenAPI document? Look at the generated document beside the mapped routes.
 
 ## Conventions
 

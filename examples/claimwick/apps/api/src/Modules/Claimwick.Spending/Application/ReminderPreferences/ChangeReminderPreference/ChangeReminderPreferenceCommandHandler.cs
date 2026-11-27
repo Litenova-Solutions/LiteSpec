@@ -17,14 +17,14 @@ internal sealed class ChangeReminderPreferenceCommandHandler : ICommandHandler<C
         ChangeReminderPreferenceCommand command,
         CancellationToken cancellationToken)
     {
-        var preference = await _preferences.GetByManagerAsync(command.ManagerId, cancellationToken);
+        var preference = await _preferences.FindByManagerAsync(command.ManagerId, cancellationToken);
 
         if (command.ReceivesReminders)
         {
             if (preference is not null)
             {
                 ReminderPreference.EnsureChangerAllowed(preference.ManagerId, command.ChangerId, command.ChangerIsFinance);
-                _preferences.Delete(preference.ManagerId);
+                _preferences.Remove(preference);
             }
         }
         else if (preference is null)

@@ -65,8 +65,8 @@ The `artifact` field names the kind of thing a provision governs:
 | `state-record` | One named state of an aggregate and its data |
 | `value-object` | One immutable type defined by its values |
 | `domain-event` | One fact completed inside the bounded context |
-| `knowledge-model` | One knowledge model project: the row types, roles, keys, lookups and validation of one area |
-| `knowledge-set` | One knowledge set project: the dated rows of one variant of an area |
+| `rulebook-model` | One rulebook model project: the row types, roles, keys, lookups and validation of one area |
+| `variant-set` | One variant set project: the dated rows of one variant of an area |
 | `use-case` | The message and result types of one use case |
 | `command-handler` | The execution path of one command use case |
 | `query-handler` | The execution path of one query use case |
@@ -117,7 +117,7 @@ Each page gives its provisions one default record layer. The default comes from 
 | `docs/core/intent.md` | `intent` |
 | `docs/core/behavior.md`, `docs/core/use-cases.md`, and `docs/core/access.md` | `behavior` |
 | `docs/core/testing.md` and `docs/core/ui-verification.md` | `proof` |
-| `docs/core/release.md`, `docs/core/backend-*.md`, `docs/core/knowledge.md`, `docs/core/audit.md`, `docs/core/concurrency.md`, `docs/core/integrations.md`, `docs/core/jobs.md`, `docs/core/lifecycle.md`, `docs/core/locale.md`, `docs/core/outbox.md`, `docs/core/tenancy.md`, and `docs/core/ui-ia.md` | `implementation` |
+| `docs/core/release.md`, `docs/core/backend-*.md`, `docs/core/rulebooks.md`, `docs/core/audit.md`, `docs/core/concurrency.md`, `docs/core/integrations.md`, `docs/core/jobs.md`, `docs/core/lifecycle.md`, `docs/core/locale.md`, `docs/core/outbox.md`, `docs/core/tenancy.md`, and `docs/core/ui-ia.md` | `implementation` |
 | Any other `docs/core/` page | `any` |
 | Any other page whose concern is `tests` | `proof` |
 | Every other standards page | `implementation` |

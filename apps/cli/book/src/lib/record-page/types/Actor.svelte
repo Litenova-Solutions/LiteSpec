@@ -13,7 +13,7 @@
   type Props = { id: string; r: BookRecord };
   let { id, r }: Props = $props();
   const responsibilities = $derived(stringList(r.fields ?? {}, "responsibilities"));
-  const knowledge = $derived(stringList(r.fields ?? {}, "knowledge"));
+  const rulebooks = $derived(stringList(r.fields ?? {}, "rulebooks"));
   const holds = $derived(stringList(r.fields ?? {}, "holds"));
   const systems = $derived(dedupe(book.ins(id, "represents").filter((x) => x.startsWith("external-system/"))).sort());
 </script>
@@ -23,9 +23,9 @@
     <BulletList items={responsibilities} />
   </PageSection>
 {/if}
-{#if knowledge.length}
-  <PageSection blockKey="know" heading="knowledge" count={knowledge.length}>
-    <BulletList items={knowledge} />
+{#if rulebooks.length}
+  <PageSection blockKey="know" heading="rulebooks" count={rulebooks.length}>
+    <BulletList items={rulebooks} />
   </PageSection>
 {/if}
 {#if holds.length}

@@ -61,7 +61,7 @@ internal static class DuplicateLogicChecks
 
             findings.Add(new Finding(
                 "logic-duplicate",
-                $"The same method body appears in {places.Count} folders ({listed}); move the logic to its one home (the aggregate, a domain service, or the knowledge model) and call it from each slice.",
+                $"The same method body appears in {places.Count} folders ({listed}); move the logic to its one home (the aggregate, a domain service, or the rulebook model) and call it from each slice.",
                 first.File,
                 first.Line,
                 null));

@@ -152,3 +152,106 @@ function checkModuleStructure(appRoot: string, applicationRoot: string): string[
 test("every module folder names a backend use case, and no folder is named for nothing", () => {
   expect(checkModuleStructure(appRoot, applicationRoot)).toEqual([]);
 });
+
+const routesRoot = join(appRoot, "..", "routes");
+const frameRoot = join(appRoot, "lib", "app");
+const modulesRoot = join(appRoot, "lib", "modules");
+
+function readSourceFiles(folder: string, extensions: string[]): string[] {
+  const found: string[] = [];
+  const visit = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (isDirectory(path)) {
+        visit(path);
+      } else if (extensions.some((extension) => name.endsWith(extension))) {
+        found.push(path);
+      }
+    }
+  };
+  visit(folder);
+  return found;
+}
+
+test("every module exposes one public index.ts entry point", () => {
+  const violations: string[] = [];
+  for (const module of readdirSync(modulesRoot)) {
+    const moduleDir = join(modulesRoot, module);
+    if (isDirectory(moduleDir) && !isFile(join(moduleDir, "index.ts"))) {
+      violations.push(`module folder '${moduleDir}' holds no index.ts entry point`);
+    }
+  }
+  expect(violations).toEqual([]);
+});
+
+test("use-case API slices hold no component markup and no hand-written contract mirrors", () => {
+  const violations: string[] = [];
+  for (const file of readSourceFiles(modulesRoot, [".ts", ".svelte"])) {
+    const content = readFileSync(file, "utf8");
+    if (file.endsWith(".svelte")) {
+      violations.push(`svelte markup '${file}' lives inside a use-case API slice`);
+    }
+    if (/(^|[/\\])[^/\\]*(Request|Response)[^/\\]*\.ts$/.test(file)) {
+      violations.push(`hand-written contract mirror '${file}' copies the generated product package`);
+    }
+    if (content.includes("decodeContract")) {
+      violations.push(`unchecked contract wrapper in '${file}' hides the generated schema`);
+    }
+    for (const [index, line] of content.split("\n").entries()) {
+      if (line.includes("{#each") || line.includes("{/each}")) {
+        continue;
+      }
+      const cast = line.match(/\sas\s+(?!const\b)([A-Z][A-Za-z0-9_]*)/);
+      if (cast !== null) {
+        violations.push(`unchecked cast '${cast[0].trim()}' in '${file}' at line ${index + 1}`);
+      }
+    }
+  }
+  expect(violations).toEqual([]);
+});
+
+test("the frame groups cross-route values by capability with no other folder", () => {
+  const allowed = new Set(["api", "i18n", "session", "ui", "litespec-records.ts"]);
+  const actual = new Set(readdirSync(frameRoot));
+  expect([...actual].sort()).toEqual([...allowed].sort());
+});
+
+test("every route entry stays thin", () => {
+  const violations: string[] = [];
+  for (const file of readSourceFiles(routesRoot, ["+page.svelte"])) {
+    const lines = readFileSync(file, "utf8").split("\n").length;
+    if (lines > 120) {
+      violations.push(`route entry '${file}' holds ${lines} lines, past the 120-line budget`);
+    }
+  }
+  expect(violations).toEqual([]);
+});
+
+test("shared state lives in Svelte context and reads use runes getters", () => {
+  const violations: string[] = [];
+  for (const file of readSourceFiles(join(appRoot, "lib"), [".ts", ".svelte"])) {
+    const content = readFileSync(file, "utf8");
+    if (content.includes("$app/stores") || content.includes("toStore(")) {
+      violations.push(`legacy store read in '${file}'; use Svelte 5 $app/state getters`);
+    }
+    if (file.endsWith(".ts") && !file.endsWith(".svelte.ts") && /\$(state|derived|props|effect)\(/.test(content)) {
+      violations.push(`runes call in plain module '${file}'; keep request state in Svelte context`);
+    }
+  }
+  expect(violations).toEqual([]);
+});
+
+test("every locale dictionary lives in the one i18n home", () => {
+  const violations: string[] = [];
+  for (const file of readSourceFiles(join(appRoot, "lib"), [".ts"])) {
+    if (!file.startsWith(join(frameRoot, "i18n")) && /words|dictionary|locale/i.test(file)) {
+      violations.push(`scattered dictionary '${file}' lives outside src/lib/app/i18n/`);
+    }
+  }
+  for (const file of readSourceFiles(routesRoot, [".ts"])) {
+    if (/words|dictionary|locale/i.test(file)) {
+      violations.push(`scattered dictionary '${file}' lives outside src/lib/app/i18n/`);
+    }
+  }
+  expect(violations).toEqual([]);
+});

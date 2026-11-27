@@ -1,9 +1,10 @@
 import { noop } from "@tanstack/svelte-query";
-import { listExpensesQueryFn, listExpensesQueryKey } from "#lib/modules/spending/list-expenses-query.ts";
+import { listExpensesQueryKey, listExpensesQueryOptions } from "#lib/modules/spending/index.ts";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async ({ parent }) => {
   const { queryClient } = await parent();
-  await queryClient.query({ queryKey: listExpensesQueryKey, queryFn: listExpensesQueryFn }).catch(noop);
+  const options = listExpensesQueryOptions();
+  await queryClient.query({ queryKey: listExpensesQueryKey, queryFn: options.queryFn }).catch(noop);
   return {};
 };

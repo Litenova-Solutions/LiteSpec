@@ -175,10 +175,26 @@ function walkRouteFiles(entries: RouteEntry[], scope: CallScope, context: Reader
     found.push(current);
     for (const specifier of current.facts.imports) {
       const target = resolveImport(specifier, current.dirAbs, scope.aliases);
-      if (target === null || visited.has(canonical(target)) || !inScope(target)) continue;
-      visited.add(canonical(target));
+      if (target === null || !inScope(target)) continue;
       const facts = readFacts(target, kindOf(target), context);
-      if (facts !== null) queue.push({ absPath: target, dirAbs: parentDir(target), facts });
+      if (facts === null) continue;
+      const names = (current.facts.namedImports ?? {})[specifier];
+      // A module entry file only re-exports: follow just the files the imported names come from,
+      // so importing one slice through the entry does not reach every slice of the module.
+      if (Object.keys(facts.reexports ?? {}).length > 0 && names !== undefined && !names.includes("*")) {
+        for (const name of names) {
+          const from = (facts.reexports ?? {})[name];
+          const sliceTarget = from === undefined ? null : resolveImport(from, parentDir(target), scope.aliases);
+          if (sliceTarget === null || visited.has(canonical(sliceTarget)) || !inScope(sliceTarget)) continue;
+          visited.add(canonical(sliceTarget));
+          const sliceFacts = readFacts(sliceTarget, kindOf(sliceTarget), context);
+          if (sliceFacts !== null) queue.push({ absPath: sliceTarget, dirAbs: parentDir(sliceTarget), facts: sliceFacts });
+        }
+        continue;
+      }
+      if (visited.has(canonical(target))) continue;
+      visited.add(canonical(target));
+      queue.push({ absPath: target, dirAbs: parentDir(target), facts });
     }
   }
   return found;

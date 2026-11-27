@@ -1,5 +1,6 @@
 using LiteBus.Queries.Abstractions;
 using Marten;
+using __NAMESPACE__.Health.Application.HealthChecks.ListCheckIns.Models;
 using __NAMESPACE__.Health.Domain.HealthChecks;
 
 namespace __NAMESPACE__.Health.Application.HealthChecks.ListCheckIns;
@@ -9,7 +10,7 @@ namespace __NAMESPACE__.Health.Application.HealthChecks.ListCheckIns;
 /// to the latest hundred. Takes no repository and stages nothing.
 /// </summary>
 /// <implements>use-case/health.list-check-ins</implements>
-internal sealed class ListCheckInsQueryHandler : IQueryHandler<ListCheckInsQuery, ListCheckInsResult>
+internal sealed class ListCheckInsQueryHandler : IQueryHandler<ListCheckInsQuery, ListCheckInsQueryResult>
 {
     /// <summary>The most check-ins one list carries.</summary>
     private const int MaxCheckIns = 100;
@@ -24,7 +25,7 @@ internal sealed class ListCheckInsQueryHandler : IQueryHandler<ListCheckInsQuery
     }
 
     /// <inheritdoc />
-    public async Task<ListCheckInsResult> HandleAsync(ListCheckInsQuery query, CancellationToken cancellationToken = default)
+    public async Task<ListCheckInsQueryResult> HandleAsync(ListCheckInsQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
         var stored = await _queries
@@ -36,6 +37,6 @@ internal sealed class ListCheckInsQueryHandler : IQueryHandler<ListCheckInsQuery
         var rows = stored
             .Select(checkIn => new CheckInRow(checkIn.Id, checkIn.RecordedAt, checkIn.Note, checkIn.State.Code))
             .ToList();
-        return new ListCheckInsResult(rows);
+        return new ListCheckInsQueryResult(rows);
     }
 }

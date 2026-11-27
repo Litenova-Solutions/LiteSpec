@@ -16,7 +16,7 @@ oneOf:
 - $ref: '#/$defs/rolePage'
 - $ref: '#/$defs/flowPage'
 - $ref: '#/$defs/modulePage'
-- $ref: '#/$defs/knowledgeAreaPage'
+- $ref: '#/$defs/rulebookPage'
 - $ref: '#/$defs/aggregatePage'
 - $ref: '#/$defs/useCasePage'
 - $ref: '#/$defs/reactionPage'
@@ -35,7 +35,7 @@ oneOf:
 - $ref: '#/$defs/settingPage'
 - $ref: '#/$defs/rulePage'
 - $ref: '#/$defs/domainEventPage'
-- $ref: '#/$defs/referenceDataPage'
+- $ref: '#/$defs/ruleTablePage'
 - $ref: '#/$defs/refusalSetPage'
 - $ref: '#/$defs/indexPage'
 - $ref: '#/$defs/tutorialPage'
@@ -91,9 +91,9 @@ $defs:
   moduleId:
     type: string
     pattern: '^module/[a-z0-9][a-z0-9-]*$'
-  knowledgeAreaId:
+  rulebookId:
     type: string
-    pattern: '^knowledge-area/[a-z0-9][a-z0-9-]*$'
+    pattern: '^rulebook/[a-z0-9][a-z0-9-]*$'
   aggregateId:
     type: string
     pattern: '^aggregate/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
@@ -193,17 +193,17 @@ $defs:
   settingId:
     type: string
     pattern: '^setting/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
-  referenceDataId:
+  ruleTableId:
     type: string
-    pattern: '^reference-data/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
-  referenceDataIdArray:
+    pattern: '^rule-table/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
+  ruleTableIdArray:
     type: array
     uniqueItems: true
     items:
-      $ref: '#/$defs/referenceDataId'
-  referenceDataRowRef:
+      $ref: '#/$defs/ruleTableId'
+  ruleTableRowRef:
     type: string
-    pattern: '^reference-data/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*#[a-z0-9][a-z0-9-]*$'
+    pattern: '^rule-table/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*#[a-z0-9][a-z0-9-]*$'
   integrationEventId:
     type: string
     pattern: '^integration-event/[a-z0-9][a-z0-9-]*$'
@@ -321,7 +321,7 @@ $defs:
       - $ref: '#/$defs/readModelId'
       - $ref: '#/$defs/externalSystemId'
       - $ref: '#/$defs/aggregateId'
-      - $ref: '#/$defs/referenceDataId'
+      - $ref: '#/$defs/ruleTableId'
   screenState:
     description: One state a screen can show, and what the screen shows in it.
     type: object
@@ -511,7 +511,7 @@ $defs:
       - $ref: '#/$defs/aggregateId'
       - $ref: '#/$defs/settingId'
       - $ref: '#/$defs/readModelId'
-      - $ref: '#/$defs/referenceDataId'
+      - $ref: '#/$defs/ruleTableId'
   scenarioResultValue:
     anyOf:
     - $ref: '#/$defs/resultId'
@@ -3681,7 +3681,7 @@ $defs:
         $ref: '#/$defs/sentenceArray'
       excludes:
         $ref: '#/$defs/sentenceArray'
-  knowledgeAreaPage:
+  rulebookPage:
     type: object
     additionalProperties: false
     required:
@@ -3691,9 +3691,9 @@ $defs:
     - meaning
     properties:
       type:
-        const: knowledge-area
+        const: rulebook
       id:
-        $ref: '#/$defs/knowledgeAreaId'
+        $ref: '#/$defs/rulebookId'
       title:
         $ref: '#/$defs/nonEmptyString'
       terms:
@@ -3703,7 +3703,7 @@ $defs:
       meaning:
         $ref: '#/$defs/nonEmptyString'
       variants:
-        description: The variants the area has knowledge sets for, each naming the set that carries its rows.
+        description: The variants the area has variant sets for, each naming the set that carries its rows.
         type: array
         minItems: 1
         uniqueItems: true
@@ -4882,9 +4882,9 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/screenState'
-      referenceData:
-        description: The reference-data tables the screen reads values from.
-        $ref: '#/$defs/referenceDataIdArray'
+      ruleTable:
+        description: The rule tables the screen reads values from.
+        $ref: '#/$defs/ruleTableIdArray'
         x-reads-as: reads values from
         x-read-back-as: provides values to
     oneOf:
@@ -4982,7 +4982,7 @@ $defs:
         x-read-back-as: is fulfilled by
     allOf:
     - $ref: '#/$defs/settingDefaultRules'
-  referenceDataRow:
+  ruleTableRow:
     type: object
     additionalProperties: false
     required:
@@ -5004,12 +5004,12 @@ $defs:
         type: string
         pattern: '^[a-z0-9][a-z0-9-]*$'
       variant:
-        description: The variant the row belongs to, from the variants of the table's knowledge area.
+        description: The variant the row belongs to, from the variants of the table's rulebook.
         type: string
         pattern: '^[a-z0-9][a-z0-9-]*$'
       refersTo:
-        description: 'The row of another table this row reads, as `reference-data/<home>.<table>#<key>`.'
-        $ref: '#/$defs/referenceDataRowRef'
+        description: 'The row of another table this row reads, as `rule-table/<home>.<table>#<key>`.'
+        $ref: '#/$defs/ruleTableRowRef'
         x-reads-as: refers to
         x-read-back-as: is referred to by
       effectiveFrom:
@@ -5023,7 +5023,7 @@ $defs:
         - $ref: '#/$defs/decisionId'
         x-reads-as: rests on
         x-read-back-as: is the source for
-  referenceDataPage:
+  ruleTablePage:
     type: object
     additionalProperties: false
     required:
@@ -5033,9 +5033,9 @@ $defs:
     - rows
     properties:
       type:
-        const: reference-data
+        const: rule-table
       id:
-        $ref: '#/$defs/referenceDataId'
+        $ref: '#/$defs/ruleTableId'
       title:
         $ref: '#/$defs/nonEmptyString'
       terms:
@@ -5083,7 +5083,7 @@ $defs:
         description: 'One entry per dated value. Empty while no variant has stated a value; the summary then states what rows the table will hold.'
         type: array
         items:
-          $ref: '#/$defs/referenceDataRow'
+          $ref: '#/$defs/ruleTableRow'
   refusalSetPage:
     type: object
     additionalProperties: false

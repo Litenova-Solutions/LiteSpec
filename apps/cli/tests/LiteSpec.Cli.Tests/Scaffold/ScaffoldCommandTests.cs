@@ -36,38 +36,54 @@ public sealed class ScaffoldCommandTests
 
         var message = Read(temp.Path, expected, "BorrowCopyCommand.cs");
         Assert.Contains("internal sealed record BorrowCopyCommand(", message);
-        Assert.Contains("Guid CopyId", message);
-        Assert.Contains("ReaderId", message);
+        Assert.Contains("CopyId CopyId", message);
+        Assert.DoesNotContain("Guid CopyId", message);
+        Assert.Contains("ReaderId? ReaderId", message);
+        Assert.DoesNotContain("Guid ReaderId", message);
 
         var handler = Read(temp.Path, expected, "BorrowCopyCommandHandler.cs");
         Assert.Contains("await _loanRepository.GetByIdAsync(command.CopyId, cancellationToken)", handler);
         Assert.Contains("loan.Borrow();", handler);
         Assert.Contains("_loanRepository.Store(loan);", handler);
-        Assert.Contains("new BorrowCopyResult(loan.Id)", handler);
+        Assert.Contains("new BorrowCopyCommandResult(loan.Id)", handler);
 
         var validator = Read(temp.Path, expected, "BorrowCopyCommandValidator.cs");
-        Assert.Contains("command.CopyId == Guid.Empty", validator);
+        Assert.Contains("command.CopyId == default", validator);
+        Assert.DoesNotContain("Guid.Empty", validator);
 
         var authorization = Read(temp.Path, expected, "BorrowCopyCommandAuthorizationDefinition.cs");
+        Assert.Contains("namespace Library.Lending.Application.Loans.BorrowCopy.Definitions;", authorization);
         Assert.Contains("AccessPolicies.Permission(\"borrow-copy\")", authorization);
 
         var tenancy = Read(temp.Path, expected, "BorrowCopyCommandTenancyDefinition.cs");
+        Assert.Contains("namespace Library.Lending.Application.Loans.BorrowCopy.Definitions;", tenancy);
         Assert.Contains("TenancyDeclaration.Required()", tenancy);
 
         var idempotency = Read(temp.Path, expected, "BorrowCopyCommandIdempotencyDefinition.cs");
-        Assert.Contains("Exempt<IdempotencyDeclaration>", idempotency);
+        Assert.Contains("namespace Library.Lending.Application.Loans.BorrowCopy.Definitions;", idempotency);
+        Assert.Contains("IdempotencyDeclaration.Exempt(\"Each call lends its own copy", idempotency);
 
-        Assert.Contains("internal sealed record BorrowCopyResult(Guid LoanId);", Read(temp.Path, expected, "BorrowCopyResult.cs"));
+        Assert.Contains("internal sealed record BorrowCopyCommandResult(LoanId LoanId);", Read(temp.Path, expected, "BorrowCopyCommandResult.cs"));
 
         var endpoint = Read(temp.Path, expected, "BorrowCopyEndpoint.cs");
-        Assert.Contains("app.MapPost(\"/api/lending/borrow-copy\", HandleAsync).WithName(\"BorrowCopy\");", endpoint);
+        Assert.Contains("app.MapPost(\"/api/lending/borrow-copy/{copyId}\", HandleAsync).WithName(\"BorrowCopy\");", endpoint);
+        Assert.Contains("using Microsoft.AspNetCore.Http.HttpResults;", endpoint);
+        Assert.Contains("Task<Ok<BorrowCopyResponse>> HandleAsync(CopyId copyId,", endpoint);
+        Assert.DoesNotContain("Guid copyId", endpoint);
+        Assert.DoesNotContain("Guid CopyId", endpoint);
+        Assert.Contains("TypedResults.Ok(new BorrowCopyResponse(result.LoanId))", endpoint);
 
-        Assert.Contains("internal sealed record BorrowCopyRequest(", Read(temp.Path, expected, "BorrowCopyRequest.cs"));
-        Assert.Contains("internal sealed record BorrowCopyResponse(Guid LoanId);", Read(temp.Path, expected, "BorrowCopyResponse.cs"));
+        var borrowRequest = Read(temp.Path, expected, "BorrowCopyRequest.cs");
+        Assert.Contains("internal sealed record BorrowCopyRequest;", borrowRequest);
+        Assert.DoesNotContain("ReaderId", borrowRequest);
+        Assert.Contains("VerifiedSession session", endpoint);
+        Assert.Contains("session.ReaderId", endpoint);
+        Assert.DoesNotContain("CopyId", borrowRequest);
+        Assert.Contains("internal sealed record BorrowCopyResponse(LoanId LoanId);", Read(temp.Path, expected, "BorrowCopyResponse.cs"));
         Assert.Contains("10 files written, 0 files skipped.", result.Stdout);
     }
 
-    /// <summary>Scaffold writes the eight list-loans files with no validator, audit or idempotency.</summary>
+    /// <summary>Scaffold writes the ten list-loans files with row models and no validator, audit or idempotency.</summary>
     [Fact]
     public void ScaffoldWritesQueryFilesFromTheRecord()
     {
@@ -78,11 +94,12 @@ public sealed class ScaffoldCommandTests
         Assert.Equal(0, result.Status);
 
         var expected = AppFiles("Loans", "ListLoans", "ListLoansQuery", query: true)
+            .Concat(AppModels("Loans", "ListLoans", "LoanRow", "HoldRow"))
             .Concat(WebFiles("Loans", "ListLoans"))
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(8, expected.Count);
+        Assert.Equal(10, expected.Count);
 
         foreach (var relative in expected)
         {
@@ -93,15 +110,77 @@ public sealed class ScaffoldCommandTests
 
         var handler = Read(temp.Path, expected, "ListLoansQueryHandler.cs");
         Assert.Contains("private readonly IQuerySession _session;", handler);
-        Assert.Contains("new ListLoansResult([], [])", handler);
+        Assert.Contains("new ListLoansQueryResult([], [])", handler);
 
-        var queryResult = Read(temp.Path, expected, "ListLoansResult.cs");
-        Assert.Contains("IReadOnlyList<ListLoansResult.LoanRow> Loans", queryResult);
-        Assert.Contains("IReadOnlyList<ListLoansResult.HoldRow> Holds", queryResult);
-        Assert.Contains("DateOnly DueDate", queryResult);
+        var queryResult = Read(temp.Path, expected, "ListLoansQueryResult.cs");
+        Assert.DoesNotContain("record LoanRow(", queryResult);
+        Assert.Contains("IReadOnlyList<Models.LoanRow> Loans", queryResult);
+        Assert.Contains("IReadOnlyList<Models.HoldRow> Holds", queryResult);
+
+        var loanRow = Read(temp.Path, expected, Path.Combine("Models", "LoanRow.cs"));
+        Assert.Contains("namespace Library.Lending.Application.Loans.ListLoans.Models;", loanRow);
+        Assert.Contains("internal sealed record LoanRow(", loanRow);
+        Assert.Contains("LoanId Loan", loanRow);
+        Assert.Contains("CopyId Copy", loanRow);
+        Assert.DoesNotContain("Guid Loan", loanRow);
+        Assert.Contains("DateOnly DueDate", loanRow);
+
+        var holdRow = Read(temp.Path, expected, Path.Combine("Models", "HoldRow.cs"));
+        Assert.Contains("namespace Library.Lending.Application.Loans.ListLoans.Models;", holdRow);
+        Assert.Contains("internal sealed record HoldRow(", holdRow);
+        Assert.Contains("HoldId Hold", holdRow);
+        Assert.Contains("CopyId Copy", holdRow);
+        Assert.DoesNotContain("Guid Hold", holdRow);
+
+        var response = Read(temp.Path, expected, "ListLoansResponse.cs");
+        Assert.Contains("using Library.Lending.Application.Loans.ListLoans.Models;", response);
+        Assert.Contains("IReadOnlyList<LoanRow> Loans", response);
 
         var endpoint = Read(temp.Path, expected, "ListLoansEndpoint.cs");
         Assert.Contains("app.MapGet(\"/api/lending/list-loans\", HandleAsync).WithName(\"ListLoans\");", endpoint);
+        Assert.Contains("Task<Ok<ListLoansResponse>> HandleAsync(", endpoint);
+        Assert.Contains("TypedResults.Ok(", endpoint);
+    }
+
+    /// <summary>A command with no structural input rule keeps no validator file.</summary>
+    [Fact]
+    public void ScaffoldOmitsValidatorWithoutStructuralRules()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        RemoveStaleScaffoldOutputs(temp.Path);
+        var record = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml");
+        File.WriteAllText(record, File.ReadAllText(record).Replace("required: true", "required: false", StringComparison.Ordinal));
+
+        var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("9 files written, 0 files skipped.", result.Stdout);
+        Assert.DoesNotContain("Validator", result.Stdout);
+    }
+
+    /// <summary>A command with key idempotency keys its definition through the keyed declaration.</summary>
+    [Fact]
+    public void ScaffoldWritesKeyedIdempotencyFromKeyMode()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        RemoveStaleScaffoldOutputs(temp.Path);
+        var record = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml");
+        var none = "  mode: none\n  reason: Each call lends its own copy, and lending an unavailable copy is refused.\n";
+        var key = "  mode: key\n  key: \"{copyId}\"\n  scope: tenant\n  replay: returns-first-result\n";
+        var text = File.ReadAllText(record);
+
+        Assert.Contains(none, text);
+        File.WriteAllText(record, text.Replace(none, key, StringComparison.Ordinal));
+
+        var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+
+        var folder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "Loans", "BorrowCopy", "Definitions");
+        var idempotency = File.ReadAllText(Path.Combine(temp.Path, folder, "BorrowCopyCommandIdempotencyDefinition.cs"));
+        Assert.Contains("IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static command => command.CopyId.ToString())", idempotency);
+        Assert.DoesNotContain("new Exempt<IdempotencyDeclaration>", idempotency);
+        Assert.DoesNotContain("new Keyed<IdempotencyDeclaration>", idempotency);
     }
 
     /// <summary>A second run skips every file and writes nothing.</summary>
@@ -183,6 +262,8 @@ public sealed class ScaffoldCommandTests
     private static List<string> AppFiles(string aggregates, string stem, string message, bool query = false)
     {
         var folder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", aggregates, stem);
+        var definitions = Path.Combine(folder, "Definitions");
+        var result = stem + (query ? "QueryResult" : "CommandResult");
         var files = new List<string>
         {
             Path.Combine(folder, message + ".cs"),
@@ -194,17 +275,29 @@ public sealed class ScaffoldCommandTests
             files.Add(Path.Combine(folder, message + "Validator.cs"));
         }
 
-        files.Add(Path.Combine(folder, stem + "Result.cs"));
-        files.Add(Path.Combine(folder, message + "AuthorizationDefinition.cs"));
+        files.Add(Path.Combine(folder, result + ".cs"));
+        files.Add(Path.Combine(definitions, message + "AuthorizationDefinition.cs"));
 
         if (!query)
         {
-            files.Add(Path.Combine(folder, message + "IdempotencyDefinition.cs"));
+            files.Add(Path.Combine(definitions, message + "IdempotencyDefinition.cs"));
         }
 
-        files.Add(Path.Combine(folder, message + "TenancyDefinition.cs"));
+        files.Add(Path.Combine(definitions, message + "TenancyDefinition.cs"));
 
         return files;
+    }
+
+    /// <summary>The expected Models files of one scaffolded use case.</summary>
+    /// <param name="aggregates">The plural aggregate folder.</param>
+    /// <param name="stem">The use case stem.</param>
+    /// <param name="rows">The row record names.</param>
+    /// <returns>The consumer-relative file paths.</returns>
+    private static List<string> AppModels(string aggregates, string stem, params string[] rows)
+    {
+        var folder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", aggregates, stem, "Models");
+
+        return rows.Select(row => Path.Combine(folder, row + ".cs")).ToList();
     }
 
     /// <summary>The expected WebApi files of one scaffolded use case.</summary>

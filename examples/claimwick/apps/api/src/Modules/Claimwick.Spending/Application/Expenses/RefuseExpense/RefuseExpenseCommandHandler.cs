@@ -17,7 +17,7 @@ internal sealed class RefuseExpenseCommandHandler : ICommandHandler<RefuseExpens
         RefuseExpenseCommand command,
         CancellationToken cancellationToken)
     {
-        var expense = await _expenses.GetAsync(command.ExpenseId, cancellationToken);
+        var expense = await _expenses.GetByIdAsync(command.ExpenseId, cancellationToken);
         expense.Refuse(command.ApproverId, command.Reason, command.HandledAt);
         _expenses.Store(expense);
         return new RefuseExpenseCommandResult(expense.Id);

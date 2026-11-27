@@ -66,7 +66,7 @@ internal static class IdempotencyReplayChecks
 
         var message = handler.MessageType;
         var definition = message + "IdempotencyDefinition";
-        var file = Path.Combine(folder, definition + ".cs");
+        var file = DefinitionFiles.Locate(folder, definition);
 
         if (!File.Exists(file))
         {

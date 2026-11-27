@@ -1,5 +1,5 @@
 using LiteBus.Queries.Abstractions;
-using __NAMESPACE__.Health.Domain.HealthChecks;
+using __NAMESPACE__.Health.Domain.HealthChecks.Values;
 
 namespace __NAMESPACE__.Health.Application.HealthChecks.ReadCheckIn;
 
@@ -7,4 +7,4 @@ namespace __NAMESPACE__.Health.Application.HealthChecks.ReadCheckIn;
 /// Reads one check-in by its identifier.
 /// </summary>
 /// <param name="CheckInId">The check-in identifier.</param>
-internal sealed record ReadCheckInQuery(CheckInId CheckInId) : IQuery<ReadCheckInResult?>;
+internal sealed record ReadCheckInQuery(CheckInId CheckInId) : IQuery<ReadCheckInQueryResult?>;

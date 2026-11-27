@@ -153,7 +153,7 @@ public static class Provisions
         ["docs/core/backend-architecture.md"] = "implementation",
         ["docs/core/backend-domain.md"] = "implementation",
         ["docs/core/backend-persistence.md"] = "implementation",
-        ["docs/core/knowledge.md"] = "implementation",
+        ["docs/core/rulebooks.md"] = "implementation",
         ["docs/core/audit.md"] = "implementation",
         ["docs/core/concurrency.md"] = "implementation",
         ["docs/core/integrations.md"] = "implementation",

@@ -17,9 +17,9 @@ internal sealed class ErasePersonalDataCommandHandler : ICommandHandler<ErasePer
         ErasePersonalDataCommand command,
         CancellationToken cancellationToken)
     {
-        var expense = await _expenses.GetAsync(command.ExpenseId, cancellationToken);
+        var expense = await _expenses.GetByIdAsync(command.ExpenseId, cancellationToken);
         expense.Erase();
-        _expenses.Delete(expense.Id);
+        _expenses.Remove(expense);
         return new ErasePersonalDataCommandResult(expense.Id);
     }
 }

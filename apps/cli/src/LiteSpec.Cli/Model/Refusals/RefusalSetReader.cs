@@ -13,11 +13,11 @@ namespace LiteSpec.Cli.Model.Refusals;
 ///     its rules raise in <c>behavior/modules/&lt;m&gt;/aggregates/&lt;a&gt;/refusals.yaml</c>, and the module
 ///     declares only refusals no aggregate raises in <c>behavior/modules/&lt;m&gt;/refusals.yaml</c>, each under
 ///     the <c>refusals</c> list. The seven generic refusals are derived from a use case's access, inputs, kind
-///     and knowledge reads, and are never written.
+///     and rulebook reads, and are never written.
 /// </summary>
 /// <follows>litespec/core/use-cases#declare-each-modules-refusals-once</follows>
 /// <follows>litespec/core/use-cases#derive-generic-refusals-instead-of-writing-them</follows>
-/// <follows>litespec/core/knowledge#refuse-a-missing-rule-with-a-reason</follows>
+/// <follows>litespec/core/rulebooks#refuse-a-missing-rule-with-a-reason</follows>
 static class RefusalSetReader
 {
     /// <summary>The generic refusal codes the model derives for a use case, which no file writes.</summary>
@@ -26,9 +26,9 @@ static class RefusalSetReader
         "forbidden", "invalid-input", "not-found", "conflict", "unauthenticated", "sign-in-too-old", "rule-not-stated",
     ];
 
-    /// <summary>A reference-data table identifier named in a rule statement.</summary>
+    /// <summary>A rule table identifier named in a rule statement.</summary>
     private static readonly Regex TableId = new(
-        @"\breference-data/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\b",
+        @"\brule-table/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>Reads every aggregate's and every module's refusal set.</summary>
@@ -317,7 +317,7 @@ static class RefusalSetReader
     ///     system, <c>unauthenticated</c> for <c>signed-in</c>, <c>sign-in-too-old</c> when it sets
     ///     <c>recentSignInWindow</c>, <c>invalid-input</c> when an input carries rules, <c>not-found</c> when an input is an
     ///     id of an aggregate, <c>conflict</c> when a command declares <c>conflicts</c>, and <c>rule-not-stated</c>
-    ///     when the use case reads knowledge with no rule in force for the asked key or day.
+    ///     when the use case reads rulebooks with no rule in force for the asked key or day.
     /// </summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="byId">The written records by id, resolving the rules and tables the use case takes.</param>
@@ -358,7 +358,7 @@ static class RefusalSetReader
             codes.Add("conflict");
         }
 
-        if (ReadsKnowledge(useCase, byId))
+        if (ReadsRulebook(useCase, byId))
         {
             codes.Add("rule-not-stated");
         }
@@ -403,7 +403,7 @@ static class RefusalSetReader
         return null;
     }
 
-    /// <summary>The refusal the derived rule-not-stated result carries: the carried refusal of the rule that triggers it, an input rule refused as rule-not-stated or a taken rule citing a knowledge table.</summary>
+    /// <summary>The refusal the derived rule-not-stated result carries: the carried refusal of the rule that triggers it, an input rule refused as rule-not-stated or a taken rule citing a rulebook table.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="byId">The written records by id, resolving the rules the use case takes.</param>
     /// <returns>The carried refusal identifier, or null when the triggering rule states none.</returns>
@@ -424,7 +424,7 @@ static class RefusalSetReader
         {
             if (byId.TryGetValue(Identifiers.BaseId(id), out var rule)
                 && rule.Type == RecordTypes.Rule
-                && CitesKnowledgeTable(rule, byId)
+                && CitesRulebookTable(rule, byId)
                 && CarriedRefusal(rule, "rule-not-stated") is { } refusal)
             {
                 return refusal;
@@ -476,13 +476,13 @@ static class RefusalSetReader
     }
 
     /// <summary>
-    ///     Whether the use case reads knowledge: an input takes a rule refused as the generic
-    ///     <c>rule-not-stated</c>, or a taken rule cites a reference-data table of a knowledge area.
+    ///     Whether the use case reads rulebooks: an input takes a rule refused as the generic
+    ///     <c>rule-not-stated</c>, or a taken rule cites a rule table of a rulebook.
     /// </summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="byId">The written records by id, resolving the rules and tables the use case takes.</param>
-    /// <returns>True when either knowledge signal holds; otherwise false.</returns>
-    private static bool ReadsKnowledge(Record useCase, IReadOnlyDictionary<string, Record> byId)
+    /// <returns>True when either rulebooks signal holds; otherwise false.</returns>
+    private static bool ReadsRulebook(Record useCase, IReadOnlyDictionary<string, Record> byId)
     {
         foreach (var id in InputRules(useCase))
         {
@@ -498,7 +498,7 @@ static class RefusalSetReader
         {
             if (byId.TryGetValue(Identifiers.BaseId(id), out var rule)
                 && rule.Type == RecordTypes.Rule
-                && CitesKnowledgeTable(rule, byId))
+                && CitesRulebookTable(rule, byId))
             {
                 return true;
             }
@@ -512,11 +512,11 @@ static class RefusalSetReader
     /// <returns>True when the name after the home is <c>rule-not-stated</c>; otherwise false.</returns>
     private static bool IsRuleNotStatedRefusal(string? code) => IsGenericName(code, "rule-not-stated");
 
-    /// <summary>Whether the rule cites a reference-data table owned by a knowledge area.</summary>
+    /// <summary>Whether the rule cites a rule table owned by a rulebook.</summary>
     /// <param name="rule">The rule record whose statement is read.</param>
     /// <param name="byId">The written records by id, resolving the cited tables and areas.</param>
-    /// <returns>True when the statement names a table whose home is a knowledge area; otherwise false.</returns>
-    private static bool CitesKnowledgeTable(Record rule, IReadOnlyDictionary<string, Record> byId)
+    /// <returns>True when the statement names a table whose home is a rulebook; otherwise false.</returns>
+    private static bool CitesRulebookTable(Record rule, IReadOnlyDictionary<string, Record> byId)
     {
         if (rule.Field(RecordFields.Statement) is not { Length: > 0 } statement)
         {
@@ -526,11 +526,11 @@ static class RefusalSetReader
         foreach (Match match in TableId.Matches(statement))
         {
             if (byId.TryGetValue(match.Value, out var table)
-                && table.Type == RecordTypes.ReferenceData
+                && table.Type == RecordTypes.RuleTable
                 && Identifiers.TrySplit(table.Id, out _, out var home, out _)
                 && home is { Length: > 0 }
-                && byId.TryGetValue($"knowledge-area/{home}", out var area)
-                && area.Type == RecordTypes.KnowledgeArea)
+                && byId.TryGetValue($"rulebook/{home}", out var area)
+                && area.Type == RecordTypes.Rulebook)
             {
                 return true;
             }

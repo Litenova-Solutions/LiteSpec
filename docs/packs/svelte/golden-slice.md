@@ -14,7 +14,9 @@ The slice shows the health entries of the backend golden slice through a list at
 
 ```text
 src/lib/app/ui/states.ts
-src/lib/modules/health/queries.ts
+src/lib/modules/health/entries/list-entries/queries.ts
+src/lib/modules/health/entries/read-entry/queries.ts
+src/lib/modules/health/index.ts
 src/routes/health/+page.ts
 src/routes/health/+page.svelte
 src/routes/health/[id]/+page.ts
@@ -22,7 +24,7 @@ src/routes/health/[id]/+page.svelte
 packages/api/src/litespec/health.ts
 ```
 
-The file set above holds the frame states, the module queries, the two loaders and pages, and the contract source. Both routes read through the same query client the root layout provides. The stack page states the alias and rendering modes, and the primitives page states the archetype slots each route fills.
+The file set above holds the frame states, the module slices with their entry point, the two loaders and pages, and the contract source. Both routes read through the same query client the root layout provides. The stack page states the alias and rendering modes, and the primitives page states the archetype slots each route fills.
 
 ### How Data Flows Through the Slice
 

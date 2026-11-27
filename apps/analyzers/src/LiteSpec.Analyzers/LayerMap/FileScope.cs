@@ -45,7 +45,7 @@ internal sealed class FileScope
     /// <returns>True when the rule applies to the symbol's first source file; otherwise false.</returns>
     public bool AppliesTo(ISymbol symbol) => Applies(LayerOf(symbol));
 
-    /// <summary>Returns the layer of the tree's file: Application for a Contracts file, Domain for a knowledge model file, None for a knowledge set file, otherwise the resolver's layer.</summary>
+    /// <summary>Returns the layer of the tree's file: Application for a Contracts file, Domain for a rulebook model file, None for a variant set file, WebApi for a transport Mcp file, otherwise the resolver's layer.</summary>
     /// <param name="tree">The syntax tree, or null when the element has none.</param>
     /// <returns>The layer.</returns>
     public ArchitectureLayer LayerOf(SyntaxTree? tree)
@@ -55,14 +55,19 @@ internal sealed class FileScope
             return ArchitectureLayer.Application;
         }
 
-        if (Knowledge.IsModelFile(tree?.FilePath))
+        if (Rulebooks.IsModelFile(tree?.FilePath))
         {
             return ArchitectureLayer.Domain;
         }
 
-        if (Knowledge.IsSetFile(tree?.FilePath))
+        if (Rulebooks.IsSetFile(tree?.FilePath))
         {
             return ArchitectureLayer.None;
+        }
+
+        if (CodeMap.IsMcp(tree?.FilePath) && !CodeMap.IsPlatformFile(tree?.FilePath, AssemblyName))
+        {
+            return ArchitectureLayer.WebApi;
         }
 
         return ArchitectureLayerResolver.FileLayer(tree?.FilePath, AssemblyName, declared: null);

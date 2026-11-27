@@ -28,7 +28,7 @@ public static class ExplanationSections
         {
             // Intent
             [RecordTypes.Product] = Of(("Scope", false, new[] { "boundary" }), ("Users", false, new[] { "users" }), ("Out of Scope", false, new[] { "excludes" })),
-            [RecordTypes.Actor] = Of(("Responsibilities", false, new[] { "responsibilities" }), ("Knowledge", false, new[] { "knowledge" }), ("Example", true, [])),
+            [RecordTypes.Actor] = Of(("Responsibilities", false, new[] { "responsibilities" }), ("Rulebooks", false, new[] { "rulebooks" }), ("Example", true, [])),
             [RecordTypes.Role] = Of(("Access", false, new[] { "scope" }), ("Excludes", false, new[] { "excludes" })),
             [RecordTypes.Goal] = Of(("Target", false, new[] { "target" }), ("Measurement", false, new[] { "measure", "observations" })),
             [RecordTypes.Direction] = Of(),
@@ -42,7 +42,7 @@ public static class ExplanationSections
 
             // Behavior
             [RecordTypes.Module] = Of(("Covers", false, new[] { "covers" }), ("Boundaries", false, new[] { "excludes" }), ("Example", true, [])),
-            [RecordTypes.KnowledgeArea] = Of(("Variants", false, new[] { "variants" }), ("Example", true, [])),
+            [RecordTypes.Rulebook] = Of(("Variants", false, new[] { "variants" }), ("Example", true, [])),
             [RecordTypes.Aggregate] = Of(("Lifecycle", false, new[] { "states", "transitions" }), ("Data and Retention", false, new[] { "data", "dataClasses" }), ("Example", true, []), ("Excludes", true, new[] { "excludes" })),
             [RecordTypes.UseCase] = Of(("Flow", false, new[] { "steps" }), ("Example", true, []), ("Edge Cases", true, new[] { "edgeCases" })),
             [RecordTypes.Rule] = Of(("Rationale", false, new[] { "rationale", "basedOn" }), ("Example", true, []), ("Limits", true, [])),
@@ -53,7 +53,7 @@ public static class ExplanationSections
             [RecordTypes.ModuleEvent] = Of(("Consumers", false, []), ("Compatibility", false, new[] { "compatibility" }), ("Example", true, [])),
             [RecordTypes.IntegrationEvent] = Of(("Consumers", false, []), ("Compatibility", false, new[] { "compatibility" }), ("Example", false, [])),
             [RecordTypes.ReadModel] = Of(("Sources", false, new[] { "fields", "keyedBy" }), ("Freshness", false, new[] { "freshness" }), ("Example", true, [])),
-            [RecordTypes.ReferenceData] = Of(("Values", false, new[] { "unit", "rows" }), ("Example", true, [])),
+            [RecordTypes.RuleTable] = Of(("Values", false, new[] { "unit", "rows" }), ("Example", true, [])),
             [RecordTypes.ExternalSystem] = Of(("Use", false, new[] { "summary" }), ("Data Shared", false, new[] { "processes", "erasure" }), ("Failure Handling", false, new[] { "operations" })),
             [RecordTypes.EntryPoint] = Of(("Audience", false, new[] { "audience" }), ("Authentication", false, new[] { "authentication", "session", "reauthenticateWhen" }), ("Excludes", true, new[] { "excludes" })),
             [RecordTypes.Screen] = Of(("Job", false, new[] { "job" }), ("States", false, new[] { "states" }), ("Example", false, [])),

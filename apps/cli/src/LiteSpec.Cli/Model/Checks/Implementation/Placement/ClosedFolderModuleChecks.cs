@@ -22,8 +22,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="portMarks">The external-system marks each port interface carries, by file.</param>
     /// <param name="externalNames">The record name of each declared external system, by identifier.</param>
     /// <param name="aggregateMarked">The expected aggregate folder per file whose marks name an aggregate-homed aggregate, event or rule.</param>
+    /// <param name="model">The loaded project model that holds every marked code element.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckSingleModulesRoot(ConsumerConfig config, string modulesRoot, List<string> modules, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, IReadOnlyList<(string File, string RecordId)> portMarks, IReadOnlyDictionary<string, string> externalNames, IReadOnlyDictionary<string, string> aggregateMarked, List<Finding> findings)
+    private static void CheckSingleModulesRoot(ConsumerConfig config, string modulesRoot, List<string> modules, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, IReadOnlyList<(string File, string RecordId)> portMarks, IReadOnlyDictionary<string, string> externalNames, IReadOnlyDictionary<string, string> aggregateMarked, ProjectModel model, List<Finding> findings)
     {
         foreach (var module in ChildFolders(modulesRoot))
         {
@@ -35,7 +36,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            CheckModuleLevel(config, module, name, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, nestedContracts: true, findings);
+            CheckModuleLevel(config, module, name, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, nestedContracts: true, findings);
         }
     }
 
@@ -51,8 +52,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="portMarks">The external-system marks each port interface carries, by file.</param>
     /// <param name="externalNames">The record name of each declared external system, by identifier.</param>
     /// <param name="aggregateMarked">The expected aggregate folder per file whose marks name an aggregate-homed aggregate, event or rule.</param>
+    /// <param name="model">The loaded project model that holds every marked code element.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckModuleProject(ConsumerConfig config, string modulesRoot, List<string> modules, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, IReadOnlyList<(string File, string RecordId)> portMarks, IReadOnlyDictionary<string, string> externalNames, IReadOnlyDictionary<string, string> aggregateMarked, List<Finding> findings)
+    private static void CheckModuleProject(ConsumerConfig config, string modulesRoot, List<string> modules, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, IReadOnlyList<(string File, string RecordId)> portMarks, IReadOnlyDictionary<string, string> externalNames, IReadOnlyDictionary<string, string> aggregateMarked, ProjectModel model, List<Finding> findings)
     {
         if (SourceRoots.IsContractsProject(modulesRoot))
         {
@@ -68,7 +70,7 @@ internal static partial class ClosedFolderChecks
             return;
         }
 
-        CheckModuleLevel(config, modulesRoot, name, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, nestedContracts: false, findings);
+        CheckModuleLevel(config, modulesRoot, name, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, nestedContracts: false, findings);
     }
 
     /// <summary>Reports the Contracts project whose owner names no declared module, and every folder under it that breaks the Contracts closed set.</summary>
@@ -106,9 +108,10 @@ internal static partial class ClosedFolderChecks
     /// <param name="portMarks">The external-system marks each port interface carries, by file.</param>
     /// <param name="externalNames">The record name of each declared external system, by identifier.</param>
     /// <param name="aggregateMarked">The expected aggregate folder per file whose marks name an aggregate-homed aggregate, event or rule.</param>
+    /// <param name="model">The loaded project model that holds every marked code element.</param>
     /// <param name="nestedContracts">Whether a nested Contracts folder is allowed: only in the one-modules-project deviation.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckModuleLevel(ConsumerConfig config, string module, string moduleName, List<string> modules, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, IReadOnlyList<(string File, string RecordId)> portMarks, IReadOnlyDictionary<string, string> externalNames, IReadOnlyDictionary<string, string> aggregateMarked, bool nestedContracts, List<Finding> findings)
+    private static void CheckModuleLevel(ConsumerConfig config, string module, string moduleName, List<string> modules, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, IReadOnlyList<(string File, string RecordId)> portMarks, IReadOnlyDictionary<string, string> externalNames, IReadOnlyDictionary<string, string> aggregateMarked, ProjectModel model, bool nestedContracts, List<Finding> findings)
     {
         // Each port pairs with one adapter folder of the same name, so both folder
         // names are read before either level is checked.
@@ -142,7 +145,7 @@ internal static partial class ClosedFolderChecks
             {
                 if (string.Equals(name, "Domain", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckDomainLevel(config, child, moduleName, aggregates, aggregateMarked, findings);
+                    CheckDomainLevel(config, child, moduleName, aggregates, useCases, model, aggregateMarked, findings);
                 }
                 else if (string.Equals(name, "Application", StringComparison.OrdinalIgnoreCase))
                 {
@@ -159,6 +162,10 @@ internal static partial class ClosedFolderChecks
                 else if (string.Equals(name, "WebApi", StringComparison.OrdinalIgnoreCase))
                 {
                     CheckWebApiLevel(config, child, moduleName, aggregates, useCases, findings);
+                }
+                else if (string.Equals(name, "Mcp", StringComparison.OrdinalIgnoreCase))
+                {
+                    CheckMcpLevel(config, child, moduleName, aggregates, useCases, findings);
                 }
 
                 continue;

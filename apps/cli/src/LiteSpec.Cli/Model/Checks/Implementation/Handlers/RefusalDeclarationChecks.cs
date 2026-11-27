@@ -1,3 +1,4 @@
+using LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Proof;
 using LiteSpec.Cli.Model.Readers.Dotnet;
@@ -91,7 +92,8 @@ internal static class RefusalDeclarationChecks
             .ThenBy(entry => entry.Line)
             .ThenBy(entry => entry.Code, StringComparer.Ordinal))
         {
-            if (IsComposedThrown(model, code))
+            // A generic refusal is derived for every use case and never sits in a module catalog.
+            if (IsComposedThrown(model, code) || SchemaRefusalRules.IsGenericRefusal(code))
             {
                 continue;
             }

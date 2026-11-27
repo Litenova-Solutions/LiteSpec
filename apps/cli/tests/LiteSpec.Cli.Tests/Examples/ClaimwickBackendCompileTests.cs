@@ -225,7 +225,7 @@ public sealed class ClaimwickBackendCompileTests
                     where TValue : notnull;
             }
 
-            public sealed class IdempotencyDeclaration
+            public class IdempotencyDeclaration
             {
                 public Func<object, string>? KeySelector { get; }
 
@@ -240,11 +240,32 @@ public sealed class ClaimwickBackendCompileTests
                     ReplayResult = replayResult;
                 }
 
+                protected IdempotencyDeclaration()
+                {
+                    KeySelector = null;
+                    Scope = null;
+                    ReplayResult = false;
+                }
+
                 public static IdempotencyDeclaration Idempotent(Func<object, string> keySelector, string? scope = null, bool replayResult = false)
                 {
                     ArgumentNullException.ThrowIfNull(keySelector);
 
                     return new IdempotencyDeclaration(keySelector, scope, replayResult);
+                }
+
+                public static IdempotencyExemptDeclaration Exempt(string rationale)
+                {
+                    ArgumentNullException.ThrowIfNull(rationale);
+
+                    return new IdempotencyExemptDeclaration();
+                }
+            }
+
+            public sealed class IdempotencyExemptDeclaration : IdempotencyDeclaration
+            {
+                internal IdempotencyExemptDeclaration()
+                {
                 }
             }
         }
@@ -324,13 +345,78 @@ public sealed class ClaimwickBackendCompileTests
         }
         """;
 
-    /// <summary>A faithful copy of the one OpenAPI API the Claimwick host calls, from Microsoft.AspNetCore.OpenApi 10.0 (<c>Microsoft.AspNetCore.Builder.OpenApiEndpointRouteBuilderExtensions.MapOpenApi</c>), with a minimal body. The package is not referenced: its source generator and framework reference would change the test output the CLI runs from.</summary>
+    /// <summary>Faithful copies of the OpenAPI APIs the Claimwick backend compiles against: the same namespaces, type and member names, signatures and constraints, with minimal bodies. Copied from Microsoft.AspNetCore.OpenApi 10.0 (<c>IOpenApiSchemaTransformer</c>, <c>OpenApiSchemaTransformerContext</c>, <c>OpenApiOptions.AddSchemaTransformer</c>, <c>OpenApiServiceCollectionExtensions.AddOpenApi</c>, <c>OpenApiEndpointRouteBuilderExtensions.MapOpenApi</c>) and Microsoft.OpenApi (<c>OpenApiSchema</c>, <c>JsonSchemaType</c>). Only the members Claimwick uses are stubbed. The package is not referenced: its source generator and framework reference would change the test output the CLI runs from.</summary>
     const string OpenApiStubs = """
-        namespace Microsoft.AspNetCore.Builder;
+        using System;
+        using System.Collections.Generic;
+        using System.Text.Json.Nodes;
+        using System.Text.Json.Serialization.Metadata;
+        using System.Threading;
+        using System.Threading.Tasks;
 
-        public static class OpenApiEndpointRouteBuilderExtensions
+        namespace Microsoft.OpenApi
         {
-            public static Microsoft.AspNetCore.Builder.IEndpointConventionBuilder MapOpenApi(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string pattern = "/openapi/{documentName}.json") => throw new System.NotSupportedException();
+            [Flags]
+            public enum JsonSchemaType
+            {
+                Null = 1,
+                Boolean = 2,
+                Integer = 4,
+                Number = 8,
+                String = 16,
+                Object = 32,
+                Array = 64,
+            }
+
+            public class OpenApiSchema
+            {
+                public JsonSchemaType Type { get; set; }
+
+                public string? Format { get; set; }
+
+                public IList<JsonNode>? Enum { get; set; }
+            }
+        }
+
+        namespace Microsoft.AspNetCore.OpenApi
+        {
+            public interface IOpenApiSchemaTransformer
+            {
+                Task TransformAsync(Microsoft.OpenApi.OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken);
+            }
+
+            public sealed class OpenApiSchemaTransformerContext
+            {
+                public JsonTypeInfo JsonTypeInfo { get; }
+            }
+
+            public sealed class OpenApiOptions
+            {
+                public OpenApiOptions AddSchemaTransformer<TTransformerType>()
+                    where TTransformerType : IOpenApiSchemaTransformer => this;
+
+                public OpenApiOptions AddSchemaTransformer(IOpenApiSchemaTransformer transformer) => this;
+
+                public OpenApiOptions AddSchemaTransformer(Func<Microsoft.OpenApi.OpenApiSchema, OpenApiSchemaTransformerContext, CancellationToken, Task> transformer) => this;
+            }
+        }
+
+        namespace Microsoft.Extensions.DependencyInjection
+        {
+            public static class OpenApiServiceCollectionExtensions
+            {
+                public static IServiceCollection AddOpenApi(this IServiceCollection services) => services;
+
+                public static IServiceCollection AddOpenApi(this IServiceCollection services, Action<Microsoft.AspNetCore.OpenApi.OpenApiOptions> configure) => services;
+            }
+        }
+
+        namespace Microsoft.AspNetCore.Builder
+        {
+            public static class OpenApiEndpointRouteBuilderExtensions
+            {
+                public static Microsoft.AspNetCore.Builder.IEndpointConventionBuilder MapOpenApi(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints, string pattern = "/openapi/{documentName}.json") => throw new System.NotSupportedException();
+            }
         }
         """;
 

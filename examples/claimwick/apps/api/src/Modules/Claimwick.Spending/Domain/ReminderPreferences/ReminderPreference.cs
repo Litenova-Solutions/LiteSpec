@@ -1,6 +1,6 @@
 using Claimwick.Kernel.Domain;
 using Claimwick.Spending.Domain.ReminderPreferences.Exceptions;
-using Claimwick.Spending.Domain.ReminderPreferences.Parts;
+using Claimwick.Spending.Domain.ReminderPreferences.States;
 
 namespace Claimwick.Spending.Domain.ReminderPreferences;
 

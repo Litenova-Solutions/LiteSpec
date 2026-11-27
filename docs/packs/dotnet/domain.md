@@ -13,10 +13,10 @@ Domain folders hold the business model: aggregates with their state records, chi
 
 ```csharp
 // Modules/Claimwick.Spending/Domain/Expenses/
-Expense.cs  IExpenseRepository.cs  Submit/  Parts/  Facts/  Events/  Exceptions/
+Expense.cs  IExpenseRepository.cs  States/  Entities/  Values/  Snapshots/  Policies/  Events/  Exceptions/  UseCases/
 ```
 
-The Expense aggregate shows the shape: the root file beside its repository interface, one folder per root action, and groupings for parts, facts, events, and exceptions. Application reaches the aggregate through that root and its repository, and through nothing else.
+The Expense aggregate shows the shape: the root file beside its repository interface, groupings for states, entities, values, snapshots, policies, events, and exceptions, and one folder per use case under `UseCases/`. Each child of `UseCases/` takes the exact PascalCase name of one declared use case of the aggregate and holds `{Root}.{UseCase}.cs` plus the inputs only that use case reads, matching `Application/` and `WebApi/` one to one. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder. `Parts/` and `Facts/` are not allowed under a `Domain/` aggregate. Domain reads narrow rulebook interfaces directly instead of copying rule rows into per-aggregate copies. Application reaches the aggregate through that root and its repository, and through nothing else.
 
 ### Aggregates and State Records
 
@@ -30,7 +30,7 @@ public sealed record PostDraftState : PostState;
 public sealed record PostPublishedState(DateTimeOffset PublishedAt) : PostState;
 ```
 
-The `State` property rests on an abstract state record with one sealed record per state. Each state record carries that state's own data, such as the publication time above, and the aggregate methods own the transitions between states. A profile with one current state still defines its hierarchy, so later states have a home.
+The `State` property rests on an abstract state record with one sealed record per state. The hierarchy lives in `States/` as `{Root}State` with one sealed file per state. Each state record carries that state's own data, such as the publication time above, and kind-specific facts sit on sealed closed-set cases instead of parallel nullable fields on the root. The aggregate methods own the transitions between states. A profile with one current state still defines its hierarchy, so later states have a home.
 
 The root is a sealed class on the project-owned `AggregateRoot<TId>` base. The base supplies typed identity with a pending event collection plus protected recording and clearing, and nothing else: no timestamps, audit, tenancy, lifecycle, or persistence. The aggregate version exists as persistence metadata, outside what Domain reads or sets, and the root carries a mark naming its aggregate record for the builder link.
 
@@ -38,7 +38,7 @@ The C# compiler does not check that a switch over the hierarchy covers every sea
 
 In Claimwick, an expense moves from submitted to approved when `Approve` runs. The method accepts a submitted expense, stores an approved state carrying the approver and the decided time, and raises the approval event.
 
-Child entities live inside their aggregate boundary. Each child is a sealed class on the project-owned `Entity<TId>`, which gives it typed identity and identity equality, so the child declares its own data and behavior. The root creates, finds, and changes its children through business methods, with construction and mutation internal or private. A child is a design choice inside its aggregate: it appears in code and the glossary, not as a record.
+Child entities live inside their aggregate boundary in `Entities/`, omitted when the aggregate has none. Each child is a sealed class on the project-owned `Entity<TId>`, which gives it typed identity and identity equality, so the child declares its own data and behavior. The root creates, finds, and changes its children through business methods, with construction and mutation internal or private. A child is a design choice inside its aggregate: it appears in code and the glossary, not as a record.
 
 ### Closed Sets Without Enums
 
@@ -58,7 +58,7 @@ public abstract record MerchantRole
 }
 ```
 
-A boundary turns a label into a case through `FromCode`, and an unrecognized label becomes a validation failure. An enum carries no case data and admits undefined values through a cast, so a case that later gains data lands in its own sealed record instead of growing parallel fields beside the enum. A static class of string constants counts as the same shape without its cases, and a closed set that one scalar represents uses a typed value object instead of an enum backing field.
+A boundary turns a label into a case through `FromCode`, and an unrecognized label becomes a validation failure. The hierarchy lives in `Values/` beside the value objects. An enum carries no case data and admits undefined values through a cast, so a case that later gains data lands in its own sealed record instead of growing parallel fields beside the enum. Mutually exclusive profiles become closed hierarchies so invalid combinations cannot be represented. A static class of string or number constants counts as the same shape without its cases and becomes a closed-set hierarchy or a rulebook constant instead, and a closed set that one scalar represents uses a typed value object instead of an enum backing field.
 
 The same set appears at three other layers, and each layer has exactly one form. Domain holds the abstract record base with sealed cases. Application mirrors that union in its results. Transport uses a polymorphic `oneOf` model, or a string `enum` for a label-only set. Persistence keeps one stable string discriminator per case. A transport `enum` fits one situation: every case carries no data, and the labels form the complete contract. A set where any case carries data crosses the boundary as a polymorphic model instead, and a transport label turns back into its record case in Application before reaching a Domain method.
 
@@ -76,7 +76,7 @@ Clocks, randomness, and fresh identifiers arrive as arguments. `DateTime`, `Date
 
 Money is one shared value object with a decimal amount and an ISO 4217 currency code. It serializes with a string amount, as `{ "amount": "12.50", "currency": "EUR" }`, so readers parse it as decimal text. The owning module record defines the supported currencies, scale, rounding, sign rules, and cross-currency arithmetic, and Infrastructure maps that precision explicitly. A use case fixed to one currency accepts an amount alone while stating that currency in its record. Rates applied to money and quantities compared for exact equality stay decimal as well, since binary floating point renders most decimal fractions approximately.
 
-Each aggregate root gets one repository interface that loads and stages that aggregate. The interface exposes aggregate and Domain types for its root, with a throwing `GetByIdAsync` for a load that has to succeed and a nullable `FindBy...Async` for lookups where absence is normal. A flow that finds a record or creates it is two use cases, and the boundary owning the flow chooses between them. The repository is the write side: queries read through Application read models, and the command pipeline owns the commit.
+Each aggregate root gets one repository interface that loads and stages that aggregate. The interface exposes aggregate and Domain types for its root, with a throwing `GetByIdAsync` for a load that has to succeed, a nullable `FindBy...Async` for lookups where absence is normal, `void Store` to stage a save, `void Remove` to stage a removal, and `EraseWorkspaceAsync` where the aggregate is tenant scoped. A flow that finds a record or creates it is two use cases, and the boundary owning the flow chooses between them. The repository is the write side: queries read through Application read models, and the command pipeline owns the commit.
 
 ### Value Objects and Domain Services
 
@@ -111,11 +111,14 @@ public sealed record PostTitle
 }
 ```
 
-A post title validates at creation: empty text and text past 200 characters each throw their own exception. A value object holding a collection compares by content with a matching hash for its declared ordering rule, copies incoming collections, and returns read-only views. When order is not part of the value, creation normalizes the values to the documented comparison order before storing them.
+A post title validates at creation: empty text and text past 200 characters each throw their own exception. Related primitives and paired nullable fields group into one immutable value object in `Values/`, and single-value checks become methods or factories on that value object. A value object holding a collection compares by content with a matching hash for its declared ordering rule, copies incoming collections, and returns read-only views. When order is not part of the value, creation normalizes the values to the documented comparison order before storing them.
 
-Some calculations span concepts with no natural aggregate owner, such as pricing an order from its lines. A stateless domain service holds that calculation with no persistence, messaging, logging, clock, authorization, or provider call. The service accepts and returns Domain values and carries a mark naming the rule it computes. The root calls the service inside its own method, or Application passes the service's plain result into a root method as an input.
+An aggregate constructor takes 6 to 8 cohesive domain concepts at most, and a root method takes 3 to 4 parameters at most: identity, one nested value-object input when more than 3 concepts are needed, a compact shared context object when one applies, and timestamp values. A flat positional record past 6 fields decomposes into nested value objects.
+
+Some calculations span concepts with no natural aggregate owner, such as pricing an order from its lines. A stateless domain service in `Policies/` holds that calculation with no persistence, messaging, logging, clock, authorization, or provider call. The service accepts and returns Domain values and carries a mark naming the rule it computes. The root calls the service inside its own method, or Application passes the service's plain result into a root method as an input. Cross-aggregate reporting and query shaping live in Application read models instead of Domain.
 
 ```csharp
+// Policies/OrderPricingDomainService.cs
 public sealed class OrderPricingDomainService
 {
     public Money CalculateTotal(
@@ -133,7 +136,7 @@ public sealed class OrderPricingDomainService
 
 Every module raises events, throws domain exceptions, and identifies aggregates, so the shared kernel Domain folder declares those contracts a single time: `IDomainEvent`, `DomainException`, `IStronglyTypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>`. `DomainException` takes the message in its constructor and declares `Code` abstract, so each refusal code lands as an override in the partial exception. Generic handling constrains its parameters with `IAggregateRoot`. `ClearDomainEvents` is event-delivery mechanics, and Infrastructure calls it after the delivery path accepts the pending events.
 
-A root grows with every business action it owns. A root past 500 lines becomes a partial class with one folder per business action, holding the partial file with the action's inputs and its private rules. In Claimwick, the expense root keeps its identity and state in `Expense.cs`, its submission factory and allocation rules in `Submit/Expense.Submit.cs`, and its approval in `Approve/Expense.Approve.cs`. The folder name is the use case act, so `Domain/Entries/PostInvoice/` mirrors `Application/Entries/PostInvoiceEntry/`, and the action rules stay private to the root.
+A root grows with every business action it owns. A root past 500 lines becomes a partial class with one folder per use case under `UseCases/`, holding the partial file with the action's inputs and its private rules. In Claimwick, the expense root keeps its identity and state in `Expense.cs`, its submission factory and allocation rules in `UseCases/Submit/Expense.Submit.cs`, and its approval in `UseCases/Approve/Expense.Approve.cs`. Each folder name is the declared use case in PascalCase, so `Domain/Expenses/UseCases/Approve/` mirrors `Application/Expenses/Approve/` and `WebApi/Expenses/Approve/`, and the action rules stay private to the root.
 
 ## Standards
 
@@ -163,11 +166,11 @@ A root grows with every business action it owns. A root past 500 lines becomes a
 
 **Statement:** A file outside an aggregate's `Domain/` folder MUST NOT construct a type from that folder other than the root's input records, typed identifiers, and the types the interfaces its class implements name in their member signatures (a repository building the query result its Domain interface returns, an adapter building the result its port returns).
 
-**Rationale:** The root factories and methods form the single entry point to the aggregate. A caller that constructs an entity or value object of the aggregate builds a part the root did not validate, and a caller that builds a part to pass it in takes over behavior the root owns. Callers pass plain inputs instead, and the root builds its own parts behind that boundary. This provision binds `litespec/core/backend-domain#reach-an-aggregate-only-through-its-root` for .NET.
+**Rationale:** The root factories and methods form the single entry point to the aggregate. A caller that constructs an entity or value object of the aggregate builds a part the root did not validate, and a caller that builds a part to pass it in takes over behavior the root owns. Callers pass plain inputs instead, and the root builds its own parts behind that boundary. A nested value object reachable from an input record counts as an input, so a handler builds nested inputs directly instead of calling a pass-through factory on the root. This provision binds `litespec/core/backend-domain#reach-an-aggregate-only-through-its-root` for .NET.
 
 **Example:** In the Claimwick product, the submit-expense handler constructs no expense line and no allocation. It passes the identifiers, the line inputs, and the submitted time to `Expense.Submit`, and the root builds its lines and its allocation inside the factory.
 
-**Checked by:** `dotnet build` reports `LS1014` for a file outside an aggregate's `Domain/` folder that constructs a type from that folder other than the root's input records and typed identifiers.
+**Checked by:** `dotnet build` reports `LS1014` for a file outside an aggregate's `Domain/` folder that constructs a type from that folder other than the root's input records, the types transitively reachable from them through public properties, constructor parameters, and generic arguments, typed identifiers, and the types named in the member signatures of the interfaces its class implements.
 
 ### Mark Each State-Changing Root Method with Its Use Case
 
@@ -249,13 +252,45 @@ public sealed class OrderLine : Entity<OrderLineId>
 
 **Applies to:** artifact: value-object
 
-**Statement:** A domain service MUST be a stateless sealed class holding only a calculation that spans aggregates with no owning aggregate, accepting and returning Domain values.
+**Statement:** A domain service MUST be a stateless sealed class in `Policies/` holding only a calculation that spans aggregates with no owning aggregate, accepting and returning Domain values.
 
 **Rationale:** A calculation with no natural aggregate owner still belongs somewhere explicit. The stateless service holds that calculation apart from aggregates, with no persistence, messaging, logging, clock, authorization, or provider call. A calculation one aggregate owns stays in that aggregate root instead. The service carries a mark naming its rule, and the builder links it to the rule it computes. This provision binds `litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules` for .NET.
 
-**Example:** An order pricing service takes the lines and returns the total, and the order root calls it inside `Order.ConfirmPrice`. Application passes the lines and hands the returned `Money` to `Order.ConfirmPrice` as an input. The service itself holds no repository, clock, logger, or provider client, and returns no order line.
+**Example:** An order pricing service in `Policies/` takes the lines and returns the total, and the order root calls it inside `Order.ConfirmPrice`. Application passes the lines and hands the returned `Money` to `Order.ConfirmPrice` as an input. The service itself holds no repository, clock, logger, or provider client, and returns no order line.
 
-**Reviewed for:** Does every domain service stay stateless, take only Domain values, and avoid provider calls? Check each domain service.
+**Reviewed for:** Does every domain service live in `Policies/`, stay stateless, take only Domain values, and avoid provider calls? Check each domain service in `Policies/`.
+
+### Keep Static Helper Classes Out of Domain
+
+**ID:** `litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Domain code MUST hold no `static class` unless every member is an extension method.
+
+**Rationale:** A procedural `static class` in Domain hides a concept that needs a home: a single-value check belongs on its value object, a constant bag belongs in a closed set or a rulebook constant, and a multi-concept rule belongs in a `Policies/` service. An extension-method class adds no state and only adapts an existing type at its boundary, so it stays the one allowed form. This provision binds `litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules` for .NET. Settled by [decision/0128-domain-use-case-folders-and-rulebooks](decision/0128-domain-use-case-folders-and-rulebooks).
+
+**Example:** In Claimwick, the receipt total check lives as a method on the `Money` value object in `Values/`, the receipt categorization rule lives as a stateless sealed class in `Policies/`, and a `Money` formatting helper lives as an extension-method class that only adapts it for display.
+
+**Checked by:** `dotnet build` reports `LS1018` for a `static class` in Domain where any member is not an extension method, including a nested `static class`.
+
+### Keep Asynchronous Reads Out of Domain
+
+**ID:** `litespec/packs/dotnet/domain#keep-asynchronous-reads-out-of-domain`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Domain code MUST declare asynchronous members only on a repository interface or on a type implementing one.
+
+**Rationale:** A `Task`, `ValueTask`, or `IAsyncEnumerable` return, or an `async` method, performs input and output that the caller cannot see in the signature. Domain behavior stays a pure function of its arguments, so only the repository boundary that loads and stages aggregates declares asynchronous members. Application obtains time, randomness, and fresh identifiers through its own ports and passes each value into Domain as an argument. This provision binds `litespec/core/backend-domain#pass-nondeterministic-values-into-domain` for .NET.
+
+**Example:** In Claimwick, `Expense.Submit` takes the submitted time as an argument and returns the built expense with no task in its signature, while `IExpenseRepository.GetByIdAsync` declares the one asynchronous load the handler awaits before calling the root.
+
+**Checked by:** `dotnet build` reports `LS1019` for a Domain method that returns `Task`, `Task<T>`, `ValueTask`, `ValueTask<T>`, or `IAsyncEnumerable<T>`, or is marked `async`, unless it is declared on an interface named `I*Repository` or implemented from one.
 
 ### Model Every Aggregate Lifecycle with State Records
 
@@ -488,7 +523,7 @@ public Money ApplyRate(decimal rate) => Create(Amount * rate, Currency);
 
 **Statement:** A repository interface MUST expose only aggregate and Domain types for exactly one aggregate root, without `IQueryable`, a session, or a generic CRUD surface.
 
-**Rationale:** One repository per aggregate keeps the write boundary aligned with the consistency boundary: the interface loads and stages complete aggregates of its own type, and nothing else. `GetByIdAsync` throws `{Aggregate}NotFoundException` for a load that has to succeed, which frees handlers from repeating null checks, while a nullable `FindBy...Async` stays reserved for lookups where absence is normal. `IQueryable`, sessions, and generic CRUD surfaces would leak query shaping and provider behavior into Domain, so the interface exposes none of them. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
+**Rationale:** One repository per aggregate keeps the write boundary aligned with the consistency boundary: the interface loads and stages complete aggregates of its own type, and nothing else. `GetByIdAsync` throws `{Aggregate}NotFoundException` for a load that has to succeed, which frees handlers from repeating null checks, while a nullable `FindBy...Async` stays reserved for lookups where absence is normal. `void Store` stages a save and `void Remove` stages a removal, with `EraseWorkspaceAsync` where the aggregate is tenant scoped. `IQueryable`, sessions, and generic CRUD surfaces would leak query shaping and provider behavior into Domain, so the interface exposes none of them. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 
 **Example:**
 
@@ -500,10 +535,12 @@ public interface IPostRepository
         CancellationToken cancellationToken);
 
     void Store(Post post);
+
+    void Remove(Post post);
 }
 ```
 
-In the example, `GetByIdAsync` returns the loaded `Post` and throws `PostNotFoundException` when the identity has no aggregate. The Infrastructure implementation throws that exception, and the command pipeline owns the commit. `Store` stages the aggregate through the selected provider implementation.
+In the example, `GetByIdAsync` returns the loaded `Post` and throws `PostNotFoundException` when the identity has no aggregate. The Infrastructure implementation throws that exception, and the command pipeline owns the commit. `Store` stages a save and `Remove` stages a removal through the selected provider implementation.
 
 ```csharp
 // Infrastructure throws the aggregate's own not-found exception.
@@ -676,16 +713,16 @@ In the example, `ClearDomainEvents` is event-delivery mechanics, and Infrastruct
 
 **Applies to:** artifact: aggregate
 
-**Default:** Declare a root whose file passes 500 lines as a partial class with one folder per business action named `{Act}/`, holding the partial file `{Root}.{Act}.cs` with the action's inputs and its private rules.
+**Default:** Declare a root whose file passes 500 lines as a partial class with one folder per use case under `UseCases/{UseCase}/`, holding the partial file `{Root}.{UseCase}.cs` with the action's inputs and its private rules.
 
 **Replacement:** A project names its own large-root layout in its Domain documentation.
 
-**Rationale:** A root grows with every business action it owns, and one file holding every action reads as one long listing. Splitting the root into one folder per action keeps each action readable on its own while the root stays the single entry point to its aggregate. The name is the use case act, so `Domain/Entries/PostInvoice/` mirrors `Application/Entries/PostInvoiceEntry/`, and the action rules stay private to the root.
+**Rationale:** A root grows with every business action it owns, and one file holding every action reads as one long listing. Splitting the root into one folder per use case keeps each action readable on its own while the root stays the single entry point to its aggregate. Each folder name is the declared use case in PascalCase, so `Domain/Expenses/UseCases/Approve/` mirrors `Application/Expenses/Approve/` and `WebApi/Expenses/Approve/`, and the action rules stay private to the root.
 
-**Example:** In the Claimwick product, the expense root keeps its identity and state in `Expense.cs`, its submission factory and allocation rules in `Submit/Expense.Submit.cs`, and its approval in `Approve/Expense.Approve.cs`:
+**Example:** In the Claimwick product, the expense root keeps its identity and state in `Expense.cs`, its submission factory and allocation rules in `UseCases/Submit/Expense.Submit.cs`, and its approval in `UseCases/Approve/Expense.Approve.cs`:
 
 ```csharp
-// Submit/Expense.Submit.cs
+// UseCases/Submit/Expense.Submit.cs
 public sealed partial class Expense
 {
     public static Expense Submit(
@@ -701,4 +738,4 @@ public sealed partial class Expense
 }
 ```
 
-**Reviewed for:** Does any root file hold more than one business action or run past 500 lines without following this layout? Look at each root file beside its actions.
+**Reviewed for:** Does any root file hold more than one business action, run past 500 lines without following this layout, or keep a loose marked partial outside `UseCases/` once `UseCases/` exists? Look at each root file beside its actions.

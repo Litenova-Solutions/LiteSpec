@@ -1,5 +1,8 @@
+using Claimwick.Spending.Contracts.Expenses;
 using Claimwick.Spending.Domain.Expenses;
+using Claimwick.Spending.Domain.Expenses.States;
 using LiteBus.Commands.Abstractions;
+using Marten;
 using Microsoft.Extensions.Hosting;
 
 namespace Claimwick.Spending.Application.Expenses.ErasePersonalData;
@@ -9,19 +12,30 @@ namespace Claimwick.Spending.Application.Expenses.ErasePersonalData;
 internal sealed class EraseExpiredPersonalDataJob : BackgroundService
 {
     private readonly ICommandMediator _mediator;
-    private readonly IExpenseRepository _expenses;
+    private readonly IQuerySession _session;
 
-    public EraseExpiredPersonalDataJob(ICommandMediator mediator, IExpenseRepository expenses)
+    public EraseExpiredPersonalDataJob(ICommandMediator mediator, IQuerySession session)
     {
         _mediator = mediator;
-        _expenses = expenses;
+        _session = session;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        foreach (var expenseId in await _expenses.SelectExpiredAsync(stoppingToken))
+        foreach (var expenseId in await FindExpiredAsync(stoppingToken))
         {
             await _mediator.SendAsync(new ErasePersonalDataCommand(expenseId), stoppingToken);
         }
+    }
+
+    private async Task<IReadOnlyList<ExpenseId>> FindExpiredAsync(CancellationToken cancellationToken)
+    {
+        var cutoff = DateTimeOffset.UtcNow.AddYears(-7);
+        return await _session.Query<Expense>()
+            .Where(expense => expense.State is ExpenseApprovedState && ((ExpenseApprovedState)expense.State).DecidedAt < cutoff
+                || expense.State is ExpenseRefusedState && ((ExpenseRefusedState)expense.State).DecidedAt < cutoff
+                || expense.State is ExpenseReimbursedState && ((ExpenseReimbursedState)expense.State).ReimbursedAt < cutoff)
+            .Select(expense => expense.Id)
+            .ToListAsync(cancellationToken);
     }
 }

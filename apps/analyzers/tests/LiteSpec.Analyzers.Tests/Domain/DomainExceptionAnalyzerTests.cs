@@ -353,11 +353,11 @@ public sealed class DomainExceptionAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
-    /// <summary>LS1005 stays quiet for a startup failure in a knowledge model.</summary>
+    /// <summary>LS1005 stays quiet for a startup failure in a rulebook model.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
-    /// <proves>litespec/core/knowledge#check-shape-at-compile-time-and-dates-at-startup</proves>
-    [Fact(DisplayName = "LS1005 stays quiet for a startup failure in a knowledge model")]
-    public Task StaysQuietForAStartupFailureInAKnowledgeModel() =>
+    /// <proves>litespec/core/rulebooks#check-shape-at-compile-time-and-dates-at-startup</proves>
+    [Fact(DisplayName = "LS1005 stays quiet for a startup failure in a rulebook model")]
+    public Task StaysQuietForAStartupFailureInARulebookModel() =>
         Verify.AnalyzerAsync<DomainExceptionAnalyzer>("""
             using System;
 
@@ -373,13 +373,13 @@ public sealed class DomainExceptionAnalyzerTests
                     }
                 }
             }
-            """, assemblyName: "Claimwick.Travel", path: "src/Knowledge/Claimwick.Travel/TravelRegistry.cs");
+            """, assemblyName: "Claimwick.Travel", path: "src/Rulebooks/Claimwick.Travel/TravelRegistry.cs");
 
-    /// <summary>LS1006 still reports a misnamed exception in a knowledge model.</summary>
+    /// <summary>LS1006 still reports a misnamed exception in a rulebook model.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
-    [Fact(DisplayName = "LS1006 still reports a misnamed exception in a knowledge model")]
-    public Task StillReportsAMisnamedExceptionInAKnowledgeModel() =>
+    [Fact(DisplayName = "LS1006 still reports a misnamed exception in a rulebook model")]
+    public Task StillReportsAMisnamedExceptionInARulebookModel() =>
         Verify.AnalyzerAsync<DomainExceptionAnalyzer>("""
             using System;
 
@@ -391,5 +391,5 @@ public sealed class DomainExceptionAnalyzerTests
             {
                 public TravelRuleFailure() : base("Broken.") { }
             }
-            """, assemblyName: "Claimwick.Travel", path: "src/Knowledge/Claimwick.Travel/TravelRuleFailure.cs");
+            """, assemblyName: "Claimwick.Travel", path: "src/Rulebooks/Claimwick.Travel/TravelRuleFailure.cs");
 }

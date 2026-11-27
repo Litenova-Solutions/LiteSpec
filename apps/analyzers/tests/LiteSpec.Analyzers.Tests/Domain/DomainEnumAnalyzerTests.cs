@@ -41,15 +41,15 @@ public sealed class DomainEnumAnalyzerTests
             public enum ResponseShape { Full, Summary }
             """, assemblyName: "Shop.WebApi");
 
-    /// <summary>LS1002 reports an enum declared in a knowledge model.</summary>
+    /// <summary>LS1002 reports an enum declared in a rulebook model.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#model-every-closed-set-of-domain-values-without-enums</proves>
-    [Fact(DisplayName = "LS1002 reports an enum declared in a knowledge model")]
-    public Task ReportsAnEnumInAKnowledgeModel() =>
+    [Fact(DisplayName = "LS1002 reports an enum declared in a rulebook model")]
+    public Task ReportsAnEnumInARulebookModel() =>
         Verify.AnalyzerAsync<DomainEnumAnalyzer>("""
             namespace Claimwick.Travel;
 
             public enum {|LS1002:VehicleKind|} { Car, Bicycle }
-            """, assemblyName: "Claimwick.Travel", path: "src/Knowledge/Claimwick.Travel/VehicleKind.cs");
+            """, assemblyName: "Claimwick.Travel", path: "src/Rulebooks/Claimwick.Travel/VehicleKind.cs");
 
 }

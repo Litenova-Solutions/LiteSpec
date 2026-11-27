@@ -205,7 +205,7 @@ public sealed class SyncRendererTests
     {
         var sets = new List<ClosedSetsRenderer.ClosedSet>
         {
-            new("reference-data/lending.loan-kind", "loan-kind", ["standard", "reference-only", "48-hour"]),
+            new("rule-table/lending.loan-kind", "loan-kind", ["standard", "reference-only", "48-hour"]),
         };
 
         var text = ClosedSetsRenderer.RenderDotnet("lending", sets, "Library.Lending");

@@ -1,9 +1,10 @@
 using LiteBus.Queries.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using __NAMESPACE__.Health.Application.HealthChecks.ReadCheckIn;
-using __NAMESPACE__.Health.Domain.HealthChecks;
+using __NAMESPACE__.Health.Domain.HealthChecks.Values;
 
 namespace __NAMESPACE__.Health.WebApi.HealthChecks.ReadCheckIn;
 
@@ -31,7 +32,7 @@ internal static class ReadCheckInEndpoint
     /// <param name="queries">The query mediator.</param>
     /// <param name="cancellationToken">The request cancellation token.</param>
     /// <returns>200 with the stored check-in, or 404 when the check-in is unknown.</returns>
-    private static async Task<IResult> GetAsync(
+    private static async Task<Results<Ok<ReadCheckInResponse>, ProblemHttpResult>> GetAsync(
         CheckInId checkInId,
         IQueryMediator queries,
         CancellationToken cancellationToken)
@@ -40,14 +41,15 @@ internal static class ReadCheckInEndpoint
         var result = await queries.QueryAsync(new ReadCheckInQuery(checkInId), cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            var extensions = new Dictionary<string, object?>();
-            extensions["code"] = "health.check-in-unknown";
-            return Results.Problem(
+            return TypedResults.Problem(
                 statusCode: StatusCodes.Status404NotFound,
                 title: "The check-in is unknown.",
-                extensions: extensions);
+                extensions: new Dictionary<string, object?>
+                {
+                    ["code"] = HealthRefusalCodes.CheckInUnknown,
+                });
         }
 
-        return Results.Ok(new ReadCheckInResponse(result.CheckInId, result.RecordedAt, result.Note, result.State));
+        return TypedResults.Ok(new ReadCheckInResponse(result.CheckInId, result.RecordedAt, result.Note, result.State));
     }
 }

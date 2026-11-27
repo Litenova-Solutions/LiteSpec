@@ -806,16 +806,6 @@ Home: docs/core/automation.md
 
 Source: LiteSpec.
 
-### Knowledge
-
-What the product assumes an actor knows, stated as an assumption of the product. It names the product and the actor it applies to, never a fact about every user.
-
-Layer: Intent.
-
-Home: docs/core/intent.md
-
-Source: LiteSpec.
-
 ### Language
 
 One language an entry point serves, named by its BCP 47 tag. The first tag listed is the default.
@@ -1303,6 +1293,16 @@ Layer: Behavior.
 Home: docs/core/use-cases.md
 
 Source: the Business Rules Group.
+
+### Rulebooks
+
+What the product assumes an actor knows, stated as an assumption of the product. It names the product and the actor it applies to, never a fact about every user.
+
+Layer: Intent.
+
+Home: docs/core/intent.md
+
+Source: LiteSpec.
 
 ### Runbook
 

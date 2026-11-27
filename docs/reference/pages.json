@@ -265,6 +265,30 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls1018.md",
+      "path": "analyzers/rules/ls1018",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS1018: Static Helper Class in Domain",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls1019.md",
+      "path": "analyzers/rules/ls1019",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS1019: Asynchronous Method in Domain",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls2001.md",
       "path": "analyzers/rules/ls2001",
       "style": "reference",
@@ -677,7 +701,7 @@
       "path": "analyzers/rules/ls2038",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS2038: Module References a Knowledge Set",
+      "title": "LS2038: Module References a Variant Set",
       "intent": "",
       "sections": [
         "Reference",
@@ -689,7 +713,7 @@
       "path": "analyzers/rules/ls2039",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS2039: Knowledge Set Declares Logic",
+      "title": "LS2039: Variant Set Declares Logic",
       "intent": "",
       "sections": [
         "Reference",
@@ -701,7 +725,7 @@
       "path": "analyzers/rules/ls2040",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS2040: Knowledge Key Built from a String Literal",
+      "title": "LS2040: Rulebook Key Built from a String Literal",
       "intent": "",
       "sections": [
         "Reference",
@@ -714,6 +738,18 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS2041: Closed-Set Code Written as a String Literal",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2042.md",
+      "path": "analyzers/rules/ls2042",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2042: Result Not Named After Its Use Case and Message Kind",
       "intent": "",
       "sections": [
         "Reference",
@@ -1164,19 +1200,6 @@
       ]
     },
     {
-      "file": "docs/core/knowledge.md",
-      "path": "core/knowledge",
-      "style": "standard",
-      "area": "core",
-      "title": "Knowledge",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
       "file": "docs/core/language.md",
       "path": "core/language",
       "style": "standard",
@@ -1309,6 +1332,19 @@
         "Standards",
         "Conventions",
         "Reference Example"
+      ]
+    },
+    {
+      "file": "docs/core/rulebooks.md",
+      "path": "core/rulebooks",
+      "style": "standard",
+      "area": "core",
+      "title": "Rulebooks",
+      "intent": "",
+      "sections": [
+        "Concepts",
+        "Standards",
+        "Conventions"
       ]
     },
     {
@@ -3275,11 +3311,11 @@
       ]
     },
     {
-      "file": "docs/intent/decisions/0098-reference-data-tables/0098-reference-data-tables.md",
-      "path": "intent/decisions/0098-reference-data-tables/0098-reference-data-tables",
+      "file": "docs/intent/decisions/0098-rule-tables/0098-rule-tables.md",
+      "path": "intent/decisions/0098-rule-tables/0098-rule-tables",
       "style": "decision",
       "area": "intent",
-      "title": "Reference Data Tables",
+      "title": "Rule Tables Tables",
       "intent": "",
       "sections": [
         "Context",
@@ -3716,6 +3752,21 @@
       "style": "decision",
       "area": "intent",
       "title": "Record a Refused Run on the Reacting Side",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
+      "file": "docs/intent/decisions/0128-domain-use-case-folders-and-rulebooks/0128-domain-use-case-folders-and-rulebooks.md",
+      "path": "intent/decisions/0128-domain-use-case-folders-and-rulebooks/0128-domain-use-case-folders-and-rulebooks",
+      "style": "decision",
+      "area": "intent",
+      "title": "Place Domain Use Case Folders and Rulebooks by Content",
       "intent": "",
       "sections": [
         "Context",
@@ -5400,7 +5451,6 @@
         "docs/core/integrations.md",
         "docs/core/intent.md",
         "docs/core/jobs.md",
-        "docs/core/knowledge.md",
         "docs/core/language.md",
         "docs/core/layers.md",
         "docs/core/lifecycle.md",
@@ -5411,6 +5461,7 @@
         "docs/core/principles.md",
         "docs/core/privacy.md",
         "docs/core/release.md",
+        "docs/core/rulebooks.md",
         "docs/core/scope.md",
         "docs/core/scopes.md",
         "docs/core/stacks.md",
@@ -5543,7 +5594,6 @@
         "docs/core/integrations.md",
         "docs/core/intent.md",
         "docs/core/jobs.md",
-        "docs/core/knowledge.md",
         "docs/core/language.md",
         "docs/core/layers.md",
         "docs/core/lifecycle.md",
@@ -5554,6 +5604,7 @@
         "docs/core/principles.md",
         "docs/core/privacy.md",
         "docs/core/release.md",
+        "docs/core/rulebooks.md",
         "docs/core/scope.md",
         "docs/core/scopes.md",
         "docs/core/stacks.md",
@@ -5620,7 +5671,6 @@
         "docs/core/integrations.md",
         "docs/core/intent.md",
         "docs/core/jobs.md",
-        "docs/core/knowledge.md",
         "docs/core/language.md",
         "docs/core/layers.md",
         "docs/core/lifecycle.md",
@@ -5631,6 +5681,7 @@
         "docs/core/principles.md",
         "docs/core/privacy.md",
         "docs/core/release.md",
+        "docs/core/rulebooks.md",
         "docs/core/scope.md",
         "docs/core/scopes.md",
         "docs/core/stacks.md",
@@ -5706,7 +5757,6 @@
         "docs/core/integrations.md",
         "docs/core/intent.md",
         "docs/core/jobs.md",
-        "docs/core/knowledge.md",
         "docs/core/language.md",
         "docs/core/layers.md",
         "docs/core/lifecycle.md",
@@ -5717,6 +5767,7 @@
         "docs/core/principles.md",
         "docs/core/privacy.md",
         "docs/core/release.md",
+        "docs/core/rulebooks.md",
         "docs/core/scope.md",
         "docs/core/scopes.md",
         "docs/core/stacks.md",
@@ -5791,7 +5842,6 @@
         "docs/core/integrations.md",
         "docs/core/intent.md",
         "docs/core/jobs.md",
-        "docs/core/knowledge.md",
         "docs/core/language.md",
         "docs/core/layers.md",
         "docs/core/lifecycle.md",
@@ -5802,6 +5852,7 @@
         "docs/core/principles.md",
         "docs/core/privacy.md",
         "docs/core/release.md",
+        "docs/core/rulebooks.md",
         "docs/core/scope.md",
         "docs/core/scopes.md",
         "docs/core/stacks.md",
@@ -5863,7 +5914,6 @@
         "docs/core/integrations.md",
         "docs/core/intent.md",
         "docs/core/jobs.md",
-        "docs/core/knowledge.md",
         "docs/core/language.md",
         "docs/core/layers.md",
         "docs/core/lifecycle.md",
@@ -5874,6 +5924,7 @@
         "docs/core/principles.md",
         "docs/core/privacy.md",
         "docs/core/release.md",
+        "docs/core/rulebooks.md",
         "docs/core/scope.md",
         "docs/core/scopes.md",
         "docs/core/stacks.md",

@@ -17,7 +17,7 @@ static class ClosedSetsRenderer
     ///     Renders one home's closed value sets as C#: a public static class with one nested
     ///     public static class per set, each holding one public const string per allowed value.
     /// </summary>
-    /// <param name="home">The record home name: a module or a knowledge area.</param>
+    /// <param name="home">The record home name: a module or a rulebook.</param>
     /// <param name="sets">The home's closed value sets.</param>
     /// <param name="namespace">The C# namespace of the synced class.</param>
     /// <returns>The file text with LF line endings.</returns>

@@ -50,7 +50,7 @@ internal static class FolderChecks
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
         var declared = DeclaredModules(model);
-        var areas = DeclaredKnowledgeAreas(model);
+        var areas = DeclaredRulebooks(model);
 
         CheckFolders(model, declared, areas, findings);
         CheckRecords(model, findings);
@@ -77,19 +77,19 @@ internal static class FolderChecks
         return declared;
     }
 
-    /// <summary>The names of the declared knowledge areas.</summary>
+    /// <summary>The names of the declared rulebooks.</summary>
     /// <param name="model">The loaded project model that holds every record.</param>
-    /// <returns>Each knowledge area name the model declares, from its knowledge area records.</returns>
-    private static HashSet<string> DeclaredKnowledgeAreas(ProjectModel model)
+    /// <returns>Each rulebook name the model declares, from its rulebook records.</returns>
+    private static HashSet<string> DeclaredRulebooks(ProjectModel model)
     {
         var declared = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var record in model.Records)
         {
-            if (record.Type == RecordTypes.KnowledgeArea
+            if (record.Type == RecordTypes.Rulebook
                 && Identifiers.TrySplit(record.Id, out var prefix, out var home, out var name)
                 && home is null
-                && prefix == RecordTypes.KnowledgeArea)
+                && prefix == RecordTypes.Rulebook)
             {
                 declared.Add(name);
             }
@@ -98,16 +98,16 @@ internal static class FolderChecks
         return declared;
     }
 
-    /// <summary>Reports each folder outside the closed set, each module folder naming no declared module, and each knowledge folder naming no declared knowledge area.</summary>
+    /// <summary>Reports each folder outside the closed set, each module folder naming no declared module, and each rulebook folder naming no declared rulebook.</summary>
     /// <param name="model">The loaded project model that holds the project configuration.</param>
     /// <param name="declared">The names of the declared modules.</param>
-    /// <param name="areas">The names of the declared knowledge areas.</param>
+    /// <param name="areas">The names of the declared rulebooks.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckFolders(ProjectModel model, HashSet<string> declared, HashSet<string> areas, List<Finding> findings)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var modules = new List<(string Directory, string Name)>();
-        var knowledge = new List<(string Directory, string Name)>();
+        var rulebooks = new List<(string Directory, string Name)>();
 
         foreach (var root in model.Config.RecordRoots)
         {
@@ -139,7 +139,7 @@ internal static class FolderChecks
                 if (SkipSubtree(full))
                 {
                     CollectModule(full, directory, modules);
-                    CollectKnowledgeArea(full, directory, knowledge);
+                    CollectRulebook(full, directory, rulebooks);
                     continue;
                 }
 
@@ -156,11 +156,11 @@ internal static class FolderChecks
                         continue;
                     }
 
-                    if (full is ["behavior", "knowledge", _, var area] && area != "reference-data")
+                    if (full is ["behavior", "rulebooks", _, var area] && area != "rule-tables")
                     {
                         findings.Add(new Finding(
                             "record-placement-invalid",
-                            $"Folder '{PathText.Relative(model.Config.Root, directory)}' is no typed folder of its knowledge area; reference data lives in 'behavior/knowledge/<area>/reference-data/<name>/'.",
+                            $"Folder '{PathText.Relative(model.Config.Root, directory)}' is no typed folder of its rulebook; rule tables lives in 'behavior/rulebooks/<area>/rule-tables/<name>/'.",
                             directory,
                             1,
                             null));
@@ -177,7 +177,7 @@ internal static class FolderChecks
                 }
 
                 CollectModule(full, directory, modules);
-                CollectKnowledgeArea(full, directory, knowledge);
+                CollectRulebook(full, directory, rulebooks);
 
                 foreach (var child in Directory
                     .EnumerateDirectories(directory)
@@ -201,13 +201,13 @@ internal static class FolderChecks
             }
         }
 
-        foreach (var (directory, name) in knowledge.OrderBy(entry => entry.Directory, StringComparer.Ordinal))
+        foreach (var (directory, name) in rulebooks.OrderBy(entry => entry.Directory, StringComparer.Ordinal))
         {
             if (!areas.Contains(name))
             {
                 findings.Add(new Finding(
                     "record-placement-invalid",
-                    $"Knowledge area folder '{PathText.Relative(model.Config.Root, directory)}' names no declared knowledge area.",
+                    $"Rulebook folder '{PathText.Relative(model.Config.Root, directory)}' names no declared rulebook.",
                     directory,
                     1,
                     null));
@@ -363,16 +363,16 @@ internal static class FolderChecks
             return full.Length == 5 || (full.Length == 6 && RecordFolders.AggregateFolders.Contains(full[5]));
         }
 
-        if (full[1] == "knowledge")
+        if (full[1] == "rulebooks")
         {
             if (full.Length <= 3)
             {
                 return true;
             }
 
-            // A knowledge area holds only its reference data. Each table is a named
+            // A rulebook holds only its rule tables. Each table is a named
             // record folder inside it, which the record folder check accepts before this one.
-            return full.Length == 4 && full[3] == "reference-data";
+            return full.Length == 4 && full[3] == "rule-tables";
         }
 
         if (full[1] == "entry-points")
@@ -452,15 +452,15 @@ internal static class FolderChecks
         }
     }
 
-    /// <summary>Collects the knowledge area folder for the declaration check.</summary>
+    /// <summary>Collects the rulebook folder for the declaration check.</summary>
     /// <param name="full">The directory segments anchored at the record layer.</param>
     /// <param name="directory">The absolute directory path.</param>
-    /// <param name="knowledge">The knowledge area folders collected so far, appended in place.</param>
-    private static void CollectKnowledgeArea(string[] full, string directory, List<(string Directory, string Name)> knowledge)
+    /// <param name="rulebooks">The rulebook folders collected so far, appended in place.</param>
+    private static void CollectRulebook(string[] full, string directory, List<(string Directory, string Name)> rulebooks)
     {
-        if (full is ["behavior", "knowledge", var name])
+        if (full is ["behavior", "rulebooks", var name])
         {
-            knowledge.Add((directory, name));
+            rulebooks.Add((directory, name));
         }
     }
 

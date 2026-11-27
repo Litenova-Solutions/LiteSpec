@@ -1,3 +1,4 @@
+using Claimwick.Spending.Application.Expenses.ListExpenses.Models;
 using LiteBus.Queries.Abstractions;
 using Marten;
 

@@ -12,6 +12,100 @@ namespace LiteSpec.Analyzers.LayerMap;
 /// <follows>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</follows>
 internal static class SignatureReach
 {
+    /// <summary>Returns the input types reachable from the seed types through public properties, public constructor parameters and type arguments.</summary>
+    /// <param name="seeds">The types the public root methods take as parameters.</param>
+    /// <param name="compilation">The compilation whose source types open further types.</param>
+    /// <returns>The reachable types by original definition.</returns>
+    public static HashSet<INamedTypeSymbol> InputsOf(IEnumerable<ITypeSymbol> seeds, Compilation compilation)
+    {
+        var reached = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var pending = new Queue<INamedTypeSymbol>();
+        foreach (var seed in seeds)
+        {
+            AddInputType(seed, reached, pending);
+        }
+
+        while (pending.Count > 0)
+        {
+            var current = pending.Dequeue();
+            if (CodeMap.SourceFileOf(current, compilation) is null)
+            {
+                continue;
+            }
+
+            foreach (var member in current.GetMembers())
+            {
+                if (member is IPropertySymbol property)
+                {
+                    if (property.DeclaredAccessibility != Accessibility.Public)
+                    {
+                        continue;
+                    }
+
+                    AddInputType(property.Type, reached, pending);
+                    foreach (var parameter in property.Parameters)
+                    {
+                        AddInputType(parameter.Type, reached, pending);
+                    }
+                }
+                else if (member is IMethodSymbol constructor
+                    && constructor.MethodKind == MethodKind.Constructor
+                    && constructor.DeclaredAccessibility == Accessibility.Public
+                    && !constructor.IsImplicitlyDeclared)
+                {
+                    foreach (var parameter in constructor.Parameters)
+                    {
+                        AddInputType(parameter.Type, reached, pending);
+                    }
+                }
+            }
+        }
+
+        return reached;
+    }
+
+    /// <summary>Adds the named types one type use states, unwrapping arrays, pointers and type arguments, and queues each new type for the input walk.</summary>
+    /// <param name="type">The type as the signature states it, or null when the signature states none.</param>
+    /// <param name="into">The reached types by original definition.</param>
+    /// <param name="pending">The types the walk has not expanded yet.</param>
+    private static void AddInputType(ITypeSymbol? type, HashSet<INamedTypeSymbol> into, Queue<INamedTypeSymbol> pending)
+    {
+        switch (type)
+        {
+            case null:
+            case ITypeParameterSymbol:
+                break;
+            case IArrayTypeSymbol array:
+                AddInputType(array.ElementType, into, pending);
+                break;
+            case IPointerTypeSymbol pointer:
+                AddInputType(pointer.PointedAtType, into, pending);
+                break;
+            case IFunctionPointerTypeSymbol pointer:
+                AddInputType(pointer.Signature.ReturnType, into, pending);
+                foreach (var parameter in pointer.Signature.Parameters)
+                {
+                    AddInputType(parameter.Type, into, pending);
+                }
+
+                break;
+            case INamedTypeSymbol named:
+                if (into.Add(named.OriginalDefinition))
+                {
+                    pending.Enqueue(named.OriginalDefinition);
+                }
+
+                foreach (var argument in named.TypeArguments)
+                {
+                    AddInputType(argument, into, pending);
+                }
+
+                break;
+            default:
+                break;
+        }
+    }
+
     /// <summary>Returns the types the interfaces reach through their member signatures.</summary>
     /// <param name="interfaces">The interfaces whose signatures open the set.</param>
     /// <param name="compilation">The compilation whose source types open further types.</param>

@@ -6,6 +6,7 @@ route: /expenses/{expenseId}
 offers:
 - use-case/spending.approve-expense
 - use-case/spending.attach-receipt
+- use-case/spending.list-expenses
 - use-case/spending.refuse-expense
 - use-case/spending.reimburse-expense
 primaryAction: use-case/spending.approve-expense

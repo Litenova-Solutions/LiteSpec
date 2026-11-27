@@ -1,3 +1,4 @@
+using __NAMESPACE__.Health.Domain.HealthChecks.Values;
 using __NAMESPACE__.Kernel.Domain;
 
 namespace __NAMESPACE__.Health.Domain.HealthChecks.Events;

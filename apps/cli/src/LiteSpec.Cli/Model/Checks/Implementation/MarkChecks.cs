@@ -1,4 +1,5 @@
 using LiteSpec.Cli.Model.Checks.Implementation.Handlers;
+using LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
@@ -62,11 +63,30 @@ internal static class MarkChecks
                 continue;
             }
 
-            if (!element.Marks.Any(mark => MarkRules.TakesVerb(element.Kind, mark.Verb)))
+            if (!element.Marks.Any(mark => MarkRules.TakesVerb(element.Kind, mark.Verb)) && !IsGenericRefusalFollowing(model, element))
             {
                 findings.Add(new Finding("mark-missing", $"{KindName(element.Kind)} '{DisplayName(element)}' carries no mark.", element.File, element.Line, null));
             }
         }
+    }
+
+    /// <summary>
+    ///     Whether a rule exception declares a generic refusal (not-found, conflict, and the others LiteSpec derives) and
+    ///     names the provision it follows: a generic refusal has no rule record to implement, so its follows mark stands
+    ///     in for the rule mark. Any other rule exception still implements its rule.
+    /// </summary>
+    /// <param name="model">The loaded project model that holds the declared refusal codes.</param>
+    /// <param name="element">The marked code element.</param>
+    /// <returns>True when the element is a generic refusal exception with a follows mark.</returns>
+    private static bool IsGenericRefusalFollowing(ProjectModel model, MarkedElement element)
+    {
+        return element.Kind == CodeKind.RuleException
+            && element.Marks.Any(mark => mark.Verb == MarkVerb.Follows)
+            && model.Code.Literals.Any(literal =>
+                literal.Declares
+                && string.Equals(literal.File, element.File, StringComparison.Ordinal)
+                && string.Equals(literal.Class, element.Class, StringComparison.Ordinal)
+                && SchemaRefusalRules.IsGenericRefusal(literal.Value));
     }
 
     /// <summary>Reports each mark that names no record of the kind it takes or uses the wrong verb, and each frontend element that breaks its kind count, except on the elements an unrecorded folder or trigger covers.</summary>

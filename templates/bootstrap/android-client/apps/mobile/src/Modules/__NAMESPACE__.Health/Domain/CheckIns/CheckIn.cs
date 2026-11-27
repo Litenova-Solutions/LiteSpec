@@ -1,4 +1,4 @@
-using __NAMESPACE__.Health.Domain.CheckIns.Parts;
+using __NAMESPACE__.Health.Domain.CheckIns.States;
 
 namespace __NAMESPACE__.Health.Domain.CheckIns;
 

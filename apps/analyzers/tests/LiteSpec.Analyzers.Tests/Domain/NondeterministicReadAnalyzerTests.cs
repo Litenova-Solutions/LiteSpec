@@ -214,11 +214,11 @@ public sealed class NondeterministicReadAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
-    /// <summary>LS1009 reports a clock read in a knowledge model.</summary>
+    /// <summary>LS1009 reports a clock read in a rulebook model.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-domain#pass-nondeterministic-values-into-domain</proves>
-    [Fact(DisplayName = "LS1009 reports a clock read in a knowledge model")]
-    public Task ReportsAClockReadInAKnowledgeModel() =>
+    [Fact(DisplayName = "LS1009 reports a clock read in a rulebook model")]
+    public Task ReportsAClockReadInARulebookModel() =>
         Verify.AnalyzerAsync<NondeterministicReadAnalyzer>("""
             using System;
 
@@ -236,5 +236,5 @@ public sealed class NondeterministicReadAnalyzerTests
                     return DateTime.{|LS1009:UtcNow|};
                 }
             }
-            """, assemblyName: "Claimwick.Travel", path: "src/Knowledge/Claimwick.Travel/TravelRegistry.cs");
+            """, assemblyName: "Claimwick.Travel", path: "src/Rulebooks/Claimwick.Travel/TravelRegistry.cs");
 }

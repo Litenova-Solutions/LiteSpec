@@ -1,5 +1,5 @@
 using LiteBus.Commands.Abstractions;
-using __NAMESPACE__.Health.Domain.HealthChecks;
+using __NAMESPACE__.Health.Domain.HealthChecks.Values;
 
 namespace __NAMESPACE__.Health.Application.HealthChecks.RecordCheckIn;
 
@@ -10,4 +10,4 @@ namespace __NAMESPACE__.Health.Application.HealthChecks.RecordCheckIn;
 /// <param name="RecordedAt">The moment the check-in was recorded.</param>
 /// <param name="Note">The note recorded with the check-in, if any.</param>
 internal sealed record RecordCheckInCommand(CheckInId CheckInId, DateTimeOffset RecordedAt, string? Note)
-    : ICommand<RecordCheckInResult>;
+    : ICommand<RecordCheckInCommandResult>;

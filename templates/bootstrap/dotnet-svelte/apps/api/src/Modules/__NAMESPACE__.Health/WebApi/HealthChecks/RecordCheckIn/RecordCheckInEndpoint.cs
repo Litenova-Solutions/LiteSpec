@@ -1,9 +1,10 @@
 using LiteBus.Commands.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using __NAMESPACE__.Health.Application.HealthChecks.RecordCheckIn;
-using __NAMESPACE__.Health.Domain.HealthChecks;
+using __NAMESPACE__.Health.Domain.HealthChecks.Values;
 
 namespace __NAMESPACE__.Health.WebApi.HealthChecks.RecordCheckIn;
 
@@ -33,7 +34,7 @@ internal static class RecordCheckInEndpoint
     /// <param name="clocks">The clock the endpoint stamps the record with.</param>
     /// <param name="cancellationToken">The request cancellation token.</param>
     /// <returns>201 with the recorded check-in.</returns>
-    private static async Task<IResult> PostAsync(
+    private static async Task<Results<Created<RecordCheckInResponse>, ProblemHttpResult>> PostAsync(
         RecordCheckInRequest request,
         ICommandMediator commands,
         TimeProvider clocks,
@@ -45,7 +46,7 @@ internal static class RecordCheckInEndpoint
         var result = await commands.SendAsync(
             new RecordCheckInCommand(CheckInId.From(Guid.CreateVersion7()), clocks.GetUtcNow().UtcDateTime, request.Note),
             cancellationToken).ConfigureAwait(false);
-        return Results.Created(
+        return TypedResults.Created(
             $"/api/health/check-ins/{result.CheckInId}",
             new RecordCheckInResponse(result.CheckInId, result.State));
     }

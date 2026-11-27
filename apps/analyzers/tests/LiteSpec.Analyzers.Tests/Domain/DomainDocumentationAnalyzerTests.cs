@@ -235,11 +235,11 @@ public sealed class DomainDocumentationAnalyzerTests
             }
             """, assemblyName: "Shop.WebApi");
 
-    /// <summary>LS1011 reports an undocumented member in a knowledge model.</summary>
+    /// <summary>LS1011 reports an undocumented member in a rulebook model.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-domain#document-every-public-domain-contract</proves>
-    [Fact(DisplayName = "LS1011 reports an undocumented member in a knowledge model")]
-    public Task ReportsAnUndocumentedMemberInAKnowledgeModel() =>
+    [Fact(DisplayName = "LS1011 reports an undocumented member in a rulebook model")]
+    public Task ReportsAnUndocumentedMemberInARulebookModel() =>
         Verify.AnalyzerAsync<DomainDocumentationAnalyzer>("""
             namespace Claimwick.Travel;
 
@@ -248,6 +248,6 @@ public sealed class DomainDocumentationAnalyzerTests
             {
                 public decimal {|LS1011:Amount|} { get; }
             }
-            """, assemblyName: "Claimwick.Travel", path: "src/Knowledge/Claimwick.Travel/TravelRates.cs");
+            """, assemblyName: "Claimwick.Travel", path: "src/Rulebooks/Claimwick.Travel/TravelRates.cs");
 
 }

@@ -21,6 +21,7 @@ static class ScaffoldPlan
     /// <param name="Origin">The input origin: caller, claim, derived or verified-claim.</param>
     /// <param name="RowFields">The row fields of a list input carrying rows, or null.</param>
     /// <param name="ScalarItem">The item type of a list input carrying scalars, or null.</param>
+    /// <param name="Identifies">The identifies value the record states, or null.</param>
     public sealed record ScaffoldInput(
         string Name,
         string Meaning,
@@ -28,7 +29,8 @@ static class ScaffoldPlan
         bool Required,
         string Origin,
         IReadOnlyList<FieldShape>? RowFields,
-        string? ScalarItem);
+        string? ScalarItem,
+        string? Identifies);
 
     /// <summary>One output value, as the result reads it.</summary>
     /// <param name="Name">The value name as written.</param>
@@ -37,13 +39,15 @@ static class ScaffoldPlan
     /// <param name="Required">Whether the value is always present.</param>
     /// <param name="RowFields">The row fields of a list value carrying rows, or null.</param>
     /// <param name="ScalarItem">The item type of a list value carrying scalars, or null.</param>
+    /// <param name="Identifies">The identifies value the record states, or null.</param>
     public sealed record FieldShape(
         string Name,
         string Meaning,
         string Type,
         bool Required,
         IReadOnlyList<FieldShape>? RowFields,
-        string? ScalarItem);
+        string? ScalarItem,
+        string? Identifies);
 
     /// <summary>One query output group, such as the rows group of a list query.</summary>
     /// <param name="Name">The group name as written.</param>
@@ -315,7 +319,8 @@ static class ScaffoldPlan
                 FlagOf(entry, "required"),
                 TextOf(entry, "origin") ?? "caller",
                 rows,
-                scalar));
+                scalar,
+                TextOf(entry, RecordFields.Identifies)));
         }
 
         return inputs;
@@ -402,7 +407,8 @@ static class ScaffoldPlan
             type,
             required,
             rows,
-            scalar);
+            scalar,
+            TextOf(entry, RecordFields.Identifies));
     }
 
     /// <summary>The item shapes of a list field: its row fields, or its scalar item type.</summary>

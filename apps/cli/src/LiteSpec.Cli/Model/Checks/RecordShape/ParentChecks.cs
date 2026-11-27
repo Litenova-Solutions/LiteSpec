@@ -12,7 +12,7 @@ internal static class ParentChecks
     /// <summary>Types whose parent is the identifier home, so a missing home is reported here.</summary>
     private static readonly HashSet<string> HomeParentedTypes = new(StringComparer.Ordinal)
     {
-        "use-case", "reaction", "job", "notification", "setting", "read-model", "reference-data", "aggregate",
+        "use-case", "reaction", "job", "notification", "setting", "read-model", "rule-table", "aggregate",
         "rule", "domain-event", "module-event", "result", "scenario", "screen",
     };
 
@@ -68,7 +68,7 @@ internal static class ParentChecks
                 case "notification":
                 case "setting":
                 case "read-model":
-                case "reference-data":
+                case "rule-table":
                 case "aggregate":
                 case "module-event":
                     CheckModuleHome(model, record, unreadableModules, findings);
@@ -280,7 +280,7 @@ internal static class ParentChecks
         return unreadable;
     }
 
-    /// <summary>Reports a module-homed record naming a module no record holds, unless the module file could not be read. A reference-data home names a module or a knowledge area.</summary>
+    /// <summary>Reports a module-homed record naming a module no record holds, unless the module file could not be read. A rule-table home names a module or a rulebook.</summary>
     /// <param name="model">The loaded project model that resolves the module named by the home.</param>
     /// <param name="record">The module-homed record whose home is inspected.</param>
     /// <param name="unreadableModules">The modules whose own record file the reader could not read.</param>
@@ -295,7 +295,7 @@ internal static class ParentChecks
             RecordTypes.Notification => "Notification",
             RecordTypes.Setting => "Setting",
             RecordTypes.ReadModel => "Read model",
-            RecordTypes.ReferenceData => "Reference data",
+            RecordTypes.RuleTable => "Rule tables",
             RecordTypes.ModuleEvent => "Module event",
             _ => "Aggregate",
         };
@@ -314,7 +314,7 @@ internal static class ParentChecks
             return;
         }
 
-        if (record.Type == RecordTypes.ReferenceData && model.ById.ContainsKey($"knowledge-area/{home}"))
+        if (record.Type == RecordTypes.RuleTable && model.ById.ContainsKey($"rulebook/{home}"))
         {
             return;
         }
@@ -327,8 +327,8 @@ internal static class ParentChecks
 
         findings.Add(new Finding(
             "record-placement-invalid",
-            record.Type == RecordTypes.ReferenceData
-                ? $"{label} '{record.Id}' has no parent and its home '{home}' names no module or knowledge area."
+            record.Type == RecordTypes.RuleTable
+                ? $"{label} '{record.Id}' has no parent and its home '{home}' names no module or rulebook."
                 : $"{label} '{record.Id}' has no parent and its home '{home}' names no module.",
             record.File, record.Line, SubjectOf(record)));
     }

@@ -40,8 +40,8 @@ internal static class BackendPlacementChecks
 
         foreach (var element in placed)
         {
-            // Knowledge projects follow the knowledge layout, not the module tree.
-            if (SourceRoots.IsUnderKnowledge(model.Config, element.File))
+            // Rulebooks projects follow the rulebooks layout, not the module tree.
+            if (SourceRoots.IsUnderRulebook(model.Config, element.File))
             {
                 continue;
             }

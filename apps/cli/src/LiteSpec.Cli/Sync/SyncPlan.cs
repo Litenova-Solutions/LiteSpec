@@ -307,14 +307,14 @@ static class SyncPlan
     }
 
     /// <summary>Renders one C# file per home holding closed value sets.</summary>
-    /// <param name="model">The built project model holding the reference-data and setting records.</param>
+    /// <param name="model">The built project model holding the rule-table and setting records.</param>
     /// <param name="target">The validated target.</param>
     /// <returns>The rendered files in home order.</returns>
     private static List<SyncedFile> RenderClosedSets(ProjectModel model, SyncTarget target)
     {
         var files = new List<SyncedFile>();
         var candidates = model.Records
-            .Where(record => !record.Derived && record.Type is RecordTypes.ReferenceData or RecordTypes.Setting)
+            .Where(record => !record.Derived && record.Type is RecordTypes.RuleTable or RecordTypes.Setting)
             .Select(record => (Home: HomeOf(record), Record: record))
             .Where(entry => entry.Home is not null)
             .Select(entry => (entry.Home!, entry.Record));
@@ -381,7 +381,7 @@ static class SyncPlan
     }
 
     /// <summary>The home declaring a closed value set: the record's module, or the home its identifier names.</summary>
-    /// <param name="record">The reference-data or setting record.</param>
+    /// <param name="record">The rule-table or setting record.</param>
     /// <returns>The home name, or null when neither the folder nor the identifier names one.</returns>
     private static string? HomeOf(Record record)
     {
@@ -394,7 +394,7 @@ static class SyncPlan
     }
 
     /// <summary>The allowed value texts of a closed value set, or null when the record states no choices list.</summary>
-    /// <param name="record">The reference-data or setting record.</param>
+    /// <param name="record">The rule-table or setting record.</param>
     /// <returns>The value texts, or null when the record holds no choices array.</returns>
     private static List<string>? ChoiceTexts(Record record)
     {

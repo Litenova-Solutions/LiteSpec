@@ -147,7 +147,7 @@ fieldRenames:
   note: Follows the When condition class.
 - from: variation
   to: variesBy
-  recordTypes: [reference-data]
+  recordTypes: [rule-table]
   note: Aligns beside variant and variants.
 - from: partyOf
   to: party
@@ -203,6 +203,24 @@ findingCodes:
     to: event-field-uncarried
   - from: view-*
     to: read-model-*
+  - from: knowledge-reference-invalid
+    to: rulebook-reference-invalid
+  - from: knowledge-set-missing
+    to: variant-set-missing
+  - from: knowledge-variation-undeclared
+    to: rulebook-variation-undeclared
+  - from: reference-data-coverage-missing
+    to: rule-table-coverage-missing
+  - from: reference-data-key-unknown
+    to: rule-table-key-unknown
+  - from: reference-data-pack-missing
+    to: rule-table-pack-missing
+  - from: reference-data-period-invalid
+    to: rule-table-period-invalid
+  - from: reference-data-role-missing
+    to: rule-table-role-missing
+  - from: reference-data-value-invalid
+    to: rule-table-value-invalid
   removed:
   - decision-decides-duplicate
   - async-settles-missing
@@ -245,8 +263,8 @@ findingCodes:
   - code-unimplemented
 analyzers:
   removed: [LS2017]
-  added: [LS2022, LS2025, LS2028, LS2041]
-  changed: [LS2007, LS2014, LS2019, LS2021]
+  added: [LS1018, LS1019, LS2022, LS2025, LS2028, LS2041, LS2042]
+  changed: [LS1001, LS1014, LS2007, LS2014, LS2018, LS2019, LS2021, LS2038, LS2039, LS2040]
 commandsRetired:
 - from: litespec generate
   to: litespec sync
@@ -256,3 +274,9 @@ stacksRemoved: [blazor, react]
 packChanges:
 - The Blazor and React stacks are removed; select the dotnet, svelte or android stack.
 - Every module holds Domain, Application, Ports, Infrastructure and WebApi at its top; the slice layout and the layer-projects extension are removed.
+- The knowledge-area record type is now rulebook with id rulebook/<name>, and reference-data is now rule-table with id rule-table/<rulebook>.<table>; the behavior folder knowledge/ is now rulebooks/ and the typed folder reference-data/ is now rule-tables/.
+- Each aggregate holds its root file, its repository interface, and States/, Entities/, Values/, Snapshots/, Policies/, Events/, Exceptions/ and UseCases/{UseCase}/ folders under its Domain/ folder; Parts/ and Facts/ are removed, and an aggregate of 10 or fewer files may omit UseCases/.
+- An Application use case folder may hold Models/ and Definitions/ subfolders, and a Contracts/ or WebApi/ use case folder may hold a Models/ subfolder; their namespaces end in .Models and .Definitions.
+- Non-HTTP agent and MCP tool adapters live in Mcp/{Aggregate}/{UseCase}/ beside WebApi/ in a module, with shared plumbing in Platform/Mcp/.
+- Rulebooks replace Knowledge and CountryPacks: universal structural primitives stay in Kernel, rules edited while the product runs live on the owning aggregate root, tables read by one module live in Modules/<Owner>/Domain/Rulebooks/, and compiled rules read by two or more modules live in src/Rulebooks/ with variant sets, wired in Platform/Rulebooks/ and Hosts/.
+- Typed idempotency definitions cover keyed and exempt commands: IdempotencyDeclaration.Exempt carries the rationale, and no definition implements the raw message definition interface for idempotency.

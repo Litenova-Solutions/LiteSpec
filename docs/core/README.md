@@ -23,7 +23,7 @@ The Core pages state what every LiteSpec project shares: the principles, the rec
 - [Backend Application](backend-application.md): use-case coordination, pipeline stages, ports, reactions, and jobs.
 - [Backend Persistence](backend-persistence.md): repositories, the read session, the one commit per command, and the obligations on stored data.
 - [HTTP API](backend-api.md): endpoints, routes, errors, collection paging, and the generated OpenAPI contract.
-- [Knowledge](knowledge.md): the knowledge areas, their models, and the reference data each area reads through.
+- [Rulebooks](rulebooks.md): the rulebooks, their models, and the rule tables each area reads through.
 - [Backend Testing](testing.md): the test suites each project size keeps and what each suite runs with.
 - [Privacy and Retention](privacy.md): the data classes with their erasure positions and retention.
 - [Access](access.md): the actors, roles, permissions, entry points, and external systems governing who does what and how callers reach the product.

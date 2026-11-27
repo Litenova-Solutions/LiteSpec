@@ -22,7 +22,7 @@ The worldwide rate fails on fit, and actuals fail on filing cost. Per-country ra
 
 Work travel is reimbursed with a per-diem allowance and a mileage rate per country.
 
-The travel tables in `knowledge-area/travel` hold the rates: `reference-data/travel.per-diem-rates` and `reference-data/travel.mileage-rates`. Finance chose per-country rates over a single worldwide rate and actuals only.
+The travel tables in `rulebook/travel` hold the rates: `rule-table/travel.per-diem-rates` and `rule-table/travel.mileage-rates`. Finance chose per-country rates over a single worldwide rate and actuals only.
 
 ## Consequences
 

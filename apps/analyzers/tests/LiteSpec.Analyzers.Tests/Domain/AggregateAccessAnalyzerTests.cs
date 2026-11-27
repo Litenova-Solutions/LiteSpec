@@ -473,4 +473,248 @@ public sealed class AggregateAccessAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a handler constructing a nested input reached through properties and type arguments.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a nested input reached through properties and type arguments")]
+    public Task AcceptsANestedInputReachedThroughPropertiesAndTypeArguments() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public Expense(ExpenseId id)
+                        {
+                        }
+
+                        public static Expense Submit(ExpenseId id, ExpenseSubmitInput input)
+                        {
+                            return new Expense(id);
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseSubmitInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseSubmitInput(
+                        ExpenseLineInput Line,
+                        System.Collections.Generic.IReadOnlyList<ExpenseLineInput> Lines);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLineInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseLineInput(ExpenseDetailInput Detail);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseDetailInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseDetailInput(int Quantity);
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle()
+                        {
+                            var detail = new ExpenseDetailInput(1);
+                            var line = new ExpenseLineInput(detail);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler constructing an entity when the root takes a nested input.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports an entity when the root takes a nested input")]
+    public Task ReportsAnEntityWhenTheRootTakesANestedInput() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public Expense(ExpenseId id)
+                        {
+                        }
+
+                        public static Expense Submit(ExpenseId id, ExpenseSubmitInput input)
+                        {
+                            return new Expense(id);
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseSubmitInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseSubmitInput(ExpenseLineInput Line);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLineInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseLineInput(ExpenseDetailInput Detail);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseDetailInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseDetailInput(int Quantity);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLine.cs", Line),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(ExpenseLineId id)
+                        {
+                            var line = new {|LS1014:ExpenseLine|}(id);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a cyclic input pair without hanging the reach walk.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a cyclic input pair without hanging")]
+    public Task AcceptsACyclicInputPairWithoutHanging() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public Expense(ExpenseId id)
+                        {
+                        }
+
+                        public static Expense Submit(ExpenseId id, ExpenseNodeA input)
+                        {
+                            return new Expense(id);
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseNodeA.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseNodeA(ExpenseNodeB? Next);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseNodeB.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseNodeB(ExpenseNodeA? Next);
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle()
+                        {
+                            var next = new ExpenseNodeB(null);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a repository throwing its aggregate not-found refusal.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a repository throwing its not-found refusal")]
+    public Task AcceptsARepositoryThrowingItsNotFoundRefusal() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseNotFoundException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    public sealed class ExpenseNotFoundException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/IExpenseRepository.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public interface IExpenseRepository
+                    {
+                        System.Threading.Tasks.Task<Expense> GetByIdAsync(ExpenseId id, System.Threading.CancellationToken cancellationToken);
+                    }
+                    """),
+                ("Claimwick.Spending/Infrastructure/Persistence/ExpenseRepository.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class ExpenseRepository : IExpenseRepository
+                    {
+                        public System.Threading.Tasks.Task<Expense> GetByIdAsync(ExpenseId id, System.Threading.CancellationToken cancellationToken)
+                        {
+                            throw new ExpenseNotFoundException();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports another Infrastructure class throwing the aggregate refusal.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports another Infrastructure class throwing the refusal")]
+    public Task ReportsAnotherInfrastructureClassThrowingTheRefusal() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseNotFoundException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    public sealed class ExpenseNotFoundException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/IExpenseRepository.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public interface IExpenseRepository
+                    {
+                        System.Threading.Tasks.Task<Expense> GetByIdAsync(ExpenseId id, System.Threading.CancellationToken cancellationToken);
+                    }
+                    """),
+                ("Claimwick.Spending/Infrastructure/Persistence/ExpenseReader.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class ExpenseReader
+                    {
+                        internal void Handle()
+                        {
+                            throw new {|LS1014:ExpenseNotFoundException|}();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

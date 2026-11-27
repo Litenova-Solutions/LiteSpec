@@ -20,7 +20,7 @@ internal sealed class AttachReceiptCommandHandler : ICommandHandler<AttachReceip
         AttachReceiptCommand command,
         CancellationToken cancellationToken)
     {
-        var expense = await _expenses.GetAsync(command.ExpenseId, cancellationToken);
+        var expense = await _expenses.GetByIdAsync(command.ExpenseId, cancellationToken);
         expense.AttachReceipt(command.ReceiptId);
         _expenses.Store(expense);
         _receipts.Store(Receipt.Attach(command.ReceiptId, command.ExpenseId, command.AttachedAt));

@@ -22,6 +22,7 @@ internal sealed class CodeMap
         "Ports",
         "Infrastructure",
         "WebApi",
+        "Mcp",
         "Contracts",
         "Composition",
         "Notifications",
@@ -96,7 +97,7 @@ internal sealed class CodeMap
             FileFoldersOf(paths));
     }
 
-    /// <summary>Returns the layer of the file: Application for a Contracts file, Domain for a knowledge model file, None for a knowledge set file, otherwise the resolver's layer.</summary>
+    /// <summary>Returns the layer of the file: Application for a Contracts file, Domain for a rulebook model file, None for a variant set file, WebApi for a transport Mcp file, otherwise the resolver's layer.</summary>
     /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
     /// <returns>The layer.</returns>
     public ArchitectureLayer LayerOf(string? filePath)
@@ -106,14 +107,19 @@ internal sealed class CodeMap
             return ArchitectureLayer.Application;
         }
 
-        if (Knowledge.IsModelFile(filePath))
+        if (Rulebooks.IsModelFile(filePath))
         {
             return ArchitectureLayer.Domain;
         }
 
-        if (Knowledge.IsSetFile(filePath))
+        if (Rulebooks.IsSetFile(filePath))
         {
             return ArchitectureLayer.None;
+        }
+
+        if (IsMcp(filePath) && !IsPlatformFile(filePath, AssemblyName))
+        {
+            return ArchitectureLayer.WebApi;
         }
 
         return ArchitectureLayerResolver.FileLayer(filePath, AssemblyName, declared: null);
@@ -154,7 +160,7 @@ internal sealed class CodeMap
     /// <summary>
     ///     Returns the use case key holding the file: its module folder and use case folder,
     ///     or null when the file sits in no use case folder. A file's use case is the first
-    ///     folder below Application or WebApi in its module that holds files,
+    ///     folder below Application, WebApi or Mcp in its module that holds files,
     ///     shared folders aside: a module-level use case sits directly below the layer folder,
     ///     while a use case of an aggregate sits below its aggregate folder, which holds none.
     ///     Ports and Infrastructure hold shared folders only, so their files sit in no use case.
@@ -207,7 +213,8 @@ internal sealed class CodeMap
             return !SharedApplicationFolders.Contains(child);
         }
 
-        if (layer.Equals("WebApi", StringComparison.Ordinal))
+        if (layer.Equals("WebApi", StringComparison.Ordinal)
+            || layer.Equals("Mcp", StringComparison.Ordinal))
         {
             return true;
         }
@@ -254,6 +261,27 @@ internal sealed class CodeMap
         }
 
         return folders;
+    }
+
+    /// <summary>Returns true when the file sits under a module Mcp folder: a transport adapter beside WebApi; otherwise false. A Platform Mcp folder reads as platform plumbing through <see cref="IsPlatformFile"/> instead.</summary>
+    /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
+    /// <returns>True when an Mcp folder holds the file; otherwise false.</returns>
+    public static bool IsMcp(string? filePath)
+    {
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return false;
+        }
+
+        foreach (var segment in filePath!.Split('/', '\\'))
+        {
+            if (segment.Equals("Mcp", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the file sits under a module Contracts folder or a sibling Contracts project; otherwise false.</summary>
@@ -464,7 +492,7 @@ internal sealed class CodeMap
                     continue;
                 }
 
-                if (relative[1] is "Contracts" or "Domain" or "Application" or "Ports" or "Infrastructure" or "WebApi")
+                if (relative[1] is "Contracts" or "Domain" or "Application" or "Ports" or "Infrastructure" or "WebApi" or "Mcp")
                 {
                     modules.Add(root + "/" + relative[0]);
                 }
@@ -501,6 +529,7 @@ internal sealed class CodeMap
             || HasChildFolder(paths, root, "Ports")
             || HasChildFolder(paths, root, "Infrastructure")
             || HasChildFolder(paths, root, "WebApi")
+            || HasChildFolder(paths, root, "Mcp")
             ? root
             : null;
     }
@@ -568,7 +597,7 @@ internal sealed class CodeMap
 
     /// <summary>
     ///     Returns true when a source file sits in a product layer folder directly under the root:
-    ///     <c>Domain/</c>, <c>Application/</c>, <c>Ports/</c>, <c>Infrastructure/</c> or <c>WebApi/</c>.
+    ///     <c>Domain/</c>, <c>Application/</c>, <c>Ports/</c>, <c>Infrastructure/</c>, <c>WebApi/</c> or <c>Mcp/</c>.
     ///     A nested <c>Contracts/</c> folder marks a module only in the modules project.
     ///     The modules project, a host, a tool or a test project holds none there.
     /// </summary>
@@ -590,7 +619,7 @@ internal sealed class CodeMap
             if (slash > 0)
             {
                 var first = rest.Substring(0, slash);
-                if (first is "Domain" or "Application" or "Ports" or "Infrastructure" or "WebApi")
+                if (first is "Domain" or "Application" or "Ports" or "Infrastructure" or "WebApi" or "Mcp")
                 {
                     return true;
                 }

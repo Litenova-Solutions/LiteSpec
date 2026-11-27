@@ -28,7 +28,7 @@ Claimwick code that reimburses without a stated promise keeps running while its 
 
 ### Derivation Between Records Only
 
-One record derives from another, and none derives from code. Generic refusals derive from access, input, and the knowledge the use case reads, and read models derive from the records they list. Derivation runs one way, from the authored source to what cites it.
+One record derives from another, and none derives from code. Generic refusals derive from access, input, and the rulebooks the use case reads, and read models derive from the records they list. Derivation runs one way, from the authored source to what cites it.
 
 Claimwick's reporting read model derives its reimbursed-expense rows from the published expense events it lists, not from the spending store. Derivation copies values only, and invents no promise the source leaves unstated.
 

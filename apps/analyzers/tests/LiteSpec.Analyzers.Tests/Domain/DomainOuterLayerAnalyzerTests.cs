@@ -456,54 +456,46 @@ public sealed class DomainOuterLayerAnalyzerTests
                     """),
             ], assemblyName: "Claimwick.Modules");
 
-    /// <summary>LS1001 accepts composition, logging and options in a knowledge model.</summary>
+    /// <summary>LS1001 reports composition, logging and options in a rulebook model: a model references only the base class library and the Kernel.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
-    /// <proves>litespec/core/knowledge#read-knowledge-through-its-model</proves>
-    [Fact(DisplayName = "LS1001 accepts composition, logging and options in a knowledge model")]
-    public Task AcceptsCompositionLoggingAndOptionsInAKnowledgeModel() =>
+    /// <proves>litespec/core/rulebooks#read-each-rulebook-through-its-model</proves>
+    [Fact(DisplayName = "LS1001 reports composition, logging and options in a rulebook model")]
+    public Task ReportsCompositionLoggingAndOptionsInARulebookModel() =>
         Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
             [
-                ("src/Knowledge/Claimwick.Travel/TravelComposition.cs", """
-                    using Microsoft.Extensions.DependencyInjection;
-                    using Microsoft.Extensions.Logging;
-                    using Microsoft.Extensions.Options;
+                ("src/Rulebooks/Claimwick.Travel/TravelComposition.cs", """
+                    using {|LS1001:Microsoft.Extensions.DependencyInjection|};
+                    using {|LS1001:Microsoft.Extensions.Logging|};
+                    using {|LS1001:Microsoft.Extensions.Options|};
 
                     namespace Claimwick.Travel;
 
-                    public static class TravelComposition
+                    public sealed class TravelComposition
                     {
-                        public static IServiceCollection AddTravel(this IServiceCollection services, ILogger<TravelRegistry> logger, IOptions<TravelSettings> settings)
+                        public void Add({|LS1001:IServiceCollection|} services, {|LS1001:ILogger|}<TravelRegistry> logger, {|LS1001:IOptions|}<TravelSettings> settings)
                         {
-                            logger.LogInformation("Registering travel.");
-                            services.AddSingleton(new TravelRegistry());
-                            return services;
                         }
                     }
                     """),
-                ("src/Knowledge/Claimwick.Travel/TravelRegistry.cs", """
+                ("src/Rulebooks/Claimwick.Travel/TravelRegistry.cs", """
                     namespace Claimwick.Travel;
 
                     public sealed class TravelRegistry
                     {
                     }
                     """),
-                ("src/Knowledge/Claimwick.Travel/TravelSettings.cs", """
+                ("src/Rulebooks/Claimwick.Travel/TravelSettings.cs", """
                     namespace Claimwick.Travel;
 
                     public sealed class TravelSettings
                     {
                     }
                     """),
-                ("src/Knowledge/Claimwick.Travel/Stubs.cs", """
+                ("src/Rulebooks/Claimwick.Travel/Stubs.cs", """
                     namespace Microsoft.Extensions.DependencyInjection
                     {
                         public interface IServiceCollection
                         {
-                        }
-
-                        public static class ServiceCollectionExtensions
-                        {
-                            public static IServiceCollection AddSingleton(this IServiceCollection services, object instance) => services;
                         }
                     }
 
@@ -511,7 +503,6 @@ public sealed class DomainOuterLayerAnalyzerTests
                     {
                         public interface ILogger<T>
                         {
-                            void LogInformation(string message);
                         }
                     }
 
@@ -525,14 +516,59 @@ public sealed class DomainOuterLayerAnalyzerTests
                     """),
             ], assemblyName: "Claimwick.Travel");
 
-    /// <summary>LS1001 reports any other outer-layer reference in a knowledge model.</summary>
+    /// <summary>LS1001 accepts a rulebook model file naming only base class library types.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
-    /// <proves>litespec/core/knowledge#read-knowledge-through-its-model</proves>
-    [Fact(DisplayName = "LS1001 reports any other outer-layer reference in a knowledge model")]
-    public Task ReportsAnyOtherOuterLayerReferenceInAKnowledgeModel() =>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 accepts a rulebook model file naming only base class library types")]
+    public Task AcceptsARulebookModelFileNamingOnlyBaseClassLibraryTypes() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            using System;
+            using System.Collections.Generic;
+
+            namespace Claimwick.Travel;
+
+            public sealed class TravelRates
+            {
+                public List<string> Codes { get; } = new();
+
+                public DateTime From { get; init; }
+            }
+            """, path: "src/Rulebooks/Claimwick.Travel/TravelRates.cs", assemblyName: "Claimwick.Travel");
+
+    /// <summary>LS1001 accepts a Domain file naming a rulebook model type: Domain reads the model directly.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/rulebooks#read-each-rulebook-through-its-model</proves>
+    [Fact(DisplayName = "LS1001 accepts a Domain file naming a rulebook model type")]
+    public Task AcceptsADomainFileNamingARulebookModelType() =>
         Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
             [
-                ("src/Knowledge/Claimwick.Travel/TravelStore.cs", """
+                ("Claimwick.Modules/Billing/Domain/Invoice/Invoice.cs", """
+                    using Claimwick.Travel;
+
+                    namespace Claimwick.Billing.Domain.Invoice;
+
+                    internal sealed class Invoice
+                    {
+                        internal Invoice Bill(ITravelRules rules) => this;
+                    }
+                    """),
+                ("src/Rulebooks/Claimwick.Travel/ITravelRules.cs", """
+                    namespace Claimwick.Travel;
+
+                    public interface ITravelRules
+                    {
+                    }
+                    """),
+            ], assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS1001 reports any other outer-layer reference in a rulebook model.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/rulebooks#read-each-rulebook-through-its-model</proves>
+    [Fact(DisplayName = "LS1001 reports any other outer-layer reference in a rulebook model")]
+    public Task ReportsAnyOtherOuterLayerReferenceInARulebookModel() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("src/Rulebooks/Claimwick.Travel/TravelStore.cs", """
                     using {|LS1001:Microsoft.EntityFrameworkCore|};
 
                     namespace Claimwick.Travel;
@@ -541,7 +577,7 @@ public sealed class DomainOuterLayerAnalyzerTests
                     {
                     }
                     """),
-                ("src/Knowledge/Claimwick.Travel/Stubs.cs", """
+                ("src/Rulebooks/Claimwick.Travel/Stubs.cs", """
                     namespace Microsoft.EntityFrameworkCore
                     {
                         public class DbContext

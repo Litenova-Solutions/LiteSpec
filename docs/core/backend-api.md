@@ -276,6 +276,134 @@ The endpoint catches no failure.
 
 **Reviewed for:** Does every message type, operation id, and audit action carry its use case name? Look at each use case's message type, operation id, and audit action beside its record.
 
+### Keep Each Endpoint to One Operation Mapping
+
+**ID:** `litespec/core/backend-api#keep-each-endpoint-to-one-operation-mapping`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** An endpoint MUST map one route operation to one Application message and map the result to the HTTP response with no business rule, store access, provider call, or failure mapping.
+
+**Rationale:** Behavior lives in the handler, target checks live in the guard, and failures flow to the global handler. An endpoint holding one mapping keeps each of those homes visible, so a reviewer finds the rule, the check, and the error shape in one place each.
+
+**Example:** The Claimwick submit endpoint reads its request, maps it to the submit command, dispatches it, and maps the result to the response. It holds no business rule, reaches no store, calls no provider, and catches no failure.
+
+**Reviewed for:** Does every endpoint map one route operation to one Application message with no business rule, store access, provider call, or failure mapping? Look at each endpoint beside its handler, guard, and the global handler.
+
+### Bind Route Identity to Typed Identifiers
+
+**ID:** `litespec/core/backend-api#bind-route-identity-to-typed-identifiers`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** An endpoint MUST bind each route and query identifier directly to its typed identifier with no raw identifier parsing in the endpoint.
+
+**Rationale:** Parsing in the endpoint copies converter logic into every route, so one endpoint accepts a shape another turns away. Typed binding verifies once at the boundary, so the contract shows the identifier shape and a malformed value answers 400 with no handler code.
+
+**Example:** The Claimwick expense route binds `expenseId` to `ExpenseId`. A malformed value answers 400 at binding, and the handler receives only a valid `ExpenseId`.
+
+**Reviewed for:** Does every route and query identifier bind directly to its typed identifier with no parsing in the endpoint? Look at each endpoint signature beside its route template.
+
+### Resolve Session and Workspace Through Shared Binding
+
+**ID:** `litespec/core/backend-api#resolve-session-and-workspace-through-shared-binding`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** An endpoint MUST obtain the verified session and workspace from the shared session binding with no per-endpoint claim extraction.
+
+**Rationale:** A claim read in each endpoint copies authentication logic across the boundary, so one endpoint checks expiry while another misses it. One shared binding verifies once, so every endpoint receives the same verified values.
+
+**Example:** The Claimwick approval endpoint receives the verified session and workspace from the shared binding. The handler checks the approval rule against those values with no claim code in the endpoint.
+
+**Reviewed for:** Does every endpoint receive the verified session and workspace from the shared binding with no claim extraction in the endpoint? Look at each endpoint beside the shared binding.
+
+### Place Agent Tool Adapters Outside WebApi
+
+**ID:** `litespec/core/backend-api#place-agent-tool-adapters-outside-webapi`
+
+**Strength:** required
+
+**Applies to:** artifact: port
+
+**Statement:** An agent or MCP tool adapter MUST live in `Mcp/{Aggregates}/{UseCase}/` beside `WebApi/` with shared plumbing in `Platform/Mcp/`.
+
+**Rationale:** An HTTP endpoint and a tool adapter answer through different models, so one folder holding both forces a reviewer to check two contracts together. A sibling folder keeps each transport beside the use case it serves, so the HTTP contract stays clean.
+
+**Example:** The Claimwick reimburse tool adapter lives in its sibling MCP folder while its HTTP endpoint stays in `WebApi/`. Shared tool plumbing lives in `Platform/Mcp/`.
+
+**Reviewed for:** Does every agent or MCP adapter live in `Mcp/{Aggregates}/{UseCase}/` with shared plumbing in `Platform/Mcp/` and no adapter code in `WebApi/`? Look at each module beside its `WebApi/` folders.
+
+### Publish Each Closed Set as a Contract Enumeration
+
+**ID:** `litespec/core/backend-api#publish-each-closed-set-as-a-contract-enumeration`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** The contract MUST publish each label-only closed set as a string `enum` with only the listed entries allowed.
+
+**Rationale:** A handwritten copy drifts from Domain, so a client sends a value the server drops and review finds two lists. A derived `enum` keeps one list from Domain to the wire, so generators emit the same options the server accepts.
+
+**Example:** The Claimwick review outcome publishes `["approved", "rejected", "needs-receipt"]` as a string `enum`. Only those entries are allowed.
+
+**Reviewed for:** Does every label-only closed set publish a string `enum` with only the listed entries allowed? Look at the closed sets in the contract beside Domain.
+
+### Publish Each Typed Identifier with an Explicit Format
+
+**ID:** `litespec/core/backend-api#publish-each-typed-identifier-with-an-explicit-format`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** The contract MUST publish each typed identifier with an explicit schema format naming its lexical shape.
+
+**Rationale:** A plain string hides the identifier shape, so a client sends a well-formed string the binder drops and codegen emits a generic type. An explicit format shows the shape on the wire, so generators emit the correct wrapper and a malformed value answers 400 at binding.
+
+**Example:** The Claimwick `ExpenseId` publishes a string schema with format `expense-id`. Generated clients emit a typed wrapper for it.
+
+**Reviewed for:** Does every typed identifier publish an explicit schema format? Look at the identifier schemas in the contract.
+
+### Publish Each Decimal with a Strict Schema Type
+
+**ID:** `litespec/core/backend-api#publish-each-decimal-with-a-strict-schema-type`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** The contract MUST publish each decimal field with a strict schema type carrying no string-or-number union.
+
+**Rationale:** A union forces every consumer to coerce, so one client parses a number while another parses a string and precision drifts between them. One strict type keeps a single shape from the serializer to each consumer.
+
+**Example:** The Claimwick expense total publishes its decimal with a strict decimal type and no union. Consumers read one shape for every value.
+
+**Reviewed for:** Does every decimal field publish a strict schema type with no string-or-number union? Look at the decimal fields in the contract.
+
+### Publish Empty Responses as No Content or Concrete Models
+
+**ID:** `litespec/core/backend-api#publish-empty-responses-as-no-content-or-concrete-models`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** Every operation MUST answer either `204 No Content` with no body or a concrete payload model with no open unknown-object schema.
+
+**Rationale:** An open unknown map hides the response shape, so clients branch on undocumented fields and generators emit loose maps. A `204` shows an intentional empty answer, so every other operation shows its concrete shape.
+
+**Example:** The Claimwick approval answers `204 No Content` with no body. The Claimwick read answers its concrete expense model.
+
+**Reviewed for:** Does every operation answer either `204 No Content` or a concrete model with no open unknown-object schema? Look at the response schemas in the contract.
+
 ## Conventions
 
 ### Keep Numeric Transport Types Precise

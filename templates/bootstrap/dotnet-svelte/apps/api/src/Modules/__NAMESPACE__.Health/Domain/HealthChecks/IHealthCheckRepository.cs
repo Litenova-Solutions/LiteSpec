@@ -1,3 +1,5 @@
+using __NAMESPACE__.Health.Domain.HealthChecks.Values;
+
 namespace __NAMESPACE__.Health.Domain.HealthChecks;
 
 /// <summary>
@@ -6,13 +8,18 @@ namespace __NAMESPACE__.Health.Domain.HealthChecks;
 /// </summary>
 internal interface IHealthCheckRepository
 {
-    /// <summary>Loads a check-in by id, or null when the check-in is unknown.</summary>
+    /// <summary>Loads a check-in by its identifier, or throws when the check-in is unknown.</summary>
     /// <param name="id">The check-in identifier.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The check-in, or null when the check-in is unknown.</returns>
-    Task<HealthCheck?> GetByIdAsync(CheckInId id, CancellationToken cancellationToken);
+    /// <returns>The stored check-in.</returns>
+    /// <exception cref="Exceptions.CheckInUnknownException">The check-in is unknown.</exception>
+    Task<HealthCheck> GetByIdAsync(CheckInId id, CancellationToken cancellationToken);
 
     /// <summary>Stages a check-in into the current commit.</summary>
     /// <param name="checkIn">The check-in.</param>
     void Store(HealthCheck checkIn);
+
+    /// <summary>Stages a check-in removal into the current commit.</summary>
+    /// <param name="checkIn">The check-in.</param>
+    void Remove(HealthCheck checkIn);
 }

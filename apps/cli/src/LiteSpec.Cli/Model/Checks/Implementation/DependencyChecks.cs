@@ -35,7 +35,7 @@ internal static class DependencyChecks
     public static void Run(ProjectModel model, List<Finding> findings)
     {
         CheckAdmissionsComplete(model, findings);
-        CheckKnowledgeReferences(model, findings);
+        CheckRulebookReferences(model, findings);
 
         if (model.Config.Sboms.Count == 0)
         {
@@ -99,27 +99,28 @@ internal static class DependencyChecks
 
 
     /// <summary>
-    ///     Reports every project reference that crosses the knowledge boundary: a module project referencing a
-    ///     knowledge set, a knowledge set referencing a project other than its model and the Kernel, and a
-    ///     knowledge model referencing a module. A workspace with no Knowledge folder stays silent.
+    ///     Reports every reference that crosses the rulebook boundary: a module project referencing a
+    ///     variant set, a variant set referencing a project other than its model and the Kernel, a
+    ///     rulebook model referencing a project other than the Kernel, and a rulebook model
+    ///     referencing a Microsoft.Extensions package. A workspace with no Rulebooks folder stays silent.
     /// </summary>
-    /// <param name="model">The loaded project model that holds the module and knowledge roots.</param>
+    /// <param name="model">The loaded project model that holds the module and rulebooks roots.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#reference-knowledge-models-from-modules-and-sets-from-hosts</follows>
-    private static void CheckKnowledgeReferences(ProjectModel model, List<Finding> findings)
+    /// <follows>litespec/packs/dotnet/architecture#reference-rulebook-models-from-modules-and-sets-from-hosts</follows>
+    private static void CheckRulebookReferences(ProjectModel model, List<Finding> findings)
     {
-        var knowledge = SourceRoots.KnowledgeRoot(model.Config);
+        var rulebooks = SourceRoots.RulebookRoot(model.Config);
 
-        if (knowledge.Length == 0)
+        if (rulebooks.Length == 0)
         {
             return;
         }
 
-        var children = KnowledgeChildren(knowledge);
-        var models = children.Where(SourceRoots.IsKnowledgeModel).Order(StringComparer.Ordinal).ToList();
+        var children = RulebookChildren(rulebooks);
+        var models = children.Where(SourceRoots.IsRulebookModel).Order(StringComparer.Ordinal).ToList();
         var names = models.Select(SourceRoots.FolderName).ToHashSet(StringComparer.Ordinal);
         var sets = children
-            .Where(child => SourceRoots.KnowledgeModelName(child) is { } own && names.Contains(own))
+            .Where(child => IsVariantSet(child, names))
             .Order(StringComparer.Ordinal)
             .ToList();
 
@@ -130,8 +131,8 @@ internal static class DependencyChecks
                 if (sets.Any(set => SameDir(set, target)))
                 {
                     findings.Add(new Finding(
-                        "knowledge-reference-invalid",
-                        $"Project '{SourceRoots.FolderName(modules)}' references the knowledge set '{SourceRoots.FolderName(target)}'; a module reaches a knowledge area through its model.",
+                        "rulebook-reference-invalid",
+                        $"Project '{SourceRoots.FolderName(modules)}' references the variant set '{SourceRoots.FolderName(target)}'; a module reaches a rulebook through its model.",
                         project,
                         1,
                         null));
@@ -141,15 +142,15 @@ internal static class DependencyChecks
 
         foreach (var set in sets)
         {
-            var own = Path.Combine(knowledge, SourceRoots.KnowledgeModelName(set)!);
+            var own = Path.Combine(rulebooks, SourceRoots.RulebookModelName(set)!);
 
             foreach (var (project, target) in ProjectReferences(set))
             {
                 if (!SameDir(own, target) && !SameDir(model.Config.KernelRoot, target))
                 {
                     findings.Add(new Finding(
-                        "knowledge-reference-invalid",
-                        $"Knowledge set '{SourceRoots.FolderName(set)}' references '{SourceRoots.FolderName(target)}'; a set references only its model and the Kernel.",
+                        "rulebook-reference-invalid",
+                        $"Variant set '{SourceRoots.FolderName(set)}' references '{SourceRoots.FolderName(target)}'; a set references only its model and the Kernel.",
                         project,
                         1,
                         null));
@@ -161,11 +162,24 @@ internal static class DependencyChecks
         {
             foreach (var (project, target) in ProjectReferences(area))
             {
-                if (IsModuleProject(model, target))
+                if (!SameDir(model.Config.KernelRoot, target))
                 {
                     findings.Add(new Finding(
-                        "knowledge-reference-invalid",
-                        $"Knowledge model '{SourceRoots.FolderName(area)}' references the module project '{SourceRoots.FolderName(target)}'; a model references no module.",
+                        "rulebook-reference-invalid",
+                        $"Rulebook model '{SourceRoots.FolderName(area)}' references '{SourceRoots.FolderName(target)}'; a model references only the Kernel.",
+                        project,
+                        1,
+                        null));
+                }
+            }
+
+            foreach (var (project, package) in PackageReferences(area))
+            {
+                if (package.StartsWith("Microsoft.Extensions.", StringComparison.OrdinalIgnoreCase))
+                {
+                    findings.Add(new Finding(
+                        "rulebook-reference-invalid",
+                        $"Rulebook model '{SourceRoots.FolderName(area)}' references package '{package}'; a model references only the base class library and the Kernel.",
                         project,
                         1,
                         null));
@@ -174,14 +188,45 @@ internal static class DependencyChecks
         }
     }
 
-    /// <summary>The child folders of the Knowledge root in ordinal order, or an empty list when the folder cannot be read.</summary>
-    /// <param name="knowledge">The absolute Knowledge folder.</param>
+    /// <summary>Whether the child folder is a variant set of a known model: exactly three non-empty segments with no Contracts suffix, and the first two segments name a model the folder holds.</summary>
+    /// <param name="child">The Rulebooks child folder.</param>
+    /// <param name="models">The rulebook model folder names the Rulebooks folder holds.</param>
+    /// <returns>True when the child names a variant set of a known model; otherwise false.</returns>
+    private static bool IsVariantSet(string child, HashSet<string> models)
+    {
+        var folder = SourceRoots.FolderName(child);
+
+        if (folder.EndsWith(".Contracts", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var segments = folder.Split('.');
+
+        if (segments.Length != 3)
+        {
+            return false;
+        }
+
+        foreach (var segment in segments)
+        {
+            if (segment.Length == 0)
+            {
+                return false;
+            }
+        }
+
+        return SourceRoots.RulebookModelName(child) is { } own && models.Contains(own);
+    }
+
+    /// <summary>The child folders of the Rulebooks root in ordinal order, or an empty list when the folder cannot be read.</summary>
+    /// <param name="rulebooks">The absolute Rulebooks folder.</param>
     /// <returns>The child folders in ordinal order.</returns>
-    private static List<string> KnowledgeChildren(string knowledge)
+    private static List<string> RulebookChildren(string rulebooks)
     {
         try
         {
-            return Directory.EnumerateDirectories(knowledge)
+            return Directory.EnumerateDirectories(rulebooks)
                 .OrderBy(child => child, StringComparer.Ordinal)
                 .ToList();
         }
@@ -190,13 +235,6 @@ internal static class DependencyChecks
             return [];
         }
     }
-
-    /// <summary>Whether the referenced folder is a module project of the workspace.</summary>
-    /// <param name="model">The loaded project model that holds the module roots.</param>
-    /// <param name="target">The referenced project folder.</param>
-    /// <returns>True when the folder is one of the module roots.</returns>
-    private static bool IsModuleProject(ProjectModel model, string target) =>
-        model.Config.ModulesRoots.Any(root => SameDir(root, target));
 
     /// <summary>Whether two folders name one folder: compared without case and trailing separators.</summary>
     /// <param name="left">The first folder.</param>
@@ -272,6 +310,71 @@ internal static class DependencyChecks
                 {
                     continue;
                 }
+            }
+        }
+
+        return references;
+    }
+
+    /// <summary>Every package reference of the project: the referencing project file with the referenced package identifier.</summary>
+    /// <param name="project">The project folder holding the project file.</param>
+    /// <returns>Each referenced package identifier with its project file, in project file order.</returns>
+    private static List<(string Project, string Package)> PackageReferences(string project)
+    {
+        var references = new List<(string Project, string Package)>();
+        List<string> files;
+
+        try
+        {
+            if (!Directory.Exists(project))
+            {
+                return references;
+            }
+
+            files = Directory.EnumerateFiles(project, "*.csproj", SearchOption.TopDirectoryOnly)
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return references;
+        }
+
+        foreach (var file in files)
+        {
+            XDocument document;
+
+            try
+            {
+                document = XDocument.Load(file);
+            }
+            catch (Exception exception) when (exception is System.Xml.XmlException or IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var element in document.Descendants())
+            {
+                if (!string.Equals(element.Name.LocalName, "PackageReference", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var include = element.Attribute("Include")?.Value;
+
+                if (include is not { Length: > 0 })
+                {
+                    continue;
+                }
+
+                var package = include.Trim();
+
+                if (package.Length == 0)
+                {
+                    continue;
+                }
+
+                references.Add((file, package));
             }
         }
 

@@ -198,10 +198,10 @@ public sealed class BookLexiconTests
             {
                 "requirement", "rule", "domain-event", "product", "goal", "direction", "constraint",
                 "research", "decision", "problem", "feature", "actor", "role", "flow", "module",
-                "knowledge-area", "aggregate", "use-case", "result", "scenario", "reaction", "job",
+                "rulebook", "aggregate", "use-case", "result", "scenario", "reaction", "job",
                 "notification", "external-system", "module-event", "integration-event", "read-model",
                 "runbook", "waiver", "permission-set", "permission", "entry-point", "entry-point-set",
-                "screen", "setting", "reference-data", "refusal-set", "index", "tutorial", "how-to",
+                "screen", "setting", "rule-table", "refusal-set", "index", "tutorial", "how-to",
                 "reference", "command", "configuration", "glossary",
             },
             terms.Carriers.ToList());

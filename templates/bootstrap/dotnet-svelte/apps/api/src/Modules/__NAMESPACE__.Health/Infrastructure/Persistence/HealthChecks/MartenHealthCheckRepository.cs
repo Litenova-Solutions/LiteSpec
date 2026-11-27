@@ -1,5 +1,7 @@
 using Marten;
 using __NAMESPACE__.Health.Domain.HealthChecks;
+using __NAMESPACE__.Health.Domain.HealthChecks.Exceptions;
+using __NAMESPACE__.Health.Domain.HealthChecks.Values;
 
 namespace __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 
@@ -20,9 +22,15 @@ internal sealed class MartenHealthCheckRepository : IHealthCheckRepository
     }
 
     /// <inheritdoc />
-    public async Task<HealthCheck?> GetByIdAsync(CheckInId id, CancellationToken cancellationToken)
+    public async Task<HealthCheck> GetByIdAsync(CheckInId id, CancellationToken cancellationToken)
     {
-        return await _sessions.LoadAsync<HealthCheck>(id, cancellationToken).ConfigureAwait(false);
+        var checkIn = await _sessions.LoadAsync<HealthCheck>(id, cancellationToken).ConfigureAwait(false);
+        if (checkIn is null)
+        {
+            throw new CheckInUnknownException();
+        }
+
+        return checkIn;
     }
 
     /// <inheritdoc />
@@ -30,5 +38,12 @@ internal sealed class MartenHealthCheckRepository : IHealthCheckRepository
     {
         ArgumentNullException.ThrowIfNull(checkIn);
         _sessions.Store(checkIn);
+    }
+
+    /// <inheritdoc />
+    public void Remove(HealthCheck checkIn)
+    {
+        ArgumentNullException.ThrowIfNull(checkIn);
+        _sessions.Delete(checkIn);
     }
 }

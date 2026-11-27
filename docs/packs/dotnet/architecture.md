@@ -3,7 +3,7 @@
 **Stack:** dotnet
 **Concern:** application
 
-This page states how a .NET backend fills the Kernel, the Platform, modules, knowledge models, and hosts. It is for developers who place types, projects, and folders in a LiteSpec backend. A type in the wrong project breaks the build, so each project has one job and the compiler holds the line.
+This page states how a .NET backend fills the Kernel, the Platform, modules, rulebook models, and hosts. It is for developers who place types, projects, and folders in a LiteSpec backend. A type in the wrong project breaks the build, so each project has one job and the compiler holds the line.
 
 ## Concepts
 
@@ -23,8 +23,8 @@ apps/api/src/
       WebApi/Expenses/SubmitExpense/
     {Product}.Spending.Contracts/ public data of the module, grouped by aggregate
       Expenses/                   ExpenseId, OnExpenseReimbursed/, ReadExpense/
-  Knowledge/
-    {Product}.Travel/             one model project per knowledge area
+  Rulebooks/
+    {Product}.Travel/             one model project per rulebook
     {Product}.Travel.Germany/     one set project per variant
   Hosts/
     {Product}.WebApi/Program.cs   AddPlatform, AddModules, endpoint map
@@ -44,7 +44,7 @@ app.MapEndpoints();
 
 The Kernel holds the shared business vocabulary: money, typed identifiers, the aggregate root, domain events, domain exceptions, and the audit vocabulary. It points at the base class library and groups its files into `Domain`, `Values`, and `Auditing` with no files at its root. A technical file in the Kernel pulls its libraries into every module, so such files live in the Platform instead.
 
-The Platform holds the technical base in one place: store setup with its serializer and converters, messaging with its outbox and dispatch, access with its guards and composable policies, HTTP with its endpoint discovery and refusal mapping, the country pack loader, and the module contract. It names tenants and actors, while each business identifier stays with the module that owns its aggregate. A module adds its stored types, discriminators, policies, and routes to the platform registries, and the platform builds one serializer, one guard check, one converter set, and one endpoint map from those additions.
+The Platform holds the technical base in one place: store setup with its serializer and converters, messaging with its outbox and dispatch, access with its guards and composable policies, HTTP with its endpoint discovery and refusal mapping, the rulebook loader, and the module contract. It names tenants and actors, while each business identifier stays with the module that owns its aggregate. A module adds its stored types, discriminators, policies, and routes to the platform registries, and the platform builds one serializer, one guard check, one converter set, and one endpoint map from those additions.
 
 ### How a Module Fills Its Folders
 
@@ -52,15 +52,15 @@ Each module project centers on its entry type, a public class that implements `I
 
 Namespaces track folders from the product name down, with each project name as its own root namespace. Aggregate folders use the plural, so `Domain/Expenses` holds the `Expense` type and `Application/Expenses/SubmitExpense` holds its command, handler, and result without shadowing the type. The record tree maps to the code tree by dropping typed container folders and turning names into PascalCase, while module-level reads drop the aggregate segment in each layer.
 
-Layer folders show the role of each file: `Domain` for aggregates, `Application` for use cases, `Ports` for driven ports, `Infrastructure` for adapters and store code, `WebApi` for endpoints. Reactions and jobs sit with the use case they run, or with the notification or external system they serve when they run none. Read models sit together in `Application/ReadModels`, one plural folder per model with its document, its projections, and its reader.
+Layer folders show the role of each file: `Domain` for aggregates, `Application` for use cases, `Ports` for driven ports, `Infrastructure` for adapters and store code, `WebApi` for endpoints, and `Mcp` for tool adapters beside `WebApi`. Domain reads narrow rulebook interfaces directly instead of copying rule rows into per-aggregate copies. Reactions and jobs sit with the use case they run, or with the notification or external system they serve when they run none. Read models sit together in `Application/ReadModels`, one plural folder per model with its document, its projections, and its reader.
 
 The module record lists the modules it builds on in `dependsOn`, covering Contracts references, `queries` and `commands` edges, and reactions to published facts. The graph of those edges stays acyclic: a cycle points to a concept split across two modules, and the fix places the concept in one of them. Contracts references follow the same direction, with module projects pointing at Contracts projects instead of each other.
 
-### How Hosts and Knowledge Sets Fit
+### How Hosts and Variant Sets Fit
 
 Each `Program.cs` wires one process: transport setup, then `AddPlatform`, then `AddModules` with the modules of that host, then the endpoint map. Two hosts share wiring through the platform instead of a folder beside the modules. Endpoints without a use case folder, such as protocol endpoints, static assets, and development-only tooling, live in the host project with their marks.
 
-Each knowledge area compiles as one model project with one set project per variant under `Knowledge`, with subject folders mirrored between model and sets. Claimwick compiles `Claimwick.Travel` with `Germany` and `Netherlands` sets, each repeating the `PerDiem` and `Mileage` folders of the model. Modules point at the model, sets point at their model and the Kernel, and hosts point at the sets they register at startup.
+Each rulebook compiles as one model project with one set project per variant under `Rulebooks`, with subject folders mirrored between model and sets. Claimwick compiles `Claimwick.Travel` with `Germany` and `Netherlands` sets, each repeating the `PerDiem` and `Mileage` folders of the model. Modules point at the model, sets point at their model and the Kernel, and hosts point at the sets they register at startup.
 
 ```csharp
 services.AddTravel(x => x.Add<Germany>().Add<Netherlands>());
@@ -91,24 +91,31 @@ Reactions and jobs sit with the use case, notification, or external system they 
 | Level | Allowed folders |
 |:---|:---|
 | Kernel project root | `Domain/`, `Values/`, `Auditing/`; no files |
-| Platform project root | `Persistence/`, `Messaging/`, `Access/`, `Http/`, `CountryPacks/`, `Modules/`; no files; inside a capability past 20 files, one folder per sub-area. `CountryPacks/` keeps its loader and registry at its root and groups pack types into one folder per sub-area of its own naming |
+| Platform project root | `Persistence/`, `Messaging/`, `Access/`, `Http/`, `Rulebooks/`, `Mcp/`, `Modules/`; no files; inside a capability past 20 files, one folder per sub-area. `Rulebooks/` keeps its loader and registry at its root and groups rulebook types into one folder per sub-area of its own naming |
 | `Modules/` folder | one project folder per declared module, and one Contracts project folder per declared module |
-| `Knowledge/` folder | one model project folder per knowledge area and one set project folder per variant of a model the folder holds; no files |
+| `Rulebooks/` folder | one model project folder per rulebook and one set project folder per variant of a model the folder holds; no files |
 | Model or set project root | one folder per subject, mirrored in each set of the model |
-| Module project root | `Domain/`, `Application/`, `Ports/`, `Infrastructure/`, `WebApi/`, and the entry type file |
+| Module project root | `Domain/`, `Application/`, `Ports/`, `Infrastructure/`, `WebApi/`, `Mcp/`, and the entry type file |
 | One modules project root, when the project keeps it | one folder per declared module |
 | Contracts project root | one folder per aggregate with anything public, in the plural, and one folder per public module-level query; no files |
 | Contracts `Contracts/{Aggregates}/` | the aggregate identifier when another module carries it, the types facts or messages of more than one aggregate carry when the aggregate owns the concept, one `On{Fact}/` folder per fact about the aggregate another module consumes, and one folder per public query or public command of that aggregate; no other files |
 | Contracts `Contracts/{Aggregates}/On{Fact}/` | the fact type with the types only it carries; no other files |
-| Contracts `Contracts/{Aggregates}/{UseCase}/` and each public module-level query folder | the message, its result, and the result parts; no other files |
+| Contracts `Contracts/{Aggregates}/{UseCase}/` and each public module-level query folder | the message, its result, the result parts, and an optional `Models/` subfolder; no other files or folders |
 | Module `Contracts/`, in the one modules project only | one folder per aggregate with anything public, in the plural, and one folder per public module-level query; no files |
-| Module `Domain/` | one folder per declared aggregate, in the plural |
-| Module `Domain/{Aggregates}/` | the root's main file, the repository interface as the aggregate's store interface, the root's partial files for a concern no single act owns (`{Root}.{Concern}.cs`), `{Act}/` per root action, `Parts/`, `Facts/`, `Events/`, `Exceptions/` |
-| Module `Domain/{Aggregates}/{Act}/` | the partial file `{Root}.{Act}.cs`, the act's inputs, its private rules, and the steps only it calls |
-| Module `Domain/{Aggregates}/Parts/` | the aggregate's entities, value objects, state types, and the stateless rules several acts share |
-| Module `Domain/{Aggregates}/Facts/` | values passed in from other modules or the country pack |
+| Module `Domain/` | one folder per declared aggregate, in the plural, and `Rulebooks/` when the module holds tables only it reads; no files |
+| Module `Domain/Rulebooks/` | the dated rule tables only this module reads; files only |
+| Module `Domain/{Aggregates}/` | the root file `{Root}.cs`, the repository interface `I{Root}Repository.cs` as the aggregate's only store interface, `States/`, `Entities/`, `Values/`, `Snapshots/`, `Policies/`, `Events/`, `Exceptions/`, and `UseCases/`; no other files or folders. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder |
+| Module `Domain/{Aggregates}/States/` | the abstract `{Root}State` record with one sealed record per state; files only |
+| Module `Domain/{Aggregates}/Entities/` | the child entities deriving from `Entity<TId>`; files only; omit when the aggregate has none |
+| Module `Domain/{Aggregates}/Values/` | the immutable value objects and closed-set record hierarchies; files only |
+| Module `Domain/{Aggregates}/Snapshots/` | the read-only cross-aggregate snapshots shared by multiple use cases; files only; omit when the aggregate has none |
+| Module `Domain/{Aggregates}/Policies/` | the stateless sealed domain services and calculators shared across use cases; files only; omit when the aggregate has none |
+| Module `Domain/{Aggregates}/Events/` | the immutable domain event records; files only |
+| Module `Domain/{Aggregates}/Exceptions/` | one `DomainException` subclass per refusal rule; files only |
+| Module `Domain/{Aggregates}/UseCases/` | one folder per use case declared under that aggregate, in the exact PascalCase name of the use case; no files |
+| Module `Domain/{Aggregates}/UseCases/{UseCase}/` | the partial file `{Root}.{UseCase}.cs` and the input records only that use case reads; files only |
 | Module `Application/` | one folder per declared aggregate that has use cases, one folder per declared module-level read, `Notifications/`, `ExternalSystems/`, `ReadModels/`, `Settings/` |
-| Module `Application/{Aggregates}/`, `WebApi/{Aggregates}/` | one folder per use case declared under that aggregate; no files |
+| Module `Application/{Aggregates}/`, `WebApi/{Aggregates}/`, `Mcp/{Aggregates}/` | one folder per use case declared under that aggregate; no files |
 | Module `Application/Settings/` | the module options class; no other files |
 | Module `Ports/` | one folder per driven port of the module; no files |
 | Module `Ports/{Port}/` | the interface `I{Port}` and `Models/` |
@@ -122,10 +129,17 @@ Reactions and jobs sit with the use case, notification, or external system they 
 | Module `Infrastructure/Persistence/` | the module store contribution, and one folder per aggregate with a repository; no other files |
 | Module `Infrastructure/Persistence/{Aggregates}/` | the aggregate's repository implementation, stored documents, and mapping |
 | Module `WebApi/` | the aggregate use case folders and module-level read folders of use cases reached over HTTP |
+| Module `WebApi/{Aggregates}/{UseCase}/Models/` | the transport sub-models of that use case, one top-level type per file in a namespace ending in `Models`; files only |
+| Module `Mcp/` | the aggregate use case folders and module-level read folders of tools reached through MCP |
+| Module `Mcp/{Aggregates}/{UseCase}/` | the tool adapter serving that use case; files only; no tool code in `WebApi/` |
+| Module `Application/{Aggregates}/{UseCase}/Models/` and each module-level read `Models/` | the message and result sub-types of that use case, one top-level type per file in a namespace ending in `Models`; files only |
+| Module `Application/{Aggregates}/{UseCase}/Definitions/` and each module-level read `Definitions/` | the pipeline definition classes of that use case, one top-level type per file in a namespace ending in `Definitions`; files only |
+| Module `Contracts/{Aggregates}/{UseCase}/Models/` and each public module-level query `Models/` | the public message and result sub-types of that use case, one top-level type per file in a namespace ending in `Models`; files only |
+| Platform `Mcp/` | the shared MCP plumbing; files only |
 | Module `Application/Notifications/` | one per notification a reaction or job of the module sends |
 | Module `Application/ExternalSystems/` | one per external system a reaction or job of the module calls |
 | Module `Application/ReadModels/` | one per declared read model of the module, in the plural |
-| Each use case folder and each folder under `Notifications/`, `ExternalSystems/`, `ReadModels/`, and `Settings/` | Files only |
+| Each use case folder holding its message, handler, validator, definitions, and result, and each folder under `Notifications/`, `ExternalSystems/`, `ReadModels/`, and `Settings/` | Files only, except `Models/` and `Definitions/` subfolders where the rows above allow them |
 
 ```text
 {Product}.Kernel/
@@ -133,14 +147,16 @@ Reactions and jobs sit with the use case, notification, or external system they 
   Values/      money, the typed id marker
   Auditing/    the audit vocabulary
 {Product}.Platform/
-  Persistence/  Messaging/  Access/  Http/  CountryPacks/  Modules/
+  Persistence/  Messaging/  Access/  Http/  Rulebooks/  Mcp/  Modules/
+  Mcp/                   shared MCP plumbing
 Modules/{Product}.Spending/
   SpendingModule.cs
   Domain/
-    Expenses/            Expense.cs  IExpenseRepository.cs  Submit/  Parts/  Facts/  Events/  Exceptions/
+    Expenses/            Expense.cs  IExpenseRepository.cs  States/  Entities/  Values/  Snapshots/  Policies/  Events/  Exceptions/  UseCases/
+    Expenses/UseCases/SubmitExpense/  Expense.SubmitExpense.cs with the inputs only it reads
   Application/
     Expenses/
-      SubmitExpense/     command, handler, validator, definitions, result
+      SubmitExpense/     command, handler, validator, definitions, result, with Models/ and Definitions/
     ReadExpenseDirectory/  a module-level read with no aggregate folder
     Notifications/
       MemberRemoved/       a reaction that sends this notification
@@ -154,14 +170,17 @@ Modules/{Product}.Spending/
     ReceiptPdf/          the adapter with its wire types in Models/ and helpers in Parts/
   WebApi/
     Expenses/
-      SubmitExpense/     endpoint with request and response models
+      SubmitExpense/     endpoint with request and response models in Models/
+  Mcp/
+    Expenses/
+      SubmitExpense/     tool adapter beside its endpoint
 Modules/{Product}.Spending.Contracts/
   Expenses/
     ExpenseId.cs  OnExpenseReimbursed/ExpenseReimbursedModuleEvent.cs  ReadExpense/
   ReadExpenseDirectory/
 ```
 
-**Checked by:** `litespec model check` reports `code-placement-drift` for a folder outside its closed set or naming no declared record, for a file directly at the Kernel or Platform root, for a file in the wrong layer folder of its use case, for a reaction or job outside the folder of what it runs, for an `{Aggregates}/` folder naming no declared aggregate, for a use case folder naming no use case of that aggregate, for a file directly in an `{Aggregates}/` folder, for a singular `Domain/{Aggregate}/` folder, for a Domain type directly in `Domain/` or a use case directly in `Application/` or `WebApi/` that belongs to an aggregate, for an exception file outside `Exceptions/` and a domain event file outside `Events/`, for a state file beside its aggregate root, for a second store interface of one aggregate, for a file directly in `Ports/`, for a port folder with no adapter folder in `Infrastructure/`, for an adapter folder with no port folder, for a type beside the adapter class outside `Models/` and `Parts/`, for a `Models/` or `Parts/` type no adapter file names, for a port or adapter folder naming a declared module, for a repository implementation outside its aggregate's `Persistence/` folder, for a use-case model or adapter file in `Persistence/`, for any other file directly in `Persistence/` outside the module store contribution, for an interface in a Contracts project, for a fact in a Contracts project outside its `{Aggregates}/On{Fact}/` folder, for an event file in an `On{Fact}/` folder that names no declared event or another fact, for a fact in an `On{Fact}/` folder outside the aggregate of the domain event it translates, for a command in a Contracts project outside the `{Aggregates}/{UseCase}/` folder of a public command, for a public use case message or result outside its `Contracts/{Aggregates}/{UseCase}/` path, for a test folder naming no declared record, for a type whose namespace does not match its folder path through its layer segment, for a folder under `Knowledge/` that is neither a model nor a set of a model the folder holds, and for a file directly in the Knowledge root; `folder-ungrouped` for a folder past 20 files that holds none of its allowed groupings; and `mark-folder-drift` for a marked element outside the folder its mark names.
+**Checked by:** `litespec model check` reports `code-placement-drift` for a folder outside its closed set or naming no declared record, for a file directly at the Kernel or Platform root, for a file in the wrong layer folder of its use case, for a reaction or job outside the folder of what it runs, for an `{Aggregates}/` folder naming no declared aggregate, for a use case folder naming no use case of that aggregate, for a file directly in an `{Aggregates}/` folder, for a singular `Domain/{Aggregate}/` folder, for a Domain type directly in `Domain/` or a use case directly in `Application/`, `WebApi/`, or `Mcp/` that belongs to an aggregate, for an exception file outside `Exceptions/` and a domain event file outside `Events/`, for a state file outside `States/`, for a second store interface of one aggregate, for a `UseCases/` child folder naming no declared use case of that aggregate in exact PascalCase, for a `UseCases/{UseCase}/` folder holding more than one distinct use-case mark or a mark naming another use case, for a loose root partial file carrying a use-case mark outside `UseCases/` when `UseCases/` exists, for a file directly in `Domain/{Aggregates}/UseCases/`, for a `Models/` folder outside an allowed use-case folder, for a `Definitions/` folder outside an allowed `Application/` use-case folder, for a `Models/` or `Definitions/` file holding more than one top-level type, for a tool adapter outside `Mcp/{Aggregates}/{UseCase}/` or shared plumbing outside `Platform/Mcp/`, for tool code in `WebApi/`, for a file directly in `Ports/`, for a port folder with no adapter folder in `Infrastructure/`, for an adapter folder with no port folder, for a type beside the adapter class outside `Models/` and `Parts/`, for a `Models/` or `Parts/` type no adapter file names, for a port or adapter folder naming a declared module, for a repository implementation outside its aggregate's `Persistence/` folder, for a use-case model or adapter file in `Persistence/`, for any other file directly in `Persistence/` outside the module store contribution, for an interface in a Contracts project, for a fact in a Contracts project outside its `{Aggregates}/On{Fact}/` folder, for an event file in an `On{Fact}/` folder that names no declared event or another fact, for a fact in an `On{Fact}/` folder outside the aggregate of the domain event it translates, for a command in a Contracts project outside the `{Aggregates}/{UseCase}/` folder of a public command, for a public use case message or result outside its `Contracts/{Aggregates}/{UseCase}/` path, for a test folder naming no declared record, for a type whose namespace does not match its folder path through its layer segment including `Models` and `Definitions` suffixes, for a folder under `Rulebooks/` that is neither a model nor a set of a model the folder holds, for a file directly in the Rulebooks root, and for a table in `Domain/Rulebooks/` read by more than its own module; `folder-ungrouped` for a folder past 20 files that holds none of its allowed groupings; and `mark-folder-drift` for a marked element outside the folder its mark names.
 
 ### Name No Business Identifier in the Platform
 
@@ -205,11 +224,11 @@ Modules/{Product}.Spending.Contracts/
 
 **Statement:** An application MUST place each use case's messages, results, handlers, validators, definitions, and triggers in the use case's folder inside `Application/`, every port of the module in its own `Ports/{Port}/` folder holding the interface `I{Port}` with its signature types in `Models/` and no files directly in `Ports/`, each port's adapter in its `Infrastructure/{Port}/` folder with the same folder name, holding the adapter class with its options class `{Adapter}Options.cs`, its wire types in `Models/`, and the collaborators it needs in `Parts/`, and cross-module contracts grouped by aggregate in its Contracts project.
 
-**Rationale:** One use case fills one folder per serving layer: its command, query, result, handler, validator, definitions, and triggers in `Application/{Aggregates}/{UseCase}/`, with its endpoint and transport models in `WebApi/{Aggregates}/{UseCase}/`. A module-level read drops the aggregate segment in each. A shape shared by two use cases appears in each, as `litespec/core/backend-architecture#give-each-use-case-its-own-models` states.
+**Rationale:** One use case fills one folder per serving layer: its command, query, result, handler, validator, definitions, and triggers in `Application/{Aggregates}/{UseCase}/`, with sub-types in `Models/` and pipeline definitions in `Definitions/`, with its endpoint and transport models in `WebApi/{Aggregates}/{UseCase}/Models/`, and with its tool adapter in `Mcp/{Aggregates}/{UseCase}/`. A module-level read drops the aggregate segment in each. A shape shared by two use cases appears in each, as `litespec/core/backend-architecture#give-each-use-case-its-own-models` states.
 
 Rules shared by two or more use cases of one aggregate live in `Domain/{Aggregates}/`. Each port of the module fills its own `Ports/{Port}/` folder, so `Ports/` shows the full list of what the module needs from outside: the interface `I{Port}` with the types its signatures name in `Models/`, with no files directly in `Ports/`. Each adapter fills `Infrastructure/{Port}/` under the same folder name, with the adapter class, its options class, its wire types in `Models/`, and its helpers in `Parts/`. Whether an interface counts as a port stays a reviewer judgment on the owning module. A module publishes data only through its Contracts project, grouped by aggregate, with no refusal and no interface in the published surface.
 
-**Checked by:** `litespec model check` reports `code-placement-drift` for a port folder holding no interface or more than one, for a port folder whose name is not its interface name without the `I`, for a type in a port folder outside `Models/` that the interface signatures do not name, for a type beside the adapter class outside `Models/` and `Parts/`, and for a `Models/` or `Parts/` type no adapter file names, and `dotnet build` reports `LS2018` for a `Ports/` file naming an `Application/`, `Infrastructure/` or `WebApi/` type.
+**Checked by:** `litespec model check` reports `code-placement-drift` for a port folder holding no interface or more than one, for a port folder whose name is not its interface name without the `I`, for a type in a port folder outside `Models/` that the interface signatures do not name, for a type beside the adapter class outside `Models/` and `Parts/`, and for a `Models/` or `Parts/` type no adapter file names, and `dotnet build` reports `LS2018` for a `Ports/` file naming an `Application/`, `Infrastructure/`, `WebApi/`, or `Mcp/` type.
 
 ### Place Each Read Model in Its Application Read Models Folder
 
@@ -281,22 +300,23 @@ Modules/Claimwick.Reporting/Application/ReadModels/ReimbursedExpenses/
 | Kernel | the base class library only | project references |
 | Platform | Kernel and its libraries; never a module | project references |
 | A module | Kernel, Platform, and other modules' Contracts projects | project references plus visibility: only the Contracts project and `{Module}Module` are `public`, everything else `internal` |
-| A knowledge model | Kernel and its libraries | project references |
-| A knowledge set | Its model and the Kernel | project references |
+| A rulebook model | Kernel and its libraries | project references |
+| A variant set | Its model and the Kernel | project references |
 | `Domain/` | Kernel and the module's own `Domain/`, and the identifiers in other modules' Contracts projects | analyzer (folder) |
-| `Ports/` | Kernel, the module's `Domain/` types, the identifiers in other modules' Contracts projects, Platform abstractions; never `Application/`, `Infrastructure/` or `WebApi/` | analyzer (folder) |
-| `Application/{Aggregates}/{UseCase}/` | `Domain/`, its own use case folder, `Ports/`, `Application/ReadModels/`, the identifiers in other modules' Contracts projects, the facts its reactions answer, another module's public queries and query results with a declared `queries` edge, Platform abstractions; never another use case folder, never `Infrastructure/` or `WebApi/`, never another module's public command | analyzer (folder) |
+| `Ports/` | Kernel, the module's `Domain/` types, the identifiers in other modules' Contracts projects, Platform abstractions; never `Application/`, `Infrastructure/`, `WebApi/`, or `Mcp/` | analyzer (folder) |
+| `Application/{Aggregates}/{UseCase}/` | `Domain/`, its own use case folder including its `Models/` and `Definitions/`, `Ports/`, `Application/ReadModels/`, the identifiers in other modules' Contracts projects, the facts its reactions answer, another module's public queries and query results with a declared `queries` edge, Platform abstractions; never another use case folder, never `Infrastructure/`, `WebApi/`, or `Mcp/`, never another module's public command | analyzer (folder) |
 | `Infrastructure/` | `Domain/`, `Ports/` (to implement them), Platform, libraries | analyzer (folder) |
-| `WebApi/{Aggregates}/{UseCase}/` | its own `Application/{Aggregates}/{UseCase}/` (message and result), Kernel values, typed identifiers, Platform `Http/` and `Access/`; never `Ports/`, `Domain/` types, repositories, `Infrastructure/`, another module's public query, public command or result, or another use case | analyzer (folder) |
-| Hosts | Platform, each module's entry type, and the knowledge sets it registers | project references |
+| `WebApi/{Aggregates}/{UseCase}/` | its own `Application/{Aggregates}/{UseCase}/` (message and result) with its `Models/`, Kernel values, typed identifiers, Platform `Http/` and `Access/`; never `Ports/`, `Domain/` types, repositories, `Infrastructure/`, `Mcp/`, another module's public query, public command or result, or another use case | analyzer (folder) |
+| `Mcp/{Aggregates}/{UseCase}/` | its own `Application/{Aggregates}/{UseCase}/` (message and result), Kernel values, typed identifiers, Platform `Mcp/` and `Access/`; never `Ports/`, `Domain/` types, repositories, `Infrastructure/`, `WebApi/`, another module's public query, public command or result, or another use case | analyzer (folder) |
+| Hosts | Platform, each module's entry type, and the variant sets it registers | project references |
 
-**Example:** Domain names Kernel types, its own `Domain` types, and identifiers from other Contracts projects. `Ports` adds the module `Domain` types it serves and Platform abstractions, with no `Application`, `Infrastructure`, or `WebApi` types.
+**Example:** Domain names Kernel types, its own `Domain` types, and identifiers from other Contracts projects. `Ports` adds the module `Domain` types it serves and Platform abstractions, with no `Application`, `Infrastructure`, `WebApi/`, or `Mcp/` types.
 
-Application names `Domain`, its own use case folder, `Ports`, `ReadModels`, identifiers from other Contracts, facts its reactions answer, and public queries with a declared `queries` edge. Infrastructure names `Domain`, the `Ports` it implements, Platform, and libraries. WebApi names its own Application message and result, Kernel values, typed identifiers, and Platform `Http` and `Access`.
+Application names `Domain`, its own use case folder with its `Models/` and `Definitions/`, `Ports`, `ReadModels`, identifiers from other Contracts, facts its reactions answer, and public queries with a declared `queries` edge. Infrastructure names `Domain`, the `Ports` it implements, Platform, and libraries. WebApi names its own Application message and result with its `Models/`, Kernel values, typed identifiers, and Platform `Http` and `Access`. Mcp names its own Application message and result, Kernel values, typed identifiers, and Platform `Mcp` and `Access`.
 
-Handlers, reactions, and jobs name another module public query or query result with a declared `queries` edge, and reactions and jobs name public commands with a declared `commands` edge. An adapter in `Infrastructure/{Port}/` names Kernel values, typed identifiers, and the types of the port interfaces it implements, with no WebApi type. A knowledge set points at its model and the Kernel, and a module points at the knowledge model it reads.
+Handlers, reactions, and jobs name another module public query or query result with a declared `queries` edge, and reactions and jobs name public commands with a declared `commands` edge. An adapter in `Infrastructure/{Port}/` names Kernel values, typed identifiers, and the types of the port interfaces it implements, with no WebApi type and no Mcp type. A variant set points at its model and the Kernel, and a module points at the rulebook model it reads.
 
-**Checked by:** `dotnet build` reports `LS1001` for a Domain type naming an outer-layer type, `LS2018` for an Application, Ports, or WebApi type naming a type outside its layer, `LS2025` for an adapter in `Infrastructure/{Port}/` naming a Domain type outside those or a WebApi type, and `LS2029` for another module's public query or query result named outside a handler, reaction, or job, and for another module's public command or command result named outside a reaction or job.
+**Checked by:** `dotnet build` reports `LS1001` for a Domain type naming an outer-layer type, `LS2018` for an Application, Ports, WebApi, or Mcp type naming a type outside its layer, `LS2025` for an adapter in `Infrastructure/{Port}/` naming a Domain type outside those or a WebApi or Mcp type, and `LS2029` for another module's public query or query result named outside a handler, reaction, or job, and for another module's public command or command result named outside a reaction or job.
 
 ### Keep Use Case Folders Isolated
 
@@ -383,26 +403,26 @@ Modules/Claimwick.Spending.Contracts/
 
 **Reviewed for:** Does every business identifier live in the Contracts or Domain folder of the module owning its aggregate, and does every Kernel identifier have a decision record naming the Contracts cycle it breaks? Look at each identifier beside its aggregate record and the decision records.
 
-### Compile Each Knowledge Area as a Model Project with Its Set Projects
+### Compile Each Rulebook as a Model Project with Its Set Projects
 
-**ID:** `litespec/packs/dotnet/architecture#compile-each-knowledge-area-as-a-model-project-with-its-set-projects`
+**ID:** `litespec/packs/dotnet/architecture#compile-each-rulebook-as-a-model-project-with-its-set-projects`
 
 **Strength:** required
 
-**Applies to:** artifact: knowledge-model, knowledge-set
+**Applies to:** artifact: rulebook-model, variant-set
 
-**Statement:** Each knowledge area MUST compile as one `<Product>.<Area>/` model project with one `<Product>.<Area>.<Variant>/` set project per variant under `src/Knowledge/`, with slice folders by subject mirrored in each set and host composition through `services.Add<Area>(x => x.Add<Variant>())`.
+**Statement:** Each rulebook MUST compile as one `<Product>.<Area>/` model project with one `<Product>.<Area>.<Variant>/` set project per variant under `src/Rulebooks/`, with slice folders by subject mirrored in each set and host composition through `services.Add<Area>(x => x.Add<Variant>())`.
 
 **Rationale:** One model project gives every module the same types and lookups for an area, and one set project per variant keeps each country or branch values apart without copying types into each set. Slice folders by subject, mirrored in each set, put the same subject in the same folder in the model and in every set. The host registers the sets it runs at startup, so a new variant touches the host and adds a set project while each module keeps pointing at the model.
 
 **Example:** Claimwick travel area compiles as:
 
 ```text
-src/Knowledge/Claimwick.Travel/                the model: row types, roles, keys, lookups, the registry, composition, validation
+src/Rulebooks/Claimwick.Travel/                the model: row types, roles, keys, lookups, the registry, composition, validation
   PerDiem/  Mileage/                           one folder per subject
-src/Knowledge/Claimwick.Travel.Germany/        one set per variant
+src/Rulebooks/Claimwick.Travel.Germany/        one set per variant
   PerDiem/  Mileage/                           the same subjects
-src/Knowledge/Claimwick.Travel.Netherlands/
+src/Rulebooks/Claimwick.Travel.Netherlands/
 ```
 
 Each host registers the sets it runs:
@@ -411,23 +431,23 @@ Each host registers the sets it runs:
 services.AddTravel(x => x.Add<Germany>().Add<Netherlands>());
 ```
 
-**Checked by:** `litespec model check` reports `code-placement-drift` for a folder under `src/Knowledge/` that is neither a `<Product>.<Area>/` model project nor a `<Product>.<Area>.<Variant>/` set project of a model the folder holds, and for a file directly in the Knowledge root. Review each host `Program.cs` for the `Add<Area>` call registering the sets the host runs, and each set for slice folders mirroring its model.
+**Checked by:** `litespec model check` reports `code-placement-drift` for a folder under `src/Rulebooks/` that is neither a `<Product>.<Area>/` model project nor a `<Product>.<Area>.<Variant>/` set project of a model the folder holds, and for a file directly in the Rulebooks root. Review each host `Program.cs` for the `Add<Area>` call registering the sets the host runs, and each set for slice folders mirroring its model.
 
-### Reference Knowledge Models from Modules and Sets from Hosts
+### Reference Rulebook Models from Modules and Sets from Hosts
 
-**ID:** `litespec/packs/dotnet/architecture#reference-knowledge-models-from-modules-and-sets-from-hosts`
+**ID:** `litespec/packs/dotnet/architecture#reference-rulebook-models-from-modules-and-sets-from-hosts`
 
 **Strength:** required
 
-**Applies to:** artifact: knowledge-model, knowledge-set, command-handler, query-handler, reaction, job
+**Applies to:** artifact: rulebook-model, variant-set, command-handler, query-handler, reaction, job
 
-**Statement:** Project references MUST run from modules to knowledge models, from knowledge sets to their model and the Kernel only, and from hosts to the sets they register.
+**Statement:** Project references MUST run from modules to rulebook models, from variant sets to their model and the Kernel only, and from hosts to the sets they register.
 
 **Rationale:** A module that points at a set ties itself to one country or branch, so modules point at the model and leave each set to the hosts that register it. A set that points past its model and the Kernel pulls operational code into per-variant values. Host registration is composition, so hosts point at the sets they run.
 
 **Example:** Claimwick spending points at `Claimwick.Travel`, with country projects left to the hosts. `Claimwick.Travel.Germany` points at `Claimwick.Travel` and `Claimwick.Kernel`. The API host points at both country sets to register them.
 
-**Checked by:** `litespec model check` reports `knowledge-reference-invalid` for a module project referencing a knowledge set project, for a knowledge set project referencing anything but its model and the Kernel, and for a knowledge model project referencing a module.
+**Checked by:** `litespec model check` reports `rulebook-reference-invalid` for a module project referencing a variant set project, for a variant set project referencing anything but its model and the Kernel, and for a rulebook model project referencing a module.
 
 ### Mirror Modules, Aggregates, and Use Cases in One Namespace Tree
 
@@ -448,9 +468,9 @@ Modules/Claimwick.Spending/Domain/Expenses/Expense.cs
 Modules/Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs
 ```
 
-The handler in the tree above has namespace `Claimwick.Spending.Application.Expenses.SubmitExpense`.
+The handler in the tree above has namespace `Claimwick.Spending.Application.Expenses.SubmitExpense`. A type in a `Models/` subfolder ends in `Models`, and a type in a `Definitions/` subfolder ends in `Definitions`.
 
-**Reviewed for:** Does every type in the Kernel, Platform, and module projects carry the namespace its folder path implies? Compare the namespaces with the folders.
+**Reviewed for:** Does every type in the Kernel, Platform, and module projects carry the namespace its folder path implies, with `Models` and `Definitions` suffixes where those subfolders hold the type? Compare the namespaces with the folders.
 
 ### Keep Host Endpoints in Hosts
 
@@ -499,7 +519,7 @@ The handler in the tree above has namespace `Claimwick.Spending.Application.Expe
 
 **Statement:** The Platform project MUST hold only technical capabilities that name no module, referencing only the Kernel, its libraries, and the base class library.
 
-**Rationale:** Persistence setup, messaging, authorization, HTTP conventions, country pack loading, and module composition are built once and stay generic. A module plugs in by contributing data, never by copying platform code. A business word in the Platform names a module the Platform never knows, and a module reference fails the build because the Platform project references no module project. Inside a capability past 20 files, one folder per sub-area groups it further, with each pack file beside the facts it reads.
+**Rationale:** Persistence setup, messaging, authorization, HTTP conventions, rulebook loading, and module composition are built once and stay generic. A module plugs in by contributing data, never by copying platform code. A business word in the Platform names a module the Platform never knows, and a module reference fails the build because the Platform project references no module project. Inside a capability past 20 files, one folder per sub-area groups it further, with each rulebook file beside the facts it reads.
 
 **Example:**
 
@@ -510,7 +530,7 @@ The handler in the tree above has namespace `Claimwick.Spending.Application.Expe
   Access/         sessions, authorization guards, composable policies
                   (Permission, RecentSignIn, Self, System)
   Http/           endpoint discovery, problem details, refusal mapping, JSON
-  CountryPacks/   pack loader and dated lookups
+  Rulebooks/   rulebook loader and dated lookups
   Modules/        IModule contract and AddModules(...)
 ```
 
@@ -540,7 +560,7 @@ The handler in the tree above has namespace `Claimwick.Spending.Application.Expe
 
 **Applies to:** artifact: use-case
 
-**Statement:** Each module MUST hold its Domain, Application, Ports, Infrastructure, and WebApi code in those folders, with one plural aggregate folder holding one folder per use case inside each layer that serves the use case, and one folder per module-level read directly in each layer that serves it.
+**Statement:** Each module MUST hold its Domain, Application, Ports, Infrastructure, WebApi, and Mcp code in those folders, with one plural aggregate folder holding one folder per use case inside each layer that serves the use case, and one folder per module-level read directly in each layer that serves it.
 
 **Rationale:** The folders make each layer visible at a glance: a reader opening a module sees its domain, its use cases, its ports, its adapters, and its endpoints in the shape every .NET backend uses. A use case spreads over one folder per layer that serves it, inside the plural folder of its aggregate, and every port of the module lives in its own `Ports/{Port}/` folder with its adapter in `Infrastructure/{Port}/`. The code mirrors the records, so a reader moves between a record folder and its code folder by the same names, and the plural keeps the aggregate type visible to every handler instead of hiding it behind a singular namespace that fails with CS0118. Settled by [decision/0107-kernel-platform-and-one-project-per-module](decision/0107-kernel-platform-and-one-project-per-module).
 
@@ -548,18 +568,19 @@ The handler in the tree above has namespace `Claimwick.Spending.Application.Expe
 
 | Folder | Holds | Present when |
 |---|---|---|
-| `Domain/{Aggregates}/` | the aggregate with its act, part, fact, event, and refusal groupings | the module declares an aggregate |
-| `Application/{Aggregates}/{UseCase}/` | the message, handler, validator, one definition class per concern, the result, the reaction or job that runs the use case | always |
+| `Domain/{Aggregates}/` | the aggregate with its state, entity, value, snapshot, policy, event, exception, and use-case groupings, with narrow rulebook interfaces read directly | the module declares an aggregate |
+| `Application/{Aggregates}/{UseCase}/` | the message, handler, validator, one definition class per concern, the result, the reaction or job that runs the use case, with sub-types in `Models/` and pipeline definitions in `Definitions/` | always |
 | `Application/Settings/` | the module options class | the module binds a setting |
 | `Ports/{Port}/` | the interface `I{Port}` with its signature types in `Models/` | the module declares a port |
-| `WebApi/{Aggregates}/{UseCase}/` | the endpoint, its request and response models | the use case is reached over HTTP |
+| `WebApi/{Aggregates}/{UseCase}/` | the endpoint with its request and response models in `Models/`, with no tool code and no empty per-endpoint marker interface | the use case is reached over HTTP |
+| `Mcp/{Aggregates}/{UseCase}/` | the tool adapter serving the use case, beside its endpoint | the use case is reached through MCP |
 | `Infrastructure/Messaging/` | the module's message pipeline pieces | the module registers message pipeline pieces |
 | `Infrastructure/Pipeline/` | the module's HTTP pipeline pieces serving no single use case | the module holds HTTP pipeline pieces |
 | `Infrastructure/{Port}/` | the adapter implementing the module's port, with its options class, its wire types in `Models/`, and the collaborators it needs in `Parts/` | the module declares a port |
 
-A module-level read drops the aggregate segment: `Application/{UseCase}/` and `WebApi/{UseCase}/`.
+A module-level read drops the aggregate segment: `Application/{UseCase}/`, `WebApi/{UseCase}/`, and `Mcp/{UseCase}/`.
 
-**Reviewed for:** Does every module hold its Domain, Application, Ports, Infrastructure, and WebApi code in those folders, with one plural aggregate folder holding one folder per use case inside each layer that serves it, one folder per module-level read directly in each layer that serves it, every port in its own `Ports/{Port}/` folder, and every adapter in its `Infrastructure/{Port}/` folder? Look at the module folders.
+**Reviewed for:** Does every module hold its Domain, Application, Ports, Infrastructure, WebApi, and Mcp code in those folders, with one plural aggregate folder holding one folder per use case inside each layer that serves it, one folder per module-level read directly in each layer that serves it, every port in its own `Ports/{Port}/` folder, and every adapter in its `Infrastructure/{Port}/` folder? Look at the module folders.
 
 ## Conventions
 
@@ -571,11 +592,11 @@ A module-level read drops the aggregate segment: `Application/{UseCase}/` and `W
 
 **Applies to:** artifact: any
 
-**Default:** Use a `{Product}.Kernel` project for the business values every module speaks, a `{Product}.Platform` project for the technical capabilities, one `{Product}.{Module}` project per module grouped under `Modules/`, one `{Product}.{Area}` knowledge model project per knowledge area with one `{Product}.{Area}.{Variant}` set project per variant grouped under `Knowledge/`, and WebApi and optional Worker hosts grouped under `Hosts/`, at every size.
+**Default:** Use a `{Product}.Kernel` project for the business values every module speaks, a `{Product}.Platform` project for the technical capabilities, one `{Product}.{Module}` project per module grouped under `Modules/`, one `{Product}.{Area}` rulebook model project per rulebook with one `{Product}.{Area}.{Variant}` set project per variant grouped under `Rulebooks/`, and WebApi and optional Worker hosts grouped under `Hosts/`, at every size.
 
 **Replacement:** A project records its own project layout in its host documentation.
 
-**Rationale:** Each module project then holds one full business capability: domain, use cases, ports, adapters, and endpoints in the module layer folders. The compiler draws the lines: the Kernel points at the base class library, the Platform skips module projects, and each module exposes its Contracts project and its entry type. Each knowledge model exposes its lookups to reading modules, with sets pointed at only by registering hosts. A project that groups every module into one modules project draws the Contracts line through `LS2020` instead. Settled by [decision/0107-kernel-platform-and-one-project-per-module](decision/0107-kernel-platform-and-one-project-per-module).
+**Rationale:** Each module project then holds one full business capability: domain, use cases, ports, adapters, and endpoints in the module layer folders. The compiler draws the lines: the Kernel points at the base class library, the Platform skips module projects, and each module exposes its Contracts project and its entry type. Each rulebook model exposes its lookups to reading modules, with sets pointed at only by registering hosts. A project that groups every module into one modules project draws the Contracts line through `LS2020` instead. Settled by [decision/0107-kernel-platform-and-one-project-per-module](decision/0107-kernel-platform-and-one-project-per-module).
 
 The names shorten earlier patterns to what each project holds; [Lineage](../../learn/lineage.md#kernel-platform-and-port) states the sources and the names set aside.
 
@@ -586,13 +607,13 @@ apps/api/src/{Product}.Kernel/
 apps/api/src/{Product}.Platform/
 apps/api/src/Modules/{Product}.{Module}/              one project per module
 apps/api/src/Modules/{Product}.{Module}.Contracts/    its sibling Contracts project
-apps/api/src/Knowledge/{Product}.{Area}/              one model project per knowledge area
-apps/api/src/Knowledge/{Product}.{Area}.{Variant}/    one set project per variant
+apps/api/src/Rulebooks/{Product}.{Area}/              one model project per rulebook
+apps/api/src/Rulebooks/{Product}.{Area}.{Variant}/    one set project per variant
 apps/api/src/Hosts/{Product}.WebApi/
 apps/api/src/Hosts/{Product}.Worker/     only when background work needs its own process
 ```
 
-**Reviewed for:** Does the solution hold only the Kernel, the Platform, one project per module, the knowledge models with their sets, and their hosts, with the reference direction the dependency rules state? Check the solution file and the project references.
+**Reviewed for:** Does the solution hold only the Kernel, the Platform, one project per module, the rulebook models with their sets, and their hosts, with the reference direction the dependency rules state? Check the solution file and the project references.
 
 ### Keep Composition in Hosts
 
@@ -611,7 +632,7 @@ apps/api/src/Hosts/{Product}.Worker/     only when background work needs its own
 **Example:** The platform call, the modules call, and the endpoint map, in order:
 
 ```text
-AddPlatform(...)     persistence, messaging, access, auditing, HTTP, country packs
+AddPlatform(...)     persistence, messaging, access, auditing, HTTP, rulebooks
 AddModules(...)      one entry type per module that runs in this host
 MapEndpoints(...)    the endpoints the platform discovered
 ```

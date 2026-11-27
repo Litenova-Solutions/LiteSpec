@@ -37,7 +37,7 @@
 // become direction; reaction and job settles become tracksState; access
 // recentSignIn becomes recentSignInWindow; constraint openPoints becomes
 // openQuestions; entry-point reauthenticationTriggers becomes
-// reauthenticateWhen; reference-data variation becomes variesBy; cast person
+// reauthenticateWhen; rule-table variation becomes variesBy; cast person
 // partyOf becomes party; decision admits failureBehavior becomes onFailure;
 // goal observation date becomes observedOn and occasion date becomes occursOn;
 // use-case exposure and background are removed. Idempotent: a migrated tree

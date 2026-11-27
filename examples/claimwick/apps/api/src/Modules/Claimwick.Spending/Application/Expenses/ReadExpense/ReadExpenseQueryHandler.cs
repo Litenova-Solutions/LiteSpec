@@ -1,13 +1,13 @@
 using Claimwick.Spending.Contracts.Expenses.ReadExpense;
 using Claimwick.Spending.Domain.Expenses;
-using Claimwick.Spending.Domain.Expenses.Parts;
+using Claimwick.Spending.Domain.Expenses.States;
 using LiteBus.Queries.Abstractions;
 using Marten;
 
 namespace Claimwick.Spending.Application.Expenses.ReadExpense;
 
 /// <implements>use-case/spending.read-expense</implements>
-internal sealed class ReadExpenseQueryHandler : IQueryHandler<ReadExpenseQuery, ReadExpenseResult?>
+internal sealed class ReadExpenseQueryHandler : IQueryHandler<ReadExpenseQuery, ReadExpenseQueryResult?>
 {
     private readonly IQuerySession _session;
 
@@ -16,14 +16,14 @@ internal sealed class ReadExpenseQueryHandler : IQueryHandler<ReadExpenseQuery, 
         _session = session;
     }
 
-    public async Task<ReadExpenseResult?> HandleAsync(
+    public async Task<ReadExpenseQueryResult?> HandleAsync(
         ReadExpenseQuery query,
         CancellationToken cancellationToken)
     {
         var expense = await _session.Query<Expense>()
             .Where(expense => expense.Id == query.ExpenseId)
             .FirstOrDefaultAsync(cancellationToken);
-        return expense is null ? null : new ReadExpenseResult(expense.Id, StateName(expense.State));
+        return expense is null ? null : new ReadExpenseQueryResult(expense.Id, StateName(expense.State));
     }
 
     private static string StateName(ExpenseState state) => state switch

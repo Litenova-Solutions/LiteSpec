@@ -22,12 +22,12 @@ internal sealed class SubmitExpenseCommandHandler : ICommandHandler<SubmitExpens
         CancellationToken cancellationToken)
     {
         var policy = await _policies.GetForGuardAsync(cancellationToken);
-        var expense = Expense.Submit(
-            command.ExpenseId,
+        var input = new SubmitExpenseInput(
             command.EmployeeId,
             Money.Create(command.Amount, command.Currency),
             command.ReceiptId,
             policy.ReceiptThreshold);
+        var expense = Expense.Submit(command.ExpenseId, input);
         _expenses.Store(expense);
         return new SubmitExpenseCommandResult(expense.Id);
     }

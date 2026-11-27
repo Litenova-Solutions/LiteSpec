@@ -329,7 +329,7 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Rationale:** A check accepting a rate table only as an external system, or a refusal with no record to hold it, pushes the agent to a substitute shape. The substitute compiles and passes the check while the real concept stays unmodelled, so the next agent copies it and the gap spreads. A missing concept is an open need: it travels up as a question to the owner with a recommendation or as a backlog item, and the agent writes no code around it.
 
-**Example:** Claimwick's checks accept the per-diem rate table only as an external system, but the rates are figures the business changes while the system runs. The agent stops, names the missing concept of dated reference data, and raises a question to the owner with a recommendation instead of adding an external port the domain lacks.
+**Example:** Claimwick's checks accept the per-diem rate table only as an external system, but the rates are figures the business changes while the system runs. The agent stops, names the missing concept of dated rule tables, and raises a question to the owner with a recommendation instead of adding an external port the domain lacks.
 
 **Reviewed for:** Does each forced shape the agent met have a named concept and an owner question with a recommendation or a backlog item, with no code written around it? Check the completion report beside the gap and the code.
 
@@ -361,7 +361,7 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Rationale:** A neighbouring file shows the names and idioms this project chose, but it carries an older or local rule. Copying it spreads one rule into several homes, and the copies drift from the record. The neighbour is not authority: the record is decided Intent, and a contradiction is a defect for the owner to see.
 
-**Example:** A Claimwick handler's neighbour reads a rate from configuration while the rule record cites dated reference data. The agent reads the rate from the cited reference data and reports the neighbour as out of date.
+**Example:** A Claimwick handler's neighbour reads a rate from configuration while the rule record cites dated rule tables. The agent reads the rate from the cited rule tables and reports the neighbour as out of date.
 
 **Reviewed for:** Does each new code shape trace to a record and its provisions, with the neighbour used only for style and each contradiction reported? Check the change beside the cited records and the neighbours it read.
 

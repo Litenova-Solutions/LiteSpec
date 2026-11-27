@@ -34,4 +34,23 @@ public sealed class SharedRuleExceptionTests
         var finding = Assert.Single(findings);
         Assert.Contains("UnknownRecordException", finding.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>A Kernel exception declaring a generic refusal passes with a follows mark: a generic refusal has no rule record.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void GenericRefusalExceptionWithAFollowsMarkCarriesItsMark()
+    {
+        using var fixture = MarksFixture.Prepare("shared-exception");
+        var file = Path.Combine(fixture.Path, "apps", "api", "src", "Library.Kernel", "Domain", "UnknownRecordException.cs");
+        File.WriteAllText(file, File.ReadAllText(file)
+            .Replace(
+                "/// <implements>rule/library.unknown-record</implements>",
+                "/// <follows>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</follows>",
+                StringComparison.Ordinal)
+            .Replace("\"library.unknown-record\"", "\"library.not-found\"", StringComparison.Ordinal));
+
+        var findings = MarksFixture.WithCode(MarksFixture.Check(fixture.Path), "mark-missing");
+
+        Assert.DoesNotContain(findings, finding => finding.Message.Contains("UnknownRecordException", StringComparison.Ordinal));
+    }
 }

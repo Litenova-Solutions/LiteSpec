@@ -34,7 +34,7 @@ The Standard group holds the `core`, `packs`, `quality`, `workspace`, and `ext` 
 - [Backend Application](core/backend-application.md): use-case coordination, pipeline stages, ports, reactions, and jobs.
 - [Backend Persistence](core/backend-persistence.md): repositories, the read session, the one commit per command, and the obligations on stored data.
 - [HTTP API](core/backend-api.md): endpoints, routes, errors, collection paging, and the generated OpenAPI contract.
-- [Knowledge](core/knowledge.md): the knowledge areas, their models, and the reference data each area reads through.
+- [Rulebooks](core/rulebooks.md): the rulebooks, their models, and the rule tables each area reads through.
 - [Backend Testing](core/testing.md): the test suites each project size keeps and what each suite may use.
 - [Privacy and Retention](core/privacy.md): the data classes and their retention.
 - [Access](core/access.md): the actors, roles, permissions, access each use case declares, entry points, and external systems.

@@ -23,14 +23,14 @@ internal sealed class ApproveExpenseEndpoint : IEndpoint
     }
 
     private static async Task<NoContent> HandleAsync(
-        Guid expenseId,
+        ExpenseId expenseId,
         ClaimsPrincipal user,
         ICommandMediator mediator,
         CancellationToken cancellationToken)
     {
         // The approver is the signed-in manager, read from verified claims, never from the request body.
         var approverId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        await mediator.SendAsync(new ApproveExpenseCommand(ExpenseId.From(expenseId), approverId, DateTimeOffset.UtcNow), cancellationToken);
+        await mediator.SendAsync(new ApproveExpenseCommand(expenseId, approverId, DateTimeOffset.UtcNow), cancellationToken);
 
         return TypedResults.NoContent();
     }

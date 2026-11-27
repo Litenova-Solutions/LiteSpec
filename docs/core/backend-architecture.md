@@ -18,28 +18,29 @@ A layer is the role a type plays, regardless of which folder or project holds it
 | Infrastructure | Repositories, adapters, mappings, module registration | Domain, Application, Infrastructure, Ports |
 | WebApi | Endpoints, request and response models, transport mappings | Application, WebApi, and from Domain: typed identifiers and Kernel values |
 
-Each module also holds a `Ports/` folder beside the four layer folders with its driven ports. Application and Infrastructure reference it, while Domain and WebApi stay clear of it. The layers deploy together as one modular monolith.
+Each module also holds a `Ports/` folder beside the four layer folders with its driven ports, and an `Mcp/` folder beside `WebApi/` with its tool adapters. Application and Infrastructure reference `Ports/`, while Domain, WebApi, and Mcp stay clear of it. The layers deploy together as one modular monolith.
 
 | Code in | Stays clear of |
 |:---|:---|
-| Domain | Application, Infrastructure or WebApi types; persistence, web, mediator, logging and dependency injection concerns |
-| Application | Infrastructure or WebApi types; host transport types |
-| `Ports/` | Application, Infrastructure or WebApi types |
+| Domain | Application, Infrastructure, WebApi, or Mcp types; persistence, web, mediator, logging and dependency injection concerns |
+| Application | Infrastructure, WebApi, or Mcp types; host transport types |
+| `Ports/` | Application, Infrastructure, WebApi, or Mcp types |
 | WebApi | Domain types other than typed identifiers and Kernel values; repositories |
+| Mcp | Domain types other than typed identifiers and Kernel values; repositories; tool code in WebApi |
 | A use case folder | Any type in another use case folder |
-| A module | Another module's types outside its `Contracts/`, and any module outside its `dependsOn`; a knowledge set project |
-| A knowledge model | A module project, and a knowledge set project |
-| A knowledge set | A module project, and any project other than its model and the Kernel |
+| A module | Another module's types outside its `Contracts/`, and any module outside its `dependsOn`; a variant set project |
+| A rulebook model | A module project, and a variant set project |
+| A variant set | A module project, and any project other than its model and the Kernel |
 
-### The Knowledge Layer
+### The Rulebook Layer
 
-A knowledge area is a backend concept beside the module layer. It holds the rules that govern how operational records behave: rates, limits, deadlines, and templates that vary by a dimension such as a country or a branch. An area has one knowledge model, which owns the types and the lookups, and one knowledge set per variant, which owns the values alone. An area that varies by nothing keeps its one table in the model.
+A rulebook is a backend concept beside the module layer. It holds the rules that govern how operational records behave: rates, limits, deadlines, and templates that vary by a dimension such as a country or a branch. An area has one rulebook model, which owns the types and the lookups, and one variant set per variant, which owns the values alone. An area that varies by nothing keeps its one table in the model.
 
-Knowledge code lives in `src/Knowledge/` beside `src/Modules/`: one project per model named `<Product>.<Area>`, and one per set named `<Product>.<Area>.<Variant>`. Slice folders inside both stay by subject. The dependencies point from the Kernel to a knowledge model to the modules. A knowledge set references its model and the Kernel. Hosts reference sets to register them, while modules reach knowledge through the model.
+Rulebooks code lives in `src/Rulebooks/` beside `src/Modules/`: one project per model named `<Product>.<Area>`, and one per set named `<Product>.<Area>.<Variant>`. Slice folders inside both stay by subject. The dependencies point from the Kernel to a rulebook model to the modules. A variant set references its model and the Kernel. Hosts reference sets to register them, while modules reach rulebooks through the model.
 
 ### The Module Tree
 
-Every module organizes its code as the module tree: one `Contracts/` folder for its public surface, one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, the `Application/` and `WebApi/` layer folders holding one plural aggregate folder with one folder per use case inside it plus one folder per module-level read, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate, `Messaging/`, `Pipeline/`, and one adapter folder per port. A command sits in the aggregate folder its record names: the record tree already groups use cases by aggregate, and the code mirrors the records.
+Every module organizes its code as the module tree: one `Contracts/` folder for its public surface, one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, the `Application/`, `WebApi/`, and `Mcp/` layer folders holding one plural aggregate folder with one folder per use case inside it plus one folder per module-level read, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate, `Messaging/`, `Pipeline/`, and one adapter folder per port. A command sits in the aggregate folder its record names: the record tree already groups use cases by aggregate, and the code mirrors the records.
 
 A module publishes its public surface in its `Contracts/` folder: data grouped by aggregate. Each `Contracts/{Aggregates}/` folder holds the identifier another module carries, the types facts or messages of more than one aggregate carry with the aggregate owning the concept, one `On{Fact}/` folder per fact another module consumes, and one folder per public query or public command of that aggregate. Other modules reference nothing outside it.
 
@@ -51,10 +52,11 @@ Spending/
     Expenses/              ExpenseId, OnExpenseReimbursed/ExpenseReimbursedModuleEvent, ReadExpense/
     ReadExpenseDirectory/  a public module-level query
   Domain/
-    Expenses/              Expense, ExpenseState, the expense repository contract, Events/, Exceptions/
+    Expenses/              Expense, the expense repository contract, States/, Entities/, Values/, Snapshots/, Policies/, Events/, Exceptions/, UseCases/
+    Expenses/UseCases/SubmitExpense/  Expense.SubmitExpense with the inputs only it reads
   Application/
     Expenses/
-      SubmitExpense/       command, result, handler, validator, and the reactions and jobs that run it
+      SubmitExpense/       command, result, handler, validator, and the reactions and jobs that run it, with Models/ and Definitions/
       ErasePersonalData/   the erase command, its handler, and the job that runs it
     ReadExpenseDirectory/  a module-level read: no aggregate folder
     Notifications/
@@ -71,7 +73,10 @@ Spending/
     ReceiptPdf/            the adapter with its wire types in Models/ and its collaborators in Parts/
   WebApi/
     Expenses/
-      SubmitExpense/       endpoint, request model, response model
+      SubmitExpense/       endpoint with request model and response model in Models/
+  Mcp/
+    Expenses/
+      SubmitExpense/       tool adapter beside its endpoint
 ```
 
 The tree fixes every type's address: a reader moves from a Domain aggregate to its handler, its domain repository, and its endpoint without a map. Every level defines a closed set of folder names, and the check reports a folder outside the allowed set. Every folder name is a product noun (a module or an aggregate), a business act (a use case), one of the four layers, a record kind the product speaks (`Ports`, `Notifications`, `ExternalSystems`, `ReadModels`), or a grouping from the closed set its place allows.
@@ -79,18 +84,25 @@ The tree fixes every type's address: a reader moves from a Domain aggregate to i
 | Level | Allowed folders |
 |:---|:---|
 | Product root | `Domain/`, `Application/`, `Infrastructure/`, `WebApi/`, one per declared module |
-| Module | `Contracts/`, `Domain/`, `Application/`, `Ports/`, `Infrastructure/`, `WebApi/` |
+| Module | `Contracts/`, `Domain/`, `Application/`, `Ports/`, `Infrastructure/`, `WebApi/`, `Mcp/` |
 | Module `Contracts/` | one folder per aggregate with anything public, in the plural, and one folder per public module-level query; no files |
 | Module `Contracts/{Aggregates}/` | the aggregate identifier when another module carries it, the types facts or messages of more than one aggregate carry when the aggregate owns the concept, one `On{Fact}/` folder per fact about the aggregate another module consumes, and one folder per public query or public command of that aggregate; no other files |
 | Module `Contracts/{Aggregates}/On{Fact}/` | the fact type with the types only it carries; no other files |
-| Module `Contracts/{Aggregates}/{UseCase}/` and each public module-level query folder | the message, its result, and the result parts; no other files |
-| Module `Domain/` | one folder per declared aggregate, in the plural |
-| Module `Domain/{Aggregates}/` | the root's main file, the repository interface as the aggregate's only store interface, the root's partial files for a concern no single act owns (`{Root}.{Concern}.cs`), `{Act}/` per root action, `Parts/`, `Facts/`, `Events/`, `Exceptions/` |
-| Module `Domain/{Aggregates}/{Act}/` | the partial file `{Root}.{Act}.cs`, the act's inputs, its private rules, and the steps only it calls; the name is the use case's act |
-| Module `Domain/{Aggregates}/Parts/` | the aggregate's entities, value objects, state types, and the stateless rules several acts share |
-| Module `Domain/{Aggregates}/Facts/` | values passed in from other modules or the country pack |
+| Module `Contracts/{Aggregates}/{UseCase}/` and each public module-level query folder | the message, its result, the result parts, and an optional `Models/` subfolder; no other files or folders |
+| Module `Domain/` | one folder per declared aggregate, in the plural, and `Rulebooks/` when the module holds tables only it reads; no files |
+| Module `Domain/Rulebooks/` | the dated rule tables only this module reads; files only |
+| Module `Domain/{Aggregates}/` | the root file, the repository interface as the aggregate's only store interface, `States/`, `Entities/`, `Values/`, `Snapshots/`, `Policies/`, `Events/`, `Exceptions/`, and `UseCases/`; no other files or folders. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder |
+| Module `Domain/{Aggregates}/States/` | the abstract state record with one sealed record per state; files only |
+| Module `Domain/{Aggregates}/Entities/` | the child entities of the aggregate; files only; omit when the aggregate has none |
+| Module `Domain/{Aggregates}/Values/` | the immutable value objects and closed-set hierarchies; files only |
+| Module `Domain/{Aggregates}/Snapshots/` | the read-only cross-aggregate snapshots shared by multiple use cases; files only; omit when the aggregate has none |
+| Module `Domain/{Aggregates}/Policies/` | the stateless domain services and calculators shared across use cases; files only; omit when the aggregate has none |
+| Module `Domain/{Aggregates}/Events/` | the immutable domain event records; files only |
+| Module `Domain/{Aggregates}/Exceptions/` | one exception per refusal rule; files only |
+| Module `Domain/{Aggregates}/UseCases/` | one folder per use case declared under that aggregate, in the exact PascalCase name of the use case; no files |
+| Module `Domain/{Aggregates}/UseCases/{UseCase}/` | the partial root file and the input records only that use case reads; files only |
 | Module `Application/` | one folder per declared aggregate that has use cases, one folder per declared module-level read, `Notifications/`, `ExternalSystems/`, `ReadModels/`, `Settings/` |
-| Module `Application/{Aggregates}/`, `WebApi/{Aggregates}/` | one folder per use case declared under that aggregate; no files |
+| Module `Application/{Aggregates}/`, `WebApi/{Aggregates}/`, `Mcp/{Aggregates}/` | one folder per use case declared under that aggregate; no files |
 | Module `Application/Settings/` | the module options class; no other files |
 | Module `Ports/` | one folder per driven port of the module; no files |
 | Module `Ports/{Port}/` | the interface `I{Port}` and `Models/` |
@@ -104,14 +116,20 @@ The tree fixes every type's address: a reader moves from a Domain aggregate to i
 | Module `Infrastructure/Persistence/` | module-wide store setup, and one folder per aggregate with a repository; no other files |
 | Module `Infrastructure/Persistence/{Aggregates}/` | the aggregate's repository implementation, stored documents, and mapping |
 | Module `WebApi/` | the aggregate use case folders and module-level read folders of use cases reached over HTTP |
+| Module `WebApi/{Aggregates}/{UseCase}/Models/` | the transport sub-models of that use case, one top-level type per file; files only |
+| Module `Mcp/` | the aggregate use case folders and module-level read folders of tools reached through MCP |
+| Module `Mcp/{Aggregates}/{UseCase}/` | the tool adapter serving that use case; files only; no tool code in `WebApi/` |
+| Module `Application/{Aggregates}/{UseCase}/Models/` and each module-level read `Models/` | the message and result sub-types of that use case, one top-level type per file; files only |
+| Module `Application/{Aggregates}/{UseCase}/Definitions/` and each module-level read `Definitions/` | the pipeline definition classes of that use case, one top-level type per file; files only |
+| Module `Contracts/{Aggregates}/{UseCase}/Models/` and each public module-level query `Models/` | the public message and result sub-types of that use case, one top-level type per file; files only |
 | Module `Application/Notifications/` | one per notification a reaction or job of the module sends |
 | Module `Application/ExternalSystems/` | one per external system a reaction or job of the module calls |
 | Module `Application/ReadModels/` | one per declared read model of the module |
-| Each use case folder and each folder under `Notifications/`, `ExternalSystems/`, `ReadModels/` and `Settings/` | Files only |
+| Each use case folder holding its message, handler, validator, definitions, and result, and each folder under `Notifications/`, `ExternalSystems/`, `ReadModels/` and `Settings/` | Files only, except `Models/` and `Definitions/` subfolders where the rows above allow them |
 
-A `Domain/{Aggregates}/` folder groups into `{Act}/` per root action, `Parts/`, `Facts/`, `Events/`, and `Exceptions/`; a `Ports/{Port}/` folder groups its signature types into `Models/`; an `Infrastructure/{Port}/` folder groups its wire types into `Models/` and the collaborators its adapter calls into `Parts/`; an `Infrastructure/Pipeline/` folder past 20 files groups into one folder per protocol. No folder groups by caller, and no folder carries the name `Commands`, `Queries`, or `Handlers`.
+A `Domain/{Aggregates}/` folder groups into `States/`, `Entities/`, `Values/`, `Snapshots/`, `Policies/`, `Events/`, `Exceptions/`, and `UseCases/` with one folder per use case; a `Domain/{Aggregates}/UseCases/` folder holds no files; an `Application/` use-case folder groups its sub-types into `Models/` and its pipeline definitions into `Definitions/`; a `Contracts/` or `WebApi/` use-case folder groups its sub-models into `Models/`; a `Ports/{Port}/` folder groups its signature types into `Models/`; an `Infrastructure/{Port}/` folder groups its wire types into `Models/` and the collaborators its adapter calls into `Parts/`; an `Infrastructure/Pipeline/` folder past 20 files groups into one folder per protocol. No folder groups by caller, and no folder carries the name `Commands`, `Queries`, or `Handlers`.
 
-A file takes its layer from its top folder in the module. The role suffix states the file's role inside that layer: `Endpoint`, `RequestModel`, and `ResponseModel` sit in `WebApi/{Aggregates}/{UseCase}/`, and `Command`, `Query`, `Result`, `Handler`, `Validator`, and the use case steps sit in `Application/{Aggregates}/{UseCase}/`. Port interfaces sit in `Ports/{Port}/`, with their adapters in `Infrastructure/{Port}/`. A module-level read drops the aggregate segment in each layer.
+A file takes its layer from its top folder in the module. The role suffix states the file's role inside that layer: `Endpoint`, `RequestModel`, and `ResponseModel` sit in `WebApi/{Aggregates}/{UseCase}/` with sub-models in `Models/`, and `Command`, `Query`, `Result`, `Handler`, `Validator`, and the use case steps sit in `Application/{Aggregates}/{UseCase}/` with sub-types in `Models/` and pipeline definitions in `Definitions/`. Port interfaces sit in `Ports/{Port}/`, with their adapters in `Infrastructure/{Port}/`, and tool adapters sit in `Mcp/{Aggregates}/{UseCase}/`. A module-level read drops the aggregate segment in each layer.
 
 Each trigger sits with what it runs. The event handler of a reaction and the class of a job sit in the `Application/` folder of the use case they run or, with none run, in the `Application/Notifications/` folder of the notification they send or the `Application/ExternalSystems/` folder of the system they call. The `Application/ExternalSystems/` folder holds those trigger classes; the adapters they call live in the port adapter folders of `Infrastructure/`.
 
@@ -233,9 +251,9 @@ In the Claimwick product, no architecture test repeats the checks that report an
 
 **Applies to:** artifact: any
 
-**Statement:** Every module MUST organize its code as the module tree with one `Contracts/` folder, one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, the `Application/` and `WebApi/` layer folders holding one plural aggregate folder with one folder per use case inside it plus one folder per module-level read, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate, `Messaging/`, `Pipeline/`, and one adapter folder per port, using only the folder names its level allows.
+**Statement:** Every module MUST organize its code as the module tree with one `Contracts/` folder, one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, the `Application/`, `WebApi/`, and `Mcp/` layer folders holding one plural aggregate folder with one folder per use case inside it plus one folder per module-level read, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate, `Messaging/`, `Pipeline/`, and one adapter folder per port, using only the folder names its level allows.
 
-**Rationale:** One plural folder per declared aggregate under `Domain/`, one folder per driven port under `Ports/` with its adapter in `Infrastructure/`, `Messaging/` with the module's message pipeline pieces, one folder per aggregate under `Persistence/`, `Pipeline/` with the module's HTTP pipeline pieces, and one plural aggregate folder with one folder per use case inside each layer that serves it fix every type's address: a reader moves from a Domain aggregate to its handler, its repository, and its endpoint without a map. The closed folder names at each level keep that reading exact, because a folder outside the allowed set is reported and no second organization grows beside the tree.
+**Rationale:** One plural folder per declared aggregate under `Domain/`, one folder per driven port under `Ports/` with its adapter in `Infrastructure/`, `Messaging/` with the module's message pipeline pieces, one folder per aggregate under `Persistence/`, `Pipeline/` with the module's HTTP pipeline pieces, and one plural aggregate folder with one folder per use case inside each layer that serves it fix every type's address: a reader moves from a Domain aggregate to its handler, its repository, its endpoint, and its tool adapter without a map. The closed folder names at each level keep that reading exact, because a folder outside the allowed set is reported and no second organization grows beside the tree.
 
 A module publishes what other modules reference in its `Contracts/` folder grouped by aggregate, every use case sits in the aggregate folder its record names or directly in the layer folders with a module-level read, and each reaction and job sits in the folder of the use case it runs. Every module keeps its plural aggregate folder in every layer, whatever its number of aggregates and even when the aggregate's name equals the module's. Settled by [decision/0063-place-each-trigger-with-what-it-runs](decision/0063-place-each-trigger-with-what-it-runs).
 
@@ -251,7 +269,7 @@ Spending/
     Expenses/                 ExpenseId, OnExpenseReimbursed/ExpenseReimbursedModuleEvent, ReadExpense/ (query and result)
     Policies/                 the identifier, one On{Fact}/ folder per fact, and the public queries and public commands of the policy aggregate
   Domain/
-    Expenses/                 Expense, the expense repository contract, and the act, part, fact, event, and refusal groupings
+    Expenses/                 Expense, the expense repository contract, and the state, entity, value, snapshot, policy, event, exception, and use-case groupings
     Policies/
   Application/
     Expenses/
@@ -271,6 +289,9 @@ Spending/
   WebApi/
     Expenses/
       SubmitExpense/
+  Mcp/
+    Expenses/
+      SubmitExpense/       the tool adapter beside its endpoint
 ```
 
 The placement check asserts these folder names directly.
@@ -291,9 +312,9 @@ fail when a type path contains Shared, Common, Util, Helpers, Core, or Misc
 
 **Statement:** A folder that holds past 20 files MUST hold the grouping folders the closed set of its place allows.
 
-**Rationale:** A folder past 20 files with no groupings reads as one long listing: a reader finds a file by search alone, and review misses what the folder holds. Each kind of place has a short closed list of grouping folders. A use case folder holds everything flat with no groupings: it stays small with fan-out living in a reaction or a job.
+**Rationale:** A folder past 20 files with no groupings reads as one long listing: a reader finds a file by search alone, and review misses what the folder holds. Each kind of place has a short closed list of grouping folders. A use case folder holds its files flat except for the allowed `Models/` and `Definitions/` subfolders: it stays small with fan-out living in a reaction or a job.
 
-**Example:** A `Domain/Expenses/` folder past 20 files groups each root action into its own `{Act}/` folder, so `Domain/Expenses/Submit/` mirrors `Application/Expenses/SubmitExpense/`.
+**Example:** A `Domain/Expenses/` folder past 20 files groups each root action into its own `UseCases/{UseCase}/` folder, so `Domain/Expenses/UseCases/SubmitExpense/` mirrors `Application/Expenses/SubmitExpense/`.
 
 **Checked by:** `litespec model check` reports `folder-ungrouped` for a folder past 20 files that holds none of its allowed groupings.
 

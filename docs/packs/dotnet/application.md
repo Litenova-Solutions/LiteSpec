@@ -36,9 +36,15 @@ internal sealed class ApproveExpenseCommandHandler
 
 In Claimwick, approving an expense sends `ApproveExpenseCommand` through `ICommandMediator`: validators check the input, the pipeline authorizes the approver, the handler records the approval, and one commit stores it. The message carries the pipeline-stamped timestamp as `HandledAt`, so the handler stamps decisions without reading a clock.
 
-A validator checks structural input, such as an empty title or a malformed identifier, before Domain runs. Each finding names the input member, a stable reason code, and a caller-safe message, with no HTTP status. The pipeline runs every validator for the message and merges the findings, so the caller learns about all input problems in one answer instead of fixing them one round trip at a time. Validity values come from the pinned mediator abstractions, so every project reports the same shape.
+A validator checks structural input, such as an empty title or a malformed identifier, before Domain runs. Each finding names the input member, a stable reason code, and a caller-safe message, with no HTTP status. The pipeline runs every validator for the message and merges the findings, so the caller learns about all input problems in one answer instead of fixing them one round trip at a time. Validity values come from the pinned mediator abstractions, so every project reports the same shape. A message with no structural rules carries no validator.
 
-A query handler projects through the read session, `IQuerySession`, applying filter, scope, ordering, and limit before materialization. It takes no repository and stages, stores, deletes, or dispatches nothing. A read that writes makes retries and caching unsafe: repeating the query would repeat the write. An audited read is the pipeline work, not the handler. The list-expenses query projects its rows through `IQuerySession`, taking no repository and staging nothing.
+A query handler projects through the read session, `IQuerySession`, applying filter, scope, ordering, and limit before materialization. It takes no repository and stages, stores, deletes, or dispatches nothing. A read that writes makes retries and caching unsafe: repeating the query would repeat the write. An audited read is the pipeline work, not the handler. The list-expenses query projects its rows through `IQuerySession`, taking no repository and staging nothing. Read models the module keeps locally live in `Application/ReadModels/` and reporting queries read them instead of aggregate repositories.
+
+### Models and Definitions Inside Use Case Folders
+
+An Application use-case folder holds the message, the result, the handler, the validator when the message has structural rules, and the pipeline definition classes. Complex sub-types of the message or result live in an optional `Models/` subfolder with one top-level type per file and namespaces ending in `.Models`, and the pipeline definition classes live in an optional `Definitions/` subfolder with one file per definition and namespaces ending in `.Definitions`. The matching `Contracts/` and `WebApi/` use-case folders hold an optional `Models/` subfolder with the same one-file-per-type shape.
+
+In Claimwick, the list-expenses result item lives as one file in the use-case `Models/` subfolder, and the reimburse-expense authorization, audit, tenancy, and idempotency definitions live as four files in its `Definitions/` subfolder.
 
 ### Reactions and Their Entry Points
 
@@ -81,7 +87,7 @@ internal sealed class EraseExpiredPersonalDataHost
 }
 ```
 
-The host verifies its durable surface when it composes. Every durable message contract survives a serialize-and-deserialize round trip with its identifiers intact; every domain event the outbox stages has a handler or an explicit ignore; and the reference data the product loads validates fully and covers every date in use. A startup failure names the contract or row, so the breakage points at its fix, and composition itself runs the verification on every boot, so no dedicated tests carry it. In Claimwick, composition builds one instance of each durable contract, serializes and deserializes it, and compares the identifiers; when the expense-reimbursed envelope loses its expense identifier in the round trip, startup fails with a message naming that contract.
+The host verifies its durable surface when it composes. Every durable message contract survives a serialize-and-deserialize round trip with its identifiers intact; every domain event the outbox stages has a handler or an explicit ignore; and the rule table the product loads validates fully and covers every date in use. A startup failure names the contract or row, so the breakage points at its fix, and composition itself runs the verification on every boot, so no dedicated tests carry it. In Claimwick, composition builds one instance of each durable contract, serializes and deserializes it, and compares the identifiers; when the expense-reimbursed envelope loses its expense identifier in the round trip, startup fails with a message naming that contract.
 
 ### Idempotent Resumable Jobs and Time Zones
 
@@ -167,11 +173,11 @@ A use case whose record declares `consistency: atomic` over several aggregates i
 
 **Applies to:** artifact: command-handler, query-handler, reaction, job
 
-**Statement:** A command handler, query handler, event handler, or job MUST call shared logic from its one home, the aggregate, a domain service, or the knowledge model, instead of carrying a copy of another slice's method body.
+**Statement:** A command handler, query handler, event handler, or job MUST call shared logic from its one home, the aggregate, a domain service, or the rulebook model, instead of carrying a copy of another slice's method body.
 
-**Rationale:** A handler body has three steps: the load, the one domain call, and the stage. A rule, calculation, or projection copied into the handler adds a fourth step that no record owns and no other slice shares, so each fix lands in every copy or misses one. Calling the aggregate method, the domain service, or the knowledge model keeps the handler at its three steps and the logic behind one call. This provision binds `litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection` for .NET.
+**Rationale:** A handler body has three steps: the load, the one domain call, and the stage. A rule, calculation, or projection copied into the handler adds a fourth step that no record owns and no other slice shares, so each fix lands in every copy or misses one. Calling the aggregate method, the domain service, or the rulebook model keeps the handler at its three steps and the logic behind one call. This provision binds `litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection` for .NET.
 
-**Example:** Claimwick submit-expense handler calls `Expense.Submit` with the receipt threshold it loaded, and the approve-expense handler calls `expense.Approve`: each handler holds its three steps while the expense aggregate holds the rules. A per-diem walk copied into both handlers would report `logic-duplicate`; both call the travel knowledge model instead.
+**Example:** Claimwick submit-expense handler calls `Expense.Submit` with the receipt threshold it loaded, and the approve-expense handler calls `expense.Approve`: each handler holds its three steps while the expense aggregate holds the rules. A per-diem walk copied into both handlers would report `logic-duplicate`; both call the travel rulebook model instead.
 
 **Checked by:** `litespec model check` reports `logic-duplicate` (level S) for one method or local-function body of at least 6 statements or 80 tokens carried in two or more different folders.
 
@@ -233,13 +239,13 @@ public sealed record ExpenseReimbursedModuleEvent(ExpenseId ExpenseId, EmployeeI
 
 Audit runs through `AuditDeclaration.Audited(...).WithTargetFrom<TCommand>(...).WithReasonFrom<TCommand>(...)` in the message `{Message}AuditDefinition` from `LiteBus.Messaging.Abstractions.Auditing`. The chain runs through `AddAuditing(auditing => auditing.UseMartenStore().UseHashChain(chain => ...))`, writing its records in the Marten session of the business unit of work, so a captured record commits or rolls back with the change. `StoreAs<TDocument, TMapper>()` names the stored document and its `IAuditRecordMapper<TDocument>`, with `SegmentBy`, `SignCheckpointsWith`, `CheckpointWhen`, `PublishCheckpointsTo`, and `VerifyAgainst` filling the remaining positions, and the Marten store registers its `IAuditCanonicalizer<TDocument>` as a replaceable default.
 
-Idempotency runs through the message `{Message}IdempotencyDefinition`, declaring the message idempotency beside the message. A record of mode `key` keys the message with its key template: `replay: returns-first-result` declares `replayResult: true`, while `replay: refuses` and `replay: acts-again` declare `false`. A record of mode `state` or `none` declares an exemption instead. Fault classification runs through `UseFaultRefusalClassifierInstance(new PostgreSqlConstraintRefusalClassifier(map))`, mapping each store fault to its refusal. Delivery runs through `outbox.EnablePerHandlerDelivery()`, reaching each handler separately.
+Idempotency runs through the message `{Message}IdempotencyDefinition`, declaring the message idempotency beside the message. A record of mode `key` keys the message with its key template: `replay: returns-first-result` declares `replayResult: true`, while `replay: refuses` and `replay: acts-again` declare `false`. A record of mode `state` or `none` declares `IdempotencyDeclaration.Exempt(rationale)` instead, which returns an `IdempotencyExemptDeclaration`, while `KeyedBy<T>` and `KeyedByContext()` return a `KeyedIdempotencyDeclaration`. Fault classification runs through `UseFaultRefusalClassifierInstance(new PostgreSqlConstraintRefusalClassifier(map))`, mapping each store fault to its refusal. Delivery runs through `outbox.EnablePerHandlerDelivery()`, reaching each handler separately.
 
 Event staging runs through `outbox.StageCollectedEvents()`, draining the facts `IDomainEventCollector` holds into the same commit as the aggregate change. Harvesting moves the raised domain events into that collector: `outbox.HarvestDomainEvents(...)` on the outbox builder names the aggregate root base, and the Marten harvester registers on the storage builder through `postgres.UseDataSource(dataSource).UseMartenTransactionalOutbox().HarvestDomainEvents()`. Each domain event type takes one decision: `TranslateDomainEvent<TEvent>(...)` stages the module and integration events it translates, `IgnoreDomainEvent<TEvent>()` drops it, and `RequireDomainEventDecision()` fails staging before the commit when a harvested event has no decision. Each translation builds its module event by its static `From` method from the domain event alone.
 
 In-process dispatch runs through `outbox.UseInProcessDispatch()` with `outbox.EnableOutboxProcessor()`, against the product PostgreSQL database, with transport dispatchers toward the external system the record names in `through`. Immediate dispatch runs through `outbox.EnableImmediateDispatch(...)`, and the timestamp through `IExecutionContext.HandledAt`.
 
-Each message declares its pipeline positions in definition classes in its use case `Application/` folder: `{Message}AuthorizationDefinition`, `{Message}AuditDefinition`, and `{Message}IdempotencyDefinition`, each in its own file and implementing exactly one definition interface. LiteBus verifies at composition through `RequireDeclaration` that every message carries them, and the project declares authorization, audit, and idempotency through definitions alone.
+Each message declares its pipeline positions in definition classes in the optional `Definitions/` subfolder of its use case `Application/` folder: `{Message}AuthorizationDefinition`, `{Message}AuditDefinition`, `{Message}TenancyDefinition`, and `{Message}IdempotencyDefinition`, each in its own file and implementing exactly one typed definition interface (`IAuthorizationDefinition<T>`, `IAuditDefinition<T>`, `ITenancyDefinition<T>`, `IIdempotencyDefinition<T>`), with zero raw `IMessageDefinition<T>` definitions. LiteBus verifies at composition through `RequireDeclaration` that every message carries them, and the project declares authorization, audit, tenancy, and idempotency through definitions alone.
 
 **Example:** A Marten project composes its pipeline as follows:
 
@@ -255,7 +261,7 @@ outbox.EnablePerHandlerDelivery();
 outbox.StageCollectedEvents();
 ```
 
-Claimwick reimburse-expense command carries `ReimburseExpenseCommandAuthorizationDefinition`, `ReimburseExpenseCommandAuditDefinition`, and `ReimburseExpenseCommandIdempotencyDefinition` in its use case `Application/` folder, each implementing its one definition interface.
+Claimwick reimburse-expense command carries `ReimburseExpenseCommandAuthorizationDefinition`, `ReimburseExpenseCommandAuditDefinition`, `ReimburseExpenseCommandTenancyDefinition`, and `ReimburseExpenseCommandIdempotencyDefinition` in its use case `Application/Definitions/` folder, each implementing its one definition interface.
 
 **Reviewed for:** Does every pipeline position use its pinned LiteBus API? Check the command pipeline composition.
 
@@ -283,6 +289,119 @@ await _commandMediator.SendAsync(
 The settings carry the identity the nested command runs as, so its access check authorizes that identity.
 
 **Checked by:** `dotnet build` reports `LS2034` for an event handler running a nested use case without explicit mediation settings.
+
+### Keep Nested Types in Models and Definitions Folders
+
+**ID:** `litespec/packs/dotnet/application#keep-nested-types-in-models-and-definitions-folders`
+
+**Strength:** required
+
+**Applies to:** artifact: use-case
+
+**Statement:** A use case MUST hold every complex message or result sub-type in an optional `Models/` subfolder and every pipeline definition class in an optional `Definitions/` subfolder, with one top-level type per file and no nested DTO records.
+
+**Rationale:** A nested record hides a type the reviewer never opens: the message file grows while the sub-type answers to no record of its own. One file per type puts each sub-type where the use-case layout says it lives, and the `.Models` and `.Definitions` namespaces mirror the folders holding them. The closed set of two subfolders keeps every use-case folder shaped alike, so a reviewer finds the definitions and the sub-types in the same place each time.
+
+**Example:** Claimwick list-expenses keeps its result item as one file in its `Models/` subfolder, and reimburse-expense keeps its four pipeline definitions as one file each in its `Definitions/` subfolder:
+
+```text
+Application/Expenses/ListExpenses/Models/ListExpensesQueryResultItem.cs
+Application/Expenses/ReimburseExpense/Definitions/ReimburseExpenseCommandIdempotencyDefinition.cs
+```
+
+The result item declares namespace `Claimwick.Spending.Application.Expenses.ListExpenses.Models`, and each definition declares the matching `.Definitions` namespace.
+
+**Reviewed for:** Does every use-case folder hold its complex sub-types in `Models/` and its pipeline definitions in `Definitions/`, with one top-level type per file and no nested DTO records? Look at each use-case folder and its namespaces.
+
+### Declare Each Pipeline Position Beside Its Message
+
+**ID:** `litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message`
+
+**Strength:** required
+
+**Applies to:** artifact: use-case
+
+**Statement:** Each message MUST declare its authorization, audit, tenancy, and idempotency positions in `{Message}AuthorizationDefinition`, `{Message}AuditDefinition`, `{Message}TenancyDefinition`, and `{Message}IdempotencyDefinition` classes beside the message, each implementing its one typed sugar interface and never a raw `IMessageDefinition<T>`.
+
+**Rationale:** One typed interface per position keeps every project pipeline identical: the authorization guard reads the policy decision, the audit chain records the target and reason, and idempotency keys or exempts the repeat. A raw message definition bypasses the position LiteBus verifies at composition, so a message carrying one answers to a contract no check holds.
+
+**Example:** The library rename-book command repeats to the same state, so its idempotency definition exempts it with its rationale:
+
+```csharp
+internal sealed class RenameBookCommandIdempotencyDefinition : IIdempotencyDefinition<RenameBookCommand>
+{
+    public IdempotencyDeclaration Idempotency =>
+        IdempotencyDeclaration.Exempt("Renaming to the same title twice leaves the same state.");
+}
+```
+
+**Reviewed for:** Does every message carry its authorization, audit, tenancy, and idempotency definitions beside it, each on its typed interface with no raw message definition? Look at each use-case `Application/Definitions/` folder beside its message.
+
+### Inject the Execution Context Instead of Reading Ambient State
+
+**ID:** `litespec/packs/dotnet/application#inject-the-execution-context-instead-of-reading-ambient-state`
+
+**Strength:** required
+
+**Applies to:** artifact: command-handler, query-handler
+
+**Statement:** A handler MUST take its timestamp and identity through the injected `IExecutionContext` or the command-carried `HandledAt`, never through a static ambient context.
+
+**Rationale:** A static ambient call hides the dependency in the body: the handler reads a clock the test never sets and a caller never sees. The injected context fixes one moment per message, so every decision in one handling answers to the same time and the handler stamps without reading the system clock.
+
+**Example:** The Claimwick approve-expense handler takes `IExecutionContext` through its constructor and stamps its approval with the handled timestamp instead of reading a static ambient context:
+
+```csharp
+public ApproveExpenseCommandHandler(IExpenseRepository expenseRepository, IExecutionContext executionContext)
+{
+    _expenseRepository = expenseRepository;
+    _executionContext = executionContext;
+}
+```
+
+**Reviewed for:** Does any handler read a static ambient context or the system clock directly? Look at the constructor parameters and clock reads in each handler body.
+
+### Write Validators Only for Messages with Structural Rules
+
+**ID:** `litespec/packs/dotnet/application#write-validators-only-for-messages-with-structural-rules`
+
+**Strength:** required
+
+**Applies to:** artifact: validator
+
+**Statement:** A `{UseCase}CommandValidator` or query validator MUST exist only for a message whose input has structural rules.
+
+**Rationale:** An empty validator suggests checks that never run: the reader opens the file and finds no rule, while the pipeline runs a step that judges nothing. Structural problems fail fast in the validator before Domain loads anything, while state refusals need the loaded aggregate and surface as Domain refusals. A message with no structural rules carries no validator file, so each validator on disk answers to input its message states.
+
+**Example:** The Claimwick approve-expense validator rejects an empty expense identifier, while the library current-opening-hours query, which takes no input, carries no validator.
+
+**Reviewed for:** Does every validator check structural input, with no empty validator on a message with no structural rules? Look at each validator beside its message.
+
+### Stage Aggregates Through Single-Capability Repository Verbs
+
+**ID:** `litespec/packs/dotnet/application#stage-aggregates-through-single-capability-repository-verbs`
+
+**Strength:** required
+
+**Applies to:** artifact: command-handler
+
+**Statement:** A handler MUST load through throwing `GetByIdAsync`, read absence-normal rows through nullable `FindBy...Async`, stage through `void Store` and `void Remove`, and erase tenant scope through `EraseWorkspaceAsync`, keeping reporting projections in `Application/ReadModels/` and non-aggregate work behind dedicated ports.
+
+**Rationale:** One verb per job keeps every repository shaped alike: the throwing load serves commands continuing past the read, the nullable find serves lookups where absence is normal, and the void stage marks the unit of work without async ceremony. Reporting queries and file stores leave aggregate repositories, so the aggregate surface holds one capability. Identifiers on every verb are typed ID structs, and caller-caused failures surface as validator findings or Domain refusals instead of raw invalid-operation throws.
+
+**Example:** The Claimwick expense repository throws its not-found refusal from `GetByIdAsync`, stages through `void Store`, and erases tenant scope through `EraseWorkspaceAsync`:
+
+```csharp
+internal interface IExpenseRepository
+{
+    Task<Expense> GetByIdAsync(ExpenseId id, CancellationToken cancellationToken);
+    void Store(Expense expense);
+    void Remove(Expense expense);
+    Task EraseWorkspaceAsync(WorkspaceId workspace, CancellationToken cancellationToken);
+}
+```
+
+**Reviewed for:** Does every aggregate repository expose only the five verbs with typed identifiers, with reporting and non-aggregate work elsewhere? Look at each repository interface beside its aggregate.
 
 ## Conventions
 

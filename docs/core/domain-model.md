@@ -3,7 +3,7 @@
 **Stack:** any
 **Concern:** domain
 
-This page states the Behavior records that hold the product's business language inside its bounded context: modules, glossary, aggregates, rules, reference data, and domain events. It is for agents writing Behavior records from Intent and developers carrying those records into code. A word with no definition means whatever each reader guesses, so each term is defined once and cited everywhere it is used.
+This page states the Behavior records that hold the product's business language inside its bounded context: modules, glossary, aggregates, rules, rule tables, and domain events. It is for agents writing Behavior records from Intent and developers carrying those records into code. A word with no definition means whatever each reader guesses, so each term is defined once and cited everywhere it is used.
 
 ## Concepts
 
@@ -22,14 +22,14 @@ Each child record sits in a typed folder inside its module, such as `aggregates/
 | `covers` | What the area covers, one sentence per covered area. |
 | `excludes` | What the area does not cover, one sentence per exclusion. |
 
-### Knowledge Areas
+### Rulebooks
 
-A knowledge area is one subject of rules that govern how operational records behave, such as travel rates that differ by country. Its record sits at `behavior/knowledge/<area>/knowledge-area.yaml` and carries its `meaning` with the `variants` it has knowledge sets for, as `litespec/core/knowledge#give-each-knowledge-area-one-model` states, in the home the [model page](model.md) names. An area that varies by nothing lists no variants and keeps its one table in the model. Claimwick's travel area holds the per-diem and mileage tables for Germany and the Netherlands. The explanation file beside the record restates Variants from `variants` and carries Example.
+A rulebook is one subject of rules that govern how operational records behave, such as travel rates that differ by country. Its record sits at `behavior/rulebooks/<name>/rulebook.yaml` and carries its `meaning` with the `variants` it has variant sets for, as `litespec/core/rulebooks#give-each-rulebook-one-model` states, in the home the [model page](model.md) names. An area that varies by nothing lists no variants and keeps its one table in the model. Claimwick's travel area holds the per-diem and mileage tables for Germany and the Netherlands. The explanation file beside the record restates Variants from `variants` and carries Example.
 
 | Field | Meaning |
 |:---|:---|
 | `meaning` | What rules the area holds, in one sentence. |
-| `variants` | The variants the area has knowledge sets for. |
+| `variants` | The variants the area has variant sets for. |
 
 ### Glossary
 
@@ -82,7 +82,7 @@ A rule's scope comes from its home. An invariant an aggregate enforces lives und
 
 A rule carries no `summary`: its `statement` is its lead. Its explanation file holds a Rationale, with an Example and Limits when they add something. No rule restates another record type. A rule identifier keeps its segment when the rule moves; only identifiers whose first segment names a module change with a module move. What the model guarantees lives as a rule; a tunable lives as a setting.
 
-One rule states one condition and names its refusal from its aggregate's refusal set, and each use case that breaks it lists the refusal result citing that refusal. The first sentence of a statement states the condition, and any further sentence only narrows it. A case with its own refusal, derived value, dates, or scenario is a rule of its own, and a value that varies by date or jurisdiction comes from the reference data the rule cites. For example, Claimwick's reimbursed-once rule states one condition with its refusal, and each reimbursement lists the refusal result citing that refusal.
+One rule states one condition and names its refusal from its aggregate's refusal set, and each use case that breaks it lists the refusal result citing that refusal. The first sentence of a statement states the condition, and any further sentence only narrows it. A case with its own refusal, derived value, dates, or scenario is a rule of its own, and a value that varies by date or jurisdiction comes from the rule tables the rule cites. For example, Claimwick's reimbursed-once rule states one condition with its refusal, and each reimbursement lists the refusal result citing that refusal.
 
 | Kind | Meaning |
 |:---|:---|
@@ -95,19 +95,19 @@ One rule states one condition and names its refusal from its aggregate's refusal
 
 When a query shows a value and a command records it, both cite the same calculation rule in `computedBy`. Code carries a mark naming the rule, while the rule itself carries no mark pointing back.
 
-### Reference Data
+### Rule Tables
 
-Reference data is a table of dated business values the running system looks up: rates, thresholds, deadlines, and time zones with the dates each row takes effect. It carries the identifier `reference-data/<home>.<name>`, where the home is the module or knowledge area that owns the values. A module-owned table lives at `.litespec/behavior/modules/<module>/reference-data/<name>/<name>.yaml`; a knowledge table lives at `.litespec/behavior/knowledge/<area>/reference-data/<name>/<name>.yaml` under its area. A setting holds one operator configuration value, aggregate data holds what the business changes while the system runs, and reference data holds the dated tables rules look up.
+A rule table is a table of dated business values the running system looks up: rates, thresholds, deadlines, and time zones with the dates each row takes effect. It carries the identifier `rule-table/<home>.<name>`, where the home is the module or rulebook that owns the values. A module-owned table lives at `.litespec/behavior/modules/<module>/rule-tables/<name>/<name>.yaml`; a rulebook table lives at `.litespec/behavior/rulebooks/<name>/rule-tables/<name>/<name>.yaml` under its area. A setting holds one operator configuration value, aggregate data holds what the business changes while the system runs, and rule tables hold the dated tables rules look up.
 
 Rules cite the table instead of stating its values: a use case names it in `reads` and a step cites it in `cites`, and a rule statement names it by its identifier. The model checks that each cited table exists and that no two rows of one key overlap in time.
 
-A table takes its values from an external pack file, such as a country pack, instead of writing each row by hand. The `pack` field names a file relative to the consumer root, such as `data/country-pack.csv`; the file exists, and its rows still carry their effective dates and their sources.
+A table takes its values from an external pack file, such as a provider list, instead of writing each row by hand. The `pack` field names a file relative to the consumer root, such as `data/provider-list.csv`; the file exists, and its rows still carry their effective dates and their sources.
 
 A table holds one value column: the `value` each row carries, which behavior reads. That column is the table's meaning column. A table whose meaning column changes behavior lists each allowed value in `choices`, so a value outside the list is reported instead of interpreted by each caller. A table whose values are open counts or amounts carries no `choices`.
 
-A table lists in `requiredRoles` the roles its citing rules read, and each row names the role it plays in `role`. A row carries a stable `key` within its table. One key repeats across disjoint spans to hold the dated history of one value: each span answers its own dates, and a lookup reads the row whose span holds the date. A row reads a row of another table in `refersTo` as `reference-data/<home>.<table>#<key>`, which names the key whose row in force answers. Callers ask the table for a role; the table says which row plays it.
+A table lists in `requiredRoles` the roles its citing rules read, and each row names the role it plays in `role`. A row carries a stable `key` within its table. One key repeats across disjoint spans to hold the dated history of one value: each span answers its own dates, and a lookup reads the row whose span holds the date. A row reads a row of another table in `refersTo` as `rule-table/<home>.<table>#<key>`, which names the key whose row in force answers. Callers ask the table for a role; the table says which row plays it.
 
-A table whose rows differ by variant states the dimension in `variesBy`, such as `country`, and each row names the variant it belongs to in `variant`. Only knowledge tables vary: a module-owned table carries neither `variesBy` nor `variant`. Each variant's rows form their own timeline, so periods, scope, and roles are judged within one variant. Rows of different variants run on their own timelines, so one key repeats freely across variants.
+A table whose rows differ by variant states the dimension in `variesBy`, such as `country`, and each row names the variant it belongs to in `variant`. Only rulebook tables vary: a module-owned table carries neither `variesBy` nor `variant`. Each variant's rows form their own timeline, so periods, scope, and roles are judged within one variant. Rows of different variants run on their own timelines, so one key repeats freely across variants.
 
 The rows of each variant cover each date the product reads: consecutive rows of one variant leave no date without a row in force, and where the cast declares `today`, a row of each variant covers it. A released row stays unchanged: a new value arrives as a new row, and the old row takes an end date. A row the source states with no start date states in `effectiveFrom` the earliest date the source covers. A table with no rows yet states in `summary` what rows it will hold.
 
@@ -115,7 +115,7 @@ The rows of each variant cover each date the product reads: consecutive rows of 
 |:---|:---|
 | `summary`, `unit` | What values the table holds and who reads them, and the unit of each value, such as EUR. |
 | `choices`, `requiredRoles` | The closed set of allowed row values, and the roles the citing rules read, each played by a row. Both optional. |
-| `variesBy` | The dimension the rows vary by, such as country, stated when rows name a variant. Knowledge tables only; optional. |
+| `variesBy` | The dimension the rows vary by, such as country, stated when rows name a variant. Rulebook tables only; optional. |
 | `pack` | The path of an external file whose values this table copies, relative to the consumer root. Optional; the named file must exist. |
 | `rows` | One entry per dated value, or empty while no variant has stated a value; each entry carries its `value`, the `effectiveFrom` date it takes effect, the `effectiveTo` date it stops applying left out while the row stands, and the `source` naming the constraint, research, or decision behind the value. |
 | `key`, `role`, `variant`, `refersTo` | Row fields: the stable key of the row, repeated across disjoint spans for dated history; the role the row plays; the variant the row belongs to; and the row of another table the row reads. |
@@ -258,29 +258,29 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Deviation:** A statement that states one condition over a closed list of cases, such as one calculation, stays whole past 600 characters.
 
-**Rationale:** A statement past a few sentences holds several conditions in most cases, or a list of values that a reference-data table or a calculation's examples hold better. The length is only the signal: a long statement that states one condition, such as one calculation over a closed list of cases, stays whole, and the finding blocks nothing.
+**Rationale:** A statement past a few sentences holds several conditions in most cases, or a list of values that a rule table or a calculation's examples hold better. The length is only the signal: a long statement that states one condition, such as one calculation over a closed list of cases, stays whole, and the finding blocks nothing.
 
 **Example:** A Claimwick rule that stated the receipt duty, the approval chain, and the reimbursement limit of each expense category in one statement reports `rule-statement-wide`; as one rule per category and duty, each statement stays within a sentence or two.
 
 **Checked by:** `litespec model review` reports `rule-statement-wide` (level R) for a rule whose statement is longer than 600 characters.
 
-### Cite Varying Values from Reference Data
+### Cite Varying Values from Rule Tables
 
-**ID:** `litespec/core/domain-model#cite-varying-values-from-reference-data`
+**ID:** `litespec/core/domain-model#cite-varying-values-from-rule-tables`
 
 **Strength:** advisory
 
 **Applies to:** artifact: record:rule
 
-**Statement:** A rule SHOULD cite the reference-data table that holds a value varying by date, jurisdiction, or tenant, such as a rate, threshold, or deadline, instead of writing the value into its statement.
+**Statement:** A rule SHOULD cite the rule table that holds a value varying by date, jurisdiction, or tenant, such as a rate, threshold, or deadline, instead of writing the value into its statement.
 
-**Deviation:** A value that no reference-data table holds yet stays in the statement, scoped to the date, jurisdiction, or tenant where it holds.
+**Deviation:** A value that no rule table holds yet stays in the statement, scoped to the date, jurisdiction, or tenant where it holds.
 
 **Rationale:** A value written into a statement is true only until its law, contract, or tenant changes it, and then the rule, its scenarios, and its code drift apart with no dated row to show when the value changed. A cited table holds each value with its effective dates and source, so the rule states the condition once and stays true across each period and jurisdiction the table covers. A value with no table yet stays in the statement, scoped to where it holds.
 
 **Example:** Claimwick's receipt rule says "an expense above the policy threshold needs a receipt" and leaves the amount to the policy, so a new threshold changes a row, not the rule.
 
-**Reviewed for:** Does a rule statement write a rate, threshold, deadline, or other value that varies by date, jurisdiction, or tenant? Check that it cites the reference-data table holding the value, or scopes the value to where it holds when no table exists yet.
+**Reviewed for:** Does a rule statement write a rate, threshold, deadline, or other value that varies by date, jurisdiction, or tenant? Check that it cites the rule table holding the value, or scopes the value to where it holds when no table exists yet.
 
 ### Govern Every Atomic Write Group in Its Rule
 
@@ -414,11 +414,11 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Applies to:** artifact: command-handler, query-handler, reaction, job
 
-**Statement:** Each slice MUST call every rule, calculation, or projection from its one home in the aggregate, a domain service, or the knowledge model, instead of carrying a copy of another slice's logic.
+**Statement:** Each slice MUST call every rule, calculation, or projection from its one home in the aggregate, a domain service, or the rulebook model, instead of carrying a copy of another slice's logic.
 
 **Rationale:** A rule copied into several slices is fixed several times: each change is found and made in each copy, and one copy drifts while the others move. Vertical slices multiply whatever the first slice did, so a copied projection or test spreads with each new slice. One home keeps the rule, the calculation, or the projection behind one call, so a change lands once and each slice moves together.
 
-**Example:** Claimwick reads the per-diem rate for an expense day when submitting and when approving the expense. Both slices call one calculation on the travel knowledge model with the day and the country, instead of each carrying its own walk over the per-diem rows. A copy of the walk in the approval slice reports `logic-duplicate`.
+**Example:** Claimwick reads the per-diem rate for an expense day when submitting and when approving the expense. Both slices call one calculation on the travel rulebook model with the day and the country, instead of each carrying its own walk over the per-diem rows. A copy of the walk in the approval slice reports `logic-duplicate`.
 
 **Checked by:** `litespec model check` reports `logic-duplicate` (level S) for one method or local-function body of at least 6 statements or 80 tokens carried in two or more different folders.
 
@@ -450,53 +450,53 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Checked by:** `litespec model check` reports `record-invalid` for an event record without `meaning` or `carries`, and `event-field-uncarried` for an integration-event payload field its translated domain event does not carry.
 
-### Date Every Reference-Data Row
+### Date Every Rule-Table Row
 
-**ID:** `litespec/core/domain-model#date-every-reference-data-row`
+**ID:** `litespec/core/domain-model#date-every-rule-table-row`
 
 **Strength:** required
 
-**Applies to:** artifact: record:reference-data
+**Applies to:** artifact: record:rule-table
 
-**Statement:** Each reference-data row MUST state the date its value takes effect in `effectiveFrom` and the record behind its value in `source`.
+**Statement:** Each rule-table row MUST state the date its value takes effect in `effectiveFrom` and the record behind its value in `source`.
 
 **Rationale:** A value without its date answers no lookup for a past moment, and a value without its source is defended and updated nowhere when the outside rule moves. The table keeps each value once with both, so each lookup answers with the value in force and the record behind it.
 
 **Example:** Claimwick's decision-target row states five business days from 2026-02-10 with `research/approval-time-benchmarks` as its source.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a reference-data row without `effectiveFrom` or `source`.
+**Checked by:** `litespec model check` reports `record-invalid` for a rule-table row without `effectiveFrom` or `source`.
 
-### Bind a Reference-Data Table to an External Pack
+### Bind a Rule-Table Table to an External Pack
 
-**ID:** `litespec/core/domain-model#bind-a-reference-data-table-to-an-external-pack`
+**ID:** `litespec/core/domain-model#bind-a-rule-table-table-to-an-external-pack`
 
 **Strength:** required
 
-**Applies to:** artifact: record:reference-data
+**Applies to:** artifact: record:rule-table
 
-**Statement:** A reference-data table that names a `pack` MUST point at a file that exists.
+**Statement:** A rule table that names a `pack` MUST point at a file that exists.
 
 **Rationale:** A pack such as a country list carries thousands of values, so copying the whole list into a record buries the dates and sources a reader needs. Naming the file beside the table keeps one source of truth and lets the table state only the values the product uses. A path that lists no file leaves the table pointing at values nobody reads, so the check reports it.
 
-**Example:** Claimwick's `reference-data/spending.country` names `pack: data/country-pack.csv` and holds only the rows whose effective dates and sources the product states. A table naming `data/countries.csv` when no such file exists is reported.
+**Example:** A rule table holding a provider list names `pack: data/provider-list.csv` and holds only the rows whose effective dates and sources the product states. A table naming a pack file that does not exist is reported.
 
-**Checked by:** `litespec model check` reports `reference-data-pack-missing` (level G) for a reference-data table whose `pack` names no file that exists.
+**Checked by:** `litespec model check` reports `rule-table-pack-missing` (level G) for a rule table whose `pack` names no file that exists.
 
-### Keep Reference-Data Rows from Overlapping
+### Keep Rule-Table Rows from Overlapping
 
-**ID:** `litespec/core/domain-model#keep-reference-data-rows-from-overlapping`
+**ID:** `litespec/core/domain-model#keep-rule-table-rows-from-overlapping`
 
 **Strength:** required
 
-**Applies to:** artifact: record:reference-data
+**Applies to:** artifact: record:rule-table
 
-**Statement:** The validity periods of the rows of one key of a reference-data table MUST NOT overlap within one variant.
+**Statement:** The validity periods of the rows of one key of a rule table MUST NOT overlap within one variant.
 
 **Rationale:** Two rows of one key in force on one date give two answers to one lookup, and the reader guesses which holds. One row in force per date and key keeps each lookup single-valued. Rows of different keys, different roles when rows carry no key, or different variants run on their own timelines, so they overlap each other nowhere. A row without `effectiveTo` stays in force, so it overlaps any later row of its key until it gains an end date.
 
 **Example:** Claimwick's German full-day per-diem rows share one key: the 28 EUR row runs 2025-01-01 to 2025-12-31 and the 30 EUR row runs from 2026-01-01, so each date answers one row.
 
-**Checked by:** `litespec model check` reports `reference-data-period-invalid` for rows of one key whose validity periods overlap, naming both rows and the overlap, or whose `effectiveTo` is no later than `effectiveFrom`.
+**Checked by:** `litespec model check` reports `rule-table-period-invalid` for rows of one key whose validity periods overlap, naming both rows and the overlap, or whose `effectiveTo` is no later than `effectiveFrom`.
 
 ### State What an Empty Table Will Hold
 
@@ -504,15 +504,15 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Strength:** required
 
-**Applies to:** artifact: record:reference-data
+**Applies to:** artifact: record:rule-table
 
-**Statement:** Each reference-data table with no rows MUST state in `summary` what rows it will hold.
+**Statement:** Each rule table with no rows MUST state in `summary` what rows it will hold.
 
 **Rationale:** A table with no rows and no summary leaves a reader guessing whether the table is new, abandoned, or waiting on another team. The summary names the values the rows will state and who will state them, so an empty table reads as a promise instead of a gap.
 
 **Example:** Claimwick's accepted-agencies table holds no rows and states in `summary` that each country names the agencies it accepts bookings from.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a reference-data table with no rows and no summary.
+**Checked by:** `litespec model check` reports `record-invalid` for a rule table with no rows and no summary.
 
 ### Close the Value Set of Every Meaning Column
 
@@ -520,15 +520,15 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Strength:** required
 
-**Applies to:** artifact: record:reference-data
+**Applies to:** artifact: record:rule-table
 
-**Statement:** Each reference-data table whose meaning column changes behavior MUST list every allowed value in `choices`.
+**Statement:** Each rule table whose meaning column changes behavior MUST list every allowed value in `choices`.
 
-**Rationale:** A free string compared in code compiles against any spelling, so a value goes unhandled or means two things in two rows. The closed set in `choices` names each spelling the product handles, the `reference-data-value-invalid` check reports a row outside the list, and code enumerates the set instead of comparing strings.
+**Rationale:** A free string compared in code compiles against any spelling, so a value goes unhandled or means two things in two rows. The closed set in `choices` names each spelling the product handles, the `rule-table-value-invalid` check reports a row outside the list, and code enumerates the set instead of comparing strings.
 
 **Example:** The library's membership table lists `choices: [child, adult, senior]`, and a row holding `guest` is reported.
 
-**Checked by:** `litespec model check` reports `reference-data-value-invalid` (level G) for a row whose value is outside the table's `choices`.
+**Checked by:** `litespec model check` reports `rule-table-value-invalid` (level G) for a row whose value is outside the table's `choices`.
 
 ### Cover Every Date in Use
 
@@ -536,15 +536,15 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Strength:** required
 
-**Applies to:** artifact: record:reference-data
+**Applies to:** artifact: record:rule-table
 
-**Statement:** Each reference-data table MUST cover every date the product reads with a row in force, at least the date the cast declares as `today`.
+**Statement:** Each rule table MUST cover every date the product reads with a row in force, at least the date the cast declares as `today`.
 
-**Rationale:** A read past the covered dates finds no row, and without a rule it crashes or silently takes a default. Full coverage leaves no such read: each date the product reads has a row in force. The `reference-data-coverage-missing` check reports dates between rows with no row in force and a cast `today` no row covers, and a read past the covered dates stays a refusal with a reason.
+**Rationale:** A read past the covered dates finds no row, and without a rule it crashes or silently takes a default. Full coverage leaves no such read: each date the product reads has a row in force. The `rule-table-coverage-missing` check reports dates between rows with no row in force and a cast `today` no row covers, and a read past the covered dates stays a refusal with a reason.
 
 **Example:** Claimwick's decision-target rows run from 2026-01-01 to 2026-12-31 and from 2027-01-01 on, leaving no date without a target.
 
-**Checked by:** `litespec model check` reports `reference-data-coverage-missing` (level G) for dates between rows with no row in force and for a cast `today` no row covers.
+**Checked by:** `litespec model check` reports `rule-table-coverage-missing` (level G) for dates between rows with no row in force and for a cast `today` no row covers.
 
 ### State the Sign of Every Amount
 

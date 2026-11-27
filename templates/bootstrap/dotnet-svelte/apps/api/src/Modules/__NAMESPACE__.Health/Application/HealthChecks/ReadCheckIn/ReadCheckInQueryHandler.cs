@@ -9,7 +9,7 @@ namespace __NAMESPACE__.Health.Application.HealthChecks.ReadCheckIn;
 /// Takes no repository and stages nothing.
 /// </summary>
 /// <implements>use-case/health.read-check-in</implements>
-internal sealed class ReadCheckInQueryHandler : IQueryHandler<ReadCheckInQuery, ReadCheckInResult?>
+internal sealed class ReadCheckInQueryHandler : IQueryHandler<ReadCheckInQuery, ReadCheckInQueryResult?>
 {
     private readonly IQuerySession _queries;
 
@@ -21,7 +21,7 @@ internal sealed class ReadCheckInQueryHandler : IQueryHandler<ReadCheckInQuery, 
     }
 
     /// <inheritdoc />
-    public async Task<ReadCheckInResult?> HandleAsync(ReadCheckInQuery query, CancellationToken cancellationToken = default)
+    public async Task<ReadCheckInQueryResult?> HandleAsync(ReadCheckInQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
         var checkIn = await _queries.LoadAsync<HealthCheck>(query.CheckInId, cancellationToken).ConfigureAwait(false);
@@ -30,6 +30,6 @@ internal sealed class ReadCheckInQueryHandler : IQueryHandler<ReadCheckInQuery, 
             return null;
         }
 
-        return new ReadCheckInResult(checkIn.Id, checkIn.RecordedAt, checkIn.Note, checkIn.State.Code);
+        return new ReadCheckInQueryResult(checkIn.Id, checkIn.RecordedAt, checkIn.Note, checkIn.State.Code);
     }
 }

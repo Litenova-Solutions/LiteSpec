@@ -122,7 +122,7 @@ static partial class ModelBuilder
     }
 
     /// <summary>
-    ///     Derives the generic refusals of each use case from its access, inputs, kind and knowledge reads. A refusal is derived, never written.
+    ///     Derives the generic refusals of each use case from its access, inputs, kind and rulebook reads. A refusal is derived, never written.
     /// </summary>
     /// <param name="model">The project model.</param>
     private static void ComputeDerivedRefusals(ProjectModel model)

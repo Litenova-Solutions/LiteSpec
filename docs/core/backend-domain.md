@@ -17,7 +17,7 @@ One shared root contract gives every aggregate the same identity and event mecha
 
 ### Lifecycles as State Types
 
-Domain models the lifecycle as state types: one state property on the root, backed by one closed hierarchy with one type per state. Each state is a named type carrying the facts that exist in that state, and the root's methods own the transitions between them.
+Domain models the lifecycle as state types: one state property on the root, backed by one closed hierarchy with one type per state in `States/`. Each state is a named type carrying the facts that exist in that state, and the root's methods own the transitions between them. State-specific facts sit on the sealed state type and kind-specific facts sit on sealed closed-set cases, never as parallel nullable fields on the root.
 
 The hierarchy starts with the first implementation, even with one state today. A one-state hierarchy gives later states and their facts a defined place, so adding a state extends the hierarchy instead of replacing an enumeration, a status string, or a flag.
 
@@ -27,7 +27,7 @@ In the Claimwick product, an expense is `Submitted`, `Approved`, `Refused`, or `
 
 ### Closed Sets of Values
 
-A closed set is a fixed menu of values where the type system knows each case, such as a refund outcome or an expense state. Domain models each closed set as one hierarchy with one type per case, and a case that carries data holds it on the type, so no parallel nullable field grows beside the set.
+A closed set is a fixed menu of values where the type system knows each case, such as a refund outcome or an expense state. Domain models each closed set as one hierarchy with one type per case in `Values/`, and a case that carries data holds it on the type, so no parallel nullable field grows beside the set. Mutually exclusive profiles become closed hierarchies so invalid combinations cannot be represented.
 
 Each closed hierarchy gives each case a named type with its own arm in a switch, and a case with no arm reaches the switch fallback at run time. A label arriving from outside converts to its case through a named lookup before it reaches a Domain method, and an unrecognized label fails validation instead of landing on a default case.
 
@@ -35,7 +35,7 @@ Each outer layer mirrors the same set in its own shape: a result union in Applic
 
 ### Acts, Marks, and Domain Events
 
-Each use case declares one business action, and the aggregate performs it. That action is called an act: submitting an expense, approving it, reimbursing it. The act lives in a root method named for the business action, and the method carries a mark pointing to the use case it serves.
+Each use case declares one business action, and the aggregate performs it. That action is called an act: submitting an expense, approving it, reimbursing it. The act lives in a root method named for the business action, and the method carries a mark pointing to the use case it serves. The method and the inputs only that use case reads live under `UseCases/{UseCase}/`, whose folder name is the declared use case in PascalCase and matches the use-case folders in the other layers one to one. An aggregate of 10 or fewer files may keep its methods on the root with no `UseCases/` folder. Concept-grouped folders and multi-use-case folders are not allowed.
 
 A mark is the link from code to record: it says which record the code exists for, so a reader moves from the use case to the method. A factory creating an aggregate carries the business action in its name, accepts typed identifiers, rejects empty identity and violated creation rules, selects the initial state, and records the events its use case lists. A root built with its children composes them inside the same factory call from typed values the caller supplies.
 
@@ -45,13 +45,13 @@ A business-named method checks the current state and protects its invariants, re
 
 ### Values, Services, and Child Entities
 
-Not every business concept is an aggregate. A value object is an immutable value that compares by its complete contents: a post title, a money amount, a set of tags. It validates each value at creation, so an invalid value has no form the code holds. A collection value compares element by element with a matching hash, creation copies incoming mutable collections, and members return read-only views.
+Not every business concept is an aggregate. A value object is an immutable value in `Values/` that compares by its complete contents: a post title, a money amount, a set of tags. It validates each value at creation, so an invalid value has no form the code holds. Related primitives and paired nullable fields group into one value object, and single-value checks become methods or factories on that object. A collection value compares element by element with a matching hash, creation copies incoming mutable collections, and members return read-only views. An aggregate constructor takes 6 to 8 cohesive domain concepts at most, and a root method takes 3 to 4 parameters at most.
 
 Money gets one shared value object carrying an exact decimal amount and an ISO 4217 currency code, serialized as `{ "amount": "12.50", "currency": "EUR" }`. Binary floating point represents most decimal fractions only approximately, so totals drift by fractions of a cent; exact decimal types keep equality and arithmetic exact. A measured latency in a diagnostic log is no Domain quantity and sits outside that shape.
 
-Some rules span concepts with no natural owning aggregate, such as pricing an order from its lines. A domain service holds that calculation: a stateless type that accepts and returns Domain values and calls no persistence, messaging, logging, clock, authorization, or provider. The root calls the service inside its own method, or Application passes the service's plain result into a root method as an input. A result carrying part of an aggregate's state crosses no such boundary: the aggregate's parts are built inside the root.
+Some rules span concepts with no natural owning aggregate, such as pricing an order from its lines. A domain service in `Policies/` holds that calculation: a stateless type that accepts and returns Domain values and calls no persistence, messaging, logging, clock, authorization, or provider. The root calls the service inside its own method, or Application passes the service's plain result into a root method as an input. A result carrying part of an aggregate's state crosses no such boundary: the aggregate's parts are built inside the root. Domain reads narrow rulebook interfaces directly, and cross-aggregate reporting lives in Application read models instead of Domain.
 
-A child entity and the values holding only its data sit in the part folder named for its data group, while the part's events and refusals stay in the aggregate's `Events/` and `Exceptions/` folders. A part serves no record of its own: it belongs to its aggregate, whose record states the states, transitions, and data the part holds. The folder shows which aggregate a part belongs to, so the builder derives the link from it. One shared declaration in the product `Domain/` folder serves every module for the root, event, identity, and refusal contracts. One identifier reads as the same value across Domain, persistence, transport, and generated clients.
+A child entity lives in `Entities/`, a value object or closed set lives in `Values/`, a shared snapshot lives in `Snapshots/`, and a shared stateless rule lives in `Policies/`, while the aggregate's events and refusals stay in its `Events/` and `Exceptions/` folders. Empty groupings are omitted. A part serves no record of its own: it belongs to its aggregate, whose record states the states, transitions, and data the part holds. The folder shows which aggregate a part belongs to, so the builder derives the link from it. One shared declaration in the product `Domain/` folder serves every module for the root, event, identity, and refusal contracts. One identifier reads as the same value across Domain, persistence, transport, and generated clients.
 
 ### The Project Glossary
 
@@ -205,9 +205,9 @@ The amount serializes as a string, so no reader parses it as binary floating poi
 
 A domain service takes no port and holds no state, so its tests are Domain tests: they sit beside the aggregate tests in the unit tests mirroring the module tree, with no harness, no substitute, and no fixture. Settled by [decision/0104-reach-each-aggregate-only-through-its-root](decision/0104-reach-each-aggregate-only-through-its-root).
 
-**Example:** An order-pricing service takes order lines and a currency and returns their total as `Money`, with no domain repository, clock, logger, or provider client. The order root calls it inside `ConfirmPrice`, or Application supplies the lines and passes the returned total into `ConfirmPrice` as an input. The service returns no order line and no other part of the order.
+**Example:** An order-pricing service in `Policies/` takes order lines and a currency and returns their total as `Money`, with no domain repository, clock, logger, or provider client. The order root calls it inside `ConfirmPrice`, or Application supplies the lines and passes the returned total into `ConfirmPrice` as an input. The service returns no order line and no other part of the order.
 
-**Reviewed for:** Is any domain service stateful, taking or returning non-Domain values, or calling persistence, messaging, logging, clock, authorization, or a provider? Look at each domain service and its calls.
+**Reviewed for:** Is any domain service stateful, taking or returning non-Domain values, calling persistence, messaging, logging, clock, authorization, or a provider, or living outside `Policies/`? Look at each domain service and its calls.
 
 ### Place Every Part Type in Its Aggregate's Folder
 
@@ -223,7 +223,7 @@ A domain service takes no port and holds no state, so its tests are Domain tests
 
 A type in a folder that holds no aggregate root, and that is not the product `Domain/` folder, is the one place the derivation fails. A domain service that holds one rule calculation is no part: it carries its `rule/` mark. A row or projection a port returns is no part either: it is the port's answer, shaped for a reader, and it sits with its port.
 
-**Example:** In the Claimwick product, `IExpenseRepository` sits beside the `Expense` root in `Spending/Domain/Expenses/`, `ExpenseState` sits in its `Parts/` grouping, and both carry no mark; the builder lists them as parts of `aggregate/spending.expense`. `Money` sits in the product `Domain/` folder and belongs to no aggregate.
+**Example:** In the Claimwick product, `IExpenseRepository` sits beside the `Expense` root in `Spending/Domain/Expenses/`, `ExpenseState` sits in its `States/` grouping, `ExpenseLine` sits in `Entities/`, and all carry no mark; the builder lists them as parts of `aggregate/spending.expense`. `Money` sits in the product `Domain/` folder and belongs to no aggregate.
 
 **Checked by:** `litespec model check` reports `part-parent-missing` (level S) for an unmarked Domain type whose folder holds no aggregate root and is not the product `Domain/` folder, and the model output lists each part under its aggregate.
 
@@ -267,13 +267,15 @@ Application obtains each value through an owned port and passes it in. A method 
 
 **Applies to:** artifact: any
 
-**Default:** Give each aggregate a `Domain/` folder named with its plural root name, holding the root's main file, the repository interface as the aggregate's only store interface, and the root's partial files for a concern no single act owns at its top with the groupings `{Act}/`, `Parts/`, `Facts/`, `Events/`, and `Exceptions/`.
+**Default:** Give each aggregate a `Domain/` folder named with its plural root name, holding the root's main file, the repository interface as the aggregate's only store interface, and the groupings `States/`, `Entities/`, `Values/`, `Snapshots/`, `Policies/`, `Events/`, `Exceptions/`, and `UseCases/`.
 
 **Replacement:** A project names its own module layout in its documentation.
 
-**Rationale:** Each aggregate `Domain/` folder holds everything one aggregate owns: its states, events, refusals, and concepts. A reader finds the full aggregate in one place instead of hunting shared folders. Every aggregate keeps its own folder, whatever the module's number of aggregates. Each root action groups into its own `{Act}/` folder with its partial file, its inputs, its private rules, and the steps only it calls; entities, value objects, state types, and the stateless rules several acts share sit in `Parts/`; values passed in from other modules or the country pack sit in `Facts/`; domain events sit in `Events/` and refusals in `Exceptions/`.
+**Rationale:** Each aggregate `Domain/` folder holds everything one aggregate owns: its states, entities, values, snapshots, policies, events, refusals, and use-case acts. A reader finds the full aggregate in one place instead of hunting shared folders. Every aggregate keeps its own folder, whatever the module's number of aggregates.
 
-A part is a data group the aggregate record declares with dotted field names, such as `parcel.*`. The part's child entity and the values only that child holds sit in `Parts/`, while the part's events and refusals stay in the aggregate's `Events/` and `Exceptions/` folders.
+Each act lives in its own `UseCases/{UseCase}/` folder with its partial file, its inputs, its private rules, and the steps only it calls; state types sit in `States/`; child entities sit in `Entities/`; value objects and closed sets sit in `Values/`; shared snapshots sit in `Snapshots/`; the stateless rules several acts share sit in `Policies/`; domain events sit in `Events/` and refusals in `Exceptions/`. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping. `Parts/` and `Facts/` are not allowed under a `Domain/` aggregate.
+
+A part is a data group the aggregate record declares with dotted field names, such as `parcel.*`. The part's child entity sits in `Entities/` and the values only that child holds sit in `Values/`, while the part's events and refusals stay in the aggregate's `Events/` and `Exceptions/` folders.
 
 **Example:**
 
@@ -285,66 +287,74 @@ A part is a data group the aggregate record declares with dotted field names, su
       Posts/
         Post                      the root's main file
         PostRepository            the repository interface
-        CreateDraft/              the act's partial file, inputs, and private rules
-        Publish/
-        Parts/
-          PostId
-          PostTitle
+        States/
           PostState
           PostDraftState
           PostPublishedState
           PostArchivedState
+        Values/
+          PostId
+          PostTitle
         Events/
           PostCreatedDomainEvent
           PostPublishedDomainEvent
         Exceptions/
           PostIdentityRequired
           PostAlreadyPublished
+        UseCases/
+          CreateDraft/            the act's partial file, inputs, and private rules
+          Publish/
   Shipping/                       one aggregate whose name differs from the module
     Domain/
       Shipments/
         Shipment
         ShipmentRepository
-        RecordOutcome/
-        Parts/
+        States/
+          ShipmentState
+          ShipmentPendingState
+          ShipmentDispatchedState
+          ShipmentDeliveredState
+        Values/
           ShipmentId
           ShipmentOutcome
           ShipmentDeliveredOutcome
           ShipmentReturnedOutcome
           ShipmentLostOutcome
-          ShipmentState
-          ShipmentPendingState
-          ShipmentDispatchedState
-          ShipmentDeliveredState
         Events/
           ShipmentOutcomeRecordedDomainEvent
         Exceptions/
+        UseCases/
+          RecordOutcome/
   Customers/                      more than one aggregate: one plural folder per aggregate
     Domain/
       CustomerAccounts/
         CustomerAccount
         CustomerAccountRepository
-        Restrict/
-        Parts/
-          CustomerAccountId
+        States/
           CustomerAccountState
           CustomerAccountClaimedState
+        Values/
+          CustomerAccountId
         Events/
           CustomerAccountRestrictedDomainEvent
         Exceptions/
+        UseCases/
+          Restrict/
       Consents/
         Consent
         ConsentRepository
-        Grant/
-        Parts/
-          ConsentId
+        States/
           ConsentState
           ConsentGrantedState
+        Values/
+          ConsentId
         Events/
           ConsentGrantedDomainEvent
         Exceptions/
+        UseCases/
+          Grant/
 ```
 
 Each aggregate's domain repository stays with the aggregate it loads. The module, aggregate, and use case order follows `litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case`. Each stack page states the file names and extensions that carry this layout.
 
-**Checked by:** `litespec model check` reports `code-placement-drift` (level S) for a domain event outside its aggregate's `Events` folder, for a state beside its aggregate root, and for a second store interface of one aggregate, and `folder-ungrouped` for a folder past 20 files that holds none of its allowed groupings.
+**Checked by:** `litespec model check` reports `code-placement-drift` (level S) for a domain event outside its aggregate's `Events` folder, for a state outside `States/`, for a `UseCases/` child that matches no declared use case of its aggregate, for a loose marked partial outside `UseCases/` once `UseCases/` exists, and for a second store interface of one aggregate, and `folder-ungrouped` for a folder past 20 files that holds none of its allowed groupings.

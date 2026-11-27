@@ -7,15 +7,15 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
-/// <summary>The record-graph checks: every behavior record links up to intent, every flow step and notification has a record serving or sending it, every setting default has a requirement behind it, every scenario exercises a rule its use case applies, every command cites the invariants most writers of its aggregate cite, and every reference-data table holds disjoint row periods.</summary>
+/// <summary>The record-graph checks: every behavior record links up to intent, every flow step and notification has a record serving or sending it, every setting default has a requirement behind it, every scenario exercises a rule its use case applies, every command cites the invariants most writers of its aggregate cite, and every rule table holds disjoint row periods.</summary>
 /// <follows>litespec/core/model#connect-every-behavior-record-to-intent</follows>
 /// <follows>litespec/core/model#serve-every-flow-step</follows>
 /// <follows>litespec/core/edges#describe-every-notification-with-audience-channel-and-consent</follows>
 /// <follows>litespec/core/use-cases#tie-every-setting-default-to-a-requirement</follows>
 /// <follows>litespec/core/use-cases#exercise-rules-from-scenarios</follows>
 /// <follows>litespec/core/use-cases#cite-the-invariants-most-writers-cite</follows>
-/// <follows>litespec/core/domain-model#keep-reference-data-rows-from-overlapping</follows>
-/// <follows>litespec/core/domain-model#bind-a-reference-data-table-to-an-external-pack</follows>
+/// <follows>litespec/core/domain-model#keep-rule-table-rows-from-overlapping</follows>
+/// <follows>litespec/core/domain-model#bind-a-rule-table-table-to-an-external-pack</follows>
 /// <follows>litespec/core/domain-model#state-what-each-rule-governs</follows>
 internal static class GraphChecks
 {
@@ -168,13 +168,13 @@ internal static class GraphChecks
     private static string? SettingValueType(Record setting) =>
         SettingValue(setting) is { } value ? Str(value, RecordFields.Type) : null;
 
-    /// <summary>Reports a reference-data table whose rows of one variant and one key overlap in time or end no later than they start. Rows of different variants run on their own timelines, as do rows of different keys, or of different roles when rows carry no key, so they never overlap each other.</summary>
-    /// <param name="model">The loaded project model that holds every reference-data record.</param>
+    /// <summary>Reports a rule table whose rows of one variant and one key overlap in time or end no later than they start. Rows of different variants run on their own timelines, as do rows of different keys, or of different roles when rows carry no key, so they never overlap each other.</summary>
+    /// <param name="model">The loaded project model that holds every rule-table record.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void RunReferenceOverlap(ProjectModel model, List<Finding> findings)
     {
         foreach (var table in model.Records
-            .Where(record => record.Type == RecordTypes.ReferenceData)
+            .Where(record => record.Type == RecordTypes.RuleTable)
             .OrderBy(record => record.Id, StringComparer.Ordinal))
         {
             if (table.Raw.ValueKind != JsonValueKind.Object
@@ -202,8 +202,8 @@ internal static class GraphChecks
                 if (Inverted(span))
                 {
                     findings.Add(new Finding(
-                        "reference-data-period-invalid",
-                        $"Reference data '{table.Id}' holds row {span.Index} ending '{span.To}' no later than its start '{span.From}'.",
+                        "rule-table-period-invalid",
+                        $"Rule tables '{table.Id}' holds row {span.Index} ending '{span.To}' no later than its start '{span.From}'.",
                         table.File,
                         table.Line,
                         SubjectOf(table)));
@@ -239,8 +239,8 @@ internal static class GraphChecks
                         var whose = spans[left].Variant is { } variant ? $" of variant '{variant}'" : "";
 
                         findings.Add(new Finding(
-                            "reference-data-period-invalid",
-                            $"Reference data '{table.Id}' holds rows {spans[left].Index} and {spans[right].Index}{whose} overlapping in time.",
+                            "rule-table-period-invalid",
+                            $"Rule tables '{table.Id}' holds rows {spans[left].Index} and {spans[right].Index}{whose} overlapping in time.",
                             table.File,
                             table.Line,
                             SubjectOf(table)));
@@ -250,13 +250,13 @@ internal static class GraphChecks
         }
     }
 
-    /// <summary>Reports a reference-data table whose external pack file is missing.</summary>
-    /// <param name="model">The loaded project model that holds every reference-data record and the project root.</param>
+    /// <summary>Reports a rule table whose external pack file is missing.</summary>
+    /// <param name="model">The loaded project model that holds every rule-table record and the project root.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    internal static void RunReferenceDataPack(ProjectModel model, List<Finding> findings)
+    internal static void RunRuleTablePack(ProjectModel model, List<Finding> findings)
     {
         foreach (var table in model.Records
-            .Where(record => !record.Derived && record.Type == RecordTypes.ReferenceData)
+            .Where(record => !record.Derived && record.Type == RecordTypes.RuleTable)
             .OrderBy(record => record.Id, StringComparer.Ordinal))
         {
             if (table.Field(RecordFields.Pack) is not { Length: > 0 } pack)
@@ -273,8 +273,8 @@ internal static class GraphChecks
             }
 
             findings.Add(new Finding(
-                "reference-data-pack-missing",
-                $"Reference data '{table.Id}' names pack '{pack}', which names no file that exists.",
+                "rule-table-pack-missing",
+                $"Rule tables '{table.Id}' names pack '{pack}', which names no file that exists.",
                 table.File,
                 table.Line,
                 SubjectOf(table)));

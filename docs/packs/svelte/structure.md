@@ -40,6 +40,14 @@ A use-case folder mirrors its backend use case in path and carries a typed `lite
 
 A route entry exports the same typed constant from the `<script module>` of its `+page.svelte`. The mark sits where the address is declared, so the builder and the check read one place. Layouts, error surfaces, and route groups draw no screen and carry no mark.
 
+### How Modules Separate API Slices from Components
+
+A module folder holds verb-named use-case API slices beside UI component and panel folders under `src/lib/modules/{module}/{aggregate}/`. The API slice carries the query and command calls for its verb, while the component folder carries the markup and local presenters for its UI job. One `index.ts` entry point per module re-exports the public slices, so routes import from the module instead of reaching into slice internals.
+
+### How Routes Stay Thin
+
+A route entry composes archetype slots and reads back the query state its loader filled. Decision, filter, and mapping logic lives in pure `.ts` modules beside the route or under its use-case slice, where unit tests reach it without rendering. The Claimwick expense list reads back its filled list key in `+page.svelte` and filters rows through a pure module function.
+
 ## Standards
 
 ### Use the Frontend Application Tree
@@ -109,6 +117,8 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** A `stores` folder gathers shared state in one place outside the frame. The rules place shared state in the frame or beside its readers. Refusing the name keeps each value in the one place the rules give it.
 
+**Example:** The Claimwick web frontend holds its session read in `src/lib/app/session/` and its formatting in `src/lib/app/ui/`, with no `stores/` folder.
+
 **Reviewed for:** Does any Svelte folder under `src/lib` take the name `stores`? Check the frontend tree.
 
 ### Locate the Frame in the App Folder
@@ -122,6 +132,8 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 **Statement:** A frontend MUST place cross-route values in the frame folder its stack page states: client configuration, session read, language choice, permissions, formatting, and shell data.
 
 **Rationale:** Client configuration, session read, language choice, permissions, formatting, and shell data cross every route. A copy per route multiplies copies to keep equal. One frame folder gives each value one home, including browser uses reached from use-case modules.
+
+**Example:** The Claimwick web frontend holds client configuration in `src/lib/app/api/`, its session read in `src/lib/app/session/`, and its formatting in `src/lib/app/ui/`.
 
 **Reviewed for:** Do all cross-route values and browser uses sit in the frame folder their stack page names? Check the frame folder and the route and module sources.
 
@@ -149,13 +161,13 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Applies to:** artifact: any
 
-**Statement:** A shared file MUST use the file extension `.svelte`.
+**Statement:** A shared component file MUST use the file extension `.svelte`, with pure logic in `.ts` modules.
 
-**Rationale:** One extension lets the compiler, the lint, and a search treat every shared file the same way. A second extension forces every tool to guess twice.
+**Rationale:** One extension for components lets the compiler, the lint, and a search treat every shared component the same way. A second component extension forces every tool to guess twice, while pure logic stays in `.ts` modules beside them.
 
-**Example:** The Claimwick console holds its expense total as `ExpenseTotal.svelte`. The extension marks it as a shared file in the `src` tree.
+**Example:** The Claimwick console holds its expense total as `ExpenseTotal.svelte`. The extension marks it as a shared component in the `src` tree.
 
-**Reviewed for:** Does every shared file use the stated extension? Check the `src` tree of the web frontend.
+**Reviewed for:** Does every shared component file use the stated extension, with pure logic in `.ts` modules? Check the `src` tree of the web frontend.
 
 ### Mark Each Web Route Entry with Its Screen
 
@@ -188,6 +200,118 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 **Example:** The Claimwick `+layout.svelte` carries no screen mark. Its child route entries carry the marks for their screens.
 
 **Reviewed for:** Do any layouts, error surfaces, or route groups carry a screen mark? Check the non-entry files under `src/routes`.
+
+### Separate Use-Case API Slices from Component Folders
+
+**ID:** `litespec/packs/svelte/structure#separate-use-case-api-slices-from-component-folders`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A module MUST hold verb-named use-case API slices apart from UI component and panel folders under `src/lib/modules/{module}/{aggregate}/`.
+
+**Rationale:** An API slice and a component answer different questions: the slice names the verb it runs, while the component names the UI job it draws. Mixed folders force each reader to guess which files run calls and which files draw markup. Apart, each folder lists one kind of thing under the name its reader looks for.
+
+**Example:** The Claimwick `src/lib/modules/spending/expenses/` folder holds the `list-expenses/` API slice beside the expense table component folder. The slice carries the query call for its verb, and the component folder carries the table markup.
+
+**Reviewed for:** Does any module folder mix use-case API calls with component markup in one folder? Check the folders under `src/lib/modules`.
+
+### Expose One Public Entry Point per Module
+
+**ID:** `litespec/packs/svelte/structure#expose-one-public-entry-point-per-module`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A module MUST expose exactly one public entry point at its `index.ts` for use-case API slices.
+
+**Rationale:** One entry point gives routes one import path per module. Direct imports into slice internals couple each route to files that change with the verb. The entry point keeps the internal layout free to change while the import path stays still.
+
+**Example:** The Claimwick `src/lib/modules/spending/index.ts` re-exports the list-expenses query options for routes. A route imports the spending entry point instead of the slice file.
+
+**Reviewed for:** Does every module expose exactly one public `index.ts` entry point for its API slices? Check each module folder under `src/lib/modules`.
+
+### Reach Other Modules Only Through Entry Points
+
+**ID:** `litespec/packs/svelte/structure#reach-other-modules-only-through-entry-points`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Module code MUST import other modules only through their public entry points.
+
+**Rationale:** An import past the entry point pins the reader to an internal file of another module. The next edit inside that module breaks the importing route. Entry-point imports keep each module free to reshape its slices while its readers stay on the public path.
+
+**Example:** A Claimwick report route imports the spending list query through the spending entry point, with no import that reaches past it into the `list-expenses/` internals.
+
+**Reviewed for:** Does any import reach inside another module past its entry point? Check the lint output the consumer's configuration produces in CI.
+
+### Keep Routes Thin
+
+**ID:** `litespec/packs/svelte/structure#keep-routes-thin`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** A `+page.svelte` route entry MUST hold at most 120 lines.
+
+**Rationale:** A thin route fills archetype slots and reads back query state, which review checks at a glance. Decision, filter, and mapping logic inside the route hides rules where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition.
+
+**Example:** The Claimwick expense list page holds its archetype slots and query readback in under 120 lines, with status filtering in a pure module beside the route.
+
+**Reviewed for:** Does every `+page.svelte` file hold at most 120 lines? Check the line count of each route entry.
+
+### Refuse Generic Utility Folder Names
+
+**ID:** `litespec/packs/svelte/structure#refuse-generic-utility-folder-names`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A shared package MUST NOT contain a folder named `utils`.
+
+**Rationale:** A `utils` folder gathers unrelated helpers under one name that describes none of them. Each reader opens it to learn what it holds, and each addition fits because everything fits. Purpose-named folders state what each helper does before the reader opens the file.
+
+**Example:** The Claimwick UI package holds number formatting in `numbers/` and theme styles in `styles/`, with no `utils/` folder. A reader finds formatting by its capability name.
+
+**Reviewed for:** Does any shared package hold a folder named `utils`? Check the shared package tree.
+
+### Apply Strict TypeScript Flags
+
+**ID:** `litespec/packs/svelte/structure#apply-strict-typescript-flags`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A frontend `tsconfig.json` MUST set `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, and `verbatimModuleSyntax`.
+
+**Rationale:** Strict flags turn silent guesses into build errors at the author's own file. An unchecked index read and a loose optional field pass review and fail in the reader's browser. The flags keep each such guess visible before the code ships.
+
+**Example:** The Claimwick web `tsconfig.json` sets each listed flag, so an unchecked index read fails the build beside the line that reads it.
+
+**Reviewed for:** Does the frontend `tsconfig.json` set each listed flag? Check the compiler options.
+
+### Report Dead Exports with Knip
+
+**ID:** `litespec/packs/svelte/structure#report-dead-exports-with-knip`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A frontend MUST report dead exports with `knip` in continuous integration.
+
+**Rationale:** A dead export reads as public surface while nothing imports it. Each kept export adds review load and hides the true entry points. A `knip` report in the pipeline names each unimported export where the team removes it.
+
+**Example:** The Claimwick web pipeline runs `knip` and removes an exported helper that no route imports. The public surface keeps the entry points and the slices they re-export.
+
+**Reviewed for:** Is a `knip` step part of the web gate, and does its last run list no unused export, file or dependency? Check the gate command list and the latest `knip` output.
 
 ## Conventions
 

@@ -9,7 +9,7 @@ using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
-/// <summary>The closed-folder check for the Contracts projects: each module Contracts folder with one folder per declared aggregate and public module-level use case, and each use case folder with its message files only.</summary>
+/// <summary>The closed-folder check for the Contracts projects: each module Contracts folder with one folder per declared aggregate and public module-level use case, and each use case folder with its message files and an optional Models subfolder.</summary>
 internal static partial class ClosedFolderChecks
 {
     /// <summary>Reports every folder under the module contracts that names no declared aggregate or public module-level use case of the owner, every file directly beside them, every interface, every fact outside its On fact folder, and every command of no public use case.</summary>
@@ -36,7 +36,7 @@ internal static partial class ClosedFolderChecks
 
             if (publicUseCases.Any(useCase => SameName(owner, useCase.Module) && useCase.Aggregate is null && SameName(name, useCase.Name)))
             {
-                CheckUseCaseFilesOnly(config, child, "use case", findings);
+                CheckContractsUseCaseFolder(config, child, findings);
                 continue;
             }
 
@@ -126,7 +126,7 @@ internal static partial class ClosedFolderChecks
 
             if (owned.Any(useCase => SameName(childName, useCase.Name)))
             {
-                CheckUseCaseFilesOnly(config, child, "use case", findings);
+                CheckContractsUseCaseFolder(config, child, findings);
                 continue;
             }
 
@@ -223,6 +223,27 @@ internal static partial class ClosedFolderChecks
     /// <param name="name">The fact name segment of its identifier, such as session-ended.</param>
     /// <returns>The folder name, such as OnSessionEnded.</returns>
     private static string OnFolderOf(string name) => "On" + Naming.Pascal(name);
+
+    /// <summary>Reports every subfolder under one Contracts use case folder outside its optional Models subfolder, and every folder under Models, which holds files only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute use case folder under Contracts.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
+    private static void CheckContractsUseCaseFolder(ConsumerConfig config, string folder, List<Finding> findings)
+    {
+        var name = Path.GetFileName(folder);
+
+        foreach (var child in ChildFolders(folder))
+        {
+            if (TransportUseCaseSubFolders.Contains(Path.GetFileName(child)))
+            {
+                CheckUseCaseFilesOnly(config, child, "use case subfolder", findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in use case '{name}', which holds only 'Models/'.", child, 1, null));
+        }
+    }
 
     /// <summary>The declared fact an On fact folder names, or null when it names none: a fact of the owner module whose On folder the child spells and whose aggregate the folder sits under.</summary>
     /// <param name="owner">The owner module folder name as written on disk.</param>

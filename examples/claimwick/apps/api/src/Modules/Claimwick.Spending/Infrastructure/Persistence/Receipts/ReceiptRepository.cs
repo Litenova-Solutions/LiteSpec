@@ -1,4 +1,6 @@
+using Claimwick.Spending.Domain.Receipts.Values;
 using Claimwick.Spending.Domain.Receipts;
+using Claimwick.Spending.Domain.Receipts.Exceptions;
 using Marten;
 
 namespace Claimwick.Spending.Infrastructure.Persistence.Receipts;
@@ -14,14 +16,19 @@ internal sealed class ReceiptRepository : IReceiptRepository
         _session = session;
     }
 
-    public async Task<Receipt> GetAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<Receipt> GetByIdAsync(ReceiptId id, CancellationToken cancellationToken)
     {
         var receipt = await _session.LoadAsync<Receipt>(id, cancellationToken);
-        return receipt ?? throw new InvalidOperationException($"No receipt with id '{id}'.");
+        return receipt ?? throw new ReceiptNotFoundException(id);
     }
 
     public void Store(Receipt receipt)
     {
         _session.Store(receipt);
+    }
+
+    public void Remove(Receipt receipt)
+    {
+        _session.Delete(receipt);
     }
 }

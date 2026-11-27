@@ -17,7 +17,7 @@ internal sealed class ReimburseExpenseCommandHandler : ICommandHandler<Reimburse
         ReimburseExpenseCommand command,
         CancellationToken cancellationToken)
     {
-        var expense = await _expenses.GetAsync(command.ExpenseId, cancellationToken);
+        var expense = await _expenses.GetByIdAsync(command.ExpenseId, cancellationToken);
         expense.Reimburse(command.HandledAt);
         _expenses.Store(expense);
         return new ReimburseExpenseCommandResult(expense.Id);

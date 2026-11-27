@@ -4,8 +4,9 @@ namespace LiteSpec.Cli.Scaffold;
 
 /// <summary>
 ///     Renders one use case scaffold as C#: the message, handler, validator and result in
-///     the use case Application folder, one definition file per pipeline concern, and the
-///     endpoint with its request and response models when a web entry point reaches it.
+///     the use case Application folder, complex sub-types in the Models subfolder, one
+///     definition file per pipeline concern in the Definitions subfolder, and the endpoint
+///     with its request and response models when a web entry point reaches it.
 /// </summary>
 /// <follows>litespec/core/backend-application#organize-application-by-use-case</follows>
 static class ScaffoldRender
@@ -20,37 +21,55 @@ static class ScaffoldRender
         var moduleDir = Path.GetRelativePath(root, plan.ModuleProject);
         var layers = plan.AggregateName is null ? [] : new[] { names.Aggregates };
         var appDir = Path.Combine([moduleDir, "Application", .. layers, plan.Stem]);
+        var definitionsDir = Path.Combine(appDir, "Definitions");
+        var modelsDir = Path.Combine(appDir, "Models");
+        var messageRows = MessageRows(plan);
+        var resultRows = ResultRows(plan);
         var files = new List<ScaffoldFile>
         {
             new(At(appDir, names.Message + ".cs"), Message(plan, names)),
-            new(At(appDir, names.Message + "Handler.cs"), Handler(plan, names)),
         };
 
-        if (plan.Kind == "command" && plan.Inputs.Count > 0)
+        foreach (var row in messageRows)
+        {
+            files.Add(new(At(modelsDir, row.Name + ".cs"), RowFile(plan, names, row)));
+        }
+
+        files.Add(new(At(appDir, names.Message + "Handler.cs"), Handler(plan, names)));
+
+        if (HasStructuralRules(plan))
         {
             files.Add(new(At(appDir, names.Message + "Validator.cs"), Validator(plan, names)));
         }
 
         files.Add(new(At(appDir, names.Result + ".cs"), Result(plan, names)));
 
+        foreach (var row in resultRows)
+        {
+            if (messageRows.All(message => message.Name != row.Name))
+            {
+                files.Add(new(At(modelsDir, row.Name + ".cs"), RowFile(plan, names, row)));
+            }
+        }
+
         if (plan.Grant is not null)
         {
-            files.Add(new(At(appDir, names.Message + "AuthorizationDefinition.cs"), Authorization(plan, names)));
+            files.Add(new(At(definitionsDir, names.Message + "AuthorizationDefinition.cs"), Authorization(plan, names)));
         }
 
         if (!plan.AuditExempt)
         {
-            files.Add(new(At(appDir, names.Message + "AuditDefinition.cs"), Audit(plan, names)));
+            files.Add(new(At(definitionsDir, names.Message + "AuditDefinition.cs"), Audit(plan, names)));
         }
 
         if (plan.Tenant is not null)
         {
-            files.Add(new(At(appDir, names.Message + "TenancyDefinition.cs"), Tenancy(plan, names)));
+            files.Add(new(At(definitionsDir, names.Message + "TenancyDefinition.cs"), Tenancy(plan, names)));
         }
 
         if (plan.Kind == "command" && plan.IdempotencyMode is not null)
         {
-            files.Add(new(At(appDir, names.Message + "IdempotencyDefinition.cs"), Idempotency(plan, names)));
+            files.Add(new(At(definitionsDir, names.Message + "IdempotencyDefinition.cs"), Idempotency(plan, names)));
         }
 
         if (plan.WriteEndpoint)
@@ -90,7 +109,7 @@ static class ScaffoldRender
         var aggregate = plan.AggregateName is null ? "" : LiteSpec.Model.Naming.Pascal(plan.AggregateName);
         var segment = plan.AggregateName is null ? "" : "." + aggregates;
         var message = plan.Stem + (plan.Kind == "command" ? "Command" : "Query");
-        var result = plan.Stem + "Result";
+        var result = plan.Stem + (plan.Kind == "command" ? "CommandResult" : "QueryResult");
 
         return new ScaffoldNames(
             $"{plan.NamespaceBase}.Application{segment}.{plan.Stem}",
@@ -128,8 +147,6 @@ static class ScaffoldRender
 
         lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
 
-        var rows = MessageRows(plan, names).ToList();
-
         if (plan.Inputs.Count == 0)
         {
             lines.Add($"internal sealed record {names.Message};");
@@ -142,57 +159,119 @@ static class ScaffoldRender
             {
                 var input = plan.Inputs[index];
                 var last = index == plan.Inputs.Count - 1;
-                var comma = last && rows.Count == 0 ? ");" : last ? ")" : ",";
-                lines.Add($"    {InputType(plan, names, input, names.Message)} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
+                var comma = last ? ");" : ",";
+                lines.Add($"    {InputType(input)} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
             }
-        }
-
-        if (rows.Count > 0)
-        {
-            lines.Add("{");
-
-            foreach (var row in rows)
-            {
-                lines.AddRange(row.Select(line => line.Length > 0 ? "    " + line : line));
-            }
-
-            lines.Add("}");
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The nested row records of message list inputs carrying rows.</summary>
+    /// <summary>One complex sub-type of the message or result, written as one file in the Models subfolder.</summary>
+    /// <param name="Name">The row record name.</param>
+    /// <param name="Meaning">The row meaning the record states.</param>
+    /// <param name="Leaves">The leaf fields in record order.</param>
+    private sealed record ScaffoldRow(string Name, string Meaning, IReadOnlyList<FieldShape> Leaves);
+
+    /// <summary>The complex sub-types of message list inputs carrying rows, in record order.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
-    /// <param name="names">The computed namespaces and type names.</param>
-    /// <returns>The nested record lines, one block per row input.</returns>
-    private static IEnumerable<List<string>> MessageRows(ScaffoldedUseCase plan, ScaffoldNames names)
+    /// <returns>The message rows, one per list input carrying rows.</returns>
+    private static List<ScaffoldRow> MessageRows(ScaffoldedUseCase plan)
     {
+        var rows = new List<ScaffoldRow>();
+
         foreach (var input in plan.Inputs)
         {
             if (input.RowFields is not null)
             {
-                yield return RowRecord(RowName(input.Name), input.RowFields, input.Meaning);
+                rows.Add(new ScaffoldRow(RowName(input.Name), input.Meaning, input.RowFields));
             }
         }
+
+        return rows;
     }
 
-    /// <summary>The nested row record name of a list field, such as LoanRow for loans.</summary>
+    /// <summary>The complex sub-types of the command outputs or query fields carrying rows, in record order.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>The result rows, one per output value carrying rows.</returns>
+    private static List<ScaffoldRow> ResultRows(ScaffoldedUseCase plan)
+    {
+        var rows = new List<ScaffoldRow>();
+
+        var outputs = plan.Kind == "command"
+            ? (IReadOnlyList<FieldShape>)(plan.CommandOutputs ?? [])
+            : (plan.QueryGroups ?? []).SelectMany(group => group.Fields).ToList();
+
+        foreach (var output in outputs)
+        {
+            if (output.RowFields is not null)
+            {
+                rows.Add(new ScaffoldRow(RowName(output.Name), output.Meaning, output.RowFields));
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>Renders one Models subfolder file for a complex message or result sub-type.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <param name="names">The computed namespaces and type names.</param>
+    /// <param name="row">The row to render.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RowFile(ScaffoldedUseCase plan, ScaffoldNames names, ScaffoldRow row)
+    {
+        var lines = new List<string>
+        {
+            $"namespace {names.App}.Models;",
+            "",
+            $"/// <summary>{row.Meaning}</summary>",
+        };
+
+        foreach (var leaf in row.Leaves)
+        {
+            lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(leaf.Name)}\">{leaf.Meaning}</param>");
+        }
+
+        lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
+        lines.Add($"internal sealed record {row.Name}(");
+
+        for (var index = 0; index < row.Leaves.Count; index++)
+        {
+            var comma = index == row.Leaves.Count - 1 ? ");" : ",";
+            lines.Add($"    {RowLeafType(row.Leaves[index])} {ScaffoldNaming.PropertyName(row.Leaves[index].Name)}{comma}");
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The row record name of a list field, such as LoanRow for loans.</summary>
     /// <param name="fieldName">The field name as written.</param>
     /// <returns>The row record name.</returns>
     private static string RowName(string fieldName) => ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(fieldName)) + "Row";
 
-    /// <summary>The C# type of a message input, with nested rows named for the message.</summary>
-    /// <param name="plan">The resolved use case scaffold.</param>
-    /// <param name="names">The computed namespaces and type names.</param>
-    /// <param name="input">The input to type.</param>
-    /// <param name="owner">The type owning the nested rows.</param>
+    /// <summary>The C# type of a row leaf, with aggregate identities as typed identifiers.</summary>
+    /// <param name="leaf">The leaf field to type.</param>
     /// <returns>The C# type name.</returns>
-    private static string InputType(ScaffoldedUseCase plan, ScaffoldNames names, ScaffoldInput input, string owner)
+    private static string RowLeafType(FieldShape leaf)
+    {
+        if (leaf.Type == "id")
+        {
+            var id = ScaffoldNaming.IdType(leaf.Identifies);
+
+            return leaf.Required ? id : id + "?";
+        }
+
+        return ScaffoldNaming.FieldType(leaf.Type, leaf.Required);
+    }
+
+    /// <summary>The C# type of a message input, with complex rows named for the Models subfolder.</summary>
+    /// <param name="input">The input to type.</param>
+    /// <returns>The C# type name.</returns>
+    private static string InputType(ScaffoldInput input)
     {
         if (input.RowFields is not null)
         {
-            return ScaffoldNaming.FieldType("list", input.Required, owner + "." + RowName(input.Name));
+            return ScaffoldNaming.FieldType("list", input.Required, "Models." + RowName(input.Name));
         }
 
         if (input.Type == "list")
@@ -200,8 +279,22 @@ static class ScaffoldRender
             return ScaffoldNaming.FieldType("list", input.Required, ScaffoldNaming.FieldType(input.ScalarItem ?? "string", true));
         }
 
+        if (input.Type == "id")
+        {
+            var id = ScaffoldNaming.IdType(input.Identifies);
+
+            return input.Required ? id : id + "?";
+        }
+
         return ScaffoldNaming.FieldType(input.Type, input.Required);
     }
+
+    /// <summary>Whether the command carries a structural rule: a required caller input with an empty value.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>True when the command keeps a validator file; otherwise false.</returns>
+    private static bool HasStructuralRules(ScaffoldedUseCase plan) =>
+        plan.Kind == "command"
+        && plan.Inputs.Any(input => input is { Required: true, Origin: "caller" } && PresenceCheck(input) is not null);
 
     /// <summary>Renders the command or query handler: load, call and stage for a command, projection for a query.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
@@ -430,7 +523,9 @@ static class ScaffoldRender
 
         if (input.Type == "id")
         {
-            return $"{member} == Guid.Empty";
+            return ScaffoldNaming.IdType(input.Identifies) == "Guid"
+                ? $"{member} == Guid.Empty"
+                : $"{member} == default";
         }
 
         if (input.Type == "list")
@@ -465,7 +560,7 @@ static class ScaffoldRender
                 lines.Add($"/// <summary>{summary}</summary>");
                 lines.Add($"/// <param name=\"{names.Aggregate}Id\">The identity of the {plan.AggregateName}.</param>");
                 lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
-                lines.Add($"internal sealed record {names.Result}(Guid {names.Aggregate}Id);");
+                lines.Add($"internal sealed record {names.Result}({names.Aggregate}Id {names.Aggregate}Id);");
             }
             else
             {
@@ -482,23 +577,7 @@ static class ScaffoldRender
                 for (var index = 0; index < outputs.Count; index++)
                 {
                     var comma = index == outputs.Count - 1 ? ");" : ",";
-                    lines.Add($"    {ShapeType(outputs[index], names.Result)} {ScaffoldNaming.PropertyName(outputs[index].Name)}{comma}");
-                }
-
-                var rows = outputs.Where(output => output.RowFields is not null).ToList();
-
-                if (rows.Count > 0)
-                {
-                    lines[^1] = lines[^1][..^2] + ")";
-                    lines.Add("{");
-
-                    foreach (var output in rows)
-                    {
-                        lines.AddRange(RowRecord(RowName(output.Name), output.RowFields!, output.Meaning)
-                            .Select(line => line.Length > 0 ? "    " + line : line));
-                    }
-
-                    lines.Add("}");
+                    lines.Add($"    {ShapeType(outputs[index])} {ScaffoldNaming.PropertyName(outputs[index].Name)}{comma}");
                 }
             }
         }
@@ -525,37 +604,23 @@ static class ScaffoldRender
 
                 for (var index = 0; index < fields.Count; index++)
                 {
-                    var comma = index == fields.Count - 1 ? ")" : ",";
-                    lines.Add($"    {ShapeType(fields[index], names.Result)} {ScaffoldNaming.PropertyName(fields[index].Name)}{comma}");
+                    var comma = index == fields.Count - 1 ? ");" : ",";
+                    lines.Add($"    {ShapeType(fields[index])} {ScaffoldNaming.PropertyName(fields[index].Name)}{comma}");
                 }
-
-                lines.Add("{");
-
-                foreach (var field in fields)
-                {
-                    if (field.RowFields is not null)
-                    {
-                        lines.AddRange(RowRecord(RowName(field.Name), field.RowFields, field.Meaning)
-                            .Select(line => line.Length > 0 ? "    " + line : line));
-                    }
-                }
-
-                lines.Add("}");
             }
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The C# type of an output value, with nested rows named for the result.</summary>
+    /// <summary>The C# type of an output value, with complex rows named for the Models subfolder.</summary>
     /// <param name="field">The output value to type.</param>
-    /// <param name="result">The result type owning the nested rows.</param>
     /// <returns>The C# type name.</returns>
-    private static string ShapeType(FieldShape field, string result)
+    private static string ShapeType(FieldShape field)
     {
         if (field.RowFields is not null)
         {
-            return $"IReadOnlyList<{result}.{RowName(field.Name)}>";
+            return $"IReadOnlyList<Models.{RowName(field.Name)}>";
         }
 
         if (field.Type == "list")
@@ -563,32 +628,12 @@ static class ScaffoldRender
             return ScaffoldNaming.FieldType("list", true, ScaffoldNaming.FieldType(field.ScalarItem ?? "string", true));
         }
 
+        if (field.Type == "id")
+        {
+            return ScaffoldNaming.IdType(field.Identifies);
+        }
+
         return ScaffoldNaming.FieldType(field.Type, true);
-    }
-
-    /// <summary>One nested row record with a line per leaf field.</summary>
-    /// <param name="name">The row record name.</param>
-    /// <param name="leaves">The leaf fields in record order.</param>
-    /// <param name="meaning">The row meaning the record states.</param>
-    /// <returns>The record lines.</returns>
-    private static List<string> RowRecord(string name, IReadOnlyList<FieldShape> leaves, string meaning)
-    {
-        var lines = new List<string> { $"/// <summary>{meaning}</summary>" };
-
-        foreach (var leaf in leaves)
-        {
-            lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(leaf.Name)}\">{leaf.Meaning}</param>");
-        }
-
-        lines.Add($"internal sealed record {name}(");
-
-        for (var index = 0; index < leaves.Count; index++)
-        {
-            var comma = index == leaves.Count - 1 ? ");" : ",";
-            lines.Add($"    {ScaffoldNaming.FieldType(leaves[index].Type, leaves[index].Required)} {ScaffoldNaming.PropertyName(leaves[index].Name)}{comma}");
-        }
-
-        return lines;
     }
 
     /// <summary>Renders the authorization definition from the access grant.</summary>
@@ -600,7 +645,7 @@ static class ScaffoldRender
         var declaration = AuthorizationOf(plan);
         var lines = new List<string>
         {
-            $"namespace {names.App};",
+            $"namespace {names.App}.Definitions;",
             "",
             $"/// <summary>Authorizes {plan.Title} from the {plan.Grant} grant.</summary>",
             $"/// <implements>{plan.UseCaseId}</implements>",
@@ -661,7 +706,7 @@ static class ScaffoldRender
 
         var lines = new List<string>
         {
-            $"namespace {names.App};",
+            $"namespace {names.App}.Definitions;",
             "",
             $"/// <summary>{summary}</summary>",
             $"/// <implements>{plan.UseCaseId}</implements>",
@@ -695,7 +740,7 @@ static class ScaffoldRender
             : $"Declares the {plan.Tenant} tenant reach for the message.";
         var lines = new List<string>
         {
-            $"namespace {names.App};",
+            $"namespace {names.App}.Definitions;",
             "",
             $"/// <summary>{summary}</summary>",
             $"/// <implements>{plan.UseCaseId}</implements>",
@@ -717,12 +762,12 @@ static class ScaffoldRender
     {
         string declaration = plan.IdempotencyMode switch
         {
-            "key" => $"new Keyed<IdempotencyDeclaration>(\"{ScaffoldNaming.Escape(plan.IdempotencyKey ?? "")}\", \"{ScaffoldNaming.Escape(plan.IdempotencyScope ?? "")}\")",
-            _ => $"new Exempt<IdempotencyDeclaration>(\"{ScaffoldNaming.Escape(plan.IdempotencyReason ?? plan.IdempotencyMode ?? "none")}\")",
+            "key" => $"IdempotencyDeclaration.KeyedBy<{names.Message}>({KeySelector(plan)})",
+            _ => $"IdempotencyDeclaration.Exempt(\"{ScaffoldNaming.Escape(plan.IdempotencyReason ?? plan.IdempotencyMode ?? "none")}\")",
         };
         var lines = new List<string>
         {
-            $"namespace {names.App};",
+            $"namespace {names.App}.Definitions;",
             "",
             $"/// <summary>Declares the {plan.IdempotencyMode} idempotency of {plan.Title}.</summary>",
             $"/// <implements>{plan.UseCaseId}</implements>",
@@ -734,6 +779,104 @@ static class ScaffoldRender
         };
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The key lambda of a keyed idempotency: the key template with each placeholder read from the command.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>The key selector expression.</returns>
+    private static string KeySelector(ScaffoldedUseCase plan)
+    {
+        var template = ScaffoldNaming.Escape(plan.IdempotencyKey ?? string.Empty);
+        var names = new List<string>();
+        var builder = new System.Text.StringBuilder();
+        var index = 0;
+
+        while (index < template.Length)
+        {
+            var open = template.IndexOf('{', index);
+
+            if (open < 0)
+            {
+                builder.Append(template[index..]);
+                break;
+            }
+
+            var close = template.IndexOf('}', open + 1);
+
+            if (close < 0)
+            {
+                builder.Append(template[index..]);
+                break;
+            }
+
+            var placeholder = template[(open + 1)..close];
+            var property = ScaffoldNaming.PropertyName(placeholder);
+            names.Add(property);
+            builder.Append(template[index..open]);
+            builder.Append("{command.");
+            builder.Append(property);
+            builder.Append('}');
+            index = close + 1;
+        }
+
+        if (names.Count == 1 && builder.Length == names[0].Length + "{command.}".Length)
+        {
+            return $"static command => command.{names[0]}.ToString()";
+        }
+
+        return $"static command => $\"{builder}\"";
+    }
+
+    /// <summary>The caller identity inputs the endpoint binds from the route through parsable typed identifiers.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>The route identity inputs, in record order.</returns>
+    private static List<ScaffoldInput> RouteIds(ScaffoldedUseCase plan) =>
+        plan.Inputs
+            .Where(input => input is { Type: "id", Origin: "caller" } && ScaffoldNaming.IdType(input.Identifies) != "Guid")
+            .ToList();
+
+    /// <summary>The endpoint route with each typed identity as a route parameter.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>The route template.</returns>
+    private static string RouteTemplate(ScaffoldedUseCase plan)
+    {
+        var route = plan.HttpRoute;
+
+        foreach (var routeId in RouteIds(plan))
+        {
+            route += "/{" + routeId.Name + "}";
+        }
+
+        return route;
+    }
+
+    /// <summary>The message arguments the endpoint builds from route identities and the request body.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>The argument expressions in record order.</returns>
+    private static string EndpointArguments(ScaffoldedUseCase plan)
+    {
+        var routes = new HashSet<string>(RouteIds(plan).Select(routeId => routeId.Name), StringComparer.Ordinal);
+
+        return string.Join(", ", plan.Inputs.Select(input =>
+            routes.Contains(input.Name)
+                ? input.Name
+                : input.Origin == VerifiedClaim
+                    ? "session." + ScaffoldNaming.PropertyName(input.Name)
+                    : "request." + ScaffoldNaming.PropertyName(input.Name)));
+    }
+
+    /// <summary>The origin of an input a provider verifies: it comes from the verified session, never from the request.</summary>
+    private const string VerifiedClaim = "verified-claim";
+
+    /// <summary>The inputs the request body carries: the caller's inputs that are not route identities. A verified claim never travels in the body.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>The body inputs, in record order.</returns>
+    private static List<ScaffoldInput> BodyInputs(ScaffoldedUseCase plan)
+    {
+        var routeIds = RouteIds(plan);
+        return plan.Inputs
+            .Where(input => input.Origin != VerifiedClaim && !routeIds.Any(routeId => ReferenceEquals(routeId, input)))
+            .ToList();
     }
 
     /// <summary>Renders the endpoint: maps the route, converts the request, and maps the result back.</summary>
@@ -753,10 +896,31 @@ static class ScaffoldRender
         var mediator = plan.Kind == "command" ? "ICommandMediator" : "IQueryMediator";
         var request = plan.Stem + "Request";
         var response = plan.Stem + "Response";
-        var arguments = string.Join(", ", plan.Inputs.Select(input => "request." + ScaffoldNaming.PropertyName(input.Name)));
+        var routeIds = RouteIds(plan);
+        var body = BodyInputs(plan);
+        var claimed = plan.Inputs.Any(input => input.Origin == VerifiedClaim);
+        var route = RouteTemplate(plan);
+        var parameters = routeIds
+            .Select(routeId => $"{ScaffoldNaming.IdType(routeId.Identifies)} {routeId.Name}")
+            .ToList();
+
+        if (body.Count > 0)
+        {
+            parameters.Add($"{request} request");
+        }
+
+        if (claimed)
+        {
+            parameters.Add("VerifiedSession session");
+        }
+
+        parameters.Add($"{mediator} commands");
+        parameters.Add("CancellationToken cancellationToken");
+        var arguments = EndpointArguments(plan);
         var lines = new List<string>
         {
             $"using {names.App};",
+            "using Microsoft.AspNetCore.Http.HttpResults;",
             "",
             $"namespace {names.Web};",
             "",
@@ -768,21 +932,36 @@ static class ScaffoldRender
             "    /// <param name=\"app\">The route builder the endpoint maps on.</param>",
             "    public static void Map(WebApplication app)",
             "    {",
-            $"        app.{map}(\"{plan.HttpRoute}\", HandleAsync).WithName(\"{plan.Stem}\");",
+            $"        app.{map}(\"{route}\", HandleAsync).WithName(\"{plan.Stem}\");",
             "    }",
             "",
             "    /// <summary>Handles the HTTP call: converts the request, sends the message, and maps the result back.</summary>",
-            $"    /// <param name=\"request\">The HTTP request.</param>",
-            $"    /// <param name=\"commands\">The mediator the endpoint sends through.</param>",
-            "    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>",
-            "    /// <returns>The HTTP response.</returns>",
-            $"    private static async Task<IResult> HandleAsync({request} request, {mediator} commands, CancellationToken cancellationToken)",
-            "    {",
-            $"        var result = await commands.SendAsync(new {names.Message}({arguments}), cancellationToken);",
-            $"        return Results.Ok({ResponseValue(plan, names)});",
-            "    }",
-            "}",
         };
+
+        foreach (var routeId in routeIds)
+        {
+            lines.Add($"    /// <param name=\"{routeId.Name}\">The route identity.</param>");
+        }
+
+        if (body.Count > 0)
+        {
+            lines.Add($"    /// <param name=\"request\">The HTTP request.</param>");
+        }
+
+        if (claimed)
+        {
+            lines.Add("    /// <param name=\"session\">The verified session the shared binder supplies.</param>");
+        }
+
+        lines.Add($"    /// <param name=\"commands\">The mediator the endpoint sends through.</param>");
+        lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+        lines.Add("    /// <returns>The HTTP response.</returns>");
+        lines.Add($"    private static async Task<Ok<{response}>> HandleAsync({string.Join(", ", parameters)})");
+        lines.Add("    {");
+        lines.Add($"        var result = await commands.SendAsync(new {names.Message}({arguments}), cancellationToken);");
+        lines.Add($"        return TypedResults.Ok({ResponseValue(plan, names)});");
+        lines.Add("    }");
+        lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
     }
@@ -814,11 +993,12 @@ static class ScaffoldRender
     /// <returns>The file text with LF line endings.</returns>
     private static string Request(ScaffoldedUseCase plan, ScaffoldNames names)
     {
+        var body = BodyInputs(plan);
         var lines = new List<string>();
 
-        if (plan.Inputs.Any(input => input.RowFields is not null))
+        if (body.Any(input => input.RowFields is not null))
         {
-            lines.Add($"using {names.App};");
+            lines.Add($"using {names.App}.Models;");
             lines.Add("");
         }
 
@@ -826,14 +1006,14 @@ static class ScaffoldRender
         lines.Add("");
         lines.Add($"/// <summary>{plan.Title} over HTTP.</summary>");
 
-        foreach (var input in plan.Inputs)
+        foreach (var input in body)
         {
             lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(input.Name)}\">{input.Meaning}</param>");
         }
 
         lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
 
-        if (plan.Inputs.Count == 0)
+        if (body.Count == 0)
         {
             lines.Add($"internal sealed record {plan.Stem}Request;");
         }
@@ -841,30 +1021,28 @@ static class ScaffoldRender
         {
             lines.Add($"internal sealed record {plan.Stem}Request(");
 
-            for (var index = 0; index < plan.Inputs.Count; index++)
+            for (var index = 0; index < body.Count; index++)
             {
-                var input = plan.Inputs[index];
-                var comma = index == plan.Inputs.Count - 1 ? ");" : ",";
-                lines.Add($"    {RequestType(plan, names, input)} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
+                var input = body[index];
+                var comma = index == body.Count - 1 ? ");" : ",";
+                lines.Add($"    {RequestType(input)} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
             }
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The C# type of a request field, mirroring the message with rows named for the message.</summary>
-    /// <param name="plan">The resolved use case scaffold.</param>
-    /// <param name="names">The computed namespaces and type names.</param>
+    /// <summary>The C# type of a request field, mirroring the message with rows from the Models subfolder.</summary>
     /// <param name="input">The input to type.</param>
     /// <returns>The C# type name.</returns>
-    private static string RequestType(ScaffoldedUseCase plan, ScaffoldNames names, ScaffoldInput input)
+    private static string RequestType(ScaffoldInput input)
     {
         if (input.RowFields is not null)
         {
-            return ScaffoldNaming.FieldType("list", input.Required, names.Message + "." + RowName(input.Name));
+            return ScaffoldNaming.FieldType("list", input.Required, RowName(input.Name));
         }
 
-        return InputType(plan, names, input, names.Message);
+        return InputType(input);
     }
 
     /// <summary>Renders the endpoint response model from the record outputs.</summary>
@@ -880,7 +1058,7 @@ static class ScaffoldRender
 
         if (fields.Any(field => field.RowFields is not null))
         {
-            lines.Add($"using {names.App};");
+            lines.Add($"using {names.App}.Models;");
             lines.Add("");
         }
 
@@ -892,7 +1070,7 @@ static class ScaffoldRender
         {
             lines.Add($"/// <param name=\"{names.Aggregate}Id\">The identity of the {plan.AggregateName}.</param>");
             lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
-            lines.Add($"internal sealed record {plan.Stem}Response(Guid {names.Aggregate}Id);");
+            lines.Add($"internal sealed record {plan.Stem}Response({names.Aggregate}Id {names.Aggregate}Id);");
         }
         else
         {
@@ -907,28 +1085,31 @@ static class ScaffoldRender
             for (var index = 0; index < fields.Count; index++)
             {
                 var comma = index == fields.Count - 1 ? ");" : ",";
-                lines.Add($"    {ResponseType(plan, names, fields[index])} {ScaffoldNaming.PropertyName(fields[index].Name)}{comma}");
+                lines.Add($"    {ResponseType(fields[index])} {ScaffoldNaming.PropertyName(fields[index].Name)}{comma}");
             }
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The C# type of a response field, reusing the result rows.</summary>
-    /// <param name="plan">The resolved use case scaffold.</param>
-    /// <param name="names">The computed namespaces and type names.</param>
+    /// <summary>The C# type of a response field, reusing the result rows from the Models subfolder.</summary>
     /// <param name="field">The output value to type.</param>
     /// <returns>The C# type name.</returns>
-    private static string ResponseType(ScaffoldedUseCase plan, ScaffoldNames names, FieldShape field)
+    private static string ResponseType(FieldShape field)
     {
         if (field.RowFields is not null)
         {
-            return $"IReadOnlyList<{names.Result}.{RowName(field.Name)}>";
+            return $"IReadOnlyList<{RowName(field.Name)}>";
         }
 
         if (field.Type == "list")
         {
             return ScaffoldNaming.FieldType("list", true, ScaffoldNaming.FieldType(field.ScalarItem ?? "string", true));
+        }
+
+        if (field.Type == "id")
+        {
+            return ScaffoldNaming.IdType(field.Identifies);
         }
 
         return ScaffoldNaming.FieldType(field.Type, true);

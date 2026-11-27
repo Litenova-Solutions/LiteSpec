@@ -49,6 +49,14 @@ Tokens stay behind the API, and the browser holds no token value. The browser ca
 
 A 401 answer means the session has ended. The page returns the person to sign in, with the current address kept for return after sign in. Reads retry after sign in, and writes wait for the person to resubmit.
 
+### How Contracts Stay Generated
+
+The product API package exports generated Zod schemas and TanStack Query query options and keys beside its client. Routes and modules read types, schemas, and keys from those artifacts, so one contract change flows to every reader. The Claimwick expense list validates its filter form against the generated schema and reads back the generated list key.
+
+### How State Stays per Request
+
+Shared state that varies by request or by tree lives in Svelte context for that tree. Components read navigation and server state through Svelte 5 app state getters, and values computed from other state derive from them. The Claimwick expense record lookup keeps the active record name in context, so two open record pages keep separate values.
+
 ## Standards
 
 ### Add the Stack Query Plugin to the Client Generator
@@ -91,13 +99,109 @@ A 401 answer means the session has ended. The page returns the person to sign in
 
 **Applies to:** artifact: form
 
-**Statement:** A web form MUST build on the shared form creator.
+**Statement:** A web form MUST build on the shared Zod-backed form creator.
 
-**Rationale:** One entry point gives every form the same field setup. Refusal display on a field matches across forms because it comes from the same creator.
+**Rationale:** One entry point gives every form the same field setup. Refusal display on a field matches across forms because it comes from the same creator. A Zod-backed creator validates each field against the generated schema extended with app rules.
 
-**Example:** The Claimwick expense form builds on the shared form creator, with no form library of its own. Its fields validate against the generated schema extended with app rules.
+**Example:** The Claimwick expense form builds on the shared Zod-backed form creator at `examples/claimwick/apps/web/src/lib/app/ui/form.svelte.ts`, with no form library of its own. Its fields validate against the generated schema extended with app rules.
 
 **Reviewed for:** Does every web form build on the stated form entry point? Check the form files under `src`.
+
+### Expose Generated Schemas and Query Options from the Product Package
+
+**ID:** `litespec/packs/svelte/data#expose-generated-schemas-and-query-options-from-the-product-package`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** The product API package MUST export generated Zod schemas and TanStack Query query options and keys.
+
+**Rationale:** Generated artifacts give every reader one source for types, validation, and cache keys. A hand copy beside the export drifts from the contract on the next change. Exports beside the client keep the generated client, its schemas, and its keys in one place.
+
+**Example:** The Claimwick API package exports generated Zod schemas and query options beside its client, so the expense list and the expense page share one list key.
+
+**Reviewed for:** Does the product API package export generated Zod schemas and query options and keys? Check the package exports and the generated files.
+
+### Use Generated Contracts Directly in Routes and Modules
+
+**ID:** `litespec/packs/svelte/data#use-generated-contracts-directly-in-routes-and-modules`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Route and module code MUST read contract types, Zod schemas, and query keys and options only from generated artifacts, with no hand-written request or response mirrors, manual query keys, or unchecked cast wrappers.
+
+**Rationale:** A hand-written mirror states the contract twice, and the copy drifts from the published shape. Manual keys split the cache so a prefetch misses its readback. Unchecked cast wrappers hide that drift behind a type assertion. Generated reads keep one contract across forms, loads, and pages.
+
+**Example:** The Claimwick expense list validates its filter form against the generated schema and reads back the generated list key, with no copied request type or hand-written key.
+
+**Reviewed for:** Does any route or module copy contract types, keys, or schemas by hand or cast payloads with an unchecked wrapper? Check the route and module sources.
+
+### Keep Dictionaries in One Language Folder
+
+**ID:** `litespec/packs/svelte/data#keep-dictionaries-in-one-language-folder`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A frontend MUST hold every locale dictionary in `src/lib/app/i18n/`, in one folder per locale (`src/lib/app/i18n/<locale>/`) holding one file per module or frame area, with no other dictionary home and no dictionary file over about 250 lines.
+
+**Rationale:** Scattered dictionaries force each author to guess which home holds a sentence, and each extra home holds another copy of the same fill and fallback rules. One folder per locale gives each sentence one home, and one file per module keeps every file short enough to review and lets the key check compare the same file across locales.
+
+**Example:** The Claimwick web frontend holds `src/lib/app/i18n/en/spending.ts` and `src/lib/app/i18n/nl/spending.ts`, and the expense form reads its required-field sentence from the spending file of the reader's locale.
+
+**Reviewed for:** Does every dictionary live in a locale folder under `src/lib/app/i18n/`, split by module or frame area, with no file over about 250 lines? Check the frame tree and the copy call sites.
+
+### Keep Request State in Svelte Context
+
+**ID:** `litespec/packs/svelte/data#keep-request-state-in-svelte-context`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Shared state that varies by request or by tree MUST live in Svelte context, with no module-level mutable `$state`.
+
+**Rationale:** A module-level mutable value outlives the request that set it under server rendering. The next request reads the previous request's value, which leaks one reader's data to another. Context scoping keeps each tree on its own value for the life of its request.
+
+**Example:** The Claimwick expense record lookup stores the active record name in context for its tree, so two open record pages keep separate values.
+
+**Reviewed for:** Does any module-level `$state` hold shared mutable state? Check the module and frame sources for state outside context.
+
+### Read Server State Through App State Getters
+
+**ID:** `litespec/packs/svelte/data#read-server-state-through-app-state-getters`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Components MUST read navigation and server state through Svelte 5 `$app/state` and runes getters, with no `$app/stores` or `toStore` reads.
+
+**Rationale:** Store reads and store conversions split server state across two reactivity models. Each synced copy adds a place where the value goes stale. App state getters expose the same value through runes, so each component reads one model.
+
+**Example:** The Claimwick expense console reads the current address through `$app/state` with a runes getter, with no store subscription in the component.
+
+**Reviewed for:** Does any component read `$app/stores` or `toStore`? Check the component sources.
+
+### Derive Synced Values from Source State
+
+**ID:** `litespec/packs/svelte/data#derive-synced-values-from-source-state`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A value computed from other state MUST use `$derived`, with no state-syncing `$effect` blocks.
+
+**Rationale:** A syncing block copies one value into another on every change, and each copy adds a render where the pair disagrees. Derivation states the relation once, so the value follows its sources without a copy step. Blocks stay for actions outside what derivation states, such as writes after a value settles.
+
+**Example:** The Claimwick expense list derives its filtered rows with `$derived` from the cached entries and the filter value, with no syncing block between them.
+
+**Reviewed for:** Does any state-syncing `$effect` block duplicate what `$derived` states? Check the component sources.
 
 ## Conventions
 

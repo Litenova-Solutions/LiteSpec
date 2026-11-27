@@ -43,6 +43,12 @@ internal static class Descriptors
     private static readonly Provision TypedIdentifiers = Provision.Of("packs/dotnet/domain", "use-strongly-typed-version-7-identifiers");
     /// <summary>The provision the related descriptors enforce: offer a non-throwing parse on validated value types (litespec/packs/dotnet/domain#offer-a-non-throwing-parse-on-validated-value-types).</summary>
     private static readonly Provision NonThrowingParse = Provision.Of("packs/dotnet/domain", "offer-a-non-throwing-parse-on-validated-value-types");
+    /// <summary>The provision the related descriptors enforce: keep static helper classes out of domain (litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain).</summary>
+    private static readonly Provision StaticHelpers = Provision.Of("packs/dotnet/domain", "keep-static-helper-classes-out-of-domain");
+    /// <summary>The provision the related descriptors enforce: keep asynchronous reads out of domain (litespec/packs/dotnet/domain#keep-asynchronous-reads-out-of-domain).</summary>
+    private static readonly Provision AsynchronousReads = Provision.Of("packs/dotnet/domain", "keep-asynchronous-reads-out-of-domain");
+    /// <summary>The provision the related descriptors enforce: name every result after its use case and message kind (litespec/workspace/naming#name-every-result-after-its-use-case-and-message-kind).</summary>
+    private static readonly Provision ResultNames = Provision.Of("workspace/naming", "name-every-result-after-its-use-case-and-message-kind");
     /// <summary>The provision the development shortcut descriptor enforces: keep development shortcuts out of release builds (litespec/quality/development#keep-development-shortcuts-out-of-release-builds).</summary>
     private static readonly Provision DevelopmentShortcuts = Provision.Of("quality/development", "keep-development-shortcuts-out-of-release-builds");
     /// <summary>The provision the related descriptors enforce: keep implementation types internal (litespec/packs/dotnet/architecture#keep-implementation-types-internal).</summary>
@@ -91,12 +97,12 @@ internal static class Descriptors
     private static readonly Provision TypedIdentifierQueryValues = Provision.Of("packs/dotnet/persistence", "compare-typed-identifiers-by-their-underlying-values-in-queries");
     /// <summary>The provision the related descriptors enforce: compare typed identifiers by their underlying values in queries (litespec/packs/dotnet/persistence#compare-typed-identifiers-by-their-underlying-values-in-queries).</summary>
     private static readonly Provision TypedIdentifierUnderlyingValues = Provision.Of("packs/dotnet/persistence", "compare-typed-identifiers-by-their-underlying-values-in-queries");
-    /// <summary>The provision the related descriptors enforce: read knowledge through its model (litespec/core/knowledge#read-knowledge-through-its-model).</summary>
-    private static readonly Provision KnowledgeThroughModel = Provision.Of("core/knowledge", "read-knowledge-through-its-model");
-    /// <summary>The provision the related descriptors enforce: keep knowledge sets free of logic (litespec/core/knowledge#keep-knowledge-sets-free-of-logic).</summary>
-    private static readonly Provision KnowledgeSetData = Provision.Of("core/knowledge", "keep-knowledge-sets-free-of-logic");
-    /// <summary>The provision the related descriptors enforce: read knowledge by role and date (litespec/core/knowledge#read-knowledge-by-role-and-date).</summary>
-    private static readonly Provision KnowledgeByRole = Provision.Of("core/knowledge", "read-knowledge-by-role-and-date");
+    /// <summary>The provision the related descriptors enforce: read rules through the rulebook model (litespec/core/rulebooks#read-each-rulebook-through-its-model).</summary>
+    private static readonly Provision RulebookThroughModel = Provision.Of("core/rulebooks", "read-each-rulebook-through-its-model");
+    /// <summary>The provision the related descriptors enforce: keep variant sets free of logic (litespec/core/rulebooks#keep-variant-sets-free-of-logic).</summary>
+    private static readonly Provision VariantSetData = Provision.Of("core/rulebooks", "keep-variant-sets-free-of-logic");
+    /// <summary>The provision the related descriptors enforce: read rules by role and date (litespec/core/rulebooks#read-rules-by-role-and-date).</summary>
+    private static readonly Provision RulebookByRole = Provision.Of("core/rulebooks", "read-rules-by-role-and-date");
     /// <summary>The provision the related descriptors enforce: load documents keyed by typed identifiers one at a time (litespec/packs/dotnet/persistence#load-documents-keyed-by-typed-identifiers-one-at-a-time).</summary>
     private static readonly Provision TypedIdentifierDocumentLoads = Provision.Of("packs/dotnet/persistence", "load-documents-keyed-by-typed-identifiers-one-at-a-time");
     /// <summary>The provision the related descriptors enforce: mark the test that proves each scenario (litespec/quality/testing#prove-each-scenario-through-the-public-boundary).</summary>
@@ -238,6 +244,18 @@ internal static class Descriptors
         "Validated value type offers no non-throwing parse",
         "'{0}' validates in its constructor and offers no non-throwing parse; add a TryParse the serializer and the API boundary can call",
         "A typed identifier or value type whose constructor throws on invalid input offers a non-throwing parse, so the serializer and the API boundary read invalid input without throwing.");
+
+    /// <summary>The LS1018 descriptor: Static helper class in Domain.</summary>
+    public static readonly DiagnosticDescriptor LS1018 = Create("LS1018", DomainCategory, StaticHelpers,
+        "Static helper class in Domain",
+        "'{0}' is a static class in Domain; make it a value object method, a closed set, a policy class, or move it out of Domain",
+        "Domain holds no procedural static class. A single-value check or calculation is a method or factory of a value object, a set of named constants is a closed set, a rule over several concepts is a stateless policy class, and a report shaper or cross-aggregate read moves to Application. A class whose members are all extension methods is allowed.");
+
+    /// <summary>The LS1019 descriptor: Asynchronous method in Domain.</summary>
+    public static readonly DiagnosticDescriptor LS1019 = Create("LS1019", DomainCategory, AsynchronousReads,
+        "Asynchronous method in Domain",
+        "'{0}' returns a task in Domain; only repository interfaces declare asynchronous members",
+        "Domain decides from values already loaded, so no Domain method returns Task, ValueTask or IAsyncEnumerable or is marked async. Only a repository interface named I*Repository declares asynchronous members; Application loads what Domain needs before it calls the root.");
 
     /// <summary>The LS2001 descriptor: Implementation type is not internal sealed.</summary>
     public static readonly DiagnosticDescriptor LS2001 = Create("LS2001", LayersCategory, InternalImplementations,
@@ -444,29 +462,35 @@ internal static class Descriptors
         "'{0}' reads its identity '{1}' by value inside a queryable expression; compare the identifier itself or page in memory",
         "A queryable expression never reads the underlying value of the document's own typed identifier, because the document store cannot translate the member chain on its identity member.");
 
-    /// <summary>The LS2038 descriptor: Module references a knowledge set.</summary>
-    public static readonly DiagnosticDescriptor LS2038 = Create("LS2038", LayersCategory, KnowledgeThroughModel,
-        "Module references a knowledge set",
-        "'{0}' lives in knowledge set '{1}'; read knowledge through its model",
-        "A module reads knowledge through the knowledge model, never by naming a type of a knowledge set project. Only hosts reference a set, to register it.");
+    /// <summary>The LS2038 descriptor: Module references a variant set.</summary>
+    public static readonly DiagnosticDescriptor LS2038 = Create("LS2038", LayersCategory, RulebookThroughModel,
+        "Module references a variant set",
+        "'{0}' lives in variant set '{1}'; read rules through the rulebook model",
+        "A module reads rules through the rulebook model, never by naming a type of a variant set project. Only hosts reference a set, to register it.");
 
-    /// <summary>The LS2039 descriptor: Knowledge set declares logic.</summary>
-    public static readonly DiagnosticDescriptor LS2039 = Create("LS2039", LayersCategory, KnowledgeSetData,
-        "Knowledge set declares logic",
-        "'{0}' declares logic; a knowledge set holds only rows built through its model's constructors",
-        "A knowledge set holds only rows built through its model's constructors: no branches, loops, switches, calls, or throws. A variant that needs behavior selects a strategy the model declares.");
+    /// <summary>The LS2039 descriptor: Variant set declares logic.</summary>
+    public static readonly DiagnosticDescriptor LS2039 = Create("LS2039", LayersCategory, VariantSetData,
+        "Variant set declares logic",
+        "'{0}' declares logic; a variant set holds only rows built through its model's constructors",
+        "A variant set holds only rows built through its model's constructors: no branches, loops, switches, calls, or throws. A variant that needs behavior selects a strategy the model declares.");
 
-    /// <summary>The LS2040 descriptor: Knowledge key built from a string literal.</summary>
-    public static readonly DiagnosticDescriptor LS2040 = Create("LS2040", LayersCategory, KnowledgeByRole,
-        "Knowledge key built from a string literal",
-        "'{0}' builds a knowledge key from a string literal; read knowledge by role and date",
-        "Code outside a knowledge set reads knowledge by role and date through the model; it never builds a knowledge key from a string literal.");
+    /// <summary>The LS2040 descriptor: Rulebook key built from a string literal.</summary>
+    public static readonly DiagnosticDescriptor LS2040 = Create("LS2040", LayersCategory, RulebookByRole,
+        "Rulebook key built from a string literal",
+        "'{0}' builds a rulebook key from a string literal; read rules by role and date",
+        "Code outside a variant set reads rules by role and date through the model; it never builds a rulebook key from a string literal.");
 
     /// <summary>The LS2041 descriptor: Closed-set Code compared or carried as a string literal.</summary>
     public static readonly DiagnosticDescriptor LS2041 = Create("LS2041", LayersCategory, ClosedSets,
         "Closed-set Code compared or carried as a string literal",
         "'{0}' writes the Code of '{1}' as a string literal; {2}",
         "Code outside a closed set names the typed case or a synced constant, never a string literal: a comparison against Code branches on the case type or compares a CodeValue constant, and a refusal carries its code from the synced refusal constant, so a renamed code fails the build instead of reaching production.");
+
+    /// <summary>The LS2042 descriptor: Result not named after its use case and message kind.</summary>
+    public static readonly DiagnosticDescriptor LS2042 = Create("LS2042", LayersCategory, ResultNames,
+        "Result not named after its use case and message kind",
+        "'{0}' is the result of '{1}' and must be named '{2}'",
+        "The result of a command named {UseCase}Command is named {UseCase}CommandResult, and the result of a query named {UseCase}Query is named {UseCase}QueryResult, so the result type says which use case and which kind of message produced it.");
 
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,

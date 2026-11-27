@@ -90,7 +90,7 @@ public sealed class FindingCodesTests
     [InlineData("module-reference-undeclared", "G", RecordLayer.Any)]
     [InlineData("tenant-setting-change-missing", "G", RecordLayer.Behavior)]
     [InlineData("on-failure-placement-invalid", "G", RecordLayer.Behavior)]
-    [InlineData("reference-data-pack-missing", "G", RecordLayer.Behavior)]
+    [InlineData("rule-table-pack-missing", "G", RecordLayer.Behavior)]
     public void Rc10ScopeFindingCodesHaveTiers(string code, string tier, RecordLayer layer)
     {
         var row = FindingCodes.Of(code);

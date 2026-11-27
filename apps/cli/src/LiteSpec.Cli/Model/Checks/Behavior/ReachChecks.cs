@@ -1,3 +1,4 @@
+using LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Checks.Implementation;
@@ -63,7 +64,8 @@ internal static class ReachChecks
 
         foreach (var literal in model.Code.Literals.Where(literal => literal.Declares))
         {
-            if (!declared.Contains(literal.Value))
+            // A generic refusal (not-found, conflict and the others) is derived for every use case, never written.
+            if (!declared.Contains(literal.Value) && !SchemaRefusalRules.IsGenericRefusal(literal.Value))
             {
                 findings.Add(new Finding("behavior-unrecorded", $"Code '{literal.Value}' is declared by no refusal result.", literal.File, literal.Line, null));
             }

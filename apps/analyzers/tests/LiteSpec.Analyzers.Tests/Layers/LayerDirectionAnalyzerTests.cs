@@ -531,4 +531,117 @@ public sealed class LayerDirectionAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2018 reports a transport Mcp file naming a Domain aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a transport Mcp file naming a Domain aggregate")]
+    public Task ReportsAnMcpFileNamingADomainAggregate() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/Mcp/Expenses/ReimburseExpense/ReimburseExpenseTool.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Mcp.Expenses.ReimburseExpense;
+
+                    internal sealed class ReimburseExpenseTool
+                    {
+                        internal {|LS2018:Expense|} Load() => null!;
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    internal sealed class Expense
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 reports a transport Mcp file naming an Infrastructure type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a transport Mcp file naming an Infrastructure type")]
+    public Task ReportsAnMcpFileNamingAnInfrastructureType() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/Mcp/Expenses/ReimburseExpense/ReimburseExpenseTool.cs", """
+                    using Claimwick.Spending.Infrastructure.Persistence;
+
+                    namespace Claimwick.Spending.Mcp.Expenses.ReimburseExpense;
+
+                    internal sealed class ReimburseExpenseTool
+                    {
+                        internal void Handle({|LS2018:ExpenseStore|} store)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Infrastructure/Persistence/ExpenseStore.cs", """
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class ExpenseStore
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 accepts a transport Mcp file naming an identifier and a shared-kernel value.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 accepts a transport Mcp file naming an identifier and a shared-kernel value")]
+    public Task AcceptsAnMcpFileNamingAnIdentifierAndASharedValue() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/Mcp/Expenses/ReimburseExpense/ReimburseExpenseTool.cs", """
+                    namespace Claimwick.Spending.Mcp.Expenses.ReimburseExpense;
+
+                    internal sealed class ReimburseExpenseTool
+                    {
+                        internal ExpenseId Load(Claimwick.Money budget) => default;
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Contracts/Identifiers/ExpenseId.cs", """
+                    namespace Claimwick.Spending;
+
+                    internal readonly record struct ExpenseId(System.Guid Value);
+                    """),
+                ("Claimwick.Modules/Composition/Domain/Money.cs", """
+                    namespace Claimwick;
+
+                    internal readonly record struct Money(decimal Amount);
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 accepts a transport Mcp file naming its Application command.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 accepts a transport Mcp file naming its Application command")]
+    public Task AcceptsAnMcpFileNamingItsApplicationCommand() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/Mcp/Expenses/ReimburseExpense/ReimburseExpenseTool.cs", """
+                    using Claimwick.Spending.Application.Expenses.ReimburseExpense;
+
+                    namespace Claimwick.Spending.Mcp.Expenses.ReimburseExpense;
+
+                    internal sealed class ReimburseExpenseTool
+                    {
+                        internal void Describe(ReimburseExpenseCommand command)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Application/Expenses/ReimburseExpense/ReimburseExpenseCommand.cs", """
+                    namespace Claimwick.Spending.Application.Expenses.ReimburseExpense;
+
+                    internal sealed class ReimburseExpenseCommand
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
 }

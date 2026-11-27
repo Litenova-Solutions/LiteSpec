@@ -55,7 +55,7 @@ internal sealed record PathContext(
         ["role"] = "role",
         ["term"] = "term",
         ["module"] = "module",
-        ["knowledge-area"] = "knowledge-area",
+        ["rulebook"] = "rulebook",
         ["rule"] = "rule",
         ["requirement"] = "requirement",
         ["result"] = "result",
@@ -68,7 +68,7 @@ internal sealed record PathContext(
         ["external-system"] = "external-system",
         ["integration-event"] = "integration-event",
         ["read-model"] = "read-model",
-        ["reference-data"] = "reference-data",
+        ["rule-table"] = "rule-table",
         ["refusal-set"] = "refusal-set",
         ["domain-event"] = "domain-event",
         ["migration"] = "migration",
@@ -236,11 +236,11 @@ internal sealed record PathContext(
             stack = backendStack;
             (layer, artifact) = BackendScope(segments, name, text);
 
-            // Knowledge membership wins over file-name kinds: a row type in a model
-            // project is read as knowledge, not as the aggregate its name suggests.
-            if (KnowledgeArtifact(config, segments) is { Length: > 0 } knowledge)
+            // Rulebooks membership wins over file-name kinds: a row type in a model
+            // project is read as rulebooks, not as the aggregate its name suggests.
+            if (RulebookArtifact(config, segments) is { Length: > 0 } rulebooks)
             {
-                artifact = knowledge;
+                artifact = rulebooks;
             }
         }
 
@@ -529,29 +529,29 @@ internal sealed record PathContext(
         return "";
     }
 
-    /// <summary>Derives the knowledge artifact of a backend path: knowledge-model for a file in a Product.Area project, knowledge-set for a file in a Product.Area.Variant project whose model project exists beside it.</summary>
+    /// <summary>Derives the rulebooks artifact of a backend path: rulebook-model for a file in a Product.Area project, variant-set for a file in a Product.Area.Variant project whose model project exists beside it.</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <param name="segments">The root-relative path segments.</param>
-    /// <returns>The knowledge artifact, or empty when the path sits in no knowledge project.</returns>
-    static string KnowledgeArtifact(ConsumerConfig config, string[] segments)
+    /// <returns>The rulebooks artifact, or empty when the path sits in no rulebook project.</returns>
+    static string RulebookArtifact(ConsumerConfig config, string[] segments)
     {
         for (var index = 0; index + 1 < segments.Length; index++)
         {
-            if (!string.Equals(segments[index], "Knowledge", StringComparison.Ordinal))
+            if (!string.Equals(segments[index], "Rulebooks", StringComparison.Ordinal))
             {
                 continue;
             }
 
             var project = segments[index + 1];
-            var knowledge = config.Root;
+            var rulebooks = config.Root;
 
             foreach (var segment in segments[..(index + 1)])
             {
-                knowledge = Path.Combine(knowledge, segment);
+                rulebooks = Path.Combine(rulebooks, segment);
             }
 
-            // A dotted file directly in the Knowledge root names no project.
-            if (!Directory.Exists(Path.Combine(knowledge, project)))
+            // A dotted file directly in the Rulebooks root names no project.
+            if (!Directory.Exists(Path.Combine(rulebooks, project)))
             {
                 return "";
             }
@@ -560,15 +560,15 @@ internal sealed record PathContext(
 
             if (parts.Length == 2 && parts[0].Length > 0 && parts[1].Length > 0)
             {
-                return "knowledge-model";
+                return "rulebook-model";
             }
 
             if (parts.Length >= 3
                 && parts[0].Length > 0
                 && parts[1].Length > 0
-                && Directory.Exists(Path.Combine(knowledge, parts[0] + "." + parts[1])))
+                && Directory.Exists(Path.Combine(rulebooks, parts[0] + "." + parts[1])))
             {
-                return "knowledge-set";
+                return "variant-set";
             }
 
             return "";

@@ -12,7 +12,7 @@ This page states where .NET solutions, hosts, and the AppHost live in the worksp
 
 The API solution sits directly under `apps/api/`. It stays the solution builds and test runs name. Production projects live under `src/` and test projects under `tests/`, so a test dependency reaching production shows in the path.
 
-Module projects group under `src/Modules/` and host projects under `src/Hosts/`, beside the Kernel and Platform projects. Knowledge projects group under `src/Knowledge/`, with one model project per area and one set project per variant.
+Module projects group under `src/Modules/` and host projects under `src/Hosts/`, beside the Kernel and Platform projects. Rulebooks projects group under `src/Rulebooks/`, with one model project per area and one set project per variant.
 
 When the workspace holds a second .NET deployable, such as a command-line tool, a root solution lists both project sets for editors opening across them. The root solution adds an editor-wide view. Builds, test runs, and configuration still name the API solution.
 

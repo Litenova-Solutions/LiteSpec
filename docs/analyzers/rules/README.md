@@ -23,6 +23,8 @@ Rules `LS1001` to `LS1017` check Domain modeling. `LS1014` runs in every product
 - [LS1015: Non-Root Type Exposes Public Mutation](ls1015.md): reports a public setter, constructor, or mutable collection on a non-root aggregate type.
 - [LS1016: Aggregate References Another Aggregate by Object](ls1016.md): reports an aggregate property typed as another aggregate's root or entity.
 - [LS1017: Validated Value Type Offers No Non-Throwing Parse](ls1017.md): reports a throwing constructor with no `TryParse` beside it.
+- [LS1018: Static Helper Class in Domain](ls1018.md): reports a procedural static class in Domain that is not an extension-method class.
+- [LS1019: Asynchronous Method in Domain](ls1019.md): reports a Domain method returning a task, outside a repository interface.
 
 ## Outer-Layer Rules
 
@@ -62,10 +64,11 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2041` run across layers
 - [LS2035: Unknown Record Thrown as a Generic Exception](ls2035.md): reports a generic throw for a null check after a repository or session load.
 - [LS2036: Production Code Reads the Clock Directly](ls2036.md): reports a static clock read outside Domain.
 - [LS2037: Identity Value Read in a Queryable Expression](ls2037.md): reports a read of the document identity value inside a queryable expression.
-- [LS2038: Module References a Knowledge Set](ls2038.md): reports a module naming a type of a knowledge set project.
-- [LS2039: Knowledge Set Declares Logic](ls2039.md): reports a branch, loop, switch, call, or throw in a knowledge set.
-- [LS2040: Knowledge Key Built from a String Literal](ls2040.md): reports a knowledge key built from a string literal outside a knowledge set.
+- [LS2038: Module References a Variant Set](ls2038.md): reports a module naming a type of a variant set project.
+- [LS2039: Variant Set Declares Logic](ls2039.md): reports a branch, loop, switch, call, or throw in a variant set.
+- [LS2040: Rulebook Key Built from a String Literal](ls2040.md): reports a rulebook key built from a string literal outside a variant set.
 - [LS2041: Closed-Set Code or Refusal Compared or Written as a String Literal](ls2041.md): reports a closed-set `Code` compared to a string literal or a refusal exception returning a raw string literal instead of a synced constant.
+- [LS2042: Result Not Named After Its Use Case and Message Kind](ls2042.md): reports a command or query result not named {UseCase}CommandResult or {UseCase}QueryResult.
 
 ## Naming and Style Rules
 

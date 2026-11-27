@@ -65,13 +65,13 @@ The screen review and the rendered-page audit run on a stack seeded with each sc
 
 **Applies to:** artifact: any
 
-**Statement:** Seed and reset commands MUST refuse to run in production, with production reference data (charts, rates, country data) arriving only through migrations or startup data that is part of the release.
+**Statement:** Seed and reset commands MUST refuse to run in production, with production rule tables (charts, rates, country data) arriving only through migrations or startup data that is part of the release.
 
 **Rationale:** A seed that runs in production overwrites real data with example values, and a reset that runs there deletes it. Refusing outside development and test keeps example data where it belongs, while migrations and release startup data carry the reference rows production needs in a form the release controls and reviews.
 
 **Example:** Claimwick seed and reset commands check the environment first and stop with an error in production. The country rows and rates production needs arrive in a migration that ships with the release, so the cast values the development seed writes stay out of production.
 
-**Reviewed for:** Do the seed and reset commands refuse to run in production, and does production reference data arrive only through migrations or startup data in the release? Look at the seed and reset commands and the migration and startup data.
+**Reviewed for:** Do the seed and reset commands refuse to run in production, and does production rule tables arrive only through migrations or startup data in the release? Look at the seed and reset commands and the migration and startup data.
 
 ### Run the API Walker After API Boundary Changes
 

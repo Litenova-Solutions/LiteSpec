@@ -10,7 +10,7 @@ namespace LiteSpec.Cli.Tests.Model.Checks;
 public sealed class DerivedRefusalTests
 {
     /// <summary>An input rule refused as the generic rule-not-stated derives it.</summary>
-    /// <proves>litespec/core/knowledge#refuse-a-missing-rule-with-a-reason</proves>
+    /// <proves>litespec/core/rulebooks#refuse-a-missing-rule-with-a-reason</proves>
     [Fact]
     public void InputRuleRefusedAsRuleNotStatedDerives()
     {
@@ -29,10 +29,10 @@ public sealed class DerivedRefusalTests
         Assert.Contains("rule-not-stated", RefusalSetReader.DeriveFor(useCase, ById(useCase, rule)));
     }
 
-    /// <summary>A taken rule citing a knowledge table derives rule-not-stated.</summary>
-    /// <proves>litespec/core/knowledge#refuse-a-missing-rule-with-a-reason</proves>
+    /// <summary>A taken rule citing a rulebook table derives rule-not-stated.</summary>
+    /// <proves>litespec/core/rulebooks#refuse-a-missing-rule-with-a-reason</proves>
     [Fact]
-    public void TakenRuleCitingKnowledgeTableDerives()
+    public void TakenRuleCitingRulebookTableDerives()
     {
         using var temp = TestCli.Temp("derived");
         var useCase = TestModel.Record(
@@ -44,25 +44,25 @@ public sealed class DerivedRefusalTests
             "rule",
             "rule/loan.limit-per-branch",
             Path.Combine(temp.Path, "limit.yaml"),
-            """{"kind": "precondition", "statement": "A loan reads the limit row in force for the branch from reference-data/lending.loan-limits."}""");
+            """{"kind": "precondition", "statement": "A loan reads the limit row in force for the branch from rule-table/lending.loan-limits."}""");
         var table = TestModel.Record(
-            "reference-data",
-            "reference-data/lending.loan-limits",
+            "rule-table",
+            "rule-table/lending.loan-limits",
             Path.Combine(temp.Path, "limits.yaml"),
             """{"summary": "The loan limit of each branch.", "unit": "loans"}""");
         var area = TestModel.Record(
-            "knowledge-area",
-            "knowledge-area/lending",
+            "rulebook",
+            "rulebook/lending",
             Path.Combine(temp.Path, "area.yaml"),
             """{"meaning": "The loan rules of each branch."}""");
 
         Assert.Contains("rule-not-stated", RefusalSetReader.DeriveFor(useCase, ById(useCase, rule, table, area)));
     }
 
-    /// <summary>A use case reading no knowledge derives no rule-not-stated.</summary>
-    /// <proves>litespec/core/knowledge#refuse-a-missing-rule-with-a-reason</proves>
+    /// <summary>A use case reading no rulebooks derives no rule-not-stated.</summary>
+    /// <proves>litespec/core/rulebooks#refuse-a-missing-rule-with-a-reason</proves>
     [Fact]
-    public void UseCaseWithoutKnowledgeReadsDerivesNone()
+    public void UseCaseWithoutRulebookReadsDerivesNone()
     {
         using var temp = TestCli.Temp("derived");
         var useCase = TestModel.Record(
@@ -75,7 +75,7 @@ public sealed class DerivedRefusalTests
     }
 
     /// <summary>An input rule refused as an ordinary refusal derives no rule-not-stated.</summary>
-    /// <proves>litespec/core/knowledge#refuse-a-missing-rule-with-a-reason</proves>
+    /// <proves>litespec/core/rulebooks#refuse-a-missing-rule-with-a-reason</proves>
     [Fact]
     public void InputRuleWithOrdinaryRefusalDerivesNone()
     {
@@ -94,8 +94,8 @@ public sealed class DerivedRefusalTests
         Assert.DoesNotContain("rule-not-stated", RefusalSetReader.DeriveFor(useCase, ById(useCase, rule)));
     }
 
-    /// <summary>A taken rule citing a table no knowledge area owns derives no rule-not-stated.</summary>
-    /// <proves>litespec/core/knowledge#refuse-a-missing-rule-with-a-reason</proves>
+    /// <summary>A taken rule citing a table no rulebook owns derives no rule-not-stated.</summary>
+    /// <proves>litespec/core/rulebooks#refuse-a-missing-rule-with-a-reason</proves>
     [Fact]
     public void TakenRuleCitingModuleTableDerivesNone()
     {
@@ -109,10 +109,10 @@ public sealed class DerivedRefusalTests
             "rule",
             "rule/loan.limit-per-branch",
             Path.Combine(temp.Path, "limit.yaml"),
-            """{"kind": "precondition", "statement": "A loan reads the limit row in force for the branch from reference-data/lending.loan-limits."}""");
+            """{"kind": "precondition", "statement": "A loan reads the limit row in force for the branch from rule-table/lending.loan-limits."}""");
         var table = TestModel.Record(
-            "reference-data",
-            "reference-data/lending.loan-limits",
+            "rule-table",
+            "rule-table/lending.loan-limits",
             Path.Combine(temp.Path, "limits.yaml"),
             """{"summary": "The loan limit of each branch.", "unit": "loans"}""");
 
@@ -223,10 +223,10 @@ public sealed class DerivedRefusalTests
         Assert.Equal("refusal/lending.rule-not-stated", RefusalSetReader.ProductRefusalFor(useCase, "rule-not-stated", ById(useCase, rule)));
     }
 
-    /// <summary>A product-level rule citing a knowledge table is carried by the derived rule-not-stated result.</summary>
+    /// <summary>A product-level rule citing a rulebook table is carried by the derived rule-not-stated result.</summary>
     /// <proves>litespec/core/use-cases#derive-generic-refusals-instead-of-writing-them</proves>
     [Fact]
-    public void KnowledgeTableProductRuleCarriedForRuleNotStated()
+    public void RulebookTableProductRuleCarriedForRuleNotStated()
     {
         using var temp = TestCli.Temp("derived");
         var useCase = TestModel.Record(
@@ -238,15 +238,15 @@ public sealed class DerivedRefusalTests
             "rule",
             "rule/loan.limit-per-branch",
             Path.Combine(temp.Path, "limit.yaml"),
-            """{"kind": "precondition", "statement": "A loan reads the limit row in force for the branch from reference-data/lending.loan-limits.", "refusal": "refusal/library.rule-not-stated"}""");
+            """{"kind": "precondition", "statement": "A loan reads the limit row in force for the branch from rule-table/lending.loan-limits.", "refusal": "refusal/library.rule-not-stated"}""");
         var table = TestModel.Record(
-            "reference-data",
-            "reference-data/lending.loan-limits",
+            "rule-table",
+            "rule-table/lending.loan-limits",
             Path.Combine(temp.Path, "limits.yaml"),
             """{"summary": "The loan limit of each branch.", "unit": "loans"}""");
         var area = TestModel.Record(
-            "knowledge-area",
-            "knowledge-area/lending",
+            "rulebook",
+            "rulebook/lending",
             Path.Combine(temp.Path, "area.yaml"),
             """{"meaning": "The loan rules of each branch."}""");
 

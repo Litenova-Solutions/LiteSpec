@@ -1,9 +1,10 @@
 using LiteBus.Queries.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using __NAMESPACE__.Health.Application.HealthChecks.ListCheckIns;
-using __NAMESPACE__.Health.Domain.HealthChecks;
+using __NAMESPACE__.Health.WebApi.HealthChecks.ListCheckIns.Models;
 
 namespace __NAMESPACE__.Health.WebApi.HealthChecks.ListCheckIns;
 
@@ -29,13 +30,13 @@ internal static class ListCheckInsEndpoint
     /// <param name="queries">The query mediator.</param>
     /// <param name="cancellationToken">The request cancellation token.</param>
     /// <returns>200 with the listed check-ins.</returns>
-    private static async Task<IResult> GetAsync(
+    private static async Task<Ok<ListCheckInsResponse>> GetAsync(
         IQueryMediator queries,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(queries);
         var result = await queries.QueryAsync(new ListCheckInsQuery(), cancellationToken).ConfigureAwait(false);
-        return Results.Ok(new ListCheckInsResponse(
+        return TypedResults.Ok(new ListCheckInsResponse(
             result.CheckIns.Select(row => new CheckInRowResponse(row.CheckInId, row.RecordedAt, row.Note, row.State)).ToList()));
     }
 }

@@ -1,4 +1,5 @@
-using __NAMESPACE__.Health.Domain.HealthChecks.Parts;
+using __NAMESPACE__.Health.Domain.HealthChecks.States;
+using __NAMESPACE__.Health.Domain.HealthChecks.Values;
 using __NAMESPACE__.Kernel.Domain;
 
 namespace __NAMESPACE__.Health.Domain.HealthChecks;

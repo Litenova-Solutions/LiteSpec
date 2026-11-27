@@ -23,7 +23,7 @@ Most design rules are already provisions on the page that owns their subject. A 
 | One parent and one home | `litespec/core/model#give-every-record-one-parent`, `litespec/core/model#place-a-record-by-its-content-and-link-it-by-its-reason`, `litespec/core/model#place-child-records-in-typed-folders` |
 | Links | `litespec/core/model#write-links-on-the-record-that-points`, `litespec/core/model#point-every-link-up` |
 | Names | `litespec/core/principles#take-every-name-from-the-intent-above-it`, `litespec/core/authoring#use-one-term-for-one-concept`, `litespec/core/language#read-each-field-name-in-its-record-type` |
-| Values that vary | `litespec/core/domain-model#cite-varying-values-from-reference-data`, `litespec/core/model#cite-reference-data-instead-of-literal-values` |
+| Values that vary | `litespec/core/domain-model#cite-varying-values-from-rule-tables`, `litespec/core/model#cite-rule-table-instead-of-literal-values` |
 | Checks and their levels | `litespec/core/model#keep-shape-rules-in-the-schema`, `litespec/core/model#mark-every-check-with-its-level`, `litespec/core/principles#state-the-strength-of-every-provision` |
 | Explanations | `litespec/core/writing#write-human-docs-for-the-cold-reader` |
 | Tools | `litespec/core/designing#give-every-type-field-and-value-a-reader`, `litespec/core/principles#add-new-machinery-only-for-a-current-requirement`, `litespec/core/model#render-generated-regions-from-the-model` |

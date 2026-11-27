@@ -307,7 +307,10 @@ internal static class IdentifierPlacementChecks
         var actual = ActualPlace(model.Config, identifier.File, context);
         var expected = ExpectedPlace(model.Config, match, context, identifier, namings);
 
-        if (expected is null || string.Equals(actual, expected, StringComparison.Ordinal))
+        // A typed identifier is a value of its aggregate: inside a Domain aggregate folder it sits in Values/.
+        if (expected is null
+            || string.Equals(actual, expected, StringComparison.Ordinal)
+            || string.Equals(actual, expected + "/Values", StringComparison.Ordinal))
         {
             return;
         }

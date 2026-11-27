@@ -66,7 +66,7 @@ internal static class DefinitionChecks
     {
         var message = handler.MessageType;
         var definition = message + "AuthorizationDefinition";
-        var file = Path.Combine(folder, definition + ".cs");
+        var file = DefinitionFiles.Locate(folder, definition);
 
         if (!File.Exists(file))
         {
@@ -215,7 +215,7 @@ internal static class DefinitionChecks
 
         var message = handler.MessageType;
         var definition = message + "AuditDefinition";
-        var file = Path.Combine(folder, definition + ".cs");
+        var file = DefinitionFiles.Locate(folder, definition);
 
         if (!File.Exists(file))
         {
@@ -326,7 +326,7 @@ internal static class DefinitionChecks
 
         var message = handler.MessageType;
         var definition = message + "TenancyDefinition";
-        var file = Path.Combine(folder, definition + ".cs");
+        var file = DefinitionFiles.Locate(folder, definition);
 
         if (!File.Exists(file))
         {
@@ -645,7 +645,7 @@ internal static class DefinitionChecks
 
         var message = handler.MessageType;
         var definition = message + "IdempotencyDefinition";
-        var file = Path.Combine(folder, definition + ".cs");
+        var file = DefinitionFiles.Locate(folder, definition);
 
         if (!File.Exists(file))
         {
@@ -763,7 +763,7 @@ internal static class DefinitionChecks
 
         try
         {
-            siblings = Directory.GetFiles(folder, "*AuditDefinition.cs");
+            siblings = DefinitionFiles.List(folder, "*AuditDefinition.cs");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

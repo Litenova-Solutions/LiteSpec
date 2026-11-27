@@ -17,7 +17,7 @@ internal static partial class ClosedFolderChecks
     /// <summary>Fixed folders at the Platform root: one folder per technical capability.</summary>
     static readonly HashSet<string> PlatformFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Persistence", "Messaging", "Access", "Http", "CountryPacks", "Modules",
+        "Persistence", "Messaging", "Access", "Http", "Mcp", "Rulebooks", "Modules",
     };
 
     /// <summary>Grouping folders at the Kernel root: the aggregate base and domain vocabulary, the shared values, and the audit vocabulary.</summary>
@@ -38,19 +38,31 @@ internal static partial class ClosedFolderChecks
         "session", "i18n", "api", "ui",
     };
 
+    /// <summary>The optional subfolders of an Application use case folder: the sub-types of its message and result, and its pipeline definitions.</summary>
+    static readonly HashSet<string> ApplicationUseCaseSubFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Models", "Definitions",
+    };
+
+    /// <summary>The optional subfolders of a Contracts, WebApi or Mcp use case folder: the sub-types of its message, result or transport models.</summary>
+    static readonly HashSet<string> TransportUseCaseSubFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Models",
+    };
+
     /// <summary>The file count past which a folder groups into its allowed grouping folders.</summary>
     const int UngroupedFileLimit = 20;
 
-    /// <summary>Fixed folders at a module project root, whatever its aggregates, use cases, ports, triggers and read models declare.</summary>
+    /// <summary>Fixed folders at a module project root, whatever its aggregates, use cases, ports, triggers and read models declare: the layers, and the agent tool adapters beside the HTTP endpoints.</summary>
     static readonly HashSet<string> ModuleFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Ports", "Infrastructure", "WebApi",
+        "Domain", "Application", "Ports", "Infrastructure", "WebApi", "Mcp",
     };
 
-    /// <summary>Fixed folders under one aggregate in Domain: its events, refusals, parts and facts. Each root action takes one more folder named for the act.</summary>
+    /// <summary>Fixed folders under one aggregate in Domain: its states, child entities, values, cross-aggregate snapshots, policies, events, refusals, and the use case folders under UseCases.</summary>
     static readonly HashSet<string> AggregateSubFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Events", "Exceptions", "Parts", "Facts",
+        "States", "Entities", "Values", "Snapshots", "Policies", "Events", "Exceptions", "UseCases",
     };
 
     /// <summary>Fixed folders under a module Application folder besides its use case folders: its trigger homes and its settings.</summary>
@@ -68,7 +80,7 @@ internal static partial class ClosedFolderChecks
     /// <summary>The layer folders a use case folder sits under.</summary>
     static readonly HashSet<string> UseCaseHomeLayers = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Application", "WebApi",
+        "Application", "WebApi", "Mcp",
     };
 
     /// <summary>Fixed folders under a layer folder that hold no use case: the trigger homes, persistence and settings.</summary>
@@ -127,11 +139,11 @@ internal static partial class ClosedFolderChecks
 
             if (SourceRoots.IsSingleModulesProject(modulesRoot))
             {
-                CheckSingleModulesRoot(model.Config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, findings);
+                CheckSingleModulesRoot(model.Config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, findings);
             }
             else
             {
-                CheckModuleProject(model.Config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, findings);
+                CheckModuleProject(model.Config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, findings);
             }
 
             CheckMessageFiles(model.Config, modulesRoot, aggregates, useCases, findings);
@@ -148,9 +160,9 @@ internal static partial class ClosedFolderChecks
             CheckPlatformRoot(model.Config, findings);
         }
 
-        if (SourceRoots.KnowledgeRoot(model.Config) is { Length: > 0 } knowledge)
+        if (SourceRoots.RulebookRoot(model.Config) is { Length: > 0 } rulebooks)
         {
-            CheckKnowledgeRoot(model.Config, knowledge, findings);
+            CheckRulebookRoot(model.Config, rulebooks, findings);
         }
 
         foreach (var frontend in model.Config.Frontends)

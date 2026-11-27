@@ -22,11 +22,11 @@ internal sealed class ReimburseExpenseEndpoint : IEndpoint
     }
 
     private static async Task<NoContent> HandleAsync(
-        Guid expenseId,
+        ExpenseId expenseId,
         ICommandMediator mediator,
         CancellationToken cancellationToken)
     {
-        await mediator.SendAsync(new ReimburseExpenseCommand(ExpenseId.From(expenseId), DateTimeOffset.UtcNow), cancellationToken);
+        await mediator.SendAsync(new ReimburseExpenseCommand(expenseId, DateTimeOffset.UtcNow), cancellationToken);
 
         return TypedResults.NoContent();
     }

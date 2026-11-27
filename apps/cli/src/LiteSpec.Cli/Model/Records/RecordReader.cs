@@ -219,7 +219,7 @@ static class RecordReader
 
     /// <summary>
     ///     Derives the generic refusal results from each use case's access, inputs, kind and
-    ///     knowledge reads. Scenarios and tests point at them; they are never written as records.
+    ///     rulebooks reads. Scenarios and tests point at them; they are never written as records.
     ///     A derived not-found or rule-not-stated result carries the refusal of the product-level
     ///     rule that triggers it, so the product code is declared without restating it.
     /// </summary>
@@ -308,7 +308,7 @@ static class RecordReader
         "conflict" => "The record changed since the caller read it.",
         "unauthenticated" => "The caller is not signed in.",
         "sign-in-too-old" => "The caller's sign-in is older than the window the use case requires.",
-        "rule-not-stated" => "The knowledge the use case reads states no rule for the asked key or day.",
+        "rule-not-stated" => "The rulebooks the use case reads states no rule for the asked key or day.",
         _ => code,
     };
 

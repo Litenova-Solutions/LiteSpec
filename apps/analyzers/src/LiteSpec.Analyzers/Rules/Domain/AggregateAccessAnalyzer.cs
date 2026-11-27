@@ -68,7 +68,7 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (IsAllowed(created, aggregate))
+        if (IsAllowed(created, aggregate, context.Compilation))
         {
             return;
         }
@@ -77,6 +77,13 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         // result declared beside the aggregate, a port result the module Domain defines.
         if (context.ContainingSymbol?.ContainingType is INamedTypeSymbol builder
             && contracts.GetOrAdd(builder, type => ContractTypesOf(type, context.Compilation)).Contains(created.OriginalDefinition))
+        {
+            return;
+        }
+
+        // A repository throws the not-found refusal its own aggregate declares.
+        if (context.ContainingSymbol?.ContainingType is INamedTypeSymbol repository
+            && IsRepositoryRefusal(repository, created, aggregate, context.Compilation))
         {
             return;
         }
@@ -106,50 +113,56 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         return SignatureReach.Of(interfaces, compilation);
     }
 
-    /// <summary>Returns true when the aggregate type may be constructed outside its folder; otherwise false.</summary>
+    /// <summary>Returns true when the constructing type implements the aggregate repository interface and the created type is a refusal from that aggregate Exceptions folder; otherwise false.</summary>
+    /// <param name="builder">The type that constructs.</param>
     /// <param name="created">The constructed type.</param>
     /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
-    /// <returns>True for an input type or a typed id.</returns>
-    private static bool IsAllowed(INamedTypeSymbol created, string aggregate)
+    /// <param name="compilation">The compilation whose source types the repository check reads.</param>
+    /// <returns>True when a repository of the aggregate builds its own refusal.</returns>
+    private static bool IsRepositoryRefusal(INamedTypeSymbol builder, INamedTypeSymbol created, string aggregate, Compilation compilation)
     {
-        if (created.Name.EndsWith("Id", StringComparison.Ordinal) || ImplementsStronglyTypedId(created))
-        {
-            return true;
-        }
-
-        return IsInputType(created, aggregate);
-    }
-
-    /// <summary>Returns true when the parameter type is the created type, or carries it as a type argument or array element.</summary>
-    /// <param name="parameter">The parameter type.</param>
-    /// <param name="created">The created type.</param>
-    /// <returns>True when the parameter takes the created type.</returns>
-    private static bool Names(ITypeSymbol parameter, INamedTypeSymbol created)
-    {
-        if (parameter is IArrayTypeSymbol array)
-        {
-            return Names(array.ElementType, created);
-        }
-
-        if (parameter is not INamedTypeSymbol named)
+        if (CodeMap.SourceFileOf(created, compilation) is not string declared
+            || !declared.Replace('\\', '/').StartsWith(aggregate + "/Exceptions/", StringComparison.Ordinal))
         {
             return false;
         }
 
-        if (SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, created.OriginalDefinition))
+        if (!Aggregates.IsException(created))
         {
-            return true;
+            return false;
         }
 
-        foreach (var argument in named.TypeArguments)
+        foreach (var face in builder.AllInterfaces)
         {
-            if (Names(argument, created))
+            var definition = face.OriginalDefinition;
+            if (!definition.Name.StartsWith("I", StringComparison.Ordinal)
+                || !definition.Name.EndsWith("Repository", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (Aggregates.DeclaredIn(definition, aggregate))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>Returns true when the aggregate type may be constructed outside its folder; otherwise false.</summary>
+    /// <param name="created">The constructed type.</param>
+    /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
+    /// <param name="compilation">The compilation whose source types the input reach follows.</param>
+    /// <returns>True for an input type or a typed id.</returns>
+    private static bool IsAllowed(INamedTypeSymbol created, string aggregate, Compilation compilation)
+    {
+        if (created.Name.EndsWith("Id", StringComparison.Ordinal) || ImplementsStronglyTypedId(created))
+        {
+            return true;
+        }
+
+        return IsInputType(created, aggregate, compilation);
     }
 
     /// <summary>Returns true when the type implements the strongly typed identifier contract; otherwise false.</summary>
@@ -168,12 +181,14 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is an input of the aggregate root's factories or methods; otherwise false.</summary>
+    /// <summary>Returns true when the type is an input of the aggregate root's public factories or methods, followed transitively through input properties, constructor parameters and type arguments; otherwise false.</summary>
     /// <param name="created">The constructed type.</param>
     /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
-    /// <returns>True when the root takes the type as a parameter.</returns>
-    private static bool IsInputType(INamedTypeSymbol created, string aggregate)
+    /// <param name="compilation">The compilation whose source types the input reach follows.</param>
+    /// <returns>True when the root reaches the type from a public method parameter.</returns>
+    private static bool IsInputType(INamedTypeSymbol created, string aggregate, Compilation compilation)
     {
+        var seeds = new List<ITypeSymbol>();
         for (var space = created.ContainingNamespace; space is not null && !space.IsGlobalNamespace; space = space.ContainingNamespace)
         {
             foreach (var candidate in space.GetTypeMembers())
@@ -185,20 +200,25 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
 
                 foreach (var member in candidate.GetMembers())
                 {
-                    if (member is IMethodSymbol method && !method.IsImplicitlyDeclared)
+                    if (member is IMethodSymbol method
+                        && !method.IsImplicitlyDeclared
+                        && method.AssociatedSymbol is null
+                        && method.DeclaredAccessibility == Accessibility.Public)
                     {
                         foreach (var parameter in method.Parameters)
                         {
-                            if (Names(parameter.Type, created))
-                            {
-                                return true;
-                            }
+                            seeds.Add(parameter.Type);
                         }
                     }
                 }
             }
         }
 
-        return false;
+        if (seeds.Count == 0)
+        {
+            return false;
+        }
+
+        return SignatureReach.InputsOf(seeds, compilation).Contains(created.OriginalDefinition);
     }
 }

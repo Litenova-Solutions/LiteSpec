@@ -8,7 +8,7 @@ namespace __NAMESPACE__.Health.Application.HealthChecks.RecordCheckIn;
 /// stages it, and returns the identifier with its state.
 /// </summary>
 /// <implements>use-case/health.record-check-in</implements>
-internal sealed class RecordCheckInCommandHandler : ICommandHandler<RecordCheckInCommand, RecordCheckInResult>
+internal sealed class RecordCheckInCommandHandler : ICommandHandler<RecordCheckInCommand, RecordCheckInCommandResult>
 {
     private readonly IHealthCheckRepository _healthCheckRepository;
 
@@ -20,11 +20,11 @@ internal sealed class RecordCheckInCommandHandler : ICommandHandler<RecordCheckI
     }
 
     /// <inheritdoc />
-    public Task<RecordCheckInResult> HandleAsync(RecordCheckInCommand command, CancellationToken cancellationToken = default)
+    public Task<RecordCheckInCommandResult> HandleAsync(RecordCheckInCommand command, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
         var checkIn = HealthCheck.Record(command.CheckInId, command.RecordedAt, command.Note);
         _healthCheckRepository.Store(checkIn);
-        return Task.FromResult(new RecordCheckInResult(checkIn.Id, checkIn.State.Code));
+        return Task.FromResult(new RecordCheckInCommandResult(checkIn.Id, checkIn.State.Code));
     }
 }

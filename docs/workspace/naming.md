@@ -110,6 +110,22 @@ A polymorphic transport model mirrors a Domain discriminated union. Its abstract
 
 **Reviewed for:** Does each type nested in a use-case result carry the full result name as its prefix? Read the result types.
 
+### Name Every Result After Its Use Case and Message Kind
+
+**ID:** `litespec/workspace/naming#name-every-result-after-its-use-case-and-message-kind`
+
+**Strength:** required
+
+**Applies to:** artifact: use-case
+
+**Statement:** Every result type MUST carry the name of its use case and message kind, as `{UseCase}CommandResult` for a command and `{UseCase}QueryResult` for a query.
+
+**Rationale:** A short result name hides which use case it answers and whether that use case reads or writes: two use cases shaping the same thing each return a summary under one bare name, and each reader guesses. Carrying the full message name keeps each result beside the message it answers in every listing, and keeps command coordination apart from query projection without opening the file.
+
+**Example:** `SubmitExpenseCommandResult` answers `SubmitExpenseCommand`, and `ListExpensesQueryResult` answers `ListExpensesQuery`. A result named `ExpenseSummary` answers neither on its face, so it is wrong.
+
+**Checked by:** `dotnet build` reports `LS2042` for a command or query message whose result type is not named after the message.
+
 ### Place Each Trigger with What It Runs
 
 **ID:** `litespec/workspace/naming#place-each-trigger-with-what-it-runs`

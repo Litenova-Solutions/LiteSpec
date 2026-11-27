@@ -1078,7 +1078,7 @@ public static class RecordFields
     /// <summary>Gets the name of the `reauthenticateWhen` field: the condition that forces a fresh sign-in at an entry point.</summary>
     public const string ReauthenticateWhen = "reauthenticateWhen";
 
-    /// <summary>Gets the name of the `variesBy` field: the knowledge dimension a reference data table varies across.</summary>
+    /// <summary>Gets the name of the `variesBy` field: the rulebook dimension a rule table varies across.</summary>
     public const string VariesBy = "variesBy";
 
     /// <summary>Gets the name of the `party` field: the party a person belongs to.</summary>
@@ -1138,8 +1138,8 @@ public static class RecordFields
     /// <summary>Gets the name of the `sections` field: the content sections of an entry point.</summary>
     public const string Sections = "sections";
 
-    /// <summary>Gets the name of the `referenceData` field: the reference data tables a screen reads.</summary>
-    public const string ReferenceData = "referenceData";
+    /// <summary>Gets the name of the `ruleTable` field: the rule tables a screen reads.</summary>
+    public const string RuleTable = "ruleTable";
 
     /// <summary>Gets the name of the `archetype` field: the page archetype of a screen.</summary>
     public const string Archetype = "archetype";

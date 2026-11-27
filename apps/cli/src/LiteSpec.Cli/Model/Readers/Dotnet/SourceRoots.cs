@@ -258,52 +258,52 @@ static class SourceRoots
             && folder[..^suffix.Length].Contains('.');
     }
 
-    /// <summary>The knowledge root holding the knowledge model and set projects: the Knowledge folder beside Modules, or empty when no source root sits beside one.</summary>
+    /// <summary>The rulebooks root holding the rulebook model and set projects: the Rulebooks folder beside Modules, or empty when no source root sits beside one.</summary>
     /// <param name="config">The consumer configuration naming the source roots.</param>
-    /// <returns>The absolute Knowledge folder, or an empty string when none exists.</returns>
-    /// <follows>litespec/packs/dotnet/architecture#compile-each-knowledge-area-as-a-model-project-with-its-set-projects</follows>
-    public static string KnowledgeRoot(ConsumerConfig config)
+    /// <returns>The absolute Rulebooks folder, or an empty string when none exists.</returns>
+    /// <follows>litespec/packs/dotnet/architecture#compile-each-rulebook-as-a-model-project-with-its-set-projects</follows>
+    public static string RulebookRoot(ConsumerConfig config)
     {
         foreach (var src in SrcDirs(config))
         {
-            var knowledge = Path.Combine(src, "Knowledge");
+            var rulebooks = Path.Combine(src, "Rulebooks");
 
-            if (Directory.Exists(knowledge))
+            if (Directory.Exists(rulebooks))
             {
-                return knowledge;
+                return rulebooks;
             }
         }
 
         return "";
     }
 
-    /// <summary>Whether the file sits under the knowledge root.</summary>
+    /// <summary>Whether the file sits under the rulebooks root.</summary>
     /// <param name="config">The consumer configuration naming the source roots.</param>
     /// <param name="file">The file path.</param>
-    /// <returns>True when the file sits under the Knowledge folder beside the modules.</returns>
-    public static bool IsUnderKnowledge(ConsumerConfig config, string file) =>
-        KnowledgeRoot(config) is { Length: > 0 } knowledge && IsUnder(knowledge, file);
+    /// <returns>True when the file sits under the Rulebooks folder beside the modules.</returns>
+    public static bool IsUnderRulebook(ConsumerConfig config, string file) =>
+        RulebookRoot(config) is { Length: > 0 } rulebooks && IsUnder(rulebooks, file);
 
-    /// <summary>Whether the project is a knowledge model: a Knowledge child named Product.Area, with exactly two segments.</summary>
+    /// <summary>Whether the project is a rulebook model: a Rulebooks child named Product.Area, with exactly two segments.</summary>
     /// <param name="project">The project root.</param>
     /// <returns>True when the folder name holds exactly two dot-separated segments.</returns>
-    public static bool IsKnowledgeModel(string project) =>
-        IsKnowledgeModelName(FolderName(project));
+    public static bool IsRulebookModel(string project) =>
+        IsRulebookModelName(FolderName(project));
 
-    /// <summary>Whether the folder names a knowledge model: exactly two non-empty dot-separated segments.</summary>
+    /// <summary>Whether the folder names a rulebook model: exactly two non-empty dot-separated segments.</summary>
     /// <param name="folder">The project folder name.</param>
     /// <returns>True when the name reads Product.Area.</returns>
-    public static bool IsKnowledgeModelName(string folder)
+    public static bool IsRulebookModelName(string folder)
     {
         var segments = folder.Split('.');
 
         return segments.Length == 2 && segments[0].Length > 0 && segments[1].Length > 0;
     }
 
-    /// <summary>The owning model of a knowledge set project: the first two segments of a name with three or more, or null.</summary>
+    /// <summary>The owning model of a variant set project: the first two segments of a name with three or more, or null.</summary>
     /// <param name="project">The project root.</param>
     /// <returns>The model folder name, or null when the folder names no set.</returns>
-    public static string? KnowledgeModelName(string project)
+    public static string? RulebookModelName(string project)
     {
         var segments = FolderName(project).Split('.');
 

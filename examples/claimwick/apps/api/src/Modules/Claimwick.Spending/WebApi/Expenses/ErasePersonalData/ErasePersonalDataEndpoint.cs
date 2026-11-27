@@ -21,11 +21,11 @@ internal sealed class ErasePersonalDataEndpoint : IEndpoint
     }
 
     private static async Task<NoContent> HandleAsync(
-        Guid expenseId,
+        ExpenseId expenseId,
         ICommandMediator mediator,
         CancellationToken cancellationToken)
     {
-        await mediator.SendAsync(new ErasePersonalDataCommand(ExpenseId.From(expenseId)), cancellationToken);
+        await mediator.SendAsync(new ErasePersonalDataCommand(expenseId), cancellationToken);
 
         return TypedResults.NoContent();
     }

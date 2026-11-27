@@ -276,13 +276,13 @@ public sealed class SyncCommandTests
     public void SyncWritesClosedSets()
     {
         using var temp = ModelFixture.Prepare("small");
-        var folder = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "reference-data", "loan-kind");
+        var folder = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "rule-tables", "loan-kind");
         Directory.CreateDirectory(folder);
         File.WriteAllText(
             Path.Combine(folder, "loan-kind.yaml"),
             """
-            type: reference-data
-            id: reference-data/lending.loan-kind
+            type: rule-table
+            id: rule-table/lending.loan-kind
             title: Loan Kind
             summary: The kinds of loan the library lends.
             choices:
