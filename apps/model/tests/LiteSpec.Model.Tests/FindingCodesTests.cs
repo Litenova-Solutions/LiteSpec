@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using LiteSpec.Model;
+using LiteSpec.Model.Tests.Support;
 
 namespace LiteSpec.Model.Tests;
 
@@ -28,7 +29,7 @@ public sealed class FindingCodesTests
     [Fact]
     public void EmittedCodesHaveTiers()
     {
-        var emitted = EmittedCodes(FindRepository());
+        var emitted = EmittedCodes(RepositoryRoot.Root);
         var missing = emitted
             .Where(code => !FindingCodes.IsKnown(code))
             .OrderBy(code => code, StringComparer.Ordinal)
@@ -42,7 +43,7 @@ public sealed class FindingCodesTests
     [Fact]
     public void TableCodesAreEmitted()
     {
-        var emitted = QuotedLiterals(FindRepository());
+        var emitted = QuotedLiterals(RepositoryRoot.Root);
         emitted.UnionWith(MarkRules.FindingCodes);
         var dead = FindingCodes.All
             .Select(row => row.Code)
@@ -310,21 +311,6 @@ public sealed class FindingCodesTests
         "unreachable", "alias", "failed", "dead-end", "unselected", "unbacked", "ungrouped", "unreserved",
         "shown", "limit", "unmounted",
     };
-
-    /// <summary>The LiteSpec repository root, found above the test binary.</summary>
-    /// <returns>The path of the repository root.</returns>
-    static string FindRepository()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-        {
-            if (File.Exists(Path.Combine(folder.FullName, "litespec.manifest.yaml")))
-            {
-                return folder.FullName;
-            }
-        }
-
-        throw new InvalidOperationException("The test binary sits outside a LiteSpec checkout.");
-    }
 
     /// <summary>Every quoted kebab-case literal in the CLI, model and analyzer sources, outside the code table itself, including the browser scripts the CLI embeds, which emit the rendered-page codes.</summary>
     /// <param name="repository">The path of the repository root.</param>

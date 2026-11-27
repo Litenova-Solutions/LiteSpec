@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using LiteSpec.Model;
+using LiteSpec.Model.Tests.Support;
 
 namespace LiteSpec.Model.Tests;
 
@@ -173,7 +174,7 @@ public sealed class RecordTypesTests
     [Fact]
     public void LinkSetsMatchTheLinksTable()
     {
-        var rows = LinksRows(File.ReadAllText(Path.Combine(FindRepository(), "docs", "core", "model.md")));
+        var rows = LinksRows(File.ReadAllText(Path.Combine(RepositoryRoot.Root, "docs", "core", "model.md")));
 
         var fulfills = rows.Where(row => row.Field == "fulfills").ToList();
         Assert.Single(fulfills);
@@ -255,19 +256,4 @@ public sealed class RecordTypesTests
             .Select(part => part.Replace(' ', '-').ToLowerInvariant())
             .OrderBy(type => type, StringComparer.Ordinal)
             .ToList();
-
-    /// <summary>The LiteSpec repository root, found above the test binary.</summary>
-    /// <returns>The path of the repository root.</returns>
-    static string FindRepository()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-        {
-            if (File.Exists(Path.Combine(folder.FullName, "litespec.manifest.yaml")))
-            {
-                return folder.FullName;
-            }
-        }
-
-        throw new InvalidOperationException("The test binary sits outside a LiteSpec checkout.");
-    }
 }
