@@ -24,7 +24,8 @@ internal static partial class ClosedFolderChecks
         {
             var name = Path.GetFileName(child);
 
-            if (string.Equals(name, "Rulebooks", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(name, "Rulebooks", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "Services", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

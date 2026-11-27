@@ -96,6 +96,36 @@ public sealed class AggregateAccessAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
+    /// <summary>LS1014 accepts a handler constructing a module domain service from Domain/Services, which belongs to no aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a handler constructing a module domain service")]
+    public Task AcceptsAHandlerConstructingAModuleDomainService() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Services/SpendingRounding.cs", """
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    internal sealed class SpendingRounding
+                    {
+                        internal decimal Round(decimal amount) => decimal.Round(amount, 2);
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Services;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal decimal Handle(decimal amount) => new SpendingRounding().Round(amount);
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>LS1014 accepts a handler constructing input records the root takes as a list, in a sub-namespace of the aggregate.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>

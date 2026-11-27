@@ -201,13 +201,13 @@ The amount serializes as a string, so no reader parses it as binary floating poi
 
 **Statement:** A domain service MUST be stateless, hold only a calculation that spans aggregates with no owning aggregate, accept and return Domain values, and perform no persistence, messaging, logging, clock, authorization, or provider call.
 
-**Rationale:** Some calculations span concepts with no natural aggregate owner. Forcing one into an aggregate couples that aggregate to another's data. A stateless service holds the calculation instead, accepting and returning Domain values with no outside call. A calculation one aggregate owns stays in that aggregate's root. The root calls the service inside its own method, or Application passes the service's plain result into a root method as an input.
+**Rationale:** Some calculations span concepts with no natural aggregate owner. Forcing one into an aggregate couples that aggregate to another's data. A stateless service holds the calculation instead, accepting and returning Domain values with no outside call. A calculation one aggregate owns stays in that aggregate's root, and a calculator the use cases of one aggregate share sits in that aggregate's `Policies/`. A service spanning aggregates has no aggregate folder to live in, so it sits in the module's `Domain/Services/` folder, where any aggregate root of the module and Application may construct it. The root calls the service inside its own method, or Application passes the service's plain result into a root method as an input.
 
 A domain service takes no port and holds no state, so its tests are Domain tests: they sit beside the aggregate tests in the unit tests mirroring the module tree, with no harness, no substitute, and no fixture. Settled by [decision/0104-reach-each-aggregate-only-through-its-root](decision/0104-reach-each-aggregate-only-through-its-root).
 
-**Example:** An order-pricing service in `Policies/` takes order lines and a currency and returns their total as `Money`, with no domain repository, clock, logger, or provider client. The order root calls it inside `ConfirmPrice`, or Application supplies the lines and passes the returned total into `ConfirmPrice` as an input. The service returns no order line and no other part of the order.
+**Example:** In the library product, a loan-fee service in the Lending module's `Domain/Services/` takes a loan period and a hold count and returns the fee as `Money`, with no domain repository, clock, logger, or provider client. The loan root and the hold root both call it inside their own methods, or Application passes the returned fee into a root method as an input. The service returns no loan or hold part.
 
-**Reviewed for:** Is any domain service stateful, taking or returning non-Domain values, calling persistence, messaging, logging, clock, authorization, or a provider, or living outside `Policies/`? Look at each domain service and its calls.
+**Reviewed for:** Is any domain service stateful, taking or returning non-Domain values, calling persistence, messaging, logging, clock, authorization, or a provider, or living outside its aggregate's `Policies/` (one aggregate's use cases share it) or the module's `Domain/Services/` (it spans aggregates)? Look at each domain service and its calls.
 
 ### Place Every Part Type in Its Aggregate's Folder
 
@@ -353,6 +353,7 @@ A part is a data group the aggregate record declares with dotted field names, su
         Exceptions/
         UseCases/
           Grant/
+      Services/                   a calculation spanning both aggregates, with no owner
 ```
 
 Each aggregate's domain repository stays with the aggregate it loads. The module, aggregate, and use case order follows `litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case`. Each stack page states the file names and extensions that carry this layout.

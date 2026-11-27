@@ -47,6 +47,19 @@ public sealed class DomainFolderCheckTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>A Domain Services folder beside the aggregate folders reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void DomainServicesFolderBesideAggregatesReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanFees.cs"), "Library.Lending.Domain.Services", "LoanFees");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>A Parts folder under the aggregate reports that it names no grouping folder.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]

@@ -102,8 +102,9 @@ Reactions and jobs sit with the use case, notification, or external system they 
 | Contracts `Contracts/{Aggregates}/On{Fact}/` | the fact type with the types only it carries; no other files |
 | Contracts `Contracts/{Aggregates}/{UseCase}/` and each public module-level query folder | the message, its result, the result parts, and an optional `Models/` subfolder; no other files or folders |
 | Module `Contracts/`, in the one modules project only | one folder per aggregate with anything public, in the plural, and one folder per public module-level query; no files |
-| Module `Domain/` | one folder per declared aggregate, in the plural, and `Rulebooks/` when the module holds tables only it reads; no files |
+| Module `Domain/` | one folder per declared aggregate, in the plural, `Rulebooks/` when the module holds tables only it reads, and `Services/` when it holds a domain service whose calculation spans its aggregates; no files |
 | Module `Domain/Rulebooks/` | the dated rule tables only this module reads; files only |
+| Module `Domain/Services/` | the stateless domain services whose calculation spans aggregates of the module with no owning aggregate; files only |
 | Module `Domain/{Aggregates}/` | the root file `{Root}.cs`, the repository interface `I{Root}Repository.cs` as the aggregate's only store interface, `States/`, `Entities/`, `Values/`, `Snapshots/`, `Policies/`, `Events/`, `Exceptions/`, and `UseCases/`; no other files or folders. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder |
 | Module `Domain/{Aggregates}/States/` | the abstract `{Root}State` record with one sealed record per state; files only |
 | Module `Domain/{Aggregates}/Entities/` | the child entities deriving from `Entity<TId>`; files only; omit when the aggregate has none |

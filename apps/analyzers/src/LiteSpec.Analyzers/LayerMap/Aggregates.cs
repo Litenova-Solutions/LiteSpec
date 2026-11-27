@@ -34,6 +34,8 @@ internal static class Aggregates
         "Exceptions",
         "Persistence",
         "Modules",
+        "Rulebooks",
+        "Services",
     };
 
     /// <summary>
