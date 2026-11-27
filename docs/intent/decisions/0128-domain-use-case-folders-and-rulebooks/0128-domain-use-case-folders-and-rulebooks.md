@@ -20,7 +20,9 @@ LiteSpec compared 3 options. The table sets each against what it gains and what 
 
 ## Decision
 
-Domain/{Aggregates}/ holds the root file, I{Root}Repository.cs, States/, Entities/, Values/, Snapshots/, Policies/, Events/, Exceptions/ and UseCases/, with no other folders. Each folder under UseCases/ takes the exact PascalCase name of one declared use case of that aggregate and holds {Root}.{UseCase}.cs plus the inputs only that use case reads, matching Application/{Aggregates}/{UseCase}/ and WebApi/{Aggregates}/{UseCase}/ one to one. An aggregate of 10 or fewer files may omit UseCases/ and any empty grouping folder. Parts/ and Facts/ are not allowed under a Domain/ aggregate. Beside the aggregate folders, a module Domain/ holds Rulebooks/ for its own tables and Services/ for a stateless domain service whose calculation spans its aggregates with no owner; a calculator the use cases of one aggregate share stays in that aggregate's Policies/.
+Domain/{Aggregates}/ holds the root file, I{Root}Repository.cs, States/, Entities/, Values/, Snapshots/, Policies/, Events/, Exceptions/ and UseCases/, with no other folders. Each folder under UseCases/ takes the exact PascalCase name of one declared use case of that aggregate and holds {Root}.{UseCase}.cs plus the inputs only that use case reads, matching Application/{Aggregates}/{UseCase}/ and WebApi/{Aggregates}/{UseCase}/ one to one. An aggregate of 10 or fewer files may omit UseCases/ and any empty grouping folder. Parts/ and Facts/ are not allowed under a Domain/ aggregate.
+
+Beside the aggregate folders, a module Domain/ holds Rulebooks/ for its own tables and Services/ for a stateless domain service whose calculation spans its aggregates with no owner; a calculator the use cases of one aggregate share stays in that aggregate's Policies/.
 
 In Claimwick Spending, Expenses/ holds Expense.cs beside States/, and UseCases/ApproveExpense/ holds Expense.ApproveExpense.cs with the approval inputs. The Policy aggregate holds the receipt threshold as a runtime-edited aggregate root with its own write use cases.
 
