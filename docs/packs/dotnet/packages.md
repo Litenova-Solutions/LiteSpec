@@ -16,7 +16,7 @@ The LiteSpec analyzers report a breach of a .NET provision where it happens, wit
 
 ### Outbox and Test Modules
 
-The outbox, auditing, and problem details provisions use LiteBus at the `8.0.0-preview.8` pin. Module events and domain-event reactions travel through the LiteBus outbox in process: a Marten project stores outbox rows in its own session through `LiteBus.Outbox.Storage.Marten`, and a project persisting through Entity Framework Core uses `LiteBus.Outbox.Storage.EntityFrameworkCore`, with outbound integration events leaving through `LiteBus.Outbox.Dispatch.Amqp` or `LiteBus.Outbox.Dispatch.Kafka`.
+The outbox, auditing, and problem details provisions use LiteBus at the `8.0.0-preview.9` pin. Module events and domain-event reactions travel through the LiteBus outbox in process: a Marten project stores outbox rows in its own session through `LiteBus.Outbox.Storage.Marten`, and a project persisting through Entity Framework Core uses `LiteBus.Outbox.Storage.EntityFrameworkCore`, with outbound integration events leaving through `LiteBus.Outbox.Dispatch.Amqp` or `LiteBus.Outbox.Dispatch.Kafka`.
 
 The audit chain runs through `LiteBus.Auditing`, `LiteBus.Auditing.Abstractions` and, for a Marten store, `LiteBus.Auditing.Storage.Marten`. An ASP.NET Core host maps refusals to problem responses through `LiteBus.Extensions.AspNetCore`. Acceptance tests drain the outbox through `LiteBus.Testing.DurableMessaging`, as the [testing page](testing.md) describes, and outbox telemetry arrives through `LiteBus.Outbox.Extensions.OpenTelemetry`. Each resolves at its manifest pin.
 
