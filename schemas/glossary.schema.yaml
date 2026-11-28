@@ -74,6 +74,14 @@ $defs:
           "^[a-z]{2}$":
             type: string
             minLength: 1
+      plainLabels:
+        description: Plain-language interface labels per language for non-specialist audiences when the canonical domain term is too technical for everyday screens.
+        type: object
+        additionalProperties: false
+        patternProperties:
+          "^[a-z]{2}$":
+            type: string
+            minLength: 1
       rejected:
         description: Words that name the same concept and must not appear inside the scope.
         type: array

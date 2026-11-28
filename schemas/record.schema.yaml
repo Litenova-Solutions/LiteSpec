@@ -334,6 +334,23 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       shows:
         $ref: '#/$defs/nonEmptyString'
+  screenMode:
+    description: One mutually exclusive branch of a WorkPage decision, with the commands that branch offers.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - label
+    - offers
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        $ref: '#/$defs/nonEmptyString'
+      offers:
+        $ref: '#/$defs/useCaseIdArray'
+        x-reads-as: offers
+        x-read-back-as: is offered by
   screenShowsEntry:
     description: One use-case field a screen shows, naming the offered use case that outputs or accepts it.
     type: object
@@ -2956,6 +2973,16 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       readOnly:
         type: boolean
+      contentTrust:
+        description: 'Whether the tool returns only text the product wrote, or external or user-uploaded text a model must treat as untrusted data.'
+        enum:
+        - trusted
+        - untrusted
+      confirmation:
+        description: 'Where a person confirms a state-changing tool call: in the chat client prompt, or by reviewing the result inside the product.'
+        enum:
+        - client-prompt
+        - product-review
   mcpEntryPoint:
     $comment: Composed from schemas/fragments/ext/ai-mcp.schema.yaml, the home of the ai-mcp extension schema.
     description: "The MCP server block of the entry point: the server name, its transport and the tools it mounts."
@@ -2967,6 +2994,12 @@ $defs:
       serverName:
         $ref: '#/$defs/nonEmptyString'
       transport:
+        description: 'How clients reach the server: a local stdio process or a hosted Streamable HTTP endpoint.'
+        enum:
+        - stdio
+        - streamable-http
+      protectedResourceMetadata:
+        description: 'The path of the OAuth protected resource metadata document a hosted Streamable HTTP server publishes, such as /.well-known/oauth-protected-resource.'
         $ref: '#/$defs/nonEmptyString'
       tools:
         type: array
@@ -2989,6 +3022,11 @@ $defs:
         x-read-back-as: is opened from
       route:
         $ref: '#/$defs/nonEmptyString'
+      disclosure:
+        description: 'Whether the navigation shows at first or only after the person turns it on: default or opt-in.'
+        enum:
+        - default
+        - opt-in
   entryPointNavigation:
     description: One navigation group of an entry point, with the items it holds.
     type: object
@@ -3004,6 +3042,11 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/entryPointLinkItem'
+      disclosure:
+        description: 'Whether the navigation shows at first or only after the person turns it on: default or opt-in.'
+        enum:
+        - default
+        - opt-in
   entryPointSection:
     description: One named section of an entry point, with its title and ordered items.
     type: object
@@ -3127,10 +3170,10 @@ $defs:
         x-reads-as: is mounted as
         x-read-back-as: mounts
       navigation:
-        description: The navigation groups of the entry point, at most three for a primary sidebar.
+        description: The navigation groups of the entry point, at most three default groups and one opt-in group for a primary sidebar.
         type: array
         minItems: 1
-        maxItems: 3
+        maxItems: 4
         items:
           $ref: '#/$defs/entryPointNavigation'
       sections:
@@ -4766,10 +4809,10 @@ $defs:
         x-reads-as: is mounted as
         x-read-back-as: mounts
       navigation:
-        description: The navigation groups of the entry point, at most three for a primary sidebar.
+        description: The navigation groups of the entry point, at most three default groups and one opt-in group for a primary sidebar.
         type: array
         minItems: 1
-        maxItems: 3
+        maxItems: 4
         items:
           $ref: '#/$defs/entryPointNavigation'
       sections:
@@ -4887,6 +4930,12 @@ $defs:
         $ref: '#/$defs/ruleTableIdArray'
         x-reads-as: reads values from
         x-read-back-as: provides values to
+      modes:
+        description: The mutually exclusive branches of a WorkPage decision, each offering at most the command limit.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/screenMode'
     oneOf:
     - required:
       - route
@@ -5023,6 +5072,20 @@ $defs:
         - $ref: '#/$defs/decisionId'
         x-reads-as: rests on
         x-read-back-as: is the source for
+      citation:
+        description: The statutory, regulatory, or policy reference behind this dated row.
+        $ref: '#/$defs/nonEmptyString'
+      sourceUrl:
+        description: The official authority URL documenting this dated row.
+        type: string
+        pattern: '^https?://'
+      explanations:
+        description: Plain-language explanation of this dated row per BCP 47 language code.
+        type: object
+        additionalProperties: false
+        patternProperties:
+          "^[a-z]{2}$":
+            $ref: '#/$defs/nonEmptyString'
   ruleTablePage:
     type: object
     additionalProperties: false

@@ -23,6 +23,16 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       readOnly:
         type: boolean
+      contentTrust:
+        description: 'Whether the tool returns only text the product wrote, or external or user-uploaded text a model must treat as untrusted data.'
+        enum:
+        - trusted
+        - untrusted
+      confirmation:
+        description: 'Where a person confirms a state-changing tool call: in the chat client prompt, or by reviewing the result inside the product.'
+        enum:
+        - client-prompt
+        - product-review
   mcpEntryPoint:
     description: 'The MCP server block of the entry point: the server name, its transport and the tools it mounts.'
     type: object
@@ -33,6 +43,12 @@ $defs:
       serverName:
         $ref: '#/$defs/nonEmptyString'
       transport:
+        description: 'How clients reach the server: a local stdio process or a hosted Streamable HTTP endpoint.'
+        enum:
+        - stdio
+        - streamable-http
+      protectedResourceMetadata:
+        description: 'The path of the OAuth protected resource metadata document a hosted Streamable HTTP server publishes, such as /.well-known/oauth-protected-resource.'
         $ref: '#/$defs/nonEmptyString'
       tools:
         type: array

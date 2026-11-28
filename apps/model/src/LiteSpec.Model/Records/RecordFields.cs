@@ -945,6 +945,33 @@ public static class RecordFields
     /// <summary>Gets the name of the `voice` field.</summary>
     public const string Voice = "voice";
 
+    /// <summary>Gets the name of the `disclosure` field.</summary>
+    public const string Disclosure = "disclosure";
+
+    /// <summary>Gets the name of the `modes` field.</summary>
+    public const string Modes = "modes";
+
+    /// <summary>Gets the name of the `protectedResourceMetadata` field.</summary>
+    public const string ProtectedResourceMetadata = "protectedResourceMetadata";
+
+    /// <summary>Gets the name of the `contentTrust` field.</summary>
+    public const string ContentTrust = "contentTrust";
+
+    /// <summary>Gets the name of the `confirmation` field.</summary>
+    public const string Confirmation = "confirmation";
+
+    /// <summary>Gets the name of the `plainLabels` field.</summary>
+    public const string PlainLabels = "plainLabels";
+
+    /// <summary>Gets the name of the `citation` field.</summary>
+    public const string Citation = "citation";
+
+    /// <summary>Gets the name of the `sourceUrl` field.</summary>
+    public const string SourceUrl = "sourceUrl";
+
+    /// <summary>Gets the name of the `explanations` field.</summary>
+    public const string Explanations = "explanations";
+
     /// <summary>Gets the name of the `primaryAction` field.</summary>
     public const string PrimaryAction = "primaryAction";
 
