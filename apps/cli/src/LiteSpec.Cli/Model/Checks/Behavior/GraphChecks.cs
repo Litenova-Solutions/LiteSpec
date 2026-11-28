@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LiteSpec.Cli.Model.Checks.Implementation.Placement;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using static LiteSpec.Cli.Model.Checks.FindingText;
@@ -670,13 +671,15 @@ internal static class GraphChecks
             }
 
             // An aggregate or store is reached when the rule governs it, or a use case reaching the rule writes it.
+            // A use case writing several aggregates reaches all of them only through the rules its consistency
+            // boundBy names; any other rule reaches only the aggregate the use case's folder sits under.
             var reachedAggregates = GovernedOfType(model, rule, RecordTypes.Aggregate);
 
             foreach (var useCaseId in linked)
             {
                 if (model.ById.TryGetValue(useCaseId, out var reachingUseCase))
                 {
-                    reachedAggregates.UnionWith(reachingUseCase.Ids(RecordFields.Writes));
+                    reachedAggregates.UnionWith(WritesReachedBy(model, reachingUseCase, rule.Id));
                 }
             }
 
@@ -698,6 +701,44 @@ internal static class GraphChecks
         rule.Ids(RecordFields.Governs)
             .Where(id => model.ById.TryGetValue(Identifiers.BaseId(id), out var target) && target.Type == type)
             .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The written aggregates a use case brings into one rule's reach: every aggregate it writes when it writes one, or
+    ///     when its consistency boundBy names the rule; otherwise only the written aggregate whose folder holds the use case.
+    /// </summary>
+    /// <param name="model">The loaded project model that resolves each written aggregate.</param>
+    /// <param name="useCase">The use case whose links reach the rule.</param>
+    /// <param name="ruleId">The rule whose reach is computed.</param>
+    /// <returns>The written aggregate identifiers the rule reaches through the use case.</returns>
+    private static List<string> WritesReachedBy(ProjectModel model, Record useCase, string ruleId)
+    {
+        var writes = useCase.Ids(RecordFields.Writes).ToList();
+
+        if (writes.Count < 2)
+        {
+            return writes;
+        }
+
+        if (useCase.Raw.ValueKind == JsonValueKind.Object
+            && useCase.Raw.TryGetProperty(RecordFields.Consistency, out var consistency)
+            && consistency.ValueKind == JsonValueKind.Object
+            && LinkStrings(consistency, RecordFields.BoundBy).Any(bound => Identifiers.BaseId(bound) == Identifiers.BaseId(ruleId)))
+        {
+            return writes;
+        }
+
+        var home = PlacementPath.PathOf(useCase);
+        var own = writes
+            .Where(id => model.ById.TryGetValue(Identifiers.BaseId(id), out var target)
+                && target.Type == RecordTypes.Aggregate
+                && PlacementPath.PathOf(target) is { } path
+                && path.Module == home.Module
+                && path.Aggregate is not null
+                && path.Aggregate == home.Aggregate)
+            .ToList();
+
+        return own.Count > 0 ? own : writes;
+    }
 
     /// <summary>The use case whose name a scenario's identifier home carries.</summary>
     /// <param name="model">The loaded project model that resolves use cases by name.</param>

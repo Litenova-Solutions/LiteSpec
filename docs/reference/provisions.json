@@ -3335,7 +3335,7 @@
       "anchor": "raise-the-declared-events-from-the-marked-act",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060act-event-undeclared\u0060 (level S) for a marked method raising an event its use case does not list, and \u0060act-event-unimplemented\u0060 (level S) for a listed event no marked method raises.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060act-event-undeclared\u0060 (level S) for a marked method raising an event its use case does not list, and \u0060act-event-unimplemented\u0060 (level S) for a listed event no marked method raises, counting the event a marked static method returns as raised.",
       "stack": "any",
       "concern": "domain",
       "artifact": "aggregate",
@@ -3343,7 +3343,7 @@
       "trace": false,
       "strength": "required",
       "statement": "The root methods marked with a use case MUST together raise exactly the events that use case lists in \u0060raises\u0060.",
-      "rationale": "The use case record states the facts its act leaves behind, and reactions subscribe to those facts. A marked method that raises an event the record lists nowhere starts a consequence nobody reviewed, and a listed event that no marked method raises is a promise the code keeps nowhere. Each raised event carries each field its module and integration events publish, because each module and integration event is built from its domain event alone under \u0060litespec/core/backend-application#stage-declared-module-and-integration-events-in-the-commit\u0060.",
+      "rationale": "The use case record states the facts its act leaves behind, and reactions subscribe to those facts. A marked method that raises an event the record lists nowhere starts a consequence nobody reviewed, and a listed event that no marked method raises is a promise the code keeps nowhere. Each raised event carries each field its module and integration events publish, because each module and integration event is built from its domain event alone under \u0060litespec/core/backend-application#stage-declared-module-and-integration-events-in-the-commit\u0060. An act that has no instance to carry its event, such as an erasure that found no records, is a static method that returns the new event, and its handler stages it; the returned event counts as raised.",
       "example": "\u0060use-case/spending.submit-expense\u0060 lists \u0060domain-event/expense.submitted\u0060 in \u0060raises\u0060, and the \u0060Submit\u0060 method marked with it raises \u0060ExpenseSubmittedDomainEvent\u0060 and nothing else."
     },
     {
@@ -4404,7 +4404,7 @@
       "anchor": "state-what-each-rule-governs",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060rule-governs-drift\u0060 for \u0060governs\u0060 disagreeing with the links that name the rule, counting a use case\u0027s \u0060computedBy\u0060 as a calculation link that reaches the rule.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060rule-governs-drift\u0060 for \u0060governs\u0060 disagreeing with the links that name the rule, counting a use case\u0027s \u0060computedBy\u0060 as a calculation link that reaches the rule, and counting the second aggregate a command writes only for the rule its consistency \u0060boundBy\u0060 names.",
       "stack": "any",
       "concern": "domain",
       "artifact": "record:rule",
@@ -4412,7 +4412,7 @@
       "trace": false,
       "strength": "required",
       "statement": "Each rule MUST name what it constrains in \u0060governs\u0060.",
-      "rationale": "A rule that lists no governed record constrains nothing a reader finds. Naming the constrained aggregates and use cases in \u0060governs\u0060 pins each rule to its records. The governed records match the links that name the rule: input \u0060rules\u0060, consistency bindings, a use case\u0027s \u0060computedBy\u0060 as its calculation link, scenario \u0060exercises\u0060, and result refusals. A calculation rule cited only through \u0060computedBy\u0060 reaches the use case whose value it computes. A module rule governs records of its own module; a product-level rule governs records in any module and names each aggregate it governs.",
+      "rationale": "A rule that lists no governed record constrains nothing a reader finds. Naming the constrained aggregates and use cases in \u0060governs\u0060 pins each rule to its records. The governed records match the links that name the rule: input \u0060rules\u0060, consistency bindings, a use case\u0027s \u0060computedBy\u0060 as its calculation link, scenario \u0060exercises\u0060, and result refusals. A calculation rule cited only through \u0060computedBy\u0060 reaches the use case whose value it computes. A rule reaches the aggregates its use cases write, but a command that writes two aggregates brings both only into the reach of the rule its consistency \u0060boundBy\u0060 names; every other rule it links reaches only the aggregate whose folder holds the command. A module rule governs records of its own module; a product-level rule governs records in any module and names each aggregate it governs.",
       "example": "The reimbursed-once rule governs the expense aggregate and the reimburse-expense command, matching the refusal results that cite its refusal."
     },
     {

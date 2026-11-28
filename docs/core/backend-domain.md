@@ -147,11 +147,11 @@ A command that only runs other commands and lists nothing in `writes` performs n
 
 **Statement:** The root methods marked with a use case MUST together raise exactly the events that use case lists in `raises`.
 
-**Rationale:** The use case record states the facts its act leaves behind, and reactions subscribe to those facts. A marked method that raises an event the record lists nowhere starts a consequence nobody reviewed, and a listed event that no marked method raises is a promise the code keeps nowhere. Each raised event carries each field its module and integration events publish, because each module and integration event is built from its domain event alone under `litespec/core/backend-application#stage-declared-module-and-integration-events-in-the-commit`.
+**Rationale:** The use case record states the facts its act leaves behind, and reactions subscribe to those facts. A marked method that raises an event the record lists nowhere starts a consequence nobody reviewed, and a listed event that no marked method raises is a promise the code keeps nowhere. Each raised event carries each field its module and integration events publish, because each module and integration event is built from its domain event alone under `litespec/core/backend-application#stage-declared-module-and-integration-events-in-the-commit`. An act that has no instance to carry its event, such as an erasure that found no records, is a static method that returns the new event, and its handler stages it; the returned event counts as raised.
 
 **Example:** `use-case/spending.submit-expense` lists `domain-event/expense.submitted` in `raises`, and the `Submit` method marked with it raises `ExpenseSubmittedDomainEvent` and nothing else.
 
-**Checked by:** `litespec model check` reports `act-event-undeclared` (level S) for a marked method raising an event its use case does not list, and `act-event-unimplemented` (level S) for a listed event no marked method raises.
+**Checked by:** `litespec model check` reports `act-event-undeclared` (level S) for a marked method raising an event its use case does not list, and `act-event-unimplemented` (level S) for a listed event no marked method raises, counting the event a marked static method returns as raised.
 
 ### Model Money with Exact Decimal Values
 

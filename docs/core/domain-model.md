@@ -224,11 +224,13 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Statement:** Each rule MUST name what it constrains in `governs`.
 
-**Rationale:** A rule that lists no governed record constrains nothing a reader finds. Naming the constrained aggregates and use cases in `governs` pins each rule to its records. The governed records match the links that name the rule: input `rules`, consistency bindings, a use case's `computedBy` as its calculation link, scenario `exercises`, and result refusals. A calculation rule cited only through `computedBy` reaches the use case whose value it computes. A module rule governs records of its own module; a product-level rule governs records in any module and names each aggregate it governs.
+**Rationale:** A rule that lists no governed record constrains nothing a reader finds. Naming the constrained aggregates and use cases in `governs` pins each rule to its records. The governed records match the links that name the rule: input `rules`, consistency bindings, a use case's `computedBy` as its calculation link, scenario `exercises`, and result refusals.
+
+A calculation rule cited only through `computedBy` reaches the use case whose value it computes. A rule reaches the aggregates its use cases write, but a command that writes two aggregates brings both only into the reach of the rule its consistency `boundBy` names; every other rule it links reaches only the aggregate whose folder holds the command. A module rule governs records of its own module; a product-level rule governs records in any module and names each aggregate it governs.
 
 **Example:** The reimbursed-once rule governs the expense aggregate and the reimburse-expense command, matching the refusal results that cite its refusal.
 
-**Checked by:** `litespec model check` reports `rule-governs-drift` for `governs` disagreeing with the links that name the rule, counting a use case's `computedBy` as a calculation link that reaches the rule.
+**Checked by:** `litespec model check` reports `rule-governs-drift` for `governs` disagreeing with the links that name the rule, counting a use case's `computedBy` as a calculation link that reaches the rule, and counting the second aggregate a command writes only for the rule its consistency `boundBy` names.
 
 ### State One Condition per Rule
 

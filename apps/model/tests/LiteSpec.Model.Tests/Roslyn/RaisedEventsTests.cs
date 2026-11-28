@@ -197,6 +197,54 @@ public sealed class RaisedEventsTests
         Assert.Throws<ArgumentNullException>(() => RaisedEvents.Of(method, null!));
     }
 
+    /// <summary>A static method returning a new event of its domain-event return type raises that event.</summary>
+    /// <proves>litespec/core/backend-domain#raise-the-declared-events-from-the-marked-act</proves>
+    [Fact(DisplayName = "A static method returning a new event of its domain-event return type raises that event")]
+    public void StaticReturnedEventIsRaised()
+    {
+        var (method, owner) = MethodOf("""
+            public sealed class Loan : AggregateRoot<LoanState>
+            {
+                public static LoanMemberLoansErasedDomainEvent ErasedWithNoLoans(MemberId member)
+                {
+                    return new LoanMemberLoansErasedDomainEvent(member, 0);
+                }
+            }
+            """);
+
+        Assert.Equal(["LoanMemberLoansErasedDomainEvent"], RaisedEvents.Of(method, owner));
+    }
+
+    /// <summary>An instance method returning an event raises nothing, because only a raise call stages it.</summary>
+    /// <proves>litespec/core/backend-domain#raise-the-declared-events-from-the-marked-act</proves>
+    [Fact(DisplayName = "An instance method returning an event raises nothing")]
+    public void InstanceReturnedEventIsNotRaised()
+    {
+        var (method, owner) = MethodOf("""
+            public sealed class Loan : AggregateRoot<LoanState>
+            {
+                public LoanMemberLoansErasedDomainEvent Erased() => new LoanMemberLoansErasedDomainEvent(Member, 0);
+            }
+            """);
+
+        Assert.Empty(RaisedEvents.Of(method, owner));
+    }
+
+    /// <summary>A static method returning a type that is not a domain event raises nothing.</summary>
+    /// <proves>litespec/core/backend-domain#raise-the-declared-events-from-the-marked-act</proves>
+    [Fact(DisplayName = "A static method returning a type that is not a domain event raises nothing")]
+    public void StaticReturnedNonEventIsNotRaised()
+    {
+        var (method, owner) = MethodOf("""
+            public sealed class Loan : AggregateRoot<LoanState>
+            {
+                public static LoanPeriod PeriodFor(MemberKind kind) => new LoanPeriod(21);
+            }
+            """);
+
+        Assert.Empty(RaisedEvents.Of(method, owner));
+    }
+
     private static (MethodDeclarationSyntax Method, TypeDeclarationSyntax Owner) MethodOf(string code)
     {
         var tree = TestTrees.Parse(code);
