@@ -26,7 +26,15 @@ User-facing copy lives in locale catalogs under one application-owned root, so t
 
 Each supported locale holds its required keys or resolves them through its declared fallback. A key missing from the default locale fails the build, while a key missing from another locale warns and falls back. Validation messages state the field label, the fault, and the accepted input, with each language sentence pattern recorded in the field glossary term.
 
-Screens render glossary labels for closed-set codes, leaving user-facing reference numbers untouched. Public metadata, form labels, validation messages, and user-safe errors follow the active locale with the surrounding page. Locale identifiers use BCP 47 from the address bar to the catalog lookup.
+Screens render glossary labels for closed-set codes, using a declared plain label on a default screen for a non-specialist audience, and leave user-facing reference numbers untouched. Public metadata, form labels, validation messages, and user-safe errors follow the active locale with the surrounding page. Locale identifiers use BCP 47 from the address bar to the catalog lookup.
+
+### Canonical Terms and Plain Labels
+
+A glossary term holds one canonical wording and optional plain labels for readers who do not know the domain. The canonical `term` and its `labels` per language stay in `.litespec/` records, C# and TypeScript domain types, API contracts, and opt-in specialist screens. The optional `plainLabels` appear on default end-user screens when the entry point's `voice` addresses a non-specialist audience, and the active language selects the string.
+
+Claimwick keeps `reimbursement voucher` in finance audit records and shows `Travel claim` on the employee screen. The library product keeps `loan ledger` in its records and shows `Borrowed books` to patrons. Both spellings name one glossary term, so a reader who follows a plain label reaches the same rule and value as the canonical wording.
+
+A plain label declared for the active language passes the word check on screens and result sentences. Wording the term does not declare stays an alias, and `wording-alias` reports it.
 
 ### Numbers, Dates, and Neutral Data
 

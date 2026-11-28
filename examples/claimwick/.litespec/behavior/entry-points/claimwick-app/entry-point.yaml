@@ -17,3 +17,15 @@ languages:
 formats:
   money: code-and-the-currency-s-own-decimals
   moment: one-form-per-table-with-the-zone-stated-once
+navigation:
+- name: Expenses
+  items:
+  - label: Expenses
+    screen: screen/claimwick-app.expense-list
+  - label: New expense
+    screen: screen/claimwick-app.new-expense
+- name: Finance audit
+  disclosure: opt-in
+  items:
+  - label: Personal data erasure
+    screen: screen/claimwick-app.expense-erasure

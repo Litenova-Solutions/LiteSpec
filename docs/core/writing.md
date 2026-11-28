@@ -12,7 +12,7 @@ This standard states how a project writes its records, its product copy, and its
 | Scope | Covers | Fields |
 |:---|:---|:---|
 | Machine-read record text | What the model builds from | `statement`, `summary`, `meaning`, `title` |
-| End-user product copy | What the product shows a person | `message`, `translations`, screen labels, notifications |
+| End-user product copy | What the product shows a person | `message`, `translations`, screen labels, notifications, `plainLabels` |
 | Human documentation | What people read to learn and run the product | `README.md`, guides, decisions, runbooks, generated book |
 
 Scope 1 serves agents and builders: the words state facts the tools check and the code implements. A builder implements the sentence and a check compares it with code, so the actor, the condition, and the exact domain term decide whether the work passes.
@@ -26,6 +26,12 @@ Scope 3 serves the colleague who arrives cold. The prose is plainspoken and tech
 Each product record declares its voice in a `brand:` block in `product.yaml`, with the tone it keeps and the tone it avoids.
 
 The universal baseline applies under every brand. Product copy states what happened and what the person does next, lists no raw refusal code or trace, and places no blame on the reader. The declared brand shapes the wording; the baseline holds for each product.
+
+### Canonical Terms and Plain Labels
+
+Machine-read record text, domain types, and API contracts use the canonical glossary `term` and its `labels` per language. End-user product copy on a default screen uses the `plainLabels` declared beside that term when the entry point's `voice` addresses a non-specialist audience. Opt-in specialist screens keep the canonical term.
+
+Claimwick states `reimbursement voucher` in a finance audit record and shows `Travel claim` on the employee screen. The library product states `loan ledger` in its records and shows `Borrowed books` to patrons. The plain label and the canonical term name one concept, so the same rule backs both wordings.
 
 ## Standards
 
@@ -71,7 +77,7 @@ The universal baseline applies under every brand. Product copy states what happe
 
 **Statement:** Every product copy string MUST carry no raw refusal code, no error trace, and no blame toward the reader.
 
-**Rationale:** A code such as a missing-receipt code routes the builder to the refused state; it tells the person nothing about what to fix. The copy states the missing receipt and the fix, while the code stays in the record and the log.
+**Rationale:** A code such as a missing-receipt code routes the builder to the refused state; it tells the person nothing about what to fix. The copy states the missing receipt and the fix, while the code stays in the record and the log. Plain wording on a screen comes from the glossary term's declared `plainLabels`, settled by decision/0131-plain-labels-beside-glossary-terms, while the record keeps the canonical term.
 
 **Example:** Claimwick shows "The receipt is missing. Attach a photo of the receipt, then submit again." The record behind it carries the refusal, and the screen lists no code.
 

@@ -9,3 +9,9 @@ Employees, managers and finance staff reach spending through this app. The recor
 ## Authentication
 
 The app signs each person in with a session. The records do not say how a session starts, how long it lasts or which system issues it. A session alone allows no action: each use case checks its own permission, such as `permission/approve-expense` for a decision, before it runs.
+
+## Navigation
+
+The sidebar opens on one group, Expenses, which opens the expense list and the new expense form. One expense and its decision screen open from the list, so they hold no navigation item.
+
+Finance audit is the second group and stays hidden until a finance person turns it on. It opens the personal data erasure screen, a job only finance does. Turning the group off hides the link and leaves a saved erasure address working.

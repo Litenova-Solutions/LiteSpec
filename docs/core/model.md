@@ -505,6 +505,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `fieldSources.from` | screen | use case | shows fields from | provides fields to |
 | `leadsTo` | screen | screen | leads to | is reached from |
 | `ruleTable` | screen | rule table | reads values from | provides values to |
+| `modes.offers` | screen | use case | offers | is offered by |
 | `governs` | rule | aggregate, use case | governs | is governed by |
 | `basedOn` | rule | constraint, research, decision, requirement | is based on | is a basis for |
 | `releasedBy` | rule | use case | is released by | releases |

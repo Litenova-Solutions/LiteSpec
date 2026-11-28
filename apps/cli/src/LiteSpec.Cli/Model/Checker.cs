@@ -138,6 +138,7 @@ static class Checker
         RuleTableChecks.RunRolePlayed,
         RuleTableChecks.RunEmptySummary,
         RuleTableChecks.RunCoverage,
+        RuleTableChecks.RunExplanationLanguages,
         RuleTableChecks.RunAmountSign,
         RulebookChecks.RunVariationUndeclared,
         RulebookChecks.RunSetMissing,

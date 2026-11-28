@@ -11,6 +11,8 @@ The table holds five rows playing the `full-day` and `partial-day` roles, each r
 
 The figures are example rates. The first German full-day row is end-dated at 2025-12-31 because the change to 30 EUR on 2026-01-01 arrives as a new row; released rows stay unchanged.
 
+The 2026 German full-day row names the policy citation and its source URL. Its `explanations` hold English and Dutch sentences, the two languages the app declares, so a screen reading the row can show the same dated rule in either language.
+
 ## Example
 
 Ava spends a full workday at a client in Germany in 2026: the submission reads the 30 EUR `full-day` row in force on that date. When she returns the same afternoon, the submission reads the 15 EUR `partial-day` row.

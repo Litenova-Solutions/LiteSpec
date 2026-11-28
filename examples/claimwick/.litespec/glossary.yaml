@@ -63,6 +63,8 @@ terms:
   meaning: The reach of a grant over the caller's own expenses only.
   layer: intent
   aliases: []
+  plainLabels:
+    en: Your expenses
   rejected: []
 - id: term/team-scope
   term: team scope

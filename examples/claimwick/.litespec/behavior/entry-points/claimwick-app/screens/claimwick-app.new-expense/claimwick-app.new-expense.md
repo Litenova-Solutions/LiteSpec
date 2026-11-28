@@ -4,7 +4,7 @@ The new expense form is the page where an employee files a work expense with its
 
 ## Task
 
-The employee enters the amount and currency, attaches the receipt, and submits. An expense above EUR 25.00 needs its receipt attached before it can be submitted.
+The employee enters the amount and currency, attaches the receipt, and submits. An expense above EUR 25.00 needs its receipt attached before it can be submitted. The screen reads `rule-table/travel.per-diem-rates` for the daily travel allowance values.
 
 ```wireframe
 page

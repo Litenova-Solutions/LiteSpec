@@ -34,3 +34,5 @@ states:
   shows: The refusal sentence appears beside the receipt field.
 - name: Failed
   shows: Every entered value stays in place and the page offers to try again.
+ruleTable:
+- rule-table/travel.per-diem-rates

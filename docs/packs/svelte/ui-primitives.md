@@ -26,16 +26,27 @@ Four typed primitives carry page geometry, each with one job. The table below na
 
 A fifth piece, `Subsection`, is the allowed nested divider. It marks two labeled sub-groups inside one card that truly holds two groups. Anything deeper nests surfaces, and the surface rule below keeps one level per region.
 
+Three optional composites sit beside the four geometry primitives in the product package. A route composes them inside locked archetype slots and writes no raw layout utility, as `litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes` states.
+
+| Composite | One job |
+|:---|:---|
+| `CommandPalette` | Shell-owned keyboard navigation and live search overlay, opened with `Ctrl+K` |
+| `ChartCard` | Data visualization surface with an accessible `Table view` toggle using tabular numerals |
+| `RuleExplainer` | Calm inline disclosure of deterministic rulebook explanations, arithmetic breakdowns, and official citations |
+
+The Claimwick expense report fills its `ReportPage` body with a `ChartCard` chart and toggles `Table view` for the same figures. The Claimwick shell opens `CommandPalette` with `Ctrl+K`, and a computed total carries a `RuleExplainer` with its arithmetic and citation.
+
 | Archetype | Fixed slots |
 |:---|:---|
-| Home | header, work list, metrics row |
-| List | header, filter bar, table or empty state, pagination |
-| Work | header, context pane, decision pane |
-| Record | header, optional tabs, main, optional aside |
-| Settings | section header, sub nav, panel |
-| Form | header, sections, footer action bar |
+| `HomePage` | header, metrics row, work list, optional summary chart, optional overview cards, onboarding state |
+| `ListPage` | header, filter bar, table or empty state, pagination |
+| `WorkPage` | header, context pane, decision pane |
+| `RecordPage` | header, optional tabs, main, optional aside |
+| `SettingsPage` | section header, sub nav, panel |
+| `FormPage` | header, sections, footer action bar |
+| `ReportPage` | header, optional tabs, optional metrics row, report body |
 
-The table above names each archetype with its fixed slots. The Claimwick expense list fills the list slots with header, filter bar, table, and pagination. The Claimwick expense form lays its fields on `FieldGrid` with its submit row in `ActionBar`.
+The table above names each archetype with its fixed slots. The Claimwick `HomePage` shows its onboarding state on first run, then waiting work and the period summary once expenses exist. The Claimwick expense list fills the `ListPage` slots with header, filter bar, table, and pagination. The Claimwick expense form lays its fields on `FieldGrid` with its submit row in `ActionBar`.
 
 ### Spacing, Type, and Control Rhythm
 
@@ -75,13 +86,13 @@ Controls show a visible focus indicator with 3:1 contrast, and each route render
 
 **Applies to:** artifact: component
 
-**Statement:** The shared package MUST build on shadcn-svelte near its upstream defaults, at the manifest pin, with no rebuilt wrapper that drifts in padding or height.
+**Statement:** The shared package MUST build on shadcn-svelte near its upstream defaults at the manifest pin, with product composites wrapping near-upstream base controls through the product's `tokens.json` palette and radii at uniform 36px and 32px control heights, and with no rebuilt wrapper or forked input internal.
 
-**Rationale:** Near-upstream code merges cleanly on each release. Rebuilt wrappers with drifting padding and heights multiply upgrade cost and hide intent. Review tells drift from design only when local changes stay small. Settled by [decision/0024-keep-the-ui-source-lock](decision/0024-keep-the-ui-source-lock).
+**Rationale:** Near-upstream code merges cleanly on each release. Rebuilt wrappers and forked input internals multiply upgrade cost and hide intent. A product composite takes its palette and radii from `tokens.json` and keeps the uniform heights, so the upstream control underneath stays unchanged. Review tells drift from design only when local changes stay small. Settled by [decision/0024-keep-the-ui-source-lock](decision/0024-keep-the-ui-source-lock).
 
-**Example:** The Claimwick console uses the registry output as built, pinning `shadcn-svelte` from the manifest. Its shared components track upstream instead of rebuilding it.
+**Example:** The Claimwick console uses the registry output as built, pinning `shadcn-svelte` from the manifest. Its shared composites wrap the registry's base controls with the Claimwick `tokens.json` palette, so controls stay 36px tall and 32px in compact rows, and align with the record card. Its shared components track upstream instead of rebuilding it.
 
-**Reviewed for:** Does any shared component rebuild an upstream primitive with different padding or height? Check the shared package beside the registry output.
+**Reviewed for:** Does any shared component rebuild an upstream primitive with different padding, radius, or height, or fork an input internal? Check the shared package beside the registry output and its `tokens.json`.
 
 ### Build Pages from Locked Primitives
 

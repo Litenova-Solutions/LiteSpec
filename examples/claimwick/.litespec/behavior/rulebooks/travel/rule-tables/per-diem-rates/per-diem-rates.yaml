@@ -21,6 +21,11 @@ rows:
   variant: germany
   effectiveFrom: 2026-01-01
   source: decision/0003-travel-rates
+  citation: Claimwick travel allowance policy, section 4
+  sourceUrl: https://claimwick.example/policy/travel-allowance/2026
+  explanations:
+    en: A full workday of travel in Germany pays 30 EUR per day from 2026-01-01.
+    nl: Voor een volledige werkdag in Duitsland geldt vanaf 2026-01-01 30 EUR per dag.
 - value: 15
   key: de-partial-day-2026
   role: partial-day

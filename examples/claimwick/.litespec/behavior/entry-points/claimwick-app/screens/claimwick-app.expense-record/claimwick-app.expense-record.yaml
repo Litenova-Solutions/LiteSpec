@@ -20,6 +20,7 @@ fulfills:
 - requirement/ui-target-size
 - requirement/ui-text-contrast
 leadsTo:
+- screen/claimwick-app.expense-decision
 - screen/claimwick-app.expense-erasure
 - screen/claimwick-app.expense-list
 job: The reader checks the expense, then acts depending on who they are and what the state permits.

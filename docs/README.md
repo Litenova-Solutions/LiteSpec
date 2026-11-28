@@ -46,7 +46,7 @@ The Standard group holds the `core`, `packs`, `quality`, `workspace`, and `ext` 
 - [Scheduled Jobs and Reports](core/jobs.md): recurring, delayed, and heavy work, and the reports too heavy for a request.
 - [Data Lifecycle](core/lifecycle.md): retention, deletion, archival, and restore behavior for records with a lifetime duty.
 - [Localization](core/locale.md): locales, catalogs, and formatting for a product that ships in more than one locale.
-- [User Interface Information Architecture](core/ui-ia.md): the sitemap, the route decomposition table, the screen budgets, and the six locked page archetypes.
+- [User Interface Information Architecture](core/ui-ia.md): the sitemap, the route decomposition table, the screen budgets, and the locked page archetypes.
 - [User Interface Verification](core/ui-verification.md): the four-stage workflow, the golden archetype screens, the geometry sensors, and the visual critic.
 - [Agent Operating Protocol](core/agent.md): how agents select context, write below decided Intent, raise questions, and report completion.
 - [Authoring Standard](core/authoring.md): page styles, provision contracts, identifiers, and prose style; what `litespec-maintain validate` checks.

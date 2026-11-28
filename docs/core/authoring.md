@@ -167,7 +167,7 @@ Every provision has the same parts in the same order:
 
 **Applies to:** artifact: route
 
-**Statement:** A route MUST compose exactly one of the six locked archetypes and MUST fill only its declared slots.
+**Statement:** A route MUST compose exactly one of the locked archetypes and MUST fill only its declared slots.
 
 **Rationale:** ...
 

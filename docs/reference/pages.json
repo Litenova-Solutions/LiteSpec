@@ -3777,6 +3777,66 @@
       ]
     },
     {
+      "file": "docs/intent/decisions/0129-job-first-ui-ia-disclosure-and-dashboards/0129-job-first-ui-ia-disclosure-and-dashboards.md",
+      "path": "intent/decisions/0129-job-first-ui-ia-disclosure-and-dashboards/0129-job-first-ui-ia-disclosure-and-dashboards",
+      "style": "decision",
+      "area": "intent",
+      "title": "Derive Interface Structure from User Jobs and Work Cadences",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
+      "file": "docs/intent/decisions/0130-hosted-streamable-http-mcp-and-csrf-boundary/0130-hosted-streamable-http-mcp-and-csrf-boundary.md",
+      "path": "intent/decisions/0130-hosted-streamable-http-mcp-and-csrf-boundary/0130-hosted-streamable-http-mcp-and-csrf-boundary",
+      "style": "decision",
+      "area": "intent",
+      "title": "Authenticate Hosted MCP with Scoped OAuth and Require the Marker Header Only on Cookie Writes",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
+      "file": "docs/intent/decisions/0131-plain-labels-beside-glossary-terms/0131-plain-labels-beside-glossary-terms.md",
+      "path": "intent/decisions/0131-plain-labels-beside-glossary-terms/0131-plain-labels-beside-glossary-terms",
+      "style": "decision",
+      "area": "intent",
+      "title": "Use Plain Labels Beside Canonical Glossary Terms",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
+      "file": "docs/intent/decisions/0132-dated-rulebook-provenance-and-explanations/0132-dated-rulebook-provenance-and-explanations.md",
+      "path": "intent/decisions/0132-dated-rulebook-provenance-and-explanations/0132-dated-rulebook-provenance-and-explanations",
+      "style": "decision",
+      "area": "intent",
+      "title": "Keep Dated Rule Provenance and Explanations with Rule Table Rows",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
       "file": "docs/intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence.md",
       "path": "intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence",
       "style": "research",

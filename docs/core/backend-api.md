@@ -195,13 +195,13 @@ The endpoint catches no failure.
 
 **Applies to:** artifact: any
 
-**Statement:** The API MUST refuse a cookie-authenticated write without the project's marker header.
+**Statement:** The API MUST enforce the project's marker header strictly on requests authenticated by a browser session cookie, refusing a cookie-authenticated write without it, while passing through non-cookie Bearer-authenticated API and hosted MCP endpoints (`/mcp`), OAuth 2.1 protocol endpoints (`/oauth/token`, `/oauth/register`), and signed webhook endpoints, which carry their own cryptographic authentication and must never accept browser cookies.
 
-**Rationale:** Cookies travel with every request, including ones a malicious page triggers. A page on another site adds no custom header, so a missing header exposes a cross-site forgery. A write is any request other than GET, HEAD, or OPTIONS.
+**Rationale:** Cookies travel with every request, including ones a malicious page triggers, and a page on another site adds no custom header. A marker missing from a cookie-authenticated write exposes a cross-site forgery, so the check belongs on that authentication path alone. Bearer-authenticated API calls, hosted MCP calls, OAuth 2.1 protocol calls, and signed webhooks carry their own credentials and accept no browser cookies, so the marker adds no protection there and would reject valid protocol traffic. Settled by `decision/0130-hosted-streamable-http-mcp-and-csrf-boundary`.
 
-**Example:** The header takes the form `X-<Project>-Request: 1`, with the exact name set in project configuration. The refused request answers 401, since it arrives unauthenticated.
+**Example:** The header takes the form `X-<Project>-Request: 1`, with the exact name set in project configuration. Browser writes to Claimwick's /api/* and /oauth/consent require X-Claimwick-Request: 1, while POST /mcp and POST /oauth/token authenticate via Bearer token or PKCE without cookies and are exempt from the browser marker header. The refused request answers 401, since it arrives unauthenticated.
 
-**Reviewed for:** Does every cookie-authenticated write without the marker header answer 401? Look at the write requests with cookie authentication.
+**Reviewed for:** Does every cookie-authenticated write without the marker header answer 401, and do Bearer, OAuth protocol, MCP, and signed webhook writes pass through without it? Look at the write requests, their authentication schemes, and the marker middleware.
 
 ### Bound Collection Queries
 

@@ -6,7 +6,7 @@ The Intent records hold the research and decisions behind LiteSpec's provisions,
 
 LiteSpec 7.0.0 is a specification-driven architecture with explicit per-use-case files. The command `litespec scaffold` writes normal files a person owns, and `litespec sync` writes pure data a tool can rewrite.
 
-Field names read in their record type, so each record uses the words its readers already use. Screens organize around jobs with six locked page shapes, and each route proves itself in a browser.
+Field names read in their record type, so each record uses the words its readers already use. Screens organize around jobs with locked page shapes, and each route proves itself in a browser.
 
 Stacks ship as isolated packs for `dotnet`, `svelte`, and `android`. Everyday capabilities live in Core, and five extensions stay optional. Agents meet the standard through five small layers with independent verification of the result.
 
@@ -122,7 +122,7 @@ Stacks ship as isolated packs for `dotnet`, `svelte`, and `android`. Everyday ca
   - [Keep Explanation Mirrors Human Only](decisions/0121-keep-explanation-mirrors-human-only/0121-keep-explanation-mirrors-human-only.md): records carry the specification, and mirrors restate it for people with no check reading them; supersedes `decision/0095` for the mirrors.
   - [Isolate Three Stack Packs and Retire Blazor React](decisions/0122-isolate-three-stack-packs/0122-isolate-three-stack-packs.md): three isolated packs for `dotnet`, `svelte`, and `android`, with Blazor and React removed.
   - [Name Fields in Record Context](decisions/0123-name-fields-in-record-context/0123-name-fields-in-record-context.md): each field name reads in its record type; supersedes `decision/0096`.
-  - [Organize UI Around Jobs and Visual Verification](decisions/0124-jobs-first-ui-verification/0124-jobs-first-ui-verification.md): screens take one of six locked shapes and prove themselves in a browser; supersedes `decision/0028` and `decision/0117` for screen choice and paper blueprints.
+  - [Organize UI Around Jobs and Visual Verification](decisions/0124-jobs-first-ui-verification/0124-jobs-first-ui-verification.md): screens take one of the locked shapes and prove themselves in a browser; supersedes `decision/0028` and `decision/0117` for screen choice and paper blueprints.
   - [Deliver Standards Through Five Agent Layers](decisions/0125-deliver-standards-through-five-agent-layers/0125-deliver-standards-through-five-agent-layers.md): types, analyzers, hooks, a warm 4-tool MCP surface, and independent verification; supersedes `decision/0038`.
   - [Consolidate Everyday Capabilities into Core](decisions/0126-consolidate-everyday-capabilities-into-core/0126-consolidate-everyday-capabilities-into-core.md): eight everyday extensions fold into Core, five stay optional, and the rest retire.
   - [Record a Refused Run on the Reacting Side](decisions/0127-record-a-refused-run-on-the-reacting-side/0127-record-a-refused-run-on-the-reacting-side.md): a reaction names in `onRefusal` the use case of its own module that records a refusal of the use case it runs.

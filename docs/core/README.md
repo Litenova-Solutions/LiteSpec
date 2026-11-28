@@ -35,7 +35,7 @@ The Core pages state what every LiteSpec project shares: the principles, the rec
 - [Scheduled Jobs and Reports](jobs.md): recurring, delayed, and heavy work, and the reports too heavy for a request.
 - [Data Lifecycle](lifecycle.md): retention, deletion, archival, and restore behavior for records with a lifetime duty.
 - [Localization](locale.md): locales, catalogs, and formatting for a product shipping in more than one locale.
-- [User Interface Information Architecture](ui-ia.md): the sitemap, the route decomposition table, the screen budgets, and the six locked page archetypes.
+- [User Interface Information Architecture](ui-ia.md): the sitemap, the route decomposition table, the screen budgets, and the locked page archetypes.
 - [User Interface Verification](ui-verification.md): the four-stage workflow, the golden archetype screens, the geometry sensors, and the visual critic.
 - [Agent](agent.md): how agents select context, resolve standards, and report completion.
 - [Authoring](authoring.md): page styles, provision contracts, identifiers, and prose style; what `litespec-maintain validate` checks.

@@ -4,7 +4,7 @@
 
 **Concern:** frontend-ui
 
-People find work through pages, while modules bound writes. This page is for teams that build screens, on browser or device frontends. A page that mixes jobs sends each reader to the wrong place, so every route carries one job, one of six locked archetypes, and a reviewed place in navigation. The [verification page](ui-verification.md) states how each route is approved and checked.
+People find work through pages, while modules bound writes. This page is for teams that build screens, on browser or device frontends. A page that mixes jobs sends each reader to the wrong place, so every route carries one job, one of the locked archetypes, and a reviewed place in navigation. The sitemap follows the person's work cadence, not the shape of the stored records. The [verification page](ui-verification.md) states how each route is approved and checked.
 
 ## Concepts
 
@@ -12,24 +12,32 @@ People find work through pages, while modules bound writes. This page is for tea
 
 Each screen serves one user job stated in one plain sentence in its `job` field. A screen that serves two jobs splits into two screens. The [Edges and Screens page](edges.md) states the screen record with its route or host, its offers, and the flow steps it serves; this page adds the structure that carries those fields.
 
-Claimwick's expense list serves "Find one expense among many and open it." Its expense form serves "Submit one expense with its receipt." The list leaves workspace settings alone, and the form leaves reports alone.
+A sitemap starts from user jobs and work cadences. A daily job, a periodic closing job, and a setup facet sit where the person looks for them, not where a backend module happens to own a write. An aggregate or module name is no reason for a route.
+
+Claimwick's expense list serves "Find one expense among many and open it." Its expense form serves "Submit one expense with its receipt." The list leaves workspace settings alone, and the form leaves reports alone. A patron's borrow screen serves "Borrow one book with a hold," and the holds screen serves "Find a waiting hold and collect it."
 
 On a phone the same discipline holds with tighter limits. Each Android screen serves one job with 2 to 3 actions. The desktop left sidebar becomes bottom navigation with 3 to 5 primary destinations, and a settings hub list opens one focused drill-down screen per configuration facet.
 
 ### The Sitemap and Jobs Table
 
-The project records one sitemap and jobs table from its flows and use cases before frontend code is written or refactored. The owner approves the table, and every route review checks the route against its row.
+The project records one sitemap and jobs table from its flows and use cases before frontend code is written or refactored. The owner approves the table, and every route review checks the route against its row. The rows come from jobs and work cadences; a backend module or aggregate list is not a second sitemap.
 
 | Column | Meaning |
 |:---|:---|
-| `route` | The address the screen serves, such as `/expenses` or `/settings/retention`. |
+| `route` | The address the screen serves, such as `/expenses` or `/settings/policies`. |
 | `navGroup` | The primary navigation group: daily work, periodic work, or settings. |
 | `section` | The optional sub-nav parent for multi-facet areas, such as `settings`. |
-| `archetype` | One of the six locked archetypes below. |
+| `archetype` | One of the locked archetypes below. |
 | `job` | One plain sentence naming the single user job. |
 | `commands` | The offered commands, 4 per screen at most. |
 
-A browser entry point declares its `navigation`: named groups for daily work, periodic work, and settings, with `sections` for multi-facet areas such as settings with its ordered sub-nav items. The primary sidebar holds 3 groups and 10 items at most.
+A browser entry point declares its `navigation`: named groups for daily work, periodic work, and settings, with `sections` for multi-facet areas such as settings with its ordered sub-nav items. The primary sidebar holds 3 `default` groups and 10 `default` items at most.
+
+### Progressive Disclosure
+
+A browser entry point that serves everyday users and specialists can mark one navigation group, or individual items inside it, with `disclosure: opt-in`. Every other group and item defaults to `default`. The app shell reveals an `opt-in` group only after an explicit toggle that it persists for that user, so a Claimwick finance auditor or a library cataloguer reaches specialist work without crowding the everyday sidebar.
+
+The schema allows 4 navigation groups in total: 3 `default` groups and at most 1 `opt-in` group. A screen inside an `opt-in` group stays a full screen record with its own route and a direct deep link. Turning the toggle off hides the group from the sidebar and does not break a saved link.
 
 ### The Decomposition Table
 
@@ -37,31 +45,40 @@ Each job shape maps to exactly one page structure. The agent assigns use cases t
 
 | User Job Shape | Structure | Example |
 |:---|:---|:---|
-| Independent setup or admin facets with different cadences | `SettingsPage` with left sub-navigation and sibling sub-routes | Business profile, invoicing defaults, receipt scanning, retention hold, members, audit trail, export, and close workspace each get one focused `/settings/*` sub-route |
+| Independent setup facets that change on one cadence | `SettingsPage` with one bounded sub-navigation of 5 to 7 grouped facets, not a sub-route for every field | Claimwick groups `Organization`, `Policies`, `Integrations`, `Members`, and `Data and Export` in one settings area; approving an expense stays outside Settings |
 | Workspace or business switching | Global app-shell switcher | One switcher in the sidebar or header; content pages carry no second switcher |
 | Peer read and history views of one single record | `RecordPage` with URL-backed tabs | Expense detail (`/expenses/{id}`) with tabs: Overview, Payments and Reimbursements, History |
-| One high-complexity decision with mutually exclusive branches | Focused `WorkPage` workbench with route-backed mode tabs or isolated mode components | Flagged-expense review keeps a compact pinned summary header plus isolated mode views (`Match`, `Split`, `Reject`), each under 250 lines |
+| One high-complexity decision with mutually exclusive branches | Focused `WorkPage` workbench with route-backed mode tabs or isolated mode components | Flagged-expense review keeps a compact pinned summary header plus isolated mode views (`Match`, `Split`, `Reject`), with each mode under 250 lines |
 | Quick 1 to 3 field edit or irreversible confirmation on the current item | Modal dialog or right side sheet | Set or lift a retention hold, invite a member, confirm a destructive action |
 | Complex creation or editing workflow with 4 or more inputs or multi-line items | Dedicated `FormPage` with capped form column width (`max-w-2xl` or `max-w-3xl`) | New expense report, mileage claim, reimbursement |
 
+A `WorkPage` that resolves one high-complexity decision with mutually exclusive branches states each branch in `modes` with `name`, `label`, and `offers`. Each mode holds at most the `ui.limits.offers` commands, default 4, and renders in an isolated sub-component under 250 lines, so a cohesive workbench stays on one screen instead of splitting into artificial sub-routes.
+
+Operational work stays out of Settings. A settings area with facets that change on different cadences splits into bounded areas, not a growing flat list of 8 to 15 sub-routes.
+
 A shape the table misses is a gap in this page, with no free choice behind it.
 
-### The Six Locked Archetypes
+### The Locked Archetypes
 
 A route composes exactly one archetype and fills its declared slots. The product package owns the archetype components, and routes compose archetypes, layout primitives, and feature components.
 
 | Archetype | Single Job | Max Content Width | Fixed Slots | Strict Guardrails |
 |:---|:---|:---|:---|:---|
-| `HomePage` | Show waiting work first and key period summary second | `max-w-7xl` | `header`, `workList`, `metricsRow` (symmetric 3 or 4-up grid) | 1 work queue card at most plus 1 symmetric KPI strip; no buried settings or forms |
+| `HomePage` | Show the state of the workspace first: guided first-run setup, or waiting work and a key period summary | `max-w-7xl` | `header`, `metricsRow`, `workList`, optional `summaryChart`, optional `overviewCards`; first-run onboarding shows a guided setup banner or checklist when the workspace holds no operational records | 5 flat top-level sections at most with 0 nested surfaces; no embedded settings or multi-field forms |
 | `ListPage` | Search, filter, and open one item among many | `max-w-7xl` | `header` (1 primary CTA), `filterBar`, `table` (or `emptyState`), `pagination` | Single table surface; no secondary forms stacked below the table |
-| `WorkPage` | Clear waiting items or make one focused multi-branch decision | `max-w-7xl` | `header`, `contextPane` (document preview or compact summary), `decisionPane` (focused mode tabs or single decision form) | 2-column split on desktop; isolated per-mode sub-components; 1 active form at most at a time |
+| `WorkPage` | Clear waiting items or make one focused multi-branch decision | `max-w-7xl` | `header`, `contextPane` (document preview or compact summary), `decisionPane` (focused mode tabs or single decision form, with optional `modes`) | 2-column split on desktop; isolated per-mode sub-components under 250 lines; 1 active form at most at a time |
 | `RecordPage` | Inspect one record summary, state, primary action, and peer views | `max-w-6xl` | `header` (title, state badge, 1 primary CTA, overflow menu), optional `tabs` (URL-backed), `main` (2 sections at most), optional `aside` (1 summary or history panel) | Peer facets move to `tabs` or sub-routes; no stacked drawers |
-| `SettingsPage` | Configure one domain or workspace area without vertical clutter | `max-w-5xl` | `sectionHeader`, `subNav` (sticky left nav on desktop, select or horizontal nav on mobile), `panel` (single focused `max-w-2xl` form or list plus optional preview `aside`) | One facet per sub-route; consistent inline-save or single-list interaction across all siblings |
+| `SettingsPage` | Configure one domain or workspace area without vertical clutter | `max-w-5xl` | `sectionHeader`, `subNav` (sticky left nav on desktop, select or horizontal nav on mobile), `panel` (single focused `max-w-2xl` form or list plus optional preview `aside`) | One grouped facet per sub-route, typically 5 to 7 facets in one bounded area; consistent inline-save or single-list interaction across all siblings |
 | `FormPage` | Complete one multi-field command cleanly | `max-w-3xl` (or `max-w-5xl` with context aside) | `header`, `sections` (`FormSection` groups of 6 fields at most on a 12-column `FieldGrid`), `footer` (`ActionBar` with primary plus cancel) | Form inputs stay clear of full desktop width; uniform 36px control height |
+| `ReportPage` | Inspect period summaries, tabular breakdowns, charts, and exports | `max-w-7xl` | `header` (period selector and export action), optional `tabs`, optional `metricsRow`, `reportBody` (grouped table and optional chart with table fallback) | 5 flat top-level sections at most; 0 nested surfaces; read-only or export-only |
 
 Layout primitives stay strictly typed: `FieldGrid` aligns rows in 12 columns, `ActionBar` orders primary, secondary, and danger actions with matching sizes, `PropertyList` aligns key-value columns with tabular numerals, and `MetricGrid` keeps symmetric desktop columns with no orphan trailing tile. Spacing follows a 4px and 8px scale, and text inputs, selects, date pickers, money inputs, and standard buttons keep a uniform 36px height, with 32px for compact table and inline actions.
 
-Two minimal utility frames cover the edges: `AuthPage` for sign-in and `OutcomePage` for plain confirmations, carrying no other job. Peer facets share one editing mechanism across siblings: inline section forms, dedicated sub-routes, modal dialogs, or drawers throughout. Screens hold 3 flat top-level sections at most with no nested surfaces, and backend-mirrored folders hold API clients and data-fetching adapters alone.
+Two minimal utility frames cover the edges: `AuthPage` for sign-in and `OutcomePage` for plain confirmations, carrying no other job. Peer facets share one editing mechanism across siblings: inline section forms, dedicated sub-routes, modal dialogs, or drawers throughout. Screens hold 3 flat top-level sections at most with no nested surfaces, except `HomePage` and `ReportPage`, which hold 5 at most. Backend-mirrored folders hold API clients and data-fetching adapters alone.
+
+### The Command Palette
+
+An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K`. It searches screens and records from one input and starts the primary actions the person already has permission to run. The palette keeps quick navigation and live record search off the top bar and out of the sidebar, and it adds no command to a screen's `offers`.
 
 ## Standards
 
@@ -73,13 +90,29 @@ Two minimal utility frames cover the edges: `AuthPage` for sign-in and `OutcomeP
 
 **Applies to:** artifact: record:entry-point
 
-**Statement:** Each browser entry point MUST declare its `navigation` groups for daily work, periodic work, and settings, with `sections` for multi-facet areas carrying their ordered sub-nav items.
+**Statement:** Each browser entry point MUST declare its `navigation` groups for daily work, periodic work, and settings, with `sections` for multi-facet areas carrying their ordered sub-nav items, at most 3 `default` groups, 10 `default` items visible initially, and at most 1 `opt-in` group shown only after an explicit persisted user toggle.
 
-**Rationale:** One reviewed list replaces one invented sidebar per route. Named groups keep daily and periodic work apart, and `sections` give multi-facet areas one ordered sub-nav.
+**Rationale:** One reviewed list replaces one invented sidebar per route. Named groups keep daily and periodic work apart, and `sections` give multi-facet areas one ordered sub-nav. The schema allows 4 groups in total, so one specialist group sits beside the 3 default groups without pushing everyday work out of view. A screen in an `opt-in` group stays a full screen record, and its route opens by direct link before the toggle is on.
 
-**Example:** The Claimwick employee app declares daily work (`Home`, `Expenses`, `Approvals`), periodic work (`Reports`, `Close`), and settings (`Settings`, opening `/settings/business` with its ordered sub-nav).
+**Example:** The Claimwick employee app declares daily work (`Home`, `Expenses`, `Approvals`), periodic work (`Reports`, `Close`), and settings (`Settings`, opening `/settings/organization` with its ordered sub-nav), and marks `Finance audit` with `disclosure: opt-in` for the specialist who opens `/reports/audit` by link.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a browser entry point without `navigation`, and for a primary sidebar with more than 3 groups or more than 10 items.
+**Checked by:** `litespec model check` reports `record-invalid` for a browser entry point whose `navigation` holds more than 4 groups, more than 3 `default` groups, more than 10 `default` items, or more than 1 `opt-in` group.
+
+### Derive Navigation from User Jobs Not Aggregates
+
+**ID:** `litespec/core/ui-ia#derive-navigation-from-user-jobs-not-aggregates`
+
+**Strength:** required
+
+**Applies to:** artifact: record:entry-point, record:screen
+
+**Statement:** Navigation groups, route paths, and screen titles MUST derive from user jobs and work cadences rather than mirroring backend modules or aggregates one to one.
+
+**Rationale:** A person looks for the job they do, not the stored record a write touches. An employee opens `Expenses` and `Approvals`, not separate routes per backend aggregate such as `Receipts`, `PayoutBatches`, and `AuditLogs`; a patron opens `Borrow` and `Holds`, not `HoldRequests` and `LoanRecords`. The rule holds for a single-user app with no organization and for a client-only app with no hosted sign-in, where the same jobs still drive the routes. Settled by [decision/0129-job-first-ui-ia-disclosure-and-dashboards](../intent/decisions/0129-job-first-ui-ia-disclosure-and-dashboards/0129-job-first-ui-ia-disclosure-and-dashboards.md).
+
+**Example:** Claimwick's expense list serves "Find one expense among many and open it," so its route is `/expenses`; its approval workbench serves "Clear one flagged expense," so its route is `/approvals/{id}` rather than `/receipts/{id}`.
+
+**Reviewed for:** Does every navigation group, route, and screen title name a user job rather than an internal module or aggregate? Compare the entry-point navigation beside the module and aggregate list.
 
 ### Declare Each Screen Job and Archetype
 
@@ -89,13 +122,13 @@ Two minimal utility frames cover the edges: `AuthPage` for sign-in and `OutcomeP
 
 **Applies to:** artifact: record:screen
 
-**Statement:** Each screen MUST declare `route`, its optional sub-nav parent in `section`, its `archetype` from the six locked archetypes, its `job` as one plain sentence naming the single user job, its `offers`, its `primaryAction`, its `states`, and its `leadsTo`.
+**Statement:** Each screen MUST declare `route`, its optional sub-nav parent in `section`, its `archetype` from the locked archetypes, its `job` as one plain sentence naming the single user job, its `offers`, its `primaryAction`, its `states`, and its `leadsTo`.
 
-**Rationale:** A screen without a stated job and archetype is reviewed by feel. One sentence forces the one-job decision up front, and the archetype fixes which slots and guardrails the review checks. `primaryAction`, `states`, and `leadsTo` state what the person starts, what the page shows while busy or empty, and where each path continues. Organized jobs-first with six locked archetypes and rendered-page proof by [decision/0124-jobs-first-ui-verification](../intent/decisions/0124-jobs-first-ui-verification/0124-jobs-first-ui-verification.md).
+**Rationale:** A screen without a stated job and archetype is reviewed by feel. One sentence forces the one-job decision up front, and the archetype fixes which slots and guardrails the review checks. `primaryAction`, `states`, and `leadsTo` state what the person starts, what the page shows while busy or empty, and where each path continues. Organized jobs-first with locked archetypes and rendered-page proof by [decision/0124-jobs-first-ui-verification](../intent/decisions/0124-jobs-first-ui-verification/0124-jobs-first-ui-verification.md).
 
 **Example:** Claimwick's expense list declares `route: /expenses`, `archetype: ListPage`, `job: "Find one expense among many and open it."`, `offers` with the list query and the new-expense command, `primaryAction: new-expense`, `states` for empty and loading, and `leadsTo` with the expense detail route.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a screen without `route`, `archetype`, `job`, `offers`, `primaryAction`, `states`, or `leadsTo`, and for an `archetype` outside the six locked archetypes.
+**Checked by:** `litespec model check` reports `record-invalid` for a screen without `route`, `archetype`, `job`, `offers`, `primaryAction`, `states`, or `leadsTo`, and for an `archetype` outside the locked archetypes.
 
 ### Limit Each Non-Hub Screen to Four Offered Commands
 
@@ -105,13 +138,13 @@ Two minimal utility frames cover the edges: `AuthPage` for sign-in and `OutcomeP
 
 **Applies to:** artifact: record:screen
 
-**Statement:** A screen MUST offer at most 4 commands in `offers`, not counting read-only lookup queries explicitly typed as queries.
+**Statement:** A screen MUST offer at most 4 commands in `offers`, not counting read-only lookup queries explicitly typed as queries, and a `WorkPage` resolving one high-complexity decision with mutually exclusive branches MAY declare `modes` holding at most 4 commands per mode.
 
-**Rationale:** Each offered command is a job the page claims. A fifth offer shares the page with a second job, and the decomposition table applies again. Untyped reads count as offers until proven otherwise.
+**Rationale:** Each offered command is a job the page claims. A fifth offer shares the page with a second job, and the decomposition table applies again. A mutually exclusive branch is not a second job: its commands count inside its own mode, against `ui.limits.offers` with default 4, and render in an isolated sub-component under 250 lines. Untyped reads count as offers until proven otherwise.
 
-**Example:** Claimwick's expense detail offers open, approve, request changes, and reimburse: 4 offers. A fifth offer, such as editing workspace settings, moves to its own settings sub-route.
+**Example:** Claimwick's flagged-expense review declares `modes` for `Match`, `Split`, and `Reject`, with 3 commands in each mode. Only the active mode renders, so the workbench stays one screen even though the branches together name more than 4 commands.
 
-**Reviewed for:** Does every non-hub screen offer at most 4 commands, with only explicitly typed read-only lookups excluded? Check each screen record beside its route.
+**Checked by:** `litespec model check` reports `screen-command-limit` (level G) for a screen whose `offers` or one `WorkPage` mode exceeds the limit after typed queries are excluded.
 
 ### Keep Route Files Small
 
@@ -127,7 +160,7 @@ Two minimal utility frames cover the edges: `AuthPage` for sign-in and `OutcomeP
 
 **Example:** Claimwick's flagged-expense review keeps each mode view under 250 lines by isolating `Match`, `Split`, and `Reject` behind route-backed mode tabs.
 
-**Reviewed for:** Does every route file stay under 350 lines, or does a waiver decision record the reason? Check the route file sizes beside the waiver records.
+**Checked by:** `litespec model check` reports `route-line-limit` (level S) for a route file over 350 lines.
 
 ### Compose Each Screen from Its Owners Queries
 
@@ -145,6 +178,22 @@ Two minimal utility frames cover the edges: `AuthPage` for sign-in and `OutcomeP
 
 **Reviewed for:** Does every screen join each owner's query, with no query that only shows another module's data? Check each screen beside the owning modules.
 
+### Read Dashboard Summaries from Module-Owned Queries
+
+**ID:** `litespec/core/ui-ia#read-dashboard-summaries-from-module-owned-queries`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen, route
+
+**Statement:** An overview or dashboard screen MUST read bounded module-owned summary queries rather than paginating collection endpoints in a client loop to compute totals or charts.
+
+**Rationale:** Joining each owning module's bounded summary query preserves single-module ownership without sending dozens of sequential paginated list requests from the browser. A client-side cursor loop also makes the visible total depend on when the loop stops, so two loads can disagree.
+
+**Example:** Claimwick's HomePage joins spending's monthly-summary query with payouts' pending-count query in parallel, never paging through every historical expense list page in the browser.
+
+**Reviewed for:** Does every HomePage and ReportPage read bounded summary queries from its owning modules, with zero client-side pagination loops computing metrics? Check overview screen data loaders beside the queries they call.
+
 ### Compose Each Route from One Locked Archetype
 
 **ID:** `litespec/core/ui-ia#compose-each-route-from-one-locked-archetype`
@@ -153,7 +202,7 @@ Two minimal utility frames cover the edges: `AuthPage` for sign-in and `OutcomeP
 
 **Applies to:** artifact: route
 
-**Statement:** A route MUST compose exactly one of the six locked archetypes using only its declared slots.
+**Statement:** A route MUST compose exactly one of the locked archetypes using only its declared slots.
 
 **Rationale:** Open composition drifts: a list page grows a second form, a record page stacks drawers, a settings page buries a table. One archetype per route fixes the slots up front, and the declared slots keep each job in its approved shape.
 
@@ -169,4 +218,4 @@ None.
 
 This informative example demonstrates `litespec/core/ui-ia#declare-each-screen-job-and-archetype` and `litespec/core/ui-ia#compose-each-route-from-one-locked-archetype`.
 
-Claimwick serves employees who submit expenses and managers who approve them. Its sitemap holds a `HomePage` at `/` showing the waiting approvals queue and one symmetric KPI strip, a `ListPage` at `/expenses` for finding one expense among many, a `RecordPage` at `/expenses/{id}` with URL-backed tabs for Overview, Payments and Reimbursements, and History, a `FormPage` at `/expenses/new` capped at `max-w-2xl` for submitting one expense with its receipt, and a `SettingsPage` at `/settings/*` with left sub-navigation and one focused sub-route per workspace facet. Each route composes one archetype, offers 4 commands at most, and renders 3 flat sections at most.
+Claimwick serves employees who submit expenses and managers who approve them. Its sitemap holds a `HomePage` at `/` showing the waiting approvals queue and one symmetric KPI strip, a `ListPage` at `/expenses` for finding one expense among many, a `RecordPage` at `/expenses/{id}` with URL-backed tabs for Overview, Payments and Reimbursements, and History, a `FormPage` at `/expenses/new` capped at `max-w-2xl` for submitting one expense with its receipt, a `ReportPage` at `/reports/spend` with a period selector and grouped table, and a `SettingsPage` at `/settings/*` with one bounded sub-navigation across its grouped facets. Each route composes one archetype, offers 4 commands at most, and renders 5 flat sections at most on HomePage and ReportPage and 3 on every other route.

@@ -33,7 +33,9 @@ Claimwick's decision-target table lives in the spending module: only spending re
 
 A rulebook becomes a project under `src/Rulebooks/` only when two or more modules read its compiled, dated rules. The model project `src/Rulebooks/<Product>.<Area>` holds the row types, the roles, the keys, the lookups, the registry, and startup validation. One variant-set project `src/Rulebooks/<Product>.<Area>.<Variant>` per variant holds that variant's rows. Claimwick's travel rulebook follows this shape: the `Claimwick.Travel` model with a `Germany` set and a `Netherlands` set.
 
-The model references only the base class library and the Kernel: no dependency injection, no logging, no display strings, and no adapter addresses or credentials. Display strings belong in interface wording keyed by code, and adapter addresses belong in `Infrastructure` options. The model exposes one narrow interface per capability, such as `ITravelRules`, and validation reports errors and warnings with the rows causing them. The host and `Platform/Rulebooks/` wire registration, the clock, and logging, and the host refuses to start until the tables it loads validate.
+The model references only the base class library and the Kernel: no dependency injection, no logging, no display strings, and no adapter addresses or credentials. Adapter addresses belong in `Infrastructure` options. The model exposes one narrow interface per capability, such as `ITravelRules`, and validation reports errors and warnings with the rows causing them. The host and `Platform/Rulebooks/` wire registration, the clock, and logging, and the host refuses to start until the tables it loads validate.
+
+Pure UI chrome copy, such as buttons, page titles and form labels, stays in frontend locale catalogs. Effective-dated statutory or policy provenance in `citation` and `sourceUrl`, and dated rule explanations in `explanations` keyed by BCP 47 language code, belong with the dated rulebook row. Their factual meaning changes when a new dated row takes effect, so keeping them on the dated row keeps legal citations and rate explanations matched to their effective dates.
 
 A rulebook that later needs edits by non-developers while the product runs, or lookups over an outside service, moves out of `src/Rulebooks/`. It becomes an aggregate root in an owning module, or a driven port in `Ports/`.
 
@@ -58,6 +60,12 @@ The variant dimension is the value selecting a set, such as `country` or `branch
 ### Effectivity and Versions
 
 Each row states the date from which it applies and the source behind its value. A released row stays unchanged. A new value arrives as a new row, and the old row takes an end date. Each set carries a version. An operational record keeps the key, value, and version it used, so a later rate change leaves the recorded decision intact. A Claimwick expense submitted under the 2026 per-diem row still shows the figure it used after a 2027 row takes effect.
+
+### Deterministic Rule Explanations
+
+When a product explains statutory, regulatory or policy calculations to end users, it serves deterministic dated explanations, arithmetic breakdowns and official citations from the rulebook. The explanation text sits with the dated row beside `citation`, `sourceUrl` and `explanations`, so a reader sees the figure, the calculation and the authority behind one effective date.
+
+The product shows the rulebook text instead of asking a language model to state the rules, because generated wording can change the figure and the citation. Statutory explanations carry an explicit informational notice saying the text summarizes rules rather than giving individualized professional advice. Claimwick shows the per-diem breakdown for an expense day from the travel rulebook, with its citation and the notice, instead of asking a chat model to state the rate.
 
 ### Templates
 
@@ -200,6 +208,22 @@ Values written as code travel with the release, compile with the model, and need
 **Example:** Claimwick's build proves that every per-diem row carries a country, an amount, dates, and a source. At startup the travel model rejects a German row overlapping another or leaving the current year uncovered, and the product stops serving until it is fixed. The rejection raises `InvalidOperationException`, as `TravelRegistry.Validate` does.
 
 **Reviewed for:** Is any date rule left to a compile-time check, or any shape rule left to a startup check? Look at the build diagnostics beside the startup validation of each set.
+
+### Localize Explained Rule Table Rows
+
+**ID:** `litespec/core/rulebooks#localize-explained-rule-table-rows`
+
+**Strength:** required
+
+**Applies to:** artifact: record:rule-table
+
+**Statement:** Every rule-table row carrying explanations on a table a screen reads MUST carry a non-empty explanation for every language that screen's entry point declares.
+
+**Rationale:** Partial translations silently drop legal or policy explanations for users in secondary languages. Checking explanation completeness against entry-point `languages` keeps every dated row complete before shipping. Settled by [decision/0132-dated-rulebook-provenance-and-explanations](decision/0132-dated-rulebook-provenance-and-explanations).
+
+**Example:** Claimwick's travel per-diem table is read by a screen on claimwick-app (languages: [en, nl]), so each explained row carries both en and nl text alongside its statutory citation and sourceUrl.
+
+**Checked by:** `litespec model check` reports `rule-table-explanation-language-missing` (level G) for a row with explanations missing a declared entry-point language.
 
 ## Conventions
 

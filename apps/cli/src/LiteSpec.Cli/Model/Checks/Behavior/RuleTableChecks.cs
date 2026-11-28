@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Screens;
 using LiteSpec.Model;
 using static LiteSpec.Cli.Model.Checks.FindingText;
 using static LiteSpec.Cli.Model.Checks.RecordEntries;
@@ -14,6 +15,7 @@ namespace LiteSpec.Cli.Model.Checks.Behavior;
 /// <follows>litespec/core/rulebooks#validate-rule-tables-before-serving</follows>
 /// <follows>litespec/core/domain-model#cover-every-date-in-use</follows>
 /// <follows>litespec/core/domain-model#state-the-sign-of-every-amount</follows>
+/// <follows>litespec/core/rulebooks#localize-explained-rule-table-rows</follows>
 internal static class RuleTableChecks
 {
     /// <summary>Reports a rule-table row whose value is outside the closed set its table lists in choices.</summary>
@@ -54,7 +56,7 @@ internal static class RuleTableChecks
                 {
                     findings.Add(new Finding(
                         "rule-table-value-invalid",
-                        $"Rule tables '{table.Id}' holds row {index} with value {Show(value)} outside its choices.",
+                        $"Rule table '{table.Id}' holds row {index} with value {Show(value)} outside its choices.",
                         table.File,
                         table.Line,
                         SubjectOf(table)));
@@ -83,6 +85,50 @@ internal static class RuleTableChecks
     internal static void RunCoverage(ProjectModel model, List<Finding> findings) =>
         RuleTable.RuleTableCoverage.RunCoverage(model, findings);
 
+    /// <summary>Reports a rule-table row whose explanations leave out a language an entry point declares for a screen reading the table.</summary>
+    /// <param name="model">The loaded project model that holds every rule table, screen and entry point.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    internal static void RunExplanationLanguages(ProjectModel model, List<Finding> findings)
+    {
+        var required = RequiredLanguages(model);
+
+        foreach (var table in model.Records
+            .Where(record => record.Type == RecordTypes.RuleTable)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            if (!required.TryGetValue(table.Id, out var languages) || languages.Count == 0)
+            {
+                continue;
+            }
+
+            var index = 0;
+
+            foreach (var row in RowsOf(table))
+            {
+                if (row.TryGetProperty(RecordFields.Explanations, out var explanations)
+                    && explanations.ValueKind == JsonValueKind.Object)
+                {
+                    var missing = languages
+                        .Where(tag => !CarriesExplanation(explanations, tag))
+                        .Order(StringComparer.Ordinal)
+                        .ToList();
+
+                    if (missing.Count > 0)
+                    {
+                        findings.Add(new Finding(
+                            "rule-table-explanation-language-missing",
+                            $"Rule table '{table.Id}' holds row {RowLabel(row, index)} with explanations missing {MissingLanguages(missing)}.",
+                            table.File,
+                            table.Line,
+                            SubjectOf(table)));
+                    }
+                }
+
+                index++;
+            }
+        }
+    }
+
     /// <summary>Reports amount fields one calculation rule computes whose sign conventions differ or are missing.</summary>
     /// <param name="model">The loaded project model that holds every use case and rule.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -109,6 +155,79 @@ internal static class RuleTableChecks
             }
         }
     }
+
+    /// <summary>The languages each rule table must explain, unioned over the entry points of the screens reading it.</summary>
+    /// <param name="model">The loaded project model that holds every screen and entry point.</param>
+    /// <returns>Every declared language tag by table identifier, in the order the screens declare them.</returns>
+    private static Dictionary<string, List<string>> RequiredLanguages(ProjectModel model)
+    {
+        var required = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+        foreach (var screen in model.Records
+            .Where(record => record.Type == RecordTypes.Screen)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            var pointId = FrontendRecords.EntryPointOf(screen);
+
+            if (pointId is null
+                || !model.ById.TryGetValue(pointId, out var point)
+                || point.Type != RecordTypes.EntryPoint)
+            {
+                continue;
+            }
+
+            var languages = point.Strings(RecordFields.Languages)
+                .Select(tag => tag.Trim())
+                .Where(tag => tag.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (languages.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var tableId in screen.Ids(RecordFields.RuleTable))
+            {
+                if (!required.TryGetValue(tableId, out var held))
+                {
+                    held = [];
+                    required[tableId] = held;
+                }
+
+                foreach (var language in languages.Where(candidate => !held.Contains(candidate, StringComparer.Ordinal)))
+                {
+                    held.Add(language);
+                }
+            }
+        }
+
+        return required;
+    }
+
+    /// <summary>Whether a row's explanations hold a non-empty string for one language tag.</summary>
+    /// <param name="explanations">The explanations object of one row.</param>
+    /// <param name="tag">The language tag whose explanation is wanted.</param>
+    /// <returns>True when the tag names a non-blank string.</returns>
+    private static bool CarriesExplanation(JsonElement explanations, string tag) =>
+        Str(explanations, tag) is { } text && !string.IsNullOrWhiteSpace(text);
+
+    /// <summary>The row a finding names: its written index, with its key when the row carries one.</summary>
+    /// <param name="row">The row that draws the finding.</param>
+    /// <param name="index">The row's written index.</param>
+    /// <returns>The row label.</returns>
+    private static string RowLabel(JsonElement row, int index) =>
+        Str(row, RecordFields.Key) is { Length: > 0 } key
+            ? $"{index} (key '{key}')"
+            : $"{index}";
+
+    /// <summary>The missing language tags as finding text, one tag alone and several in identifier order.</summary>
+    /// <param name="missing">The missing tags in identifier order.</param>
+    /// <returns>The tags as text.</returns>
+    private static string MissingLanguages(List<string> missing) =>
+        missing.Count == 1
+            ? $"'{missing[0]}'"
+            : string.Join(", ", missing.Select(tag => $"'{tag}'"));
 
     /// <summary>Whether two row values are equal: strings by ordinal comparison, numbers by decimal value, and anything else by raw text.</summary>
     /// <param name="left">The first value.</param>
