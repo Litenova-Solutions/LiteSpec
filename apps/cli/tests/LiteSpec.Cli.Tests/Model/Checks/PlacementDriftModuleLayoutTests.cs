@@ -265,6 +265,20 @@ public sealed class PlacementDriftModuleLayoutTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>A domain service in the module's Domain/Services folder reports nothing for the aggregate rule it marks: it serves several aggregates of the module.</summary>
+    /// <proves>litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules</proves>
+    [Fact]
+    public void DomainServiceInModuleServicesFolderReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DriftModel(temp.Path);
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanRequestCheck.cs");
+        WriteCode(file, "Library.Lending.Domain.Services", "LoanRequestCheck");
+        model.Code.Elements.Add(Element(CodeKind.DomainService, "LoanRequestCheck", file, "rule/loan.request-names-an-existing-loan"));
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>A rule exception beside an aggregate its rule neither homes nor governs reports that folder.</summary>
     /// <proves>litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case</proves>
     [Fact]

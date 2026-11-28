@@ -214,6 +214,14 @@ internal static class BackendPlacementChecks
             return false;
         }
 
+        // A domain service in the module's Domain/Services folder serves several aggregates of the
+        // module, so it sits at the lowest folder holding its consumers whichever aggregate's rule it marks.
+        if (record.Type == RecordTypes.Rule
+            && string.Equals(segments[1], "Services", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         // A rule lives in its own folder, but its exception lives with the
         // aggregate that enforces it, which the rule names in governs or binds.
         if (record.Type == RecordTypes.Rule
@@ -742,6 +750,15 @@ internal static class BackendPlacementChecks
                     && ruleHomes is not null
                     && significant.Count >= 2
                     && ruleHomes.Any(home => SameAggregate(significant[1], home)))))
+        {
+            return;
+        }
+
+        // A domain service in the module's Domain/Services folder names that folder, not the rule's aggregate.
+        if (record.Type == RecordTypes.Rule
+            && significant.Count >= 2
+            && SameName(significant[0], path.Module!)
+            && string.Equals(significant[1], "Services", StringComparison.Ordinal))
         {
             return;
         }
