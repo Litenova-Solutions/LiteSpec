@@ -55,6 +55,12 @@
         <PublishAot>true</PublishAot>
     </PropertyGroup>
 
+    <!-- In .NET 11 SDK, packing with ToolPackageRuntimeIdentifiers orchestrates inner RID packs from the outer build;
+         LiteSpec packs the pointer package (TopLevelToolPackage=true) separately from each per-RID package. -->
+    <PropertyGroup Condition="'$(TopLevelToolPackage)' == 'true' and '$(RuntimeIdentifier)' == ''">
+        <CreateRidSpecificToolPackages>false</CreateRidSpecificToolPackages>
+    </PropertyGroup>
+
     <!-- A platform build ships the executable and its release, not the debug symbols or the XML documentation. -->
     <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
         <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>

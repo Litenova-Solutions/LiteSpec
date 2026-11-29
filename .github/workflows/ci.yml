@@ -213,7 +213,7 @@ jobs:
         run: |
           mkdir -p framework-dependent
           unzip -q artifacts/LiteSpec.Cli.any.*.nupkg -d framework-dependent
-          .github/scripts/smoke.sh --dll framework-dependent/tools/net10.0/any/litespec.dll
+          .github/scripts/smoke.sh --dll framework-dependent/tools/net11.0/any/litespec.dll
 
       - name: Keep the packages for the publishing jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
