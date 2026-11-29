@@ -21,6 +21,8 @@ public sealed class PlatformOwnershipAnalyzer : LayerAnalyzer
         "DocumentStore",
         "DbContextOptionsBuilder",
         "NpgsqlDataSourceBuilder",
+        "SqliteConnection",
+        "SqliteConnectionStringBuilder",
     ];
 
     /// <summary>The guard contracts the platform guard implements, by simple name.</summary>

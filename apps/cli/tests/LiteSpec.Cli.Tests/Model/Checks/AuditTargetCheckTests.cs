@@ -229,4 +229,112 @@ public sealed class AuditTargetCheckTests
 
         Assert.Contains("audit-target-unknown", TestModel.Codes(model));
     }
+
+    /// <summary>A batch target naming an input field without identifies passes every target rule.</summary>
+    /// <proves>litespec/core/use-cases#state-the-audit-position-of-every-command</proves>
+    [Fact]
+    public void BatchTargetNamingInputWithoutIdentifiesPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/spending.purge-expired-drafts", Path.Combine(temp.Path, "purge.yaml"),
+                """{"kind": "command", "writes": ["aggregate/spending.expense"], "inputs": [{"name": "cutoffDate", "meaning": "The retention cutoff date.", "type": "date", "origin": "caller", "classification": "internal"}], "audit": {"level": "required", "category": "retention-purge", "target": {"kind": "batch", "by": "cutoffDate"}, "targetKind": "aggregate/spending.expense"}}"""));
+
+        var codes = TestModel.Codes(model);
+
+        Assert.DoesNotContain("audit-target-missing", codes);
+        Assert.DoesNotContain("audit-target-unknown", codes);
+        Assert.DoesNotContain("audit-target-kind-drift", codes);
+    }
+
+    /// <summary>A batch target with a missing or empty selector field reports audit-target-missing.</summary>
+    /// <proves>litespec/core/use-cases#state-the-audit-position-of-every-command</proves>
+    [Fact]
+    public void BatchTargetWithoutByFieldReportsMissing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/spending.purge-expired-drafts", Path.Combine(temp.Path, "purge.yaml"),
+                """{"kind": "command", "writes": ["aggregate/spending.expense"], "inputs": [{"name": "cutoffDate", "meaning": "The retention cutoff date.", "type": "date", "origin": "caller", "classification": "internal"}], "audit": {"level": "required", "category": "retention-purge", "target": {"kind": "batch"}, "targetKind": "aggregate/spending.expense"}}"""));
+
+        Assert.Contains("audit-target-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>A batch target naming a field not carried by any input reports audit-target-unknown.</summary>
+    /// <proves>litespec/core/use-cases#state-the-audit-position-of-every-command</proves>
+    [Fact]
+    public void BatchTargetNamingMissingInputReportsUnknown()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/spending.purge-expired-drafts", Path.Combine(temp.Path, "purge.yaml"),
+                """{"kind": "command", "writes": ["aggregate/spending.expense"], "inputs": [{"name": "cutoffDate", "meaning": "The retention cutoff date.", "type": "date", "origin": "caller", "classification": "internal"}], "audit": {"level": "required", "category": "retention-purge", "target": {"kind": "batch", "by": "batchWindow"}, "targetKind": "aggregate/spending.expense"}}"""));
+
+        Assert.Contains("audit-target-unknown", TestModel.Codes(model));
+    }
+
+    /// <summary>A per-record target naming a declared aggregate passes every target rule.</summary>
+    /// <proves>litespec/core/use-cases#state-the-audit-position-of-every-command</proves>
+    [Fact]
+    public void PerRecordTargetNamingDeclaredAggregatePasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("aggregate", "aggregate/spending.expense", Path.Combine(temp.Path, "expense.yaml"), """{"status": "reviewed"}"""),
+            TestModel.Record("use-case", "use-case/spending.import-expenses", Path.Combine(temp.Path, "import.yaml"),
+                """{"kind": "command", "writes": ["aggregate/spending.expense"], "audit": {"level": "required", "category": "bulk-import", "target": {"kind": "per-record", "aggregate": "aggregate/spending.expense"}, "targetKind": "aggregate/spending.expense"}}"""));
+
+        var codes = TestModel.Codes(model);
+
+        Assert.DoesNotContain("audit-target-missing", codes);
+        Assert.DoesNotContain("audit-target-unknown", codes);
+        Assert.DoesNotContain("audit-target-kind-drift", codes);
+    }
+
+    /// <summary>A per-record target missing its aggregate field reports audit-target-missing.</summary>
+    /// <proves>litespec/core/use-cases#state-the-audit-position-of-every-command</proves>
+    [Fact]
+    public void PerRecordTargetWithoutAggregateReportsMissing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/spending.import-expenses", Path.Combine(temp.Path, "import.yaml"),
+                """{"kind": "command", "writes": ["aggregate/spending.expense"], "audit": {"level": "required", "category": "bulk-import", "target": {"kind": "per-record"}, "targetKind": "aggregate/spending.expense"}}"""));
+
+        Assert.Contains("audit-target-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>A per-record target naming an undeclared aggregate reports audit-target-unknown.</summary>
+    /// <proves>litespec/core/use-cases#state-the-audit-position-of-every-command</proves>
+    [Fact]
+    public void PerRecordTargetNamingUnknownAggregateReportsUnknown()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/spending.import-expenses", Path.Combine(temp.Path, "import.yaml"),
+                """{"kind": "command", "writes": ["aggregate/spending.expense"], "audit": {"level": "required", "category": "bulk-import", "target": {"kind": "per-record", "aggregate": "aggregate/spending.missing"}, "targetKind": "aggregate/spending.expense"}}"""));
+
+        Assert.Contains("audit-target-unknown", TestModel.Codes(model));
+    }
+
+    /// <summary>A per-record target whose aggregate differs from targetKind reports audit-target-kind-drift.</summary>
+    /// <proves>litespec/core/use-cases#state-the-audit-position-of-every-command</proves>
+    [Fact]
+    public void PerRecordTargetDifferingFromTargetKindReportsDrift()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("aggregate", "aggregate/spending.expense", Path.Combine(temp.Path, "expense.yaml"), """{"status": "reviewed"}"""),
+            TestModel.Record("use-case", "use-case/spending.import-expenses", Path.Combine(temp.Path, "import.yaml"),
+                """{"kind": "command", "writes": ["aggregate/spending.expense"], "audit": {"level": "required", "category": "bulk-import", "target": {"kind": "per-record", "aggregate": "aggregate/spending.expense"}, "targetKind": "aggregate/spending.payment"}}"""));
+
+        Assert.Contains("audit-target-kind-drift", TestModel.Codes(model));
+    }
 }

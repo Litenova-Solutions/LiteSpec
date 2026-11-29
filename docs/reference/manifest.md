@@ -101,9 +101,10 @@ The `stack` object pins the toolchain this release builds with, and the `package
 <!-- generated:manifest-pins -->
 | Kind | Name | Version |
 |:---|:---|:---|
-| toolchain | `dotnet` | `10` |
+| toolchain | `dotnet` | `11` |
 | toolchain | `android` | `36` |
 | toolchain | `postgresql` | `18` |
+| toolchain | `sqlite` | `3` |
 | toolchain | `node` | `24.22.0` |
 | toolchain | `pnpm` | `11.28.5` |
 | nuget | `Aspire.Hosting.AppHost` | `13.x` |
@@ -118,13 +119,22 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | nuget | `LiteBus.Auditing` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Auditing.Abstractions` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Auditing.Storage.Marten` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Auditing.Storage.Sqlite` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Commands` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Commands.Abstractions` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Commands.Recurring` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Commands.Recurring.Storage.EntityFrameworkCore` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Commands.Recurring.Storage.Sqlite` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Commands.Storage.EntityFrameworkCore` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Commands.Storage.Sqlite` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Events` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Events.Abstractions` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Extensions.AspNetCore` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Extensions.Microsoft.DependencyInjection` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Inbox` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Inbox.Abstractions` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Inbox.Dispatch.InProcess` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Inbox.Storage.Sqlite` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Messaging` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Messaging.Abstractions` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Outbox` | `8.0.0-preview.9` |
@@ -136,35 +146,46 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | nuget | `LiteBus.Outbox.Storage.EntityFrameworkCore` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Outbox.Storage.Marten` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Outbox.Storage.PostgreSql` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Outbox.Storage.Sqlite` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Queries` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Queries.Abstractions` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Saga` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Saga.Abstractions` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Saga.Storage.EntityFrameworkCore` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Saga.Storage.Sqlite` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Storage.EntityFrameworkCore` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Storage.PostgreSql` | `8.0.0-preview.9` |
+| nuget | `LiteBus.Storage.Sqlite` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Testing.DurableMessaging` | `8.0.0-preview.9` |
 | nuget | `LiteBus.Testing.Mediation` | `8.0.0-preview.9` |
 | nuget | `LiteSpec.Analyzers` | `7.0.0` |
 | nuget | `Marten` | `9.x` |
-| nuget | `Microsoft.AspNetCore.Authentication.JwtBearer` | `10.x` |
-| nuget | `Microsoft.AspNetCore.DataProtection` | `10.x` |
-| nuget | `Microsoft.AspNetCore.Mvc.Testing` | `10.x` |
-| nuget | `Microsoft.AspNetCore.OpenApi` | `10.x` |
-| nuget | `Microsoft.EntityFrameworkCore` | `10.x` |
-| nuget | `Microsoft.Extensions.ApiDescription.Server` | `10.x` |
-| nuget | `Microsoft.Extensions.Configuration.Abstractions` | `10.x` |
-| nuget | `Microsoft.Extensions.DependencyInjection.Abstractions` | `10.x` |
-| nuget | `Microsoft.Extensions.Diagnostics.HealthChecks` | `10.x` |
-| nuget | `Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions` | `10.x` |
-| nuget | `Microsoft.Extensions.Hosting.Abstractions` | `10.x` |
-| nuget | `Microsoft.Extensions.Http` | `10.x` |
-| nuget | `Microsoft.Extensions.Http.Resilience` | `10.x` |
-| nuget | `Microsoft.Extensions.Logging.Abstractions` | `10.x` |
-| nuget | `Microsoft.Extensions.ServiceDiscovery` | `10.x` |
+| nuget | `Microsoft.AspNetCore.Authentication.JwtBearer` | `11.x` |
+| nuget | `Microsoft.AspNetCore.Authentication.OpenIdConnect` | `11.x` |
+| nuget | `Microsoft.AspNetCore.DataProtection` | `11.x` |
+| nuget | `Microsoft.AspNetCore.Mvc.Testing` | `11.x` |
+| nuget | `Microsoft.AspNetCore.OpenApi` | `11.x` |
+| nuget | `Microsoft.Data.Sqlite` | `11.x` |
+| nuget | `Microsoft.EntityFrameworkCore` | `11.x` |
+| nuget | `Microsoft.EntityFrameworkCore.Design` | `11.x` |
+| nuget | `Microsoft.EntityFrameworkCore.Sqlite` | `11.x` |
+| nuget | `Microsoft.Extensions.ApiDescription.Server` | `11.x` |
+| nuget | `Microsoft.Extensions.Configuration.Abstractions` | `11.x` |
+| nuget | `Microsoft.Extensions.DependencyInjection.Abstractions` | `11.x` |
+| nuget | `Microsoft.Extensions.Diagnostics.HealthChecks` | `11.x` |
+| nuget | `Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions` | `11.x` |
+| nuget | `Microsoft.Extensions.Hosting.Abstractions` | `11.x` |
+| nuget | `Microsoft.Extensions.Http` | `11.x` |
+| nuget | `Microsoft.Extensions.Http.Resilience` | `11.x` |
+| nuget | `Microsoft.Extensions.Logging.Abstractions` | `11.x` |
+| nuget | `Microsoft.Extensions.ServiceDiscovery` | `11.x` |
 | nuget | `Microsoft.NET.Test.Sdk` | `18.x` |
 | nuget | `Microsoft.OpenApi` | `2.x` |
 | nuget | `Microsoft.Testing.Extensions.CodeCoverage` | `18.x` |
 | nuget | `Microsoft.Testing.Extensions.TrxReport` | `2.x` |
 | nuget | `NSubstitute` | `6.x` |
 | nuget | `Npgsql` | `10.x` |
-| nuget | `Npgsql.EntityFrameworkCore.PostgreSQL` | `10.x` |
+| nuget | `Npgsql.EntityFrameworkCore.PostgreSQL` | `11.x` |
 | nuget | `OpenTelemetry.Exporter.OpenTelemetryProtocol` | `1.x` |
 | nuget | `OpenTelemetry.Extensions.Hosting` | `1.x` |
 | nuget | `OpenTelemetry.Instrumentation.AspNetCore` | `1.x` |
@@ -234,7 +255,7 @@ What the pins drive:
 
 - Resolution: every SDK, framework, and package version resolves from the manifest. `litespec/core/principles#locate-package-versions-in-the-manifest` points to the pins over prose, examples, and agent memory.
 - UI validation: `litespec model check` reads the pinned npm packages and the baselines below when it checks the shared package and the stylesheets.
-- Floor: the outbox, auditing and problem details provisions need the LiteBus packages pinned at `8.0.0-preview.8`.
+- Floor: the outbox, auditing and problem details provisions need the LiteBus packages pinned at `8.0.0-preview.9`.
 
 ### UI Baselines
 

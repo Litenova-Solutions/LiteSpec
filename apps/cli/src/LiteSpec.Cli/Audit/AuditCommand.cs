@@ -2,6 +2,8 @@ using System.Text;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.CommandLine;
+using LiteSpec.Model;
+using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Audit;
 
@@ -17,7 +19,7 @@ static class AuditCommand
         var parsed = CliArgs.Parse(
             args,
             [],
-            ["--root", "--base-url", "--routes", "--widths", "--schemes", "--storage-state", "--out", "--fail-on", "--primary-selector", "--browser"],
+            ["--root", "--base-url", "--routes", "--widths", "--schemes", "--states", "--storage-state", "--out", "--fail-on", "--primary-selector", "--browser"],
             maxPositionals: 0);
 
         if (parsed.Help)
@@ -45,12 +47,14 @@ static class AuditCommand
             return openExit;
         }
 
-        var routes = ReadRoutes(config, options, out var routesExit);
+        var context = ReadRoutesAndMetadata(config, options, out var routesExit);
 
-        if (routes is null)
+        if (context is null)
         {
             return routesExit;
         }
+
+        var (routes, enrichedOptions) = context.Value;
 
         if (routes.Count == 0)
         {
@@ -60,7 +64,7 @@ static class AuditCommand
 
         string? storageFull = null;
 
-        if (options.StorageState is { } storageOption)
+        if (enrichedOptions.StorageState is { } storageOption)
         {
             storageFull = FullPath(storageOption);
 
@@ -72,7 +76,7 @@ static class AuditCommand
 
         string? browserFull = null;
 
-        if (options.Browser is { } browserOption)
+        if (enrichedOptions.Browser is { } browserOption)
         {
             browserFull = FullPath(browserOption);
 
@@ -82,7 +86,7 @@ static class AuditCommand
             }
         }
 
-        var outDir = FullPath(options.Out);
+        var outDir = FullPath(enrichedOptions.Out);
 
         try
         {
@@ -90,7 +94,7 @@ static class AuditCommand
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return CommandFailure.Fail($"Cannot write '{options.Out}': {exception.Message}", json: false, code: 1);
+            return CommandFailure.Fail($"Cannot write '{enrichedOptions.Out}': {exception.Message}", json: false, code: 1);
         }
 
         string script;
@@ -108,7 +112,7 @@ static class AuditCommand
 
         try
         {
-            run = AuditBrowser.RunAsync(options with { StorageState = storageFull, Browser = browserFull }, routes, script, outDir).GetAwaiter().GetResult();
+            run = AuditBrowser.RunAsync(enrichedOptions with { StorageState = storageFull, Browser = browserFull }, routes, script, outDir).GetAwaiter().GetResult();
         }
         catch (InvalidOperationException exception)
         {
@@ -136,7 +140,14 @@ static class AuditCommand
         {
             File.WriteAllText(
                 reportPath,
-                CliJson.Serialize(AuditReport.AsJson(options.BaseUrl, routes, options.Widths, options.Schemes, findings, run.Screenshots)),
+                CliJson.Serialize(AuditReport.AsJson(
+                    enrichedOptions.BaseUrl,
+                    routes,
+                    enrichedOptions.Widths,
+                    enrichedOptions.Schemes,
+                    findings,
+                    run.Screenshots,
+                    enrichedOptions.States)),
                 new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -165,15 +176,18 @@ static class AuditCommand
 
         CliHost.Out.WriteLine($"Wrote {reportPath} ({run.Screenshots.Count} screenshots).");
 
-        return findings.Count > 0 && options.FailOn == "blocking" ? 1 : 0;
+        return findings.Count > 0 && enrichedOptions.FailOn == "blocking" ? 1 : 0;
     }
 
-    /// <summary>Reads the audited routes: from the routes file, or from the screen records.</summary>
+    /// <summary>Reads the audited routes and record metadata (archetypes and default languages).</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <param name="options">The parsed audit options.</param>
     /// <param name="exitCode">The exit code for the caller to return when the routes cannot be read.</param>
-    /// <returns>The routes in order, or null when they cannot be read.</returns>
-    static IReadOnlyList<AuditRoute>? ReadRoutes(ConsumerConfig config, AuditOptions options, out int exitCode)
+    /// <returns>The routes with enriched options, or null when the routes cannot be read.</returns>
+    static (IReadOnlyList<AuditRoute> Routes, AuditOptions Options)? ReadRoutesAndMetadata(
+        ConsumerConfig config,
+        AuditOptions options,
+        out int exitCode)
     {
         exitCode = 0;
 
@@ -195,7 +209,22 @@ static class AuditCommand
                 return null;
             }
 
-            return fromFile;
+            var archetypes = new Dictionary<string, string>(AuditRoutes.ReadArchetypes(routesPath), StringComparer.Ordinal);
+            var (defaultLang, langsByRoute, recordArchetypes) = TryReadRecordMetadata(config);
+
+            foreach (var pair in recordArchetypes)
+            {
+                archetypes.TryAdd(pair.Key, pair.Value);
+            }
+
+            var enriched = options with
+            {
+                DefaultLanguage = defaultLang,
+                ArchetypesByRoute = archetypes,
+                LanguagesByRoute = langsByRoute,
+            };
+
+            return (fromFile, enriched);
         }
 
         var read = RecordReader.Read(config);
@@ -206,7 +235,100 @@ static class AuditCommand
             return null;
         }
 
-        return AuditRoutes.Collect(read.Records);
+        var collectedRoutes = AuditRoutes.Collect(read.Records);
+        var (recordDefaultLang, recordLangsByRoute, collectedArchetypes) = ExtractMetadata(config, read.Records);
+
+        return (collectedRoutes, options with
+        {
+            DefaultLanguage = recordDefaultLang,
+            ArchetypesByRoute = collectedArchetypes,
+            LanguagesByRoute = recordLangsByRoute,
+        });
+    }
+
+    /// <summary>Attempts to read entry-point languages and screen archetypes from records without failing a routes-file run.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <returns>The default language, languages by route, and archetypes by route.</returns>
+    static (string? DefaultLanguage, IReadOnlyDictionary<string, string> LanguagesByRoute, IReadOnlyDictionary<string, string> ArchetypesByRoute) TryReadRecordMetadata(
+        ConsumerConfig config)
+    {
+        var read = RecordReader.Read(config);
+
+        if (read.Problems.Count > 0)
+        {
+            return (null, new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal));
+        }
+
+        return ExtractMetadata(config, read.Records);
+    }
+
+    /// <summary>Extracts the default entry-point language and per-route archetypes and languages from loaded records.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="records">The loaded project records.</param>
+    /// <returns>The default language, languages by route, and archetypes by route.</returns>
+    static (string? DefaultLanguage, IReadOnlyDictionary<string, string> LanguagesByRoute, IReadOnlyDictionary<string, string> ArchetypesByRoute) ExtractMetadata(
+        ConsumerConfig config,
+        IReadOnlyList<Record> records)
+    {
+        var archetypes = AuditRoutes.CollectArchetypes(records);
+        var entryPointDefaultLanguages = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? defaultLanguage = null;
+
+        var preferredEntryPoints = config.Frontends
+            .Select(frontend => frontend.EntryPoint)
+            .Where(id => id is { Length: > 0 })
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var point in records
+            .Where(record => record.Type == RecordTypes.EntryPoint
+                && string.Equals(record.Field(RecordFields.Kind), "browser", StringComparison.Ordinal))
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            var languages = point.Strings(RecordFields.Languages);
+
+            if (languages.Count == 0)
+            {
+                continue;
+            }
+
+            var first = languages[0].Trim();
+
+            if (first.Length == 0)
+            {
+                continue;
+            }
+
+            entryPointDefaultLanguages[point.Id] = first;
+
+            if (preferredEntryPoints.Count == 0 || preferredEntryPoints.Contains(point.Id))
+            {
+                defaultLanguage ??= first;
+            }
+        }
+
+        defaultLanguage ??= entryPointDefaultLanguages.Values.FirstOrDefault();
+
+        var languagesByRoute = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var screen in records.Where(record => !record.Derived && !record.IsEntry && record.Type == RecordTypes.Screen))
+        {
+            var route = screen.Field(RecordFields.Route);
+
+            if (route is not { Length: > 0 } || AuditRoutes.HasParameters(route))
+            {
+                continue;
+            }
+
+            if (Identifiers.TrySplit(screen.Id, out _, out var home, out _)
+                && home is { Length: > 0 }
+                && entryPointDefaultLanguages.TryGetValue($"{RecordTypes.EntryPoint}/{home}", out var lang))
+            {
+                languagesByRoute.TryAdd(route, lang);
+            }
+        }
+
+        return (defaultLanguage, languagesByRoute, archetypes);
     }
 
     /// <summary>The absolute path of an option value: as written when absolute, else under the working directory.</summary>

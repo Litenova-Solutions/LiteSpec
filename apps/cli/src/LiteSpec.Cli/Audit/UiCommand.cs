@@ -8,7 +8,7 @@ static class UiCommand
 {
     /// <summary>The usage text for the ui command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--primary-selector <css>] [--browser <path>] [--help]
+        Usage: litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--primary-selector <css>] [--browser <path>] [--help]
                litespec ui review --since <base> [--root <folder>]
                litespec ui --help
 
@@ -22,6 +22,7 @@ static class UiCommand
           --routes            A YAML or JSON file listing the routes: entries with a path and an optional name.
           --widths            Comma list of viewport widths in pixels. Defaults to 390,1440,2560.
           --schemes           Comma list of light and dark. Defaults to light,dark.
+          --states            Comma list of anonymous, authenticated, and no-workspace. Runs one pass per state.
           --storage-state     A Playwright storage state file for signed-in pages.
           --out               The folder receiving the screenshots and audit.json. Defaults to ui-audit in the working directory.
           --fail-on           One of blocking or none. Defaults to blocking: exit 1 on any finding.

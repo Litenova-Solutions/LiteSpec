@@ -133,8 +133,8 @@ public sealed class ScreenRenameAndRecordsTests
             Title = "Loans",
             File = Path.Combine(root, "screen.md"),
             Line = 1,
-            Raw = JsonDocument.Parse(
-                "{\"entryPoint\":" + JsonSerializer.Serialize(entryPoint) + ",\"address\":\"/loans\",\"offers\":[]}").RootElement.Clone(),
+            Raw = JsonElement.Parse(
+                "{\"entryPoint\":" + JsonSerializer.Serialize(entryPoint) + ",\"address\":\"/loans\",\"offers\":[]}"),
         };
 
     static Record Rec(string type, string id, string fields, string root)

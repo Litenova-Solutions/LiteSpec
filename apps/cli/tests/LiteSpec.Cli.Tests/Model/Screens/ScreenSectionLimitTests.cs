@@ -224,12 +224,12 @@ public sealed class ScreenSectionLimitTests
             Title = "Loans",
             File = "screen.md",
             Line = 1,
-            Raw = JsonDocument.Parse(
+            Raw = JsonElement.Parse(
                 "{\"entryPoint\":\"entry-point/app\",\"route\":" + JsonSerializer.Serialize(route)
                 + ",\"offers\":[],\"serves\":[]"
                 + ",\"job\":\"The reader lists loans and opens one to read it.\""
                 + ",\"archetype\":" + JsonSerializer.Serialize(archetype)
-                + "}").RootElement.Clone(),
+                + "}"),
         };
 
     static Record Rec(string type, string id, string fields, string root)

@@ -29,6 +29,65 @@ public sealed class UiAuditCheckResultTests
             Assert.Equal("route-suite", json["check"]!.GetValue<string>());
             Assert.True(json["passed"]!.GetValue<bool>());
             Assert.True(json["value"]!.GetValue<string>().Length > 0);
+            var recorded = Assert.Single(json["routes"]!.AsArray())!.AsObject();
+            Assert.Equal("/expenses", recorded["path"]!.GetValue<string>());
+        }
+        finally
+        {
+            AuditBrowser.Runner = null;
+        }
+    }
+
+    /// <summary>An audit with --states forwards the states and writes state-scoped audit output.</summary>
+    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    [Fact(DisplayName = "an audit with --states forwards the states and writes state-scoped audit output")]
+    public void AuditWithStatesForwardsStatesAndWritesReport()
+    {
+        using var consumer = TestCli.Temp("audit-states");
+        Assert.Equal(0, TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path).Status);
+        TestRecords.Write(
+            consumer.Path,
+            ".litespec/behavior/entry-points/library-app/entry-point.yaml",
+            """{"type":"entry-point","id":"entry-point/library-app","title":"Library App","summary":"Readers browse loans.","kind":"browser","authentication":["session"],"audience":["actor/reader"],"languages":["nl","en"]}""");
+        TestRecords.Write(
+            consumer.Path,
+            ".litespec/behavior/entry-points/library-app/screens/library-app.loan-list/library-app.loan-list.yaml",
+            """{"type":"screen","id":"screen/library-app.loan-list","title":"Loan List","summary":"Lists active loans.","route":"/loans","archetype":"ListPage","job":"Find an active loan.","offers":[],"leadsTo":[]}""");
+
+        AuditOptions? captured = null;
+        AuditBrowser.Runner = (options, _, _, _) =>
+        {
+            captured = options;
+            return Task.FromResult<AuditBrowser.Run?>(new AuditBrowser.Run(
+                [new AuditRawFinding("default-locale-mismatch", "html", "Document element has no lang attribute; expected 'nl'.", "/loans", "light", 1440, "anonymous")],
+                ["loans--anonymous--light--1440.png"]));
+        };
+
+        try
+        {
+            var outDir = Path.Combine(consumer.Path, "ui-audit");
+            var result = TestCli.RunInProcess(
+                "ui", "audit", "--base-url", "http://localhost:4173",
+                "--states", "anonymous,authenticated",
+                "--widths", "1440", "--schemes", "light",
+                "--root", consumer.Path, "--out", outDir);
+
+            Assert.Equal(1, result.Status);
+            Assert.NotNull(captured);
+            Assert.Equal(["anonymous", "authenticated"], captured!.States);
+            Assert.Equal("nl", captured.DefaultLanguage);
+            Assert.Equal("ListPage", captured.ArchetypesByRoute!["/loans"]);
+
+            var report = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(outDir, "audit.json")))!;
+            Assert.Equal(["anonymous", "authenticated"], report["states"]!.AsArray().Select(node => node!.GetValue<string>()));
+            var finding = Assert.Single(report["findings"]!.AsArray())!.AsObject();
+            Assert.Equal("anonymous", finding["state"]!.GetValue<string>());
+            Assert.Equal("default-locale-mismatch", finding["code"]!.GetValue<string>());
+
+            var checkResult = ReadResult(consumer.Path);
+            var routeEntry = Assert.Single(checkResult["routes"]!.AsArray())!.AsObject();
+            Assert.Equal("/loans", routeEntry["path"]!.GetValue<string>());
+            Assert.Equal("screen/library-app.loan-list", routeEntry["screen"]!.GetValue<string>());
         }
         finally
         {

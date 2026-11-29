@@ -6,7 +6,7 @@ under `.litespec/` hold the whole specification.
 
 ## Prerequisites
 
-- .NET 10 SDK
+- .NET 11 SDK
 - Node 24 and pnpm 11.28.5
 - Docker with Compose v2
 

@@ -28,6 +28,10 @@ A domain event carries domain identity rather than use-case identity, and one ev
 
 The adoption decision declares the audited categories with the threshold, the access model, the integrity method, and the records entry. Each command declares its audit position in its `audit` field, with a level of `required`, `optional`, or `none`, its category, and its target, or it declares an exemption with its justification. A level of `none` marks a command outside the trail, and each declared exemption turns an omission into a visible statement.
 
+A target names one input, a list of two or more inputs forming a composite target, or `{ from: outputs, field: <outputField> }` when the handler determines it. Structured targets also cover work over many records: `{ kind: batch, by: <inputField> }` names the input field that fixes the batch boundary, and `{ kind: per-record, aggregate: <aggregateId> }` names the aggregate whose identity each processed record carries. A batch cutoff needs no `identifies` annotation because it selects the batch rather than one aggregate.
+
+Claimwick's erase-expired-data job uses `{ kind: batch, by: cutoffDate }` for the selected cutoff. A job that records each processed expense instead uses `{ kind: per-record, aggregate: aggregate/spending.expense }`, so each row names the expense it belongs to.
+
 The category vocabulary lists eight values: authentication, authorization-denial, grant-change, monetary-action, tenant-configuration, personal-data-read, bulk-export, and background-process-change. Cross-boundary personal-data queries write a record, and above-threshold queries write one inside the boundary as well, carrying the subject count instead of each subject. Exports write a record naming the requested scope, and reads of the trail write a record too.
 
 A recorded selection keeps the trail small enough to read. A trail recording every command buries the sensitive action among routine traffic. The build gate turns away a command with neither a position nor an exemption, with a composition refusal at startup satisfying the gate.
@@ -52,11 +56,11 @@ Secrets and payment instrument values stay out of the trail. Personal data stays
 
 ### How the Store Shows Tampering
 
-The store is append-only through granted privileges. The application account holds `INSERT` and `SELECT` alone, and the operator account alone holds the deletion privilege. Each record chains to its predecessor in its segment with a SHA-256 hash over a canonical serialization of both.
+The store is append-only through the mechanism the database provides. PostgreSQL grants the application role `INSERT` and `SELECT` alone, while the operator role alone holds the deletion privilege. SQLite installs append-only triggers that reject `UPDATE` and `DELETE` from the application path, with retention deletion running through the separate audited operator process. Each record chains to its predecessor in its segment with a SHA-256 hash over a canonical serialization of both.
 
 Each segment verifies from its own genesis record. The store publishes a periodic checkpoint of each live segment head and record count to a destination outside operator rewrite, and verification recomputes each live segment on a schedule with an alert on a break. Records past the latest checkpoint stay uncovered until the next one, so the interval bounds the window of unseen rewrites.
 
-Segments divide by audited category and calendar year. Deletion removes a whole closed segment after a final checkpoint, with a deletion record landing in the following segment of the same category. Retention deletion and tenant data erasure run through the separate audited operator process under its own account.
+Segments divide by audited category and calendar year. Deletion removes a whole closed segment after a final checkpoint, with a deletion record landing in the following segment of the same category. Retention deletion and tenant data erasure run through the separate audited operator process under its own operator identity.
 
 ### How Reviewers Read the Trail
 
@@ -88,11 +92,11 @@ The trail read is a use case with its own access grant. Filters on tenant, actor
 
 **Statement:** Every command use case MUST declare its audit position in its `audit` field, or declare an exemption with its justification.
 
-**Rationale:** A selection living in code stays invisible. The `audit` field turns each omission into a visible statement, so a reader tells an unaudited command from an audited one with a missing call. The target ties the record to the data the command changes.
+**Rationale:** A selection living in code stays invisible. The `audit` field turns each omission into a visible statement, so a reader tells an unaudited command from an audited one with a missing call. The target ties the record to the data the command changes, whether that is one input, a composite target, a handler-produced output, a batch boundary, or the aggregate identity carried by each processed record.
 
-**Example:** A Claimwick command listing public help pages carries an exemption with its justification. Reading public text is outside the sensitive set, and the exemption says so on the record.
+**Example:** A Claimwick command listing public help pages carries an exemption with its justification. Reading public text is outside the sensitive set, and the exemption says so on the record. The erase-expired-data job names its batch cutoff through `{ kind: batch, by: cutoffDate }`.
 
-**Checked by:** `litespec model check` reports `audit-missing` for a command with neither an audit position nor an exemption, `record-invalid` for an audited command without its category, `audit-target-missing` for an audited command changing a record with no target, `audit-target-unknown` for a target naming no input, an input with no `identifies`, or no output field, and `audit-target-kind-drift` for a target kind differing from what a single target input identifies.
+**Checked by:** `litespec model check` reports `audit-missing` for a command with neither an audit position nor an exemption, `record-invalid` for an audited command without its category, `audit-target-missing` for an audited command changing a record with no target, `audit-target-unknown` for a target naming no valid input, output field, batch field, or aggregate, and `audit-target-kind-drift` for a target kind differing from what its target identifies.
 
 ### Audit Only Selected Commands
 
@@ -202,13 +206,13 @@ The trail read is a use case with its own access grant. Filters on tenant, actor
 
 **Applies to:** artifact: any
 
-**Statement:** An audit store MUST refuse update and delete through the privileges granted to every account except the operator account that deletes expired records.
+**Statement:** An audit store MUST refuse update and delete through database privileges or append-only triggers for every application path, leaving deletion to the operator process that removes expired records.
 
-**Rationale:** Absent code paths stay absent until someone writes them. Revoked privileges refuse the write no matter what the code tries. A reviewer verifies a privilege in the database instead of auditing each line for a write that is absent.
+**Rationale:** Absent code paths stay absent until someone writes them. Revoked PostgreSQL privileges or SQLite triggers refuse the write no matter what the code tries. A reviewer verifies the database mechanism instead of auditing each line for a write that is absent.
 
-**Example:** The application account holds `INSERT` and `SELECT` on the audit table, with neither `UPDATE` nor `DELETE`. The operator account holds `INSERT` and `DELETE` on the same table and writes through the deletion job alone.
+**Example:** The PostgreSQL application role holds `INSERT` and `SELECT` on the audit table, with neither `UPDATE` nor `DELETE`, and the operator role writes through the deletion job alone. The SQLite application path hits triggers that reject `UPDATE` and `DELETE`, while the audited operator process performs retention deletion.
 
-**Reviewed for:** Does any account except the operator deletion account hold update or delete on the audit store? Check the granted store privileges.
+**Reviewed for:** Does any application path update or delete the audit store, and does the database mechanism refuse it? Check the PostgreSQL grants or SQLite triggers beside the operator deletion path.
 
 ### Correct Mistakes with a New Record
 
@@ -232,13 +236,13 @@ The trail read is a use case with its own access grant. Filters on tenant, actor
 
 **Applies to:** artifact: job
 
-**Statement:** An audit deployment MUST run retention deletion and tenant data erasure through a separate audited operator process under its own account.
+**Statement:** An audit deployment MUST run retention deletion and tenant data erasure through a separate audited operator process under its own operator identity.
 
-**Rationale:** The application account holds no deletion privilege, so retention deletion needs a second account. The operator process holds `DELETE` under its own account and writes one deletion record per deleted segment. Tenant data erasure runs through the same process, so no application path deletes audit data. This follows decision/0097-one-audit-chain-segment-per-category-and-year.
+**Rationale:** The application path holds no deletion privilege, so retention deletion needs a separate operator path. On PostgreSQL that path uses the operator account; on SQLite it uses the reviewed maintenance path that bypasses the application's append-only triggers. The operator process writes one deletion record per deleted segment. Tenant data erasure runs through the same process, so no application path deletes audit data. This follows decision/0097-one-audit-chain-segment-per-category-and-year.
 
-**Example:** Claimwick keeps sign-in denials for two years and expense records for seven. A nightly operator job deletes the closed segments past retention and writes one deletion record per deleted segment, while the application account keeps `INSERT` and `SELECT` alone.
+**Example:** Claimwick keeps sign-in denials for two years and expense records for seven. A nightly operator job deletes the closed segments past retention and writes one deletion record per deleted segment, while the application path keeps insert and select access alone.
 
-**Reviewed for:** Does all retention deletion and tenant data erasure run through the operator process under its own account? Check the deletion job and the granted store privileges.
+**Reviewed for:** Does all retention deletion and tenant data erasure run through the operator process under its own identity? Check the deletion job and the PostgreSQL grants or SQLite maintenance path.
 
 ### Segment the Audit Chain by Category and Calendar Year
 

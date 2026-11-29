@@ -16,7 +16,7 @@ A test belongs to the suite whose boundary it proves. Each suite pairs that boun
 |:---|:---|:---|
 | Domain | Factories, lifecycles, invariants, and value behavior | Explicit inputs alone, with no database, host, container, clock, or mock |
 | Application | Handler coordination: what was loaded, called, staged, and returned | The project's own handlers, with outside providers and the clock alone substituted |
-| Integration | Real persistence and HTTP behavior through the production host | The pinned PostgreSQL and the real application host |
+| Integration | Real persistence and HTTP behavior through the production host | The selected PostgreSQL or SQLite provider and the real application host |
 | Architecture | Structural boundaries no analyzer or `model check` finding covers | Static checks over the compiled code |
 | Acceptance | End-to-end behavior for large projects | The executable BDD extension and its host |
 
@@ -28,11 +28,13 @@ The real host is where routing, serialization, authentication, and authorization
 
 Two tests sharing mutable business state pass or fail depending on which runs first, and the failure disappears when either test runs alone. One documented reset strategy removes that coupling, so order stops mattering. The default strategy is one database per test class, cloned from a migrated template. The harness applies the schema once per run to a template database.
 
-Each test class then receives its own database cloned from that template and drops it when the class finishes. A clone takes milliseconds, so every class starts from an empty migrated schema without a second container. A project resetting tables between tests instead records that strategy in its testing documentation. Container and host fixtures stay shared for cost, since mutable business state alone leaks between tests.
+Each test class then receives its own database cloned from that template and drops it when the class finishes. A PostgreSQL clone takes milliseconds, so every class starts from an empty migrated schema without a second container. A SQLite project copies an isolated, migrated database file per test class and applies the same EF Core migrations a release uses. A project resetting tables between tests instead records that strategy in its testing documentation. Container and host fixtures stay shared for cost, since mutable business state alone leaks between tests.
 
 Result files name each test in full: its namespace, its containing types joined with dots, and its method, without data-row arguments. A renamed test then matches nothing instead of matching another test's same-named method, so the rename fails loudly instead of lingering as an awaited run. Matching by short name hides the rename behind a passing name the test no longer owns.
 
-One fixture, one host factory, and one reset helper give every integration test the same database and configuration. A container per test group multiplies run time by the group count and buys no isolation a cloned database lacks. The fixture starts the pinned PostgreSQL once per test run and supplies each test group its connection string before the host builds.
+One fixture, one host factory, and one reset helper give every integration test the same database and configuration. A container per test group multiplies run time by the group count and buys no isolation a cloned database lacks. The fixture starts the pinned PostgreSQL once per test run, or creates one migrated SQLite template file, and supplies each test group its database before the host builds.
+
+Persistence tests run against the selected provider rather than a substitute. A Marten suite proves document serialization, typed-identifier mapping, concurrency, and schema application against PostgreSQL. An EF Core 11 suite proves hybrid JSON and indexed-column mappings, value-converter round trips, migrations, uniqueness, and concurrency against SQLite. An audit suite also proves the append-only mechanism: PostgreSQL role privileges for a server database, or SQLite triggers for an embedded database.
 
 ### Proving Rules and Aggregates
 

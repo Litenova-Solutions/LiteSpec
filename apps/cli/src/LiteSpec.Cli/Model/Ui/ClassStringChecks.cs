@@ -5,10 +5,11 @@ namespace LiteSpec.Cli.Model.Ui;
 
 /// <summary>
 ///     The class-string checks of the UI validator: extracts Tailwind class
-///     strings from class attributes and class-merge helper calls, and holds
-///     each token to the utility rules.
+///     strings from class attributes and class-merge helper calls, holds
+///     each token to the utility rules, and enforces visual file drawing boundaries.
 /// </summary>
 /// <follows>litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes</follows>
+/// <follows>litespec/packs/svelte/components#name-visual-files-with-the-stack-suffix</follows>
 static class ClassStringChecks
 {
     // Tailwind class strings are extracted from class attributes and class-merge
@@ -34,6 +35,21 @@ static class ClassStringChecks
 
     /// <summary>The whitespace class tokens split on.</summary>
     static readonly Regex ClassTokenSplit = new(@"\s+", RegexOptions.Compiled);
+
+    /// <summary>Matches an HTML comment block.</summary>
+    static readonly Regex HtmlComment = new(@"<!--.*?-->", RegexOptions.Compiled | RegexOptions.Singleline);
+
+    /// <summary>Matches a script or style block in a Svelte component.</summary>
+    static readonly Regex ScriptOrStyleBlock = new(@"<(script|style)\b[^>]*>.*?</\1>", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.IgnoreCase);
+
+    /// <summary>Matches a required drawing element inside a visual component.</summary>
+    static readonly Regex DrawingElement = new(@"<(?:svg|canvas)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Matches form or layout HTML tags forbidden inside visual components.</summary>
+    static readonly Regex ForbiddenVisualTag = new(@"<\s*(form|input|select|textarea|table|main)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Matches layout utility tokens forbidden inside visual components.</summary>
+    static readonly Regex VisualLayoutUtility = new(@"^(?:flex|inline-flex|grid|inline-grid)(?:-.+)?$|^(?:col|row)-span-.+$|^(?:gap|space-[xy]|place|items|justify)-.+$", RegexOptions.Compiled);
 
     // A bracket in a variant segment is Tailwind variant syntax, which the
     // convention allows. A bracket in the final utility segment is an arbitrary
@@ -325,5 +341,115 @@ static class ClassStringChecks
                 report("palette", token);
             }
         }
+    }
+
+    /// <summary>
+    ///     Validates a <c>*.visual.svelte</c> file so visual slots cannot smuggle layout containers or forms
+    ///     past route checks: requires <c>&lt;svg&gt;</c> or <c>&lt;canvas&gt;</c> and refuses form/layout tags and layout utilities.
+    /// </summary>
+    /// <param name="file">The visual file path.</param>
+    /// <param name="text">The file contents.</param>
+    /// <param name="report">Collects one finding by code, message and 1-based line.</param>
+    public static void InspectVisualFile(string file, string text, Action<string, string, int> report)
+    {
+        if (!file.EndsWith(".visual.svelte", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var markup = StripNonMarkup(text);
+
+        if (!DrawingElement.IsMatch(markup))
+        {
+            report(
+                "ui-visual-invalid",
+                "[litespec/packs/svelte/components#name-visual-files-with-the-stack-suffix] visual file must contain an <svg> or <canvas> drawing element",
+                1);
+        }
+
+        var reportedTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (Match match in ForbiddenVisualTag.Matches(markup))
+        {
+            var tag = match.Groups[1].Value.ToLowerInvariant();
+
+            if (!reportedTags.Add(tag))
+            {
+                continue;
+            }
+
+            report(
+                "ui-visual-invalid",
+                $"[litespec/packs/svelte/components#name-visual-files-with-the-stack-suffix] visual file cannot contain form or layout element '<{tag}>'",
+                LineOf(markup, match.Index));
+        }
+
+        var reportedClasses = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var value in ClassStrings(markup))
+        {
+            foreach (var token in ClassTokenSplit.Split(value))
+            {
+                if (token.Length == 0 || token.Contains("${", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var stripped = token.Trim('!');
+                var segments = SplitVariants(stripped);
+                var utility = segments[^1];
+
+                if (VisualLayoutUtility.IsMatch(utility) && reportedClasses.Add(token))
+                {
+                    report(
+                        "ui-class-invalid",
+                        $"[litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes] visual file cannot use layout utility '{token}'",
+                        1);
+                }
+            }
+        }
+    }
+
+    /// <summary>Strips HTML comments and script/style blocks while preserving newlines for accurate line numbers.</summary>
+    /// <param name="text">The Svelte source text.</param>
+    /// <returns>The template markup with non-markup spans replaced by spaces and newlines.</returns>
+    static string StripNonMarkup(string text)
+    {
+        var withoutComments = HtmlComment.Replace(text, PreserveNewlines);
+        return ScriptOrStyleBlock.Replace(withoutComments, PreserveNewlines);
+    }
+
+    /// <summary>Replaces a matched span with spaces and its original newline characters so line offsets remain intact.</summary>
+    /// <param name="match">The regex match to blank out.</param>
+    /// <returns>The blanked replacement preserving line breaks.</returns>
+    static string PreserveNewlines(Match match)
+    {
+        var builder = new StringBuilder(match.Length);
+
+        foreach (var ch in match.Value)
+        {
+            builder.Append(ch == '\n' ? '\n' : ' ');
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>Computes the 1-based line number of an index in source text.</summary>
+    /// <param name="text">The source text.</param>
+    /// <param name="index">The 0-based character index.</param>
+    /// <returns>The 1-based line number.</returns>
+    static int LineOf(string text, int index)
+    {
+        var line = 1;
+
+        for (var i = 0; i < index && i < text.Length; i++)
+        {
+            if (text[i] == '\n')
+            {
+                line++;
+            }
+        }
+
+        return line;
     }
 }

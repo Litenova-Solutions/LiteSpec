@@ -600,7 +600,7 @@ internal static class MarkChecks
     /// <param name="useCase">The use case record whose writes field is inspected.</param>
     /// <returns>True when the use case writes an aggregate; otherwise false.</returns>
     private static bool ChangesGuardedAggregate(ProjectModel model, Record useCase) =>
-        useCase.Ids(RecordFields.Writes).Any();
+        useCase.Ids(RecordFields.Writes).Count > 0;
 
     /// <summary>
     ///     Whether an aggregate call reaches the use case's act: the called method name

@@ -181,7 +181,7 @@ internal static partial class ClosedFolderChecks
         return names;
     }
 
-    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module, every file directly at the root outside module-wide store setup, at any count, every use case message, result or transport model under it, and every adapter file under it. The Persistence root holds only module-wide store setup; each aggregate's repository implementation, stored documents and mapping sit in its own aggregate folder.</summary>
+    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module, every file directly at the root outside module-wide store or model setup, at any count, every use case message, result or transport model under it, and every adapter file under it. The Persistence root holds only module-wide store or model setup; each aggregate's repository implementation, entity configuration, stored documents and hybrid row mappings sit in its own aggregate folder.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="persistence">The absolute Persistence folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -199,7 +199,11 @@ internal static partial class ClosedFolderChecks
             }
         }
 
-        var setup = moduleName + "StoreContribution.cs";
+        var storeSetup = moduleName + "StoreContribution.cs";
+        var modelSetup = moduleName + "ModelContribution.cs";
+        var expectedSetup = string.Equals(config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase)
+            ? $"{storeSetup}' or '{modelSetup}"
+            : storeSetup;
 
         foreach (var file in ChildFiles(persistence))
         {
@@ -207,7 +211,8 @@ internal static partial class ClosedFolderChecks
 
             // A use case model or adapter file at the root is reported by the scan
             // below with its own remedy, so the root stays silent for those shapes.
-            if (string.Equals(fileName, setup, StringComparison.OrdinalIgnoreCase)
+            if (string.Equals(fileName, storeSetup, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, modelSetup, StringComparison.OrdinalIgnoreCase)
                 || fileName.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
                 || UseCaseModelSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
                 || AdapterSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
@@ -215,7 +220,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Persistence/, which holds only module-wide store setup ('{setup}') and one folder per aggregate.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Persistence/, which holds only module-wide store setup ('{expectedSetup}') and one folder per aggregate.", file, 1, null));
         }
 
         List<string> files;

@@ -35,6 +35,10 @@ internal static partial class ClosedFolderChecks
                 {
                     CheckSettingsLevel(config, child, moduleName, findings);
                 }
+                else if (string.Equals(name, "Startup", StringComparison.OrdinalIgnoreCase))
+                {
+                    CheckStartupLevel(config, child, findings);
+                }
                 else
                 {
                     CheckHomeLevel(config, child, moduleName, name, homes, findings);
@@ -71,7 +75,7 @@ internal static partial class ClosedFolderChecks
         {
             if (owned.Count > 0)
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only one folder per aggregate and use case, Notifications, ExternalSystems, ReadModels and Settings.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only one folder per aggregate and use case, Notifications, ExternalSystems, ReadModels, Settings and Startup.", file, 1, null));
             }
         }
     }
@@ -384,6 +388,18 @@ internal static partial class ClosedFolderChecks
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Settings/', which holds only '{options}'.", file, 1, null));
             }
+        }
+    }
+
+    /// <summary>Reports every folder under a module Startup folder, which holds module startup validator files only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="startup">The absolute Startup folder of one module.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckStartupLevel(ConsumerConfig config, string startup, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(startup))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Startup/', which holds files only.", child, 1, null));
         }
     }
 

@@ -178,7 +178,7 @@ public sealed class UiBlueprintCheckTests
             Title = "Borrowing",
             File = Path.Combine(temp.Path, "term.md"),
             Line = 1,
-            Raw = JsonDocument.Parse("""{"meaning":"A copy held by one member.","aliases":["Checkout"]}""").RootElement.Clone(),
+            Raw = JsonElement.Parse("""{"meaning":"A copy held by one member.","aliases":["Checkout"]}"""),
         });
         model.Records.RemoveAll(record => record.Id == "result/list-loans.refused");
         model.Records.Add(Rec(
@@ -475,14 +475,14 @@ public sealed class UiBlueprintCheckTests
             Title = "Loans",
             File = "screen.md",
             Line = 1,
-            Raw = JsonDocument.Parse(
+            Raw = JsonElement.Parse(
                 "{\"entryPoint\":\"entry-point/app\",\"route\":" + JsonSerializer.Serialize(route)
                 + ",\"offers\":" + JsonSerializer.Serialize(offers)
                 + ",\"serves\":" + JsonSerializer.Serialize(serves)
                 + ",\"leadsTo\":" + JsonSerializer.Serialize(leadsTo ?? [])
                 + ",\"job\":\"The reader lists loans and opens one to read it.\""
                 + ",\"archetype\":\"ListPage\""
-                + PrimaryActionJson(primaryAction) + "}").RootElement.Clone(),
+                + PrimaryActionJson(primaryAction) + "}"),
         };
 
     static string PrimaryActionJson(string? primary) =>

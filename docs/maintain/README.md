@@ -8,7 +8,7 @@ On a command page, Name and Synopsis give the quick form; Description and Exampl
 
 In the LiteSpec repository, run `dotnet run --project apps/maintain/src/LiteSpec.Maintain -- <command>`. The tool runs in this repository only and is never packed for consumers.
 
-It reads the checkout it runs from, or the `--root` path the repository commands accept. It needs the .NET 10 SDK and nothing else: no Node runtime. Set `LITESPEC_HOME` to point it at another copy.
+It reads the checkout it runs from, or the `--root` path the repository commands accept. It needs the .NET 11 SDK and nothing else: no Node runtime. Set `LITESPEC_HOME` to point it at another copy.
 
 Every command accepts `--help`, and `validate` accepts `--format json` for callers that read the result instead of the text.
 

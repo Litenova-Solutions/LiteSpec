@@ -4,7 +4,7 @@
 
 **Concern:** records
 
-This page states what the `dotnet` backend stack applies and how its reader links C# code with records. It is for developers who set up a .NET backend and need the model builder to see their code. A project naming `dotnet` in the `stacks` of its `.litespec/project.yaml` gets every page in this folder with its checks, and the reader follows each mark to its record.
+This page states what the .NET 11 `dotnet` backend stack applies and how its reader links C# code with records. It is for developers who set up a .NET backend and need the model builder to see their code. A project naming `dotnet` in the `stacks` of its `.litespec/project.yaml` gets every page in this folder with its checks, and the reader follows each mark to its record.
 
 ## Concepts
 
@@ -20,9 +20,13 @@ Injected repositories prove `writes`: a repository serves the aggregate its impl
 
 ### Hosts and Roots
 
-A backend serves its use cases from more than one web host and runs more than one worker host. Each host holds endpoints or jobs absent from the other hosts, so the reader reads every project that `stackConfig.dotnet.webapi` and `stackConfig.dotnet.worker` name, whether each field holds one glob string or a list of glob strings. A host that is not a WebApi or worker project, such as a command-line host, is not a stack root.
+A backend can serve its use cases from more than one WebApi host, run background work in a separate Worker host, or run recurring jobs and outbox processing inside the WebApi host. Each host holds endpoints or jobs absent from the other hosts, so the reader reads every project that `stackConfig.dotnet.webapi` and `stackConfig.dotnet.worker` name, whether each field holds one glob string or a list of glob strings. A host that is not a WebApi or worker project, such as a command-line host, is not a stack root.
 
 A root matching no folder reads no source, so the builder reports `reader-missing` beside the unimplemented findings instead of letting them read as product gaps. A library project keeping its code under a product folder with no stack root configured reports `reader-missing` for the default modules root instead of reporting every aggregate and use case as unimplemented. The WebApi, worker, and shared kernel defaults name hosts and a kernel a valid project omits, so a missing default for those roots stays silent.
+
+### Persistence Providers and Read Contexts
+
+The .NET 11 stack supports PostgreSQL through Marten and embedded SQLite through EF Core 11. `stackConfig.dotnet.persistence` names the selected `provider` and `orm`, defaulting to `postgresql` and `marten`. A Marten query handler reads through `IQuerySession`; an EF Core query handler reads through the project's `IReadDbContext`, backed by `DbContext`, with typed identifiers and values translated by EF Core value converters.
 
 ### Aggregate Roots Without the Base Type
 
@@ -36,7 +40,7 @@ Each generated table has one source: `LiteSpecRegistry` answers a message type's
 
 ### Test Runners and the Mutation Gate
 
-Test projects reference xUnit v3 and run on Microsoft.Testing.Platform, with the root `global.json` naming that runner. Each test package resolves at the version `litespec.manifest.yaml` pins: the test SDK, the Testing.Platform extensions, the xUnit runner, the property-test and mock libraries, and the PostgreSQL container. The integration test project starts the pinned PostgreSQL in a Testcontainers container that starts and stops with the test run, so no shared server carries state from one run to the next. The mutation gate runs the Stryker.NET runner pinned in the root tool manifest, so a developer and CI run the same mutants against the same tool.
+Test projects reference xUnit v3 and run on Microsoft.Testing.Platform, with the root `global.json` naming that runner. Each test package resolves at the version `litespec.manifest.yaml` pins: the test SDK, the Testing.Platform extensions, the xUnit runner, the property-test and mock libraries, and the selected database provider. A PostgreSQL integration test project starts the pinned PostgreSQL in a Testcontainers container that starts and stops with the test run. A SQLite integration test project uses an isolated file-backed database and the real EF Core provider, so it needs no database container. The mutation gate runs the Stryker.NET runner pinned in the root tool manifest, so a developer and CI run the same mutants against the same tool.
 
 ## Standards
 
@@ -66,7 +70,7 @@ Test marks with the latest test run prove each scenario, and the reader reports 
 
 **Statement:** The .NET stack reader MUST read every project that `stackConfig.dotnet.webapi` and `stackConfig.dotnet.worker` name, whether each field holds one glob string or a list of glob strings.
 
-**Rationale:** A backend serves its use cases from more than one web host and runs more than one worker host. Each host holds endpoints or jobs the others do not. Reading only the first host leaves the use cases that only the other hosts serve looking unimplemented.
+**Rationale:** A backend can serve its use cases from more than one WebApi host, run a separate Worker host, or run background work inside the WebApi host. Each host holds endpoints or jobs the others do not. Reading only the first host leaves the use cases that only the other hosts serve looking unimplemented.
 
 Each named host is therefore a source root of the read. A host that is not a WebApi or worker project, such as a command-line host, is not a stack root.
 

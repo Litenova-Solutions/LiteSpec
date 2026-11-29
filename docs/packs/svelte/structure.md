@@ -34,6 +34,10 @@ The frame groups cross-route values by capability: `session/` for the session re
 
 A browser API reached from a use-case module lives in the frame as well. The module renders and reads data, while the frame holds the browser access beside the client configuration. The Claimwick web frontend holds its session read and permissions in `session/`, its dictionaries in `i18n/`, its client setup in `api/`, and its formatting and shell data in `ui/`.
 
+### How Locale Dictionaries Stay Checked
+
+`I18nDictionaryChecks` compares the locale folders under `src/lib/app/i18n/` with the browser entry point's `languages`. It checks key parity across locales, duplicate keys inside one locale, and translation keys used at call sites that no dictionary declares. A message-key type widened to `` `${string}.${string}` `` also fails, because it defeats the unknown-key check.
+
 ### How Marks Tie Screens to Use Cases
 
 A use-case folder mirrors its backend use case in path and carries a typed `litespec` constant with the use case it serves. The constant fails the type check when the identifier drifts from the generated union. Route files import the module instead of restating the identifier.
@@ -47,6 +51,8 @@ A module folder holds verb-named use-case API slices beside UI component and pan
 ### How Routes Stay Thin
 
 A route entry composes archetype slots and reads back the query state its loader filled. Decision, filter, and mapping logic lives in pure `.ts` modules beside the route or under its use-case slice, where unit tests reach it without rendering. The Claimwick expense list reads back its filled list key in `+page.svelte` and filters rows through a pure module function.
+
+A custom drawing lives in a `*.visual.svelte` file. The file contains an `<svg` or `<canvas` element and holds no form, field, button, link, or page-layout element. ESLint keeps `no-restricted-syntax` enabled for visual files, so the suffix grants a drawing boundary rather than a blanket exemption.
 
 ## Standards
 
@@ -104,6 +110,22 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 **Example:** `litespec model render` writes `apps/web/src/lib/app/litespec-records.ts` for the Claimwick web frontend. Its `UseCaseId` holds the use cases its entry point reaches and nothing else.
 
 **Checked by:** `litespec model render` writes each frontend's file into its frame from its own entry points, and `litespec model check` reports `mark-unknown` (level S) for a mark naming a use case or screen outside its frontend's entry points.
+
+### Check Locale Dictionaries Against Entry Points
+
+**ID:** `litespec/packs/svelte/structure#check-locale-dictionaries-against-entry-points`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A frontend MUST pass `I18nDictionaryChecks` for its declared locales, dictionary keys, translation call sites, and message-key types.
+
+**Rationale:** A dictionary can look complete while a locale folder is missing, one key is duplicated, or a call site names a key no locale declares. A widened message-key type hides the same defect from TypeScript. One model check compares every locale and call site with the entry point's `languages` before a missing translation reaches a reader.
+
+**Example:** The Claimwick web frontend declares English and Dutch, keeps the same expense keys in both locale folders, and uses literal key types so an unknown key fails the model check.
+
+**Checked by:** `litespec model check` runs `I18nDictionaryChecks` and reports `ui-i18n-locale-missing`, `ui-i18n-key-missing`, `ui-i18n-key-duplicate`, `ui-i18n-key-unknown`, and `ui-i18n-key-wide` (all level G) for locale-folder mismatches, missing or extra keys, duplicate keys, unknown call-site keys, and widened message-key types.
 
 ### Refuse Stack-Specific Folder Names
 
@@ -168,6 +190,22 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 **Example:** The Claimwick console holds its expense total as `ExpenseTotal.svelte`. The extension marks it as a shared component in the `src` tree.
 
 **Reviewed for:** Does every shared component file use the stated extension, with pure logic in `.ts` modules? Check the `src` tree of the web frontend.
+
+### Keep Visual Files to SVG or Canvas Drawings
+
+**ID:** `litespec/packs/svelte/structure#keep-visual-files-to-svg-or-canvas-drawings`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A `*.visual.svelte` file MUST contain an `<svg` or `<canvas` element and no form, field, button, link, or page-layout element.
+
+**Rationale:** The suffix marks a custom drawing rather than a second component library. Requiring a drawing element keeps ordinary markup from hiding under the suffix, while refusing interactive and layout elements keeps those concerns in the shared composites. ESLint applies `no-restricted-syntax` to visual files and ordinary page code.
+
+**Example:** The Claimwick receipt sparkline lives in `ExpenseSparkline.visual.svelte` and draws through `<svg`; its label and actions stay in the shared component that contains it.
+
+**Checked by:** `pnpm eslint` reports a `*.visual.svelte` file without `<svg` or `<canvas`, or one containing a refused form or layout element.
 
 ### Mark Each Web Route Entry with Its Screen
 
@@ -257,13 +295,13 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Applies to:** artifact: route
 
-**Statement:** A `+page.svelte` route entry MUST hold at most 120 lines.
+**Statement:** A `+page.svelte` route entry MUST hold at most 350 lines.
 
-**Rationale:** A thin route fills archetype slots and reads back query state, which review checks at a glance. Decision, filter, and mapping logic inside the route hides rules where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition.
+**Rationale:** A route fills archetype slots and reads back query state, which review checks at a glance. Decision, filter, and mapping logic inside the route hides rules where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition. The 350-line limit matches `ScreenChecks.cs`; teams keep a smaller practical target where the screen stays readable.
 
-**Example:** The Claimwick expense list page holds its archetype slots and query readback in under 120 lines, with status filtering in a pure module beside the route.
+**Example:** The Claimwick expense list page holds its archetype slots and query readback in under 250 lines, with status filtering in a pure module beside the route.
 
-**Reviewed for:** Does every `+page.svelte` file hold at most 120 lines? Check the line count of each route entry.
+**Checked by:** `litespec model check` reports `route-line-limit` (level S) for a `+page.svelte` file with more than 350 lines.
 
 ### Refuse Generic Utility Folder Names
 

@@ -14,6 +14,10 @@ namespace LiteSpec.Cli.Audit;
 /// <param name="PrimarySelector">The CSS selector marking the primary action.</param>
 /// <param name="Browser">The browser executable, or null for the installed Chrome, Edge, or Chromium.</param>
 /// <param name="Root">The --root value, or null for the working directory.</param>
+/// <param name="States">The session states to audit in (anonymous, authenticated, no-workspace), or null when --states was omitted.</param>
+/// <param name="DefaultLanguage">The default BCP 47 language tag declared on the entry point, or null.</param>
+/// <param name="ArchetypesByRoute">Declared screen archetypes keyed by route path, or null.</param>
+/// <param name="LanguagesByRoute">Declared default entry-point language tags keyed by route path, or null.</param>
 sealed record AuditOptions(
     string BaseUrl,
     string? RoutesFile,
@@ -24,7 +28,11 @@ sealed record AuditOptions(
     string FailOn,
     string PrimarySelector,
     string? Browser,
-    string? Root)
+    string? Root,
+    IReadOnlyList<string>? States = null,
+    string? DefaultLanguage = null,
+    IReadOnlyDictionary<string, string>? ArchetypesByRoute = null,
+    IReadOnlyDictionary<string, string>? LanguagesByRoute = null)
 {
     /// <summary>The viewport widths the audit uses when --widths is absent: phone, laptop and wide.</summary>
     internal const string DefaultWidths = "390,1440,2560";
@@ -73,6 +81,13 @@ sealed record AuditOptions(
             return (null, schemesError);
         }
 
+        var (states, statesError) = ParseStates(parsed.Value("--states"));
+
+        if (statesError is not null)
+        {
+            return (null, statesError);
+        }
+
         var routesFile = parsed.Value("--routes");
 
         if (routesFile is not null && routesFile.Length == 0)
@@ -118,7 +133,8 @@ sealed record AuditOptions(
             failOn,
             primarySelector,
             browser,
-            parsed.Value("--root")), null);
+            parsed.Value("--root"),
+            states), null);
     }
 
     /// <summary>Parses the --widths comma list into viewport widths.</summary>
@@ -173,5 +189,39 @@ sealed record AuditOptions(
         }
 
         return (schemes, null);
+    }
+
+    /// <summary>Parses the --states comma list into audited session states.</summary>
+    /// <param name="raw">The option value, or null when --states was omitted.</param>
+    /// <returns>The distinct states in order (or null when omitted), and any usage error.</returns>
+    internal static (IReadOnlyList<string>? States, string? Error) ParseStates(string? raw)
+    {
+        if (raw is null)
+        {
+            return (null, null);
+        }
+
+        if (raw.Length == 0)
+        {
+            return (null, "Option --states needs a value.");
+        }
+
+        var states = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var part in raw.Split(',', StringSplitOptions.TrimEntries))
+        {
+            if (part is not ("anonymous" or "authenticated" or "no-workspace"))
+            {
+                return (null, $"Unknown state '{part}'. Use anonymous, authenticated, or no-workspace.");
+            }
+
+            if (seen.Add(part))
+            {
+                states.Add(part);
+            }
+        }
+
+        return (states, null);
     }
 }

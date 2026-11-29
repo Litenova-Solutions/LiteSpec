@@ -3420,7 +3420,7 @@
       "path": "intent/decisions/0105-store-each-aggregate-root-as-its-own-document/0105-store-each-aggregate-root-as-its-own-document",
       "style": "decision",
       "area": "intent",
-      "title": "Store Each Aggregate Root as Its Own Document",
+      "title": "Store Each Aggregate Root as Its Own Stored Model",
       "intent": "",
       "sections": [
         "Context",

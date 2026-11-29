@@ -8,6 +8,7 @@ namespace LiteSpec.Cli.Audit;
 /// <param name="Scheme">The color scheme the finding was read in.</param>
 /// <param name="Widths">The viewport widths that showed the finding, ascending.</param>
 /// <param name="Selector">The selector of the element the finding names.</param>
+/// <param name="State">The audited session state, or null when no state pass was selected.</param>
 sealed record AuditFinding(
     string Code,
     string Subject,
@@ -15,4 +16,5 @@ sealed record AuditFinding(
     string Route,
     string Scheme,
     IReadOnlyList<int> Widths,
-    string Selector);
+    string Selector,
+    string? State = null);

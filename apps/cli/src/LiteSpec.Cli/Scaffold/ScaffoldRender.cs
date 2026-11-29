@@ -409,26 +409,32 @@ static class ScaffoldRender
         return $"new {names.Result}({string.Join(", ", values)})";
     }
 
-    /// <summary>Appends the query handler body: project the read through the read session.</summary>
+    /// <summary>Appends the query handler body: project the read through the configured read session or database context.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
     /// <param name="names">The computed namespaces and type names.</param>
     /// <param name="lines">The file lines built so far.</param>
     /// <returns>The complete file lines.</returns>
     private static List<string> QueryHandler(ScaffoldedUseCase plan, ScaffoldNames names, List<string> lines)
     {
+        var efCore = string.Equals(plan.PersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase);
+        var contextType = efCore ? "IReadDbContext" : "IQuerySession";
+        var paramName = efCore ? "readContext" : "session";
+        var fieldName = efCore ? "_readContext" : "_session";
+        var role = efCore ? "read database context" : "read session";
+
         lines.Add($"internal sealed class {names.Message}Handler : IQueryHandler<{names.Message}, {names.Result}>");
         lines.Add("{");
-        lines.Add("    /// <summary>The read session the handler projects through.</summary>");
-        lines.Add("    private readonly IQuerySession _session;");
+        lines.Add($"    /// <summary>The {role} the handler projects through.</summary>");
+        lines.Add($"    private readonly {contextType} {fieldName};");
         lines.Add("");
         lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{names.Message}Handler\"/> class.</summary>");
-        lines.Add("    /// <param name=\"session\">The read session the handler projects through.</param>");
-        lines.Add($"    public {names.Message}Handler(IQuerySession session)");
+        lines.Add($"    /// <param name=\"{paramName}\">The {role} the handler projects through.</param>");
+        lines.Add($"    public {names.Message}Handler({contextType} {paramName})");
         lines.Add("    {");
-        lines.Add("        _session = session;");
+        lines.Add($"        {fieldName} = {paramName};");
         lines.Add("    }");
         lines.Add("");
-        lines.Add("    /// <summary>Handles the query: projects the read session into the result.</summary>");
+        lines.Add($"    /// <summary>Handles the query: projects the {role} into the result.</summary>");
         lines.Add("    /// <param name=\"query\">The query to handle.</param>");
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add("    /// <returns>The query result.</returns>");

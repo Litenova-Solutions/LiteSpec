@@ -1,0 +1,12 @@
+{
+  "check": "route-suite",
+  "passed": true,
+  "value": "every route passes the geometry assertions",
+  "ranOn": "2026-11-29",
+  "routes": [
+    "/"
+  ],
+  "screens": [
+    "screen/library-app.loans"
+  ]
+}

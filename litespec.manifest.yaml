@@ -54,9 +54,10 @@ extensions:
     replaces: []
     switchesOn: []
 stack:
-  dotnet: '10'
+  dotnet: '11'
   android: '36'
   postgresql: '18'
+  sqlite: '3'
   node: 24.22.0
   pnpm: 11.28.5
 packages:
@@ -73,13 +74,22 @@ packages:
     LiteBus.Auditing: 8.0.0-preview.9
     LiteBus.Auditing.Abstractions: 8.0.0-preview.9
     LiteBus.Auditing.Storage.Marten: 8.0.0-preview.9
+    LiteBus.Auditing.Storage.Sqlite: 8.0.0-preview.9
     LiteBus.Commands: 8.0.0-preview.9
     LiteBus.Commands.Abstractions: 8.0.0-preview.9
     LiteBus.Commands.Recurring: 8.0.0-preview.9
+    LiteBus.Commands.Recurring.Storage.EntityFrameworkCore: 8.0.0-preview.9
+    LiteBus.Commands.Recurring.Storage.Sqlite: 8.0.0-preview.9
+    LiteBus.Commands.Storage.EntityFrameworkCore: 8.0.0-preview.9
+    LiteBus.Commands.Storage.Sqlite: 8.0.0-preview.9
     LiteBus.Events: 8.0.0-preview.9
     LiteBus.Events.Abstractions: 8.0.0-preview.9
     LiteBus.Extensions.AspNetCore: 8.0.0-preview.9
     LiteBus.Extensions.Microsoft.DependencyInjection: 8.0.0-preview.9
+    LiteBus.Inbox: 8.0.0-preview.9
+    LiteBus.Inbox.Abstractions: 8.0.0-preview.9
+    LiteBus.Inbox.Dispatch.InProcess: 8.0.0-preview.9
+    LiteBus.Inbox.Storage.Sqlite: 8.0.0-preview.9
     LiteBus.Messaging: 8.0.0-preview.9
     LiteBus.Messaging.Abstractions: 8.0.0-preview.9
     # The pinned pipeline binding needs the LiteBus 8.0.0-preview.9 APIs, including the auditing, dispatch, storage, extensions, ASP.NET Core problem details, and durable-messaging test pins.
@@ -92,35 +102,46 @@ packages:
     LiteBus.Outbox.Storage.EntityFrameworkCore: 8.0.0-preview.9
     LiteBus.Outbox.Storage.Marten: 8.0.0-preview.9
     LiteBus.Outbox.Storage.PostgreSql: 8.0.0-preview.9
+    LiteBus.Outbox.Storage.Sqlite: 8.0.0-preview.9
     LiteBus.Queries: 8.0.0-preview.9
     LiteBus.Queries.Abstractions: 8.0.0-preview.9
+    LiteBus.Saga: 8.0.0-preview.9
+    LiteBus.Saga.Abstractions: 8.0.0-preview.9
+    LiteBus.Saga.Storage.EntityFrameworkCore: 8.0.0-preview.9
+    LiteBus.Saga.Storage.Sqlite: 8.0.0-preview.9
+    LiteBus.Storage.EntityFrameworkCore: 8.0.0-preview.9
     LiteBus.Storage.PostgreSql: 8.0.0-preview.9
+    LiteBus.Storage.Sqlite: 8.0.0-preview.9
     LiteBus.Testing.DurableMessaging: 8.0.0-preview.9
     LiteBus.Testing.Mediation: 8.0.0-preview.9
     LiteSpec.Analyzers: 7.0.0
     Marten: 9.x
-    Microsoft.AspNetCore.Authentication.JwtBearer: 10.x
-    Microsoft.AspNetCore.DataProtection: 10.x
-    Microsoft.AspNetCore.Mvc.Testing: 10.x
-    Microsoft.AspNetCore.OpenApi: 10.x
-    Microsoft.EntityFrameworkCore: 10.x
-    Microsoft.Extensions.ApiDescription.Server: 10.x
-    Microsoft.Extensions.Configuration.Abstractions: 10.x
-    Microsoft.Extensions.DependencyInjection.Abstractions: 10.x
-    Microsoft.Extensions.Diagnostics.HealthChecks: 10.x
-    Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions: 10.x
-    Microsoft.Extensions.Hosting.Abstractions: 10.x
-    Microsoft.Extensions.Http: 10.x
-    Microsoft.Extensions.Http.Resilience: 10.x
-    Microsoft.Extensions.Logging.Abstractions: 10.x
-    Microsoft.Extensions.ServiceDiscovery: 10.x
+    Microsoft.AspNetCore.Authentication.JwtBearer: 11.x
+    Microsoft.AspNetCore.Authentication.OpenIdConnect: 11.x
+    Microsoft.AspNetCore.DataProtection: 11.x
+    Microsoft.AspNetCore.Mvc.Testing: 11.x
+    Microsoft.AspNetCore.OpenApi: 11.x
+    Microsoft.Data.Sqlite: 11.x
+    Microsoft.EntityFrameworkCore: 11.x
+    Microsoft.EntityFrameworkCore.Design: 11.x
+    Microsoft.EntityFrameworkCore.Sqlite: 11.x
+    Microsoft.Extensions.ApiDescription.Server: 11.x
+    Microsoft.Extensions.Configuration.Abstractions: 11.x
+    Microsoft.Extensions.DependencyInjection.Abstractions: 11.x
+    Microsoft.Extensions.Diagnostics.HealthChecks: 11.x
+    Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions: 11.x
+    Microsoft.Extensions.Hosting.Abstractions: 11.x
+    Microsoft.Extensions.Http: 11.x
+    Microsoft.Extensions.Http.Resilience: 11.x
+    Microsoft.Extensions.Logging.Abstractions: 11.x
+    Microsoft.Extensions.ServiceDiscovery: 11.x
     Microsoft.NET.Test.Sdk: 18.x
     Microsoft.OpenApi: 2.x
     Microsoft.Testing.Extensions.CodeCoverage: 18.x
     Microsoft.Testing.Extensions.TrxReport: 2.x
     NSubstitute: 6.x
     Npgsql: 10.x
-    Npgsql.EntityFrameworkCore.PostgreSQL: 10.x
+    Npgsql.EntityFrameworkCore.PostgreSQL: 11.x
     OpenTelemetry.Exporter.OpenTelemetryProtocol: 1.x
     OpenTelemetry.Extensions.Hosting: 1.x
     OpenTelemetry.Instrumentation.AspNetCore: 1.x

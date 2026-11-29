@@ -26,11 +26,30 @@ static class AuditCheckResult
             ? $"No findings across {Count(routes.Count, "route")}."
             : $"{Count(findings.Count, "finding")} across {Count(routes.Count, "route")}.";
 
+        var routeNodes = new JsonArray();
+
+        foreach (var route in routes)
+        {
+            var entry = new JsonObject
+            {
+                ["path"] = route.Path,
+                ["subject"] = route.Subject,
+            };
+
+            if (route.Subject.StartsWith("screen/", StringComparison.Ordinal))
+            {
+                entry["screen"] = route.Subject;
+            }
+
+            routeNodes.Add((JsonNode)entry);
+        }
+
         var json = new JsonObject
         {
             ["check"] = CheckName,
             ["passed"] = passed,
             ["value"] = value,
+            ["routes"] = routeNodes,
         };
 
         try

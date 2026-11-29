@@ -99,6 +99,12 @@ sealed class ConsumerConfig
     /// <summary>Gets the template store file, from <c>stackConfig.dotnet.templateStore</c>, or empty.</summary>
     public string TemplateStore { get; private set; } = "";
 
+    /// <summary>Gets the .NET persistence provider, from <c>stackConfig.dotnet.persistence.provider</c>: <c>postgresql</c> or <c>sqlite</c>.</summary>
+    public string DotnetPersistenceProvider { get; private set; } = "postgresql";
+
+    /// <summary>Gets the .NET ORM selection, from <c>stackConfig.dotnet.persistence.orm</c>: <c>marten</c> or <c>efcore</c>.</summary>
+    public string DotnetPersistenceOrm { get; private set; } = "marten";
+
     /// <summary>Gets the licenses the project accepts, as SPDX identifiers, from <c>dependencies.licenses</c>.</summary>
     public IReadOnlySet<string> AcceptedLicenses { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
 
@@ -319,6 +325,19 @@ sealed class ConsumerConfig
         if (StringAt(dotnet, "templateStore") is { } storePath)
         {
             config.TemplateStore = Combine(config.Root, storePath);
+        }
+
+        if (ObjectAt(dotnet, "persistence") is { } persistence)
+        {
+            if (StringAt(persistence, "provider") is { Length: > 0 } providerName)
+            {
+                config.DotnetPersistenceProvider = providerName;
+            }
+
+            if (StringAt(persistence, "orm") is { Length: > 0 } ormName)
+            {
+                config.DotnetPersistenceOrm = ormName;
+            }
         }
 
         config.Alerts = ReadRoots(config.Root, paths, "alerts", []);

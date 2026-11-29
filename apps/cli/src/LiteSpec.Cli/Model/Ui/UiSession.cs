@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
@@ -35,6 +36,18 @@ sealed class UiSession
 
     /// <summary>Gets the parsed LiteSpec manifest.</summary>
     public JsonNode? Manifest { get; private set; }
+
+    /// <summary>Gets the UI waivers read for this run.</summary>
+    public IReadOnlyList<UiWaiver> Waivers { get; private set; } = [];
+
+    /// <summary>Cached consumer configuration for model-aware UI checks.</summary>
+    ConsumerConfig? cachedConfig;
+
+    /// <summary>Cached record read for model-aware UI checks.</summary>
+    RecordRead? cachedRecords;
+
+    /// <summary>Whether <see cref="GetModelData"/> has already attempted to load configuration and records.</summary>
+    bool loadedModelData;
 
     /// <summary>The LiteSpec pages the UI checks own waivers against.</summary>
     static readonly HashSet<string> UiWaiverPages = new(StringComparer.Ordinal)
@@ -97,6 +110,7 @@ sealed class UiSession
         var hasBaseline = baselineNode is not null && JsonValues.IsTruthy(baselineNode);
 
         var uiWaivers = ReadUiWaivers();
+        Waivers = uiWaivers;
 
         // A waiver carries an expiry date and stops being live once that date
         // passes. A waiver with no expiry date is lasting and never expires. This
@@ -304,10 +318,10 @@ sealed class UiSession
                         continue;
                     }
 
-                    // A visual file lays itself out, and it is the one place in an application
-                    // where class names belong. The utility rule still applies, so the drawing
-                    // stays on semantic tokens and on no raw palette value.
+                    // A visual file draws an SVG or canvas graphic outside layout primitives.
+                    // Enforce visual drawing constraints and forbid layout/form smuggling alongside token rules.
                     var text = File.ReadAllText(source);
+                    ClassStringChecks.InspectVisualFile(source, text, (code, message, line) => Add(code, message, source, line));
                     var seen = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var value in ClassStringChecks.ClassStrings(text))
                     {
@@ -351,7 +365,15 @@ sealed class UiSession
                     }
                 }
 
-                new RouteCoverageChecks(this).ValidateRouteSuites(label, frontendRoot, platform);
+                var entryPointId = JsonRead.Child(frontend, "entryPoint").Node is JsonValue entryPointValue && entryPointValue.TryGetValue<string>(out var entryPointText) && entryPointText.Length > 0
+                    ? entryPointText
+                    : null;
+                var routeSuitePath = JsonRead.Child(frontend, "routeSuite").Node is JsonValue routeSuiteValue && routeSuiteValue.TryGetValue<string>(out var routeSuiteText) && routeSuiteText.Length > 0
+                    ? routeSuiteText
+                    : null;
+
+                new I18nDictionaryChecks(this).ValidateDictionaries(label, frontendRoot, entryPointId);
+                new RouteCoverageChecks(this).ValidateRouteSuites(label, frontendRoot, platform, entryPointId, routeSuitePath);
             }
         }
 
@@ -428,6 +450,34 @@ sealed class UiSession
     // expiry date. The consumer validator owns the record shape; this validator reads
     // the waivers its own gates need and enforces the expiry date.
     /// <summary>
+    ///     Loads and caches the consumer configuration and written records for model-aware UI checks,
+    ///     returning nulls when the project configuration cannot be loaded.
+    /// </summary>
+    /// <returns>The loaded consumer configuration and record read, or nulls when unavailable.</returns>
+    public (ConsumerConfig? Config, RecordRead? Records) GetModelData()
+    {
+        if (loadedModelData)
+        {
+            return (cachedConfig, cachedRecords);
+        }
+
+        loadedModelData = true;
+
+        try
+        {
+            cachedConfig = ConsumerConfig.Load(Root);
+            cachedRecords = RecordReader.Read(cachedConfig);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or JsonTextException)
+        {
+            cachedConfig = null;
+            cachedRecords = null;
+        }
+
+        return (cachedConfig, cachedRecords);
+    }
+
+    /// <summary>
     ///     Every waiver record the project carries.
     /// </summary>
     /// <returns>The waiver records.</returns>
@@ -440,19 +490,9 @@ sealed class UiSession
         }
 
         var found = new List<UiWaiver>();
-        foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos().OrderBy(candidate => candidate.Name, StringComparer.Ordinal))
+        foreach (var fullPath in SourceTree.Files(directory, RecordFiles.Extension))
         {
-            if ((entry.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-            {
-                continue;
-            }
-
-            if (!RecordFiles.IsRecordFile(entry.Name))
-            {
-                continue;
-            }
-
-            var raw = File.ReadAllText(entry.FullName);
+            var raw = File.ReadAllText(fullPath);
             if (!RecordFile.TryParse(raw, out var root, out _, out _))
             {
                 continue;
@@ -478,13 +518,21 @@ sealed class UiSession
                 .Select(item => item.GetString()!)
                 .ToList();
 
+            IReadOnlyList<string> appliesTo = root.TryGetProperty("appliesTo", out var appliesNode) && appliesNode.ValueKind == JsonValueKind.Array
+                ? [.. appliesNode.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()!)]
+                : [];
+
+            IReadOnlyList<string> paths = root.TryGetProperty("paths", out var pathsNode) && pathsNode.ValueKind == JsonValueKind.Array
+                ? [.. pathsNode.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()!)]
+                : [];
+
             JsonNode? expiresOn = null;
             if (root.TryGetProperty("expiresOn", out var expires))
             {
                 expiresOn = JsonNode.Parse(expires.GetRawText());
             }
 
-            found.Add(new UiWaiver(PathText.Relative(Root, Path.GetFullPath(entry.FullName)), names, expiresOn));
+            found.Add(new UiWaiver(PathText.Relative(Root, Path.GetFullPath(fullPath)), names, expiresOn, appliesTo, paths));
         }
 
         return found;

@@ -6,12 +6,15 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
-/// <summary>The audit target checks: an audited use case that changes a record names its target by input, by inputs, or by output field, each input carries identifies, each output field exists, and the target kind matches what a single target input identifies.</summary>
+/// <summary>The audit target checks: an audited use case that changes a record names its target by input, by inputs, by output field, by batch selector, or by per-record aggregate; each input carries identifies unless it is a batch selector, each output field exists, each per-record aggregate exists, and the target kind matches a single input or per-record aggregate.</summary>
 /// <follows>litespec/core/use-cases#state-the-audit-position-of-every-command</follows>
 /// <follows>litespec/core/audit#declare-which-commands-are-audited</follows>
 internal static class AuditTargetChecks
 {
-    /// <summary>Reports an audited use case changing a record with no target, a target naming no identified input or output field, and a target kind differing from what a single target input identifies.</summary>
+    /// <summary>The field name holding the batch selector input in a batch audit target object.</summary>
+    private const string ByField = "by";
+
+    /// <summary>Reports an audited use case changing a record with no target, a target naming no identified input, output field, batch input, or per-record aggregate, and a target kind differing from what a single target input or per-record aggregate identifies.</summary>
     /// <param name="model">The loaded project model that holds every use case and the selected extensions.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
@@ -45,7 +48,7 @@ internal static class AuditTargetChecks
 
             if (target.ValueKind == JsonValueKind.Object)
             {
-                CheckFromOutput(useCase, target, findings);
+                CheckObjectTarget(model, useCase, audit, target, findings);
                 continue;
             }
 
@@ -142,7 +145,135 @@ internal static class AuditTargetChecks
         }
     }
 
-    /// <summary>Reports a target read from an output field the use case carries no output for.</summary>
+    /// <summary>Checks an object-shaped audit target: output field, batch selector, or per-record aggregate.</summary>
+    /// <param name="model">The loaded project model that holds every aggregate record.</param>
+    /// <param name="useCase">The audited use case record.</param>
+    /// <param name="audit">The audit block holding the target kind.</param>
+    /// <param name="target">The structured target object.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckObjectTarget(ProjectModel model, Record useCase, JsonElement audit, JsonElement target, List<Finding> findings)
+    {
+        if (target.TryGetProperty(RecordFields.Kind, out _))
+        {
+            var kind = Str(target, RecordFields.Kind);
+
+            if (string.Equals(kind, "batch", StringComparison.Ordinal))
+            {
+                CheckBatchTarget(useCase, target, findings);
+                return;
+            }
+
+            if (string.Equals(kind, "per-record", StringComparison.Ordinal))
+            {
+                CheckPerRecordTarget(model, useCase, audit, target, findings);
+                return;
+            }
+
+            findings.Add(new Finding(
+                "audit-target-unknown",
+                $"Use case '{useCase.Id}' states unknown audit target kind '{kind ?? ""}'.",
+                useCase.File, useCase.Line, SubjectOf(useCase)));
+            return;
+        }
+
+        if (target.TryGetProperty(RecordFields.From, out _))
+        {
+            var from = Str(target, RecordFields.From);
+
+            if (!string.Equals(from, "outputs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding(
+                    "audit-target-unknown",
+                    $"Use case '{useCase.Id}' names audit target source '{from ?? ""}', which is not 'outputs'.",
+                    useCase.File, useCase.Line, SubjectOf(useCase)));
+                return;
+            }
+
+            CheckFromOutput(useCase, target, findings);
+            return;
+        }
+
+        if (target.TryGetProperty(RecordFields.Field, out _))
+        {
+            CheckFromOutput(useCase, target, findings);
+            return;
+        }
+
+        if (useCase.Ids(RecordFields.Writes).Count > 0)
+        {
+            findings.Add(new Finding(
+                "audit-target-missing",
+                $"Use case '{useCase.Id}' changes a record and is audited, but states no audit target.",
+                useCase.File, useCase.Line, SubjectOf(useCase)));
+        }
+    }
+
+    /// <summary>Reports a batch target missing its selector input field or naming an input the use case does not declare; batch cutoff inputs do not require identifies.</summary>
+    /// <param name="useCase">The audited use case record.</param>
+    /// <param name="target">The batch target object.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckBatchTarget(Record useCase, JsonElement target, List<Finding> findings)
+    {
+        var by = Str(target, ByField);
+
+        if (by is not { Length: > 0 })
+        {
+            findings.Add(new Finding(
+                "audit-target-missing",
+                $"Use case '{useCase.Id}' names a batch audit target with no 'by' input field.",
+                useCase.File, useCase.Line, SubjectOf(useCase)));
+            return;
+        }
+
+        if (!useCase.Objects(RecordFields.Inputs).Any(entry => string.Equals(Str(entry, RecordFields.Name), by, StringComparison.Ordinal)))
+        {
+            findings.Add(new Finding(
+                "audit-target-unknown",
+                $"Use case '{useCase.Id}' names batch audit target field '{by}', which no input of the use case carries.",
+                useCase.File, useCase.Line, SubjectOf(useCase)));
+        }
+    }
+
+    /// <summary>Reports a per-record target missing its aggregate identifier, naming no declared aggregate record, or drifting from targetKind.</summary>
+    /// <param name="model">The loaded project model that holds every aggregate record.</param>
+    /// <param name="useCase">The audited use case record.</param>
+    /// <param name="audit">The audit block holding the target kind.</param>
+    /// <param name="target">The per-record target object.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckPerRecordTarget(ProjectModel model, Record useCase, JsonElement audit, JsonElement target, List<Finding> findings)
+    {
+        var aggregate = Str(target, RecordFields.Aggregate);
+
+        if (aggregate is not { Length: > 0 })
+        {
+            findings.Add(new Finding(
+                "audit-target-missing",
+                $"Use case '{useCase.Id}' names a per-record audit target with no aggregate.",
+                useCase.File, useCase.Line, SubjectOf(useCase)));
+            return;
+        }
+
+        if (!model.ById.TryGetValue(aggregate, out var resolved) || resolved.Type != RecordTypes.Aggregate)
+        {
+            findings.Add(new Finding(
+                "audit-target-unknown",
+                $"Use case '{useCase.Id}' names per-record audit target '{aggregate}', which names no declared aggregate.",
+                useCase.File, useCase.Line, SubjectOf(useCase)));
+            return;
+        }
+
+        var targetKind = Str(audit, RecordFields.TargetKind);
+
+        if (targetKind is { Length: > 0 } && !string.Equals(targetKind, aggregate, StringComparison.Ordinal))
+        {
+            findings.Add(new Finding(
+                "audit-target-kind-drift",
+                $"Use case '{useCase.Id}' states audit target kind '{targetKind}', but its per-record target names '{aggregate}'.",
+                useCase.File, useCase.Line, SubjectOf(useCase)));
+        }
+    }
+
+    /// <summary>Reports a target read from an output field missing its field name or naming no output field of the use case.</summary>
     /// <param name="useCase">The audited use case record.</param>
     /// <param name="target">The target object holding the output field.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -152,6 +283,10 @@ internal static class AuditTargetChecks
 
         if (field is not { Length: > 0 })
         {
+            findings.Add(new Finding(
+                "audit-target-missing",
+                $"Use case '{useCase.Id}' names an output audit target with no field.",
+                useCase.File, useCase.Line, SubjectOf(useCase)));
             return;
         }
 

@@ -1,8 +1,19 @@
-// One audit pass over the rendered page. The browser evaluates this function with the
-// primary selector and reads back a JSON array of { code, selector, message } findings.
-// Each detector below names one audit code; the C# side attaches the route, width and
+// One audit pass over the rendered page. The browser evaluates this function with either
+// the primary selector string or an audit configuration object and reads back a JSON string.
+// Each detector below names one audit code; the C# side attaches the route, width, state and
 // scheme and merges identical findings across widths.
-(primarySelector) => {
+(input) => {
+  const config = typeof input === 'string'
+    ? { primarySelector: input }
+    : (input && typeof input === 'object' ? input : {});
+
+  const primarySelector = config.primarySelector || '[data-variant=primary]';
+  const expectedLang = typeof config.expectedLang === 'string' && config.expectedLang.trim().length > 0
+    ? config.expectedLang.trim()
+    : null;
+  const isAnonymous = Boolean(config.isAnonymous);
+  const mode = config.mode || 'audit';
+
   const findings = [];
 
   const report = (code, selector, message) => {
@@ -107,8 +118,107 @@
       node = parent;
     }
 
-    return parts.join(' > ');
+    return parts.join(' > ') || element.tagName.toLowerCase();
   };
+
+  const overlaySelector = '[role="dialog"],[role="alertdialog"],dialog[open],[data-dialog-content][data-state="open"],[data-slot="dialog-content"],[data-slot="sheet-content"],[data-slot="drawer-content"],[data-cmdk-root],[data-command-palette]';
+
+  if (mode === 'overlay-count') {
+    const triggers = Array.from(document.querySelectorAll('[data-dialog-trigger]')).filter(visible);
+    return JSON.stringify({ count: triggers.length });
+  }
+
+  if (mode === 'overlay-click') {
+    for (const previous of document.querySelectorAll('[data-litespec-audit-trigger]')) {
+      previous.removeAttribute('data-litespec-audit-trigger');
+    }
+
+    const triggers = Array.from(document.querySelectorAll('[data-dialog-trigger]')).filter(visible);
+    const index = typeof config.triggerIndex === 'number' ? config.triggerIndex : 0;
+    const trigger = triggers[index];
+
+    if (!trigger) {
+      return JSON.stringify({ clicked: false, selector: '[data-dialog-trigger]' });
+    }
+
+    trigger.setAttribute('data-litespec-audit-trigger', 'active');
+    if (typeof trigger.focus === 'function') {
+      trigger.focus();
+    }
+    trigger.click();
+
+    return JSON.stringify({ clicked: true, selector: selectorOf(trigger) });
+  }
+
+  if (mode === 'overlay-open-check') {
+    const overlays = Array.from(document.querySelectorAll(overlaySelector)).filter(visible);
+    const triggerSelector = config.triggerSelector || '[data-dialog-trigger]';
+
+    if (overlays.length === 0) {
+      report('overlay-open-failed', triggerSelector, 'Activating a dialog trigger opened no visible overlay.');
+      return JSON.stringify(findings);
+    }
+
+    const overlay = overlays[overlays.length - 1];
+    const rect = overlay.getBoundingClientRect();
+    const sel = selectorOf(overlay);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    if (rect.left < -1 || rect.top < -1 || rect.right > vw + 1 || rect.bottom > vh + 1) {
+      report('overlay-position-invalid', sel, 'An open overlay overflows the viewport bounds.');
+    }
+
+    const isEdgeDrawer = overlay.matches('[data-side],[data-slot="sheet-content"],[data-slot="drawer-content"]');
+    const isFullScreen = rect.width >= vw - 2 && rect.height >= vh - 2;
+
+    if (!isEdgeDrawer && !isFullScreen) {
+      if (rect.left <= 1 && rect.top <= 1) {
+        report('overlay-position-invalid', sel, 'An open overlay sits at (0,0) instead of centered in the viewport.');
+      } else {
+        const centerDiff = Math.abs((rect.left + rect.width / 2) - vw / 2);
+        const tolerance = Math.max(24, vw * 0.05);
+
+        if (centerDiff > tolerance) {
+          report('overlay-position-invalid', sel, 'An open overlay is not horizontally centered in the viewport.');
+        }
+      }
+    }
+
+    return JSON.stringify(findings);
+  }
+
+  if (mode === 'overlay-close-check') {
+    const remaining = Array.from(document.querySelectorAll(overlaySelector)).filter(visible);
+
+    for (const overlay of remaining) {
+      report('overlay-escape-failed', selectorOf(overlay), 'Pressing Escape did not close the open overlay.');
+    }
+
+    if (remaining.length === 0) {
+      const bodyOverflow = document.body ? document.body.style.overflow : '';
+      const rootOverflow = document.documentElement ? document.documentElement.style.overflow : '';
+
+      if (bodyOverflow === 'hidden' || rootOverflow === 'hidden') {
+        report('overlay-scroll-locked', 'body', 'Page scroll remained locked after closing the overlay with Escape.');
+      }
+    }
+
+    const trigger = document.querySelector('[data-litespec-audit-trigger="active"]');
+
+    if (trigger) {
+      const active = document.activeElement;
+      const returned = active && (active === trigger || trigger.contains(active));
+
+      if (!returned && visible(trigger) && (!active || active === document.body || active === document.documentElement)) {
+        report('overlay-focus-lost', selectorOf(trigger), 'Focus did not return to the trigger after closing the overlay.');
+      }
+
+      trigger.removeAttribute('data-litespec-audit-trigger');
+    }
+
+    return JSON.stringify(findings);
+  }
 
   const nearestBackground = (element) => {
     let node = element.parentElement;
@@ -235,6 +345,8 @@
 
   // Sibling buttons in one flex row: one size, and never one action alone on the last line.
   const buttonSelector = 'button,input[type="button"],input[type="submit"],input[type="reset"],[role="button"]';
+  const controlSelector = 'button,input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),select,[role="button"],a[data-variant]';
+  const buttonHeightReported = new Set();
 
   for (const group of document.querySelectorAll('*')) {
     if (!(group instanceof Element)) {
@@ -255,6 +367,7 @@
     }
 
     if (new Set(buttons.map((button) => button.offsetHeight)).size > 1) {
+      buttonHeightReported.add(group);
       report('action-group-invalid', selectorOf(group), 'Actions in one group have different sizes.');
     }
 
@@ -274,6 +387,89 @@
         if (last.length === 1 && tops.slice(0, -1).some((top) => (rows.get(top) || []).length >= 2)) {
           report('action-group-invalid', selectorOf(group), 'An action group strands one action on its own row.');
         }
+      }
+    }
+  }
+
+  // Sensor 2: Control uniformity (buttons, inputs, selects inside ActionBar, FieldRow, or control rows).
+  const controlGroupSeen = new Set();
+  const controlContainers = document.querySelectorAll('[data-action-bar],[data-field-row],[data-slot="action-bar"],[data-slot="field-row"],.action-bar,.field-row,form [class*="flex"],form [class*="grid"]');
+
+  for (const group of controlContainers) {
+    if (!(group instanceof Element) || !visible(group) || controlGroupSeen.has(group) || group.closest('table,nav')) {
+      continue;
+    }
+
+    controlGroupSeen.add(group);
+    const controls = [];
+
+    for (const child of Array.from(group.children)) {
+      if (!(child instanceof Element) || !visible(child)) {
+        continue;
+      }
+
+      if (child.matches(controlSelector)) {
+        controls.push(child);
+      } else {
+        const nested = Array.from(child.querySelectorAll(controlSelector)).filter(visible);
+
+        if (nested.length === 1) {
+          controls.push(nested[0]);
+        }
+      }
+    }
+
+    if (controls.length < 2) {
+      continue;
+    }
+
+    // Group controls on the same visual row (vertical projection overlaps).
+    const rows = [];
+
+    for (const control of controls) {
+      const rect = control.getBoundingClientRect();
+      let placed = false;
+
+      for (const row of rows) {
+        const ref = row[0].rect;
+
+        if (Math.min(rect.bottom, ref.bottom) > Math.max(rect.top, ref.top)) {
+          row.push({ el: control, rect });
+          placed = true;
+          break;
+        }
+      }
+
+      if (!placed) {
+        rows.push([{ el: control, rect }]);
+      }
+    }
+
+    for (const row of rows) {
+      if (row.length < 2) {
+        continue;
+      }
+
+      const heights = row.map((item) => item.rect.height);
+      const centers = row.map((item) => item.rect.top + item.rect.height / 2);
+      const heightDiff = Math.max.apply(null, heights) - Math.min.apply(null, heights);
+      const centerDiff = Math.max.apply(null, centers) - Math.min.apply(null, centers);
+      const allDirectButtons = row.every((item) => item.el.parentElement === group && item.el.matches(buttonSelector));
+
+      if (heightDiff > 0.5 && !(allDirectButtons && buttonHeightReported.has(group))) {
+        report(
+          'control-uniformity-invalid',
+          selectorOf(group),
+          'Controls in one row differ in height by ' + Math.round(heightDiff) + 'px.');
+        break;
+      }
+
+      if (centerDiff > 1) {
+        report(
+          'control-uniformity-invalid',
+          selectorOf(group),
+          'Controls in one row misalign vertically by ' + centerDiff.toFixed(1) + 'px.');
+        break;
       }
     }
   }
@@ -363,6 +559,7 @@
   });
 
   let text = walker.nextNode();
+  const textParents = new Set();
 
   while (text) {
     const shown = (text.nodeValue || '').trim();
@@ -373,6 +570,10 @@
     if (guid.test(shown) || messageKey.test(shown) || (!literal && kebabCode.test(shown))
       || shown === 'null' || shown === 'undefined' || shown === '(null)' || shown.includes('(null)')) {
       report('text-code-invalid', selectorOf(text.parentElement), "The page shows the code '" + excerpt + "'.");
+    }
+
+    if (text.parentElement && !literal) {
+      textParents.add(text.parentElement);
     }
 
     text = walker.nextNode();
@@ -449,6 +650,450 @@
 
     const excerpt = shown.length > 120 ? shown.slice(0, 117) + '...' : shown;
     report('page-error-shown', selectorOf(alert), "The page shows an error: '" + excerpt + "'.");
+  }
+
+  // Determine declared or DOM archetype and main container width for geometry sensors and drift.
+  const archetypeHost = document.querySelector('[data-archetype]');
+  const detectedArchetype = config.archetype
+    || (archetypeHost ? archetypeHost.getAttribute('data-archetype') : null)
+    || null;
+
+  const mainEl = document.querySelector('main');
+  let mainWidth = null;
+
+  if (mainEl && visible(mainEl)) {
+    const mainRect = mainEl.getBoundingClientRect();
+    const visibleChildren = Array.from(mainEl.children).filter(visible);
+    const singleChild = visibleChildren.length === 1 ? visibleChildren[0] : null;
+
+    if (singleChild && singleChild.getBoundingClientRect().width < mainRect.width - 1) {
+      mainWidth = Math.round(singleChild.getBoundingClientRect().width);
+    } else {
+      mainWidth = Math.round(mainRect.width);
+    }
+  }
+
+  // Sensor 1: Column edge alignment (top-level sections stacked in a column share left and right edges within 1px).
+  if (mainEl && visible(mainEl)) {
+    let sectionParent = mainEl;
+
+    for (let depth = 0; depth < 2; depth++) {
+      const visibleChildren = Array.from(sectionParent.children).filter((child) => {
+        if (!visible(child)) {
+          return false;
+        }
+
+        const pos = getComputedStyle(child).position;
+
+        return pos !== 'fixed' && pos !== 'absolute';
+      });
+
+      if (visibleChildren.length === 1
+        && visibleChildren[0].tagName === 'DIV'
+        && !visibleChildren[0].matches('[data-surface],[role="dialog"],form,table')) {
+        sectionParent = visibleChildren[0];
+      } else {
+        break;
+      }
+    }
+
+    const sections = Array.from(sectionParent.children)
+      .filter((child) => {
+        if (!visible(child)) {
+          return false;
+        }
+
+        const style = getComputedStyle(child);
+
+        if (style.position === 'fixed' || style.position === 'absolute') {
+          return false;
+        }
+
+        return !child.matches('nav,[role="navigation"],[role="dialog"],[role="alertdialog"]');
+      })
+      .map((el) => ({ el, rect: el.getBoundingClientRect() }));
+
+    const reportedColumnMisalignment = new Set();
+
+    for (let i = 0; i < sections.length; i++) {
+      for (let j = i + 1; j < sections.length; j++) {
+        const a = sections[i];
+        const b = sections[j];
+
+        if (reportedColumnMisalignment.has(b.el)) {
+          continue;
+        }
+
+        const verticallyStacked = b.rect.top >= a.rect.bottom - 2 || a.rect.top >= b.rect.bottom - 2;
+        const xOverlap = Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left);
+        const minW = Math.min(a.rect.width, b.rect.width);
+
+        if (!verticallyStacked || minW <= 0 || xOverlap <= 0.5 * minW) {
+          continue;
+        }
+
+        const leftDiff = Math.abs(a.rect.left - b.rect.left);
+        const rightDiff = Math.abs(a.rect.right - b.rect.right);
+
+        if (leftDiff > 1 || rightDiff > 1) {
+          reportedColumnMisalignment.add(b.el);
+          const edge = leftDiff >= rightDiff ? 'left' : 'right';
+          const diff = Math.max(leftDiff, rightDiff).toFixed(1);
+          report(
+            'column-edge-misaligned',
+            selectorOf(b.el),
+            'Top-level section misaligns on its ' + edge + ' edge by ' + diff + 'px.');
+        }
+      }
+    }
+  }
+
+  // Sensor 3: Grid symmetry (desktop >= 1024px multi-column MetricGrid or card grids without orphan trailing cell).
+  if (window.innerWidth >= 1024) {
+    const gridCandidates = new Set(document.querySelectorAll('[data-metric-grid],[data-card-grid],[data-slot="metric-grid"]'));
+
+    for (const el of document.querySelectorAll('*')) {
+      if (!(el instanceof Element) || !visible(el) || el.closest('form,[data-field-grid],nav,header,table')) {
+        continue;
+      }
+
+      const display = getComputedStyle(el).display;
+
+      if (display === 'grid' || display === 'inline-grid') {
+        gridCandidates.add(el);
+      }
+    }
+
+    for (const grid of gridCandidates) {
+      if (!visible(grid)) {
+        continue;
+      }
+
+      const items = Array.from(grid.children)
+        .filter((child) => {
+          if (!visible(child)) {
+            return false;
+          }
+
+          const rect = child.getBoundingClientRect();
+
+          return rect.height >= 40 && rect.width >= 60;
+        })
+        .map((el) => ({ el, rect: el.getBoundingClientRect() }));
+
+      if (items.length < 3) {
+        continue;
+      }
+
+      const rows = [];
+
+      for (const item of items) {
+        let matched = null;
+
+        for (const row of rows) {
+          if (Math.abs(item.rect.top - row[0].rect.top) <= 4) {
+            matched = row;
+            break;
+          }
+        }
+
+        if (matched) {
+          matched.push(item);
+        } else {
+          rows.push([item]);
+        }
+      }
+
+      if (rows.length >= 2 && rows[0].length >= 2 && rows[rows.length - 1].length === 1) {
+        const gridRect = grid.getBoundingClientRect();
+        const orphan = rows[rows.length - 1][0].rect;
+        const firstCell = rows[0][0].rect;
+
+        if (orphan.width < gridRect.width * 0.6 && orphan.width <= firstCell.width * 1.4) {
+          report(
+            'grid-symmetry-invalid',
+            selectorOf(grid),
+            'A multi-column grid leaves an orphan trailing cell on its last row.');
+        }
+      }
+    }
+  }
+
+  // Sensor 4: Form width cap (main form containers on FormPage and SettingsPage stay within 720px).
+  if (window.innerWidth >= 768) {
+    const isFormArchetype = detectedArchetype === 'FormPage' || detectedArchetype === 'SettingsPage';
+    const formScope = mainEl || document.body;
+
+    if (formScope) {
+      for (const form of formScope.querySelectorAll('form,[data-form-container],[data-slot="form-container"]')) {
+        if (!visible(form) || form.closest('header,nav,[role="search"],[data-filter-bar]')) {
+          continue;
+        }
+
+        const fields = Array.from(form.querySelectorAll('input:not([type="hidden"]),select,textarea')).filter(visible);
+
+        if (!isFormArchetype && fields.length < 2) {
+          continue;
+        }
+
+        const formWidth = form.getBoundingClientRect().width;
+
+        if (formWidth > 720) {
+          report(
+            'form-width-exceeded',
+            selectorOf(form),
+            'Main form container is ' + Math.round(formWidth) + 'px wide; keep it within 720px.');
+        }
+      }
+    }
+  }
+
+  // Sensor 5: Vertical bloat / whitespace ratio (non-list, non-report screens within 2.2x viewport height).
+  const hasLargeTable = mainEl
+    ? Array.from(mainEl.querySelectorAll('table')).some((table) => visible(table) && table.querySelectorAll('tr').length >= 5)
+    : false;
+  const isListOrReport = detectedArchetype === 'ListPage'
+    || detectedArchetype === 'ReportPage'
+    || (!detectedArchetype && hasLargeTable);
+
+  if (window.innerWidth >= 1280 && !isListOrReport) {
+    const scrollHeight = document.documentElement.scrollHeight;
+    const maxAllowed = window.innerHeight * 2.2;
+
+    if (scrollHeight > maxAllowed) {
+      report(
+        'vertical-bloat-exceeded',
+        selectorOf(mainEl || document.body),
+        'Page height is ' + Math.round(scrollHeight) + 'px; keep non-list screens within 2.2x viewport height.');
+    }
+
+    if (mainEl && visible(mainEl)) {
+      const mainRect = mainEl.getBoundingClientRect();
+
+      if (mainRect.height > window.innerHeight * 1.2) {
+        const intervals = [];
+
+        for (const leaf of mainEl.querySelectorAll('h1,h2,h3,h4,p,li,td,th,label,input,select,textarea,button,a,img,svg,canvas,hr')) {
+          if (!visible(leaf)) {
+            continue;
+          }
+
+          const rect = leaf.getBoundingClientRect();
+
+          if (rect.height > 0 && rect.bottom >= mainRect.top && rect.top <= mainRect.bottom) {
+            intervals.push([Math.max(rect.top, mainRect.top), Math.min(rect.bottom, mainRect.bottom)]);
+          }
+        }
+
+        intervals.sort((a, b) => a[0] - b[0]);
+        let covered = 0;
+        let curStart = null;
+        let curEnd = null;
+
+        for (const span of intervals) {
+          if (curStart === null) {
+            curStart = span[0];
+            curEnd = span[1];
+          } else if (span[0] <= curEnd) {
+            curEnd = Math.max(curEnd, span[1]);
+          } else {
+            covered += curEnd - curStart;
+            curStart = span[0];
+            curEnd = span[1];
+          }
+        }
+
+        if (curStart !== null) {
+          covered += curEnd - curStart;
+        }
+
+        const whitespaceRatio = 1 - covered / mainRect.height;
+
+        if (whitespaceRatio > 0.75) {
+          report(
+            'vertical-bloat-exceeded',
+            selectorOf(mainEl),
+            'Main region whitespace ratio is ' + Math.round(whitespaceRatio * 100) + '%; keep tall screens dense and focused.');
+        }
+      }
+    }
+  }
+
+  // Sensor 6: Surface count per viewport/region (<= 3 on standard archetypes, <= 5 on HomePage and ReportPage).
+  if (scope) {
+    const surfaceNodes = [];
+
+    for (const el of scope.querySelectorAll('*')) {
+      if (!visible(el) || el === scope) {
+        continue;
+      }
+
+      const qualifies = (isBox(el) && !nestingIgnored(el))
+        || el.matches('[data-surface],[data-drawer],section[aria-label],section[aria-labelledby]');
+
+      if (!qualifies) {
+        continue;
+      }
+
+      let hasSurfaceAncestor = false;
+      let parent = el.parentElement;
+
+      while (parent && parent !== scope) {
+        if ((isBox(parent) && !nestingIgnored(parent))
+          || parent.matches('[data-surface],[data-drawer],section[aria-label],section[aria-labelledby]')) {
+          hasSurfaceAncestor = true;
+          break;
+        }
+
+        parent = parent.parentElement;
+      }
+
+      if (!hasSurfaceAncestor) {
+        surfaceNodes.push(el);
+      }
+    }
+
+    const maxSurfaces = detectedArchetype === 'HomePage' || detectedArchetype === 'ReportPage' ? 5 : 3;
+
+    if (surfaceNodes.length > maxSurfaces) {
+      report(
+        'surface-count-exceeded',
+        selectorOf(scope),
+        'The view renders ' + surfaceNodes.length + ' top-level surfaces; keep at most ' + maxSurfaces + '.');
+    }
+  }
+
+  // Sensor 7: Baseline health (horizontal overflow, single h1, and opaque text contrast).
+  if (document.documentElement.scrollWidth > window.innerWidth + 1) {
+    report(
+      'horizontal-overflow',
+      'html',
+      'The page overflows the viewport horizontally (' + document.documentElement.scrollWidth + 'px > ' + window.innerWidth + 'px).');
+  }
+
+  const visibleH1s = Array.from(document.querySelectorAll('h1')).filter(visible);
+
+  if (visibleH1s.length === 0) {
+    report('heading-missing', selectorOf(mainEl || document.body), 'The page renders no visible h1 heading.');
+  } else if (visibleH1s.length > 1) {
+    report('heading-duplicate', selectorOf(mainEl || document.body), 'The page renders ' + visibleH1s.length + ' visible h1 headings.');
+  }
+
+  const parseRgb = (cssColor) => {
+    const match = /^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)$/.exec(cssColor || '');
+
+    if (!match) {
+      return null;
+    }
+
+    return {
+      r: parseFloat(match[1]),
+      g: parseFloat(match[2]),
+      b: parseFloat(match[3]),
+      a: match[4] === undefined ? 1 : parseFloat(match[4]),
+    };
+  };
+
+  const luminance = (rgb) => {
+    const channel = (value) => {
+      const s = value / 255;
+
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+
+    return 0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b);
+  };
+
+  for (const el of textParents) {
+    if (!visible(el)) {
+      continue;
+    }
+
+    const style = getComputedStyle(el);
+    const fg = parseRgb(style.color);
+
+    if (!fg || fg.a < 0.99) {
+      continue;
+    }
+
+    let bgNode = el;
+    let bg = null;
+
+    while (bgNode) {
+      const candidate = parseRgb(getComputedStyle(bgNode).backgroundColor);
+
+      if (candidate && candidate.a >= 0.99) {
+        bg = candidate;
+        break;
+      }
+
+      bgNode = bgNode.parentElement;
+    }
+
+    if (!bg) {
+      continue;
+    }
+
+    const l1 = luminance(fg);
+    const l2 = luminance(bg);
+    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const fontSize = parseFloat(style.fontSize) || 16;
+    const weight = parseInt(style.fontWeight, 10) || 400;
+    const isLarge = fontSize >= 24 || (fontSize >= 18.66 && weight >= 700);
+    const required = isLarge ? 3.0 : 4.5;
+
+    if (ratio < required) {
+      report(
+        'contrast-insufficient',
+        selectorOf(el),
+        'Text contrast ratio is ' + ratio.toFixed(2) + ':1, below the ' + required.toFixed(1) + ':1 threshold.');
+    }
+  }
+
+  // Outer viewport padding check on standalone EmptyState / Auth / Outcome screens.
+  const isStandaloneScreen = detectedArchetype === 'AuthPage'
+    || detectedArchetype === 'OutcomePage'
+    || document.querySelector('[data-archetype="AuthPage"],[data-archetype="OutcomePage"],[data-empty-state],[data-auth-page]') !== null;
+
+  if (isStandaloneScreen) {
+    const panels = Array.from(document.querySelectorAll('[data-empty-state],[data-auth-page],main > [data-surface],main > section,main > form'))
+      .filter(visible);
+
+    for (const panel of panels) {
+      const rect = panel.getBoundingClientRect();
+
+      if (rect.left <= 1 && rect.top <= 1 && rect.width < window.innerWidth - 8) {
+        report(
+          'viewport-padding-missing',
+          selectorOf(panel),
+          'Standalone panel is stuck at (0,0) with no outer viewport padding.');
+      } else if (window.innerWidth >= 640 && (rect.left < 12 || window.innerWidth - rect.right < 12)) {
+        report(
+          'viewport-padding-missing',
+          selectorOf(panel),
+          'Standalone panel reaches the viewport edge with insufficient outer padding.');
+      }
+    }
+  }
+
+  // Default locale mismatch check on fresh anonymous load.
+  if (isAnonymous && expectedLang) {
+    const actualLang = (document.documentElement.getAttribute('lang') || '').trim();
+
+    if (actualLang.toLowerCase() !== expectedLang.toLowerCase()) {
+      const msg = actualLang.length > 0
+        ? "Document lang '" + actualLang + "' does not match default entry-point language '" + expectedLang + "'."
+        : "Document element has no lang attribute; expected '" + expectedLang + "'.";
+      report('default-locale-mismatch', 'html', msg);
+    }
+  }
+
+  if (config.includeMetrics) {
+    return JSON.stringify({
+      findings,
+      mainWidth,
+      archetype: detectedArchetype,
+    });
   }
 
   return JSON.stringify(findings);

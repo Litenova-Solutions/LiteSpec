@@ -25,6 +25,10 @@ The secret inventory lives at `.litespec/implementation/operations/secrets.json`
 
 The sub-processor list answers which providers touch customer data. It names each provider that processes personal data for the product. The builder writes it to `.litespec/implementation/operations/sub-processors.md`, so it takes no hand edits.
 
+### Execution Hosts
+
+A product can run recurring jobs and outbox processing inside the HTTP WebApi host, run them in a separate Worker host, or use both for different work. A single-host deployment keeps one scheduler lifetime, one shutdown sequence, and one set of delivery metrics beside the API. A separate Worker host earns its place when background work needs an independent release, scaling boundary, or shutdown policy; both hosts use the same leases, fencing values, retries, and idempotency rules.
+
 ### Diagnostics and Health
 
 Hosts emit structured logs, traces, and metrics. Logs and traces carry timestamp, level, service, environment, trace identifier, and span identifier, while metrics carry service and environment labels. Shared identifiers let you follow one request across each host it touched.
@@ -35,7 +39,14 @@ When Claimwick receives a request to submit an expense, the span and the log sco
 
 Hosts read and write trace context as W3C Trace Context `traceparent` and `tracestate` headers, using one configured propagator. Two configured propagators produce two identifiers for one request, and the trace splits at the hop that reads the other one. The trace identifier in a Problem Details response is the `trace-id` field of the current `traceparent`.
 
-Each host exposes `/health/live` with no dependency checks and `/health/ready` with its critical dependencies. When a dependency fails, readiness fails so the orchestrator stops sending traffic, while liveness stays true so the orchestrator keeps a healthy process running. The Worker publishes its own liveness, readiness, processing rate, failure count, retry count, oldest pending age, and shutdown behavior, so a growing queue shows before it turns into an incident.
+Each host exposes `/health/live` with no dependency checks and `/health/ready` with its critical dependencies. When a required dependency fails, readiness fails so the orchestrator stops sending traffic, while liveness stays true so the orchestrator keeps a healthy process running. Each host that runs jobs or outbox processing publishes liveness, readiness, processing rate, failure count, retry count, oldest pending age, and shutdown behavior, so a growing queue shows before it turns into an incident.
+
+An external-system record can set `optional: true` and state `whenDisabled` to permit an unconfigured capability. A production readiness body lists that capability under `disabledCapabilities`; `litespec verify production-smoke` accepts it only when it matches an optional external system. A required unconfigured capability still fails readiness, and an entry under `stubAdapters` still fails with `stub-adapter-shown` even when the system is optional.
+
+```yaml
+optional: true
+whenDisabled: The capability stays unavailable and the product records no stub adapter.
+```
 
 Network calls declare an explicit timeout and a cancellation path. Retries stay bounded and cover idempotent operations only, since a repeated call that acted repeats the act. Each HTTP client registration carries its resilience policy.
 

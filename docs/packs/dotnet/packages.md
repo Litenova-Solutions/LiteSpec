@@ -4,7 +4,7 @@
 
 **Concern:** workspace
 
-This page states which LiteBus modules each layer references and how the analyzers report breaches. It is for developers who add a package reference or read a build error with a provision link. Referencing only the module the code uses keeps each dispatch surface exact, and the analyzers report each breach at the line breaking it.
+This page states which .NET 11 and LiteBus modules each layer references and how the analyzers report breaches. It is for developers who add a package reference or read a build error with a provision link. Referencing only the module the code uses keeps each dispatch surface exact, and the analyzers report each breach at the line breaking it.
 
 ## Concepts
 
@@ -14,11 +14,15 @@ LiteBus ships as modules for commands, queries, and events rather than one bus p
 
 The LiteSpec analyzers report a breach of a .NET provision where it happens, with a link to the provision. Without them, a breach surfaces only in review, if at all. The analyzer package is a development dependency: it adds nothing to the built assemblies, so Domain stays package-free at run time.
 
+### Runtime and Persistence Packages
+
+The .NET 11 backend targets `net11.0`. PostgreSQL through Marten uses the manifest's Marten and PostgreSQL provider pins. Embedded SQLite uses EF Core 11 with `Microsoft.EntityFrameworkCore.Sqlite` and `Microsoft.Data.Sqlite`; the module keeps its entity configurations, JSON document mappings, indexed-column mappings, and value converters under `Infrastructure/Persistence/`.
+
 ### Outbox and Test Modules
 
-The outbox, auditing, and problem details provisions use LiteBus at the `8.0.0-preview.9` pin. Module events and domain-event reactions travel through the LiteBus outbox in process: a Marten project stores outbox rows in its own session through `LiteBus.Outbox.Storage.Marten`, and a project persisting through Entity Framework Core uses `LiteBus.Outbox.Storage.EntityFrameworkCore`, with outbound integration events leaving through `LiteBus.Outbox.Dispatch.Amqp` or `LiteBus.Outbox.Dispatch.Kafka`.
+The outbox, auditing, and problem details provisions use LiteBus at the `8.0.0-preview.9` pin. Module events and domain-event reactions travel through the LiteBus outbox in process: a Marten project stores outbox rows in its own session through `LiteBus.Outbox.Storage.Marten`, an EF Core project uses `LiteBus.Outbox.Storage.EntityFrameworkCore`, and a SQLite project can use `LiteBus.Outbox.Storage.Sqlite`, with outbound integration events leaving through `LiteBus.Outbox.Dispatch.Amqp` or `LiteBus.Outbox.Dispatch.Kafka`.
 
-The audit chain runs through `LiteBus.Auditing`, `LiteBus.Auditing.Abstractions` and, for a Marten store, `LiteBus.Auditing.Storage.Marten`. An ASP.NET Core host maps refusals to problem responses through `LiteBus.Extensions.AspNetCore`. Acceptance tests drain the outbox through `LiteBus.Testing.DurableMessaging`, as the [testing page](testing.md) describes, and outbox telemetry arrives through `LiteBus.Outbox.Extensions.OpenTelemetry`. Each resolves at its manifest pin.
+The audit chain runs through `LiteBus.Auditing`, `LiteBus.Auditing.Abstractions`, `LiteBus.Auditing.Storage.Marten`, or `LiteBus.Auditing.Storage.Sqlite`, matching the selected store. An ASP.NET Core host maps refusals to problem responses through `LiteBus.Extensions.AspNetCore`. Acceptance tests drain the outbox through `LiteBus.Testing.DurableMessaging`, as the [testing page](testing.md) describes, and outbox telemetry arrives through `LiteBus.Outbox.Extensions.OpenTelemetry`. Each resolves at its manifest pin.
 
 Command handlers sending a second message or calling an outside system are reported at the build: the handler analyzer rule reports nested mediation in a command handler, and its companion rule reports an outside-world client in a command handler. Consequences then leave through event handlers after the commit.
 

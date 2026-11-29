@@ -216,7 +216,7 @@ public sealed class ScreenCheckTests
             File = Path.Combine(temp.Path, "result.md"),
             Line = 1,
             Derived = true,
-            Raw = JsonDocument.Parse("""{"outcome":"refusal","code":"forbidden"}""").RootElement.Clone(),
+            Raw = JsonElement.Parse("""{"outcome":"refusal","code":"forbidden"}"""),
         });
         model.Records.Add(Screen("screen/app.loans", "/loans", ["use-case/lending.list-loans"], []));
 
@@ -498,12 +498,12 @@ public sealed class ScreenCheckTests
             Title = "Loans",
             File = "screen.md",
             Line = 1,
-            Raw = JsonDocument.Parse(
+            Raw = JsonElement.Parse(
                 "{\"entryPoint\":\"entry-point/app\",\"route\":" + JsonSerializer.Serialize(route)
                 + ",\"offers\":" + JsonSerializer.Serialize(offers)
                 + ",\"serves\":" + JsonSerializer.Serialize(serves)
                 + ",\"job\":\"The reader lists loans and opens one to read it.\""
-                + ",\"archetype\":\"ListPage\"}").RootElement.Clone(),
+                + ",\"archetype\":\"ListPage\"}"),
         };
 
     /// <summary>Route Outside The Routes Root Reports Placement Drift.</summary>

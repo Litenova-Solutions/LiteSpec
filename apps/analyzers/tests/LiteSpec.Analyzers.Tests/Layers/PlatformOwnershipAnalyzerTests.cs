@@ -111,6 +111,81 @@ public sealed class PlatformOwnershipAnalyzerTests
             ],
             assemblyName: "Claimwick.Platform");
 
+    /// <summary>LS2024 reports SQLite connection construction inside a module.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions</proves>
+    [Fact(DisplayName = "LS2024 reports SQLite connection construction inside a module")]
+    public Task ReportsSqliteConnectionInsideAModule() =>
+        Verify.AnalyzerAsync<PlatformOwnershipAnalyzer>(
+            [
+                ("Claimwick.Spending.Contracts/SqliteStubs.cs", """
+                    namespace Microsoft.Data.Sqlite;
+
+                    public sealed class SqliteConnection
+                    {
+                        public SqliteConnection(string connectionString) { }
+                    }
+
+                    public sealed class SqliteConnectionStringBuilder
+                    {
+                        public string DataSource { get; set; } = string.Empty;
+                    }
+                    """),
+                ("Claimwick.Spending/Infrastructure/Persistence/SpendingSqliteStore.cs", """
+                    using Microsoft.Data.Sqlite;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal static class SpendingSqliteStore
+                    {
+                        internal static {|LS2024:SqliteConnection|} Open()
+                        {
+                            var builder = new {|LS2024:SqliteConnectionStringBuilder|}();
+                            _ = builder;
+                            return new {|LS2024:SqliteConnection|}("Data Source=spending.db");
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2024 accepts SQLite connection construction in the platform.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions</proves>
+    [Fact(DisplayName = "LS2024 accepts SQLite connection construction in the platform")]
+    public Task AcceptsSqliteConnectionInThePlatform() =>
+        Verify.AnalyzerAsync<PlatformOwnershipAnalyzer>(
+            [
+                ("Claimwick.Platform/Persistence/SqliteStubs.cs", """
+                    namespace Microsoft.Data.Sqlite;
+
+                    public sealed class SqliteConnection
+                    {
+                        public SqliteConnection(string connectionString) { }
+                    }
+
+                    public sealed class SqliteConnectionStringBuilder
+                    {
+                        public string DataSource { get; set; } = string.Empty;
+                    }
+                    """),
+                ("Claimwick.Platform/Persistence/PlatformSqliteSetup.cs", """
+                    using Microsoft.Data.Sqlite;
+
+                    namespace Claimwick.Platform.Persistence;
+
+                    internal static class PlatformSqliteSetup
+                    {
+                        internal static SqliteConnection Open()
+                        {
+                            var builder = new SqliteConnectionStringBuilder { DataSource = "claimwick.db" };
+                            return new SqliteConnection(builder.DataSource);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Platform");
+
     /// <summary>LS2024 accepts store use in a module repository.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions</proves>

@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
-/// <summary>LS2037: a queryable expression never reads the underlying value of the document's own typed identifier.</summary>
+/// <summary>LS2037: a Marten or Npgsql queryable expression never reads the underlying value of the document's own typed identifier.</summary>
 /// <follows>litespec/packs/dotnet/persistence#compare-typed-identifiers-by-their-underlying-values-in-queries</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TypedIdentifierIdentityValueAnalyzer : LayerAnalyzer
@@ -57,7 +57,7 @@ public sealed class TypedIdentifierIdentityValueAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (identity.Type is not INamedTypeSymbol identifier || !IsTypedIdentifier(identifier))
+        if (identity.Type is not INamedTypeSymbol identifier || !MartenQuerySurface.IsTypedIdentifier(identifier))
         {
             return;
         }
@@ -67,7 +67,7 @@ public sealed class TypedIdentifierIdentityValueAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!InsideQueryableExpression(value))
+        if (!MartenQuerySurface.InsideMartenQueryableExpression(value))
         {
             return;
         }
@@ -82,88 +82,6 @@ public sealed class TypedIdentifierIdentityValueAnalyzer : LayerAnalyzer
     private static bool IsLambdaParameter(IParameterReferenceOperation parameter) =>
         parameter.Parameter.ContainingSymbol is IMethodSymbol method
         && method.MethodKind == MethodKind.AnonymousFunction;
-
-    /// <summary>Returns true when the access sits in a lambda passed directly to a queryable operator; otherwise false.</summary>
-    /// <param name="operation">The member access under inspection.</param>
-    /// <returns>True when an enclosing lambda converts to an expression tree argument of a queryable operator; otherwise false.</returns>
-    private static bool InsideQueryableExpression(IOperation operation)
-    {
-        for (var current = operation.Parent; current is not null; current = current.Parent)
-        {
-            if (current is IAnonymousFunctionOperation anonymous
-                && anonymous.Parent is IConversionOperation conversion
-                && conversion.Type is INamedTypeSymbol converted
-                && converted.Name.Equals("Expression", StringComparison.Ordinal)
-                && conversion.Parent is IArgumentOperation argument
-                && argument.Parent is IInvocationOperation outer
-                && IsQueryableOperator(outer))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Returns true when the invocation is a queryable operator; otherwise false.</summary>
-    /// <param name="outer">The invocation the lambda is an argument of.</param>
-    /// <returns>True when the method belongs to Queryable or the receiver is a queryable; otherwise false.</returns>
-    private static bool IsQueryableOperator(IInvocationOperation outer)
-    {
-        if (outer.TargetMethod.ContainingType.Name.Equals("Queryable", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        return outer.Instance is { Type: INamedTypeSymbol receiver } && IsQueryable(receiver);
-    }
-
-    /// <summary>Returns true when the type is a queryable; otherwise false.</summary>
-    /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type is named IQueryable or implements it; otherwise false.</returns>
-    private static bool IsQueryable(INamedTypeSymbol type)
-    {
-        if (type.Name.Equals("IQueryable", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        foreach (var contract in type.AllInterfaces)
-        {
-            if (contract.Name.Equals("IQueryable", StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Returns true when the type is a typed identifier; otherwise false.</summary>
-    /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the struct is named *Id or implements IStronglyTypedId; otherwise false.</returns>
-    private static bool IsTypedIdentifier(INamedTypeSymbol type)
-    {
-        if (type.TypeKind != TypeKind.Struct)
-        {
-            return false;
-        }
-
-        if (type.Name.EndsWith("Id", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        foreach (var contract in type.AllInterfaces)
-        {
-            if (contract.Name.Equals("IStronglyTypedId", StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     /// <summary>Returns the location.</summary>
     /// <param name="value">The member access operation whose Value name the check reports.</param>

@@ -4,7 +4,7 @@ The `litespec` command line is the program that checks, queries, and initializes
 
 ## Context
 
-The `litespec` command line ships as one framework-dependent .NET tool. Every consumer therefore needs the .NET 10 runtime to run it and the .NET SDK to install it. A client-only web project with no other .NET code installs the SDK only to run LiteSpec.
+The `litespec` command line ships as one framework-dependent .NET tool. Every consumer therefore needs the .NET 11 runtime to run it and the .NET SDK to install it. A client-only web project with no other .NET code installs the SDK only to run LiteSpec.
 
 The CLI compiles with Native AOT once its JSON output stops relying on reflection. Reflection is the runtime's way of reading type information while the program runs. In a trial, the compiled CLI wrote the same output bytes as the build on the .NET runtime. A full model check of the Claimwick example took 1.32 s, against 2.80 s on the runtime. Each figure is the mean of 8 runs on one Windows machine.
 
@@ -20,7 +20,7 @@ LiteSpec compared 4 options for installing the CLI. The table sets each option a
 |:---|:---|:---|
 | Native AOT packages per platform and standalone archives | One executable serves both installs, needs no .NET runtime, and runs without the SDK. | Each operating system builds its own executable, CI gains a job per platform, and a browser download meets a macOS or Windows prompt. |
 | Native AOT packages per platform only | Consumers keep one install path, and nothing downloads outside NuGet. | A consumer without the .NET SDK cannot install the CLI. |
-| Keep the framework-dependent .NET tool | No build matrix and no packaging change. | Every consumer needs the .NET 10 runtime, and a client-only web project installs the SDK only to run LiteSpec. |
+| Keep the framework-dependent .NET tool | No build matrix and no packaging change. | Every consumer needs the .NET 11 runtime, and a client-only web project installs the SDK only to run LiteSpec. |
 | Self-contained executables on the .NET runtime | Reflection keeps working, so no JSON code changes. | The executable keeps the start-up and compile cost of the runtime, and still needs one build per platform. |
 
 ## Decision
@@ -37,7 +37,7 @@ The CLI builds every JSON document as a node tree. `dotnet build` rejects reflec
 
 The Linux glibc builds link against glibc 2.28 on AlmaLinux 8. The CLI computes SHA-256 in managed code, so a Linux executable needs only the C library.
 
-CI builds, installs, and tests the executable on each platform it ships for, and it runs the executable on stock Linux distributions. The repository's `global.json` sets SDK 10.0.114 as the lowest SDK, because earlier SDKs bundle an ILCompiler package that is vulnerable below 10.0.14.
+CI builds, installs, and tests the executable on each platform it ships for, and it runs the executable on stock Linux distributions. The repository's `global.json` sets SDK 11.0.100 as the lowest SDK for the .NET 11 stack.
 
 ## Evidence
 

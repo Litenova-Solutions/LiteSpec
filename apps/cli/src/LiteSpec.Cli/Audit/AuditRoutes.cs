@@ -20,6 +20,32 @@ static class AuditRoutes
             .OrderBy(entry => entry.Route, StringComparer.Ordinal)
             .Select(entry => new AuditRoute(entry.Route!, entry.Id))];
 
+    /// <summary>Collects declared archetypes keyed by static route path from the written screen records.</summary>
+    /// <param name="records">Every written record.</param>
+    /// <returns>A map from static route path to archetype name.</returns>
+    internal static IReadOnlyDictionary<string, string> CollectArchetypes(IReadOnlyList<Record> records)
+    {
+        var archetypes = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var record in records)
+        {
+            if (record.Derived || record.IsEntry || record.Type != RecordTypes.Screen)
+            {
+                continue;
+            }
+
+            var route = record.Field(RecordFields.Route);
+            var archetype = record.Field(RecordFields.Archetype);
+
+            if (route is { Length: > 0 } && !HasParameters(route) && archetype is { Length: > 0 })
+            {
+                archetypes.TryAdd(route, archetype);
+            }
+        }
+
+        return archetypes;
+    }
+
     /// <summary>Whether the route holds a parameter the audit cannot fill: braces, brackets, a colon, or a star.</summary>
     /// <param name="path">The route path.</param>
     /// <returns>True when the path holds a parameter marker.</returns>
@@ -73,6 +99,41 @@ static class AuditRoutes
         }
 
         return (routes, null);
+    }
+
+    /// <summary>Reads optional archetype declarations from a routes file, keyed by route path.</summary>
+    /// <param name="file">The absolute routes file path.</param>
+    /// <returns>A map from route path to archetype name.</returns>
+    internal static IReadOnlyDictionary<string, string> ReadArchetypes(string file)
+    {
+        var archetypes = new Dictionary<string, string>(StringComparer.Ordinal);
+        JsonNode? root;
+
+        try
+        {
+            root = RecordText.Read(file);
+        }
+        catch (Exception exception) when (exception is JsonTextException or IOException or UnauthorizedAccessException)
+        {
+            return archetypes;
+        }
+
+        if (root is not JsonArray entries)
+        {
+            return archetypes;
+        }
+
+        foreach (var entry in entries)
+        {
+            if (entry is JsonObject route
+                && TextOf(route, "path") is { Length: > 0 } path
+                && TextOf(route, "archetype") is { Length: > 0 } archetype)
+            {
+                archetypes.TryAdd(path, archetype);
+            }
+        }
+
+        return archetypes;
     }
 
     /// <summary>Reads one optional string member of a routes file entry.</summary>

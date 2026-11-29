@@ -7,4 +7,5 @@ namespace LiteSpec.Cli.Audit;
 /// <param name="Route">The route path the finding was read on.</param>
 /// <param name="Scheme">The color scheme the finding was read in.</param>
 /// <param name="Width">The viewport width the finding was read at.</param>
-sealed record AuditRawFinding(string Code, string Selector, string Message, string Route, string Scheme, int Width);
+/// <param name="State">The audited session state, or null when no state pass was selected.</param>
+sealed record AuditRawFinding(string Code, string Selector, string Message, string Route, string Scheme, int Width, string? State = null);

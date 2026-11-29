@@ -190,13 +190,13 @@ public sealed class ScreenShowsCheckTests
             Title = "Loans",
             File = "screen.md",
             Line = 1,
-            Raw = JsonDocument.Parse(
+            Raw = JsonElement.Parse(
                 "{\"entryPoint\":\"entry-point/app\",\"route\":" + JsonSerializer.Serialize(route)
                 + ",\"offers\":" + JsonSerializer.Serialize(offers)
                 + ",\"serves\":[],\"leadsTo\":[]"
                 + ",\"job\":\"The reader lists loans and opens one to read it.\""
                 + ",\"archetype\":\"ListPage\""
-                + (showsJson is null ? string.Empty : ",\"fieldSources\":" + showsJson) + "}").RootElement.Clone(),
+                + (showsJson is null ? string.Empty : ",\"fieldSources\":" + showsJson) + "}"),
         };
 
     static Record Rec(string type, string id, string fields, string root)

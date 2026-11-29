@@ -269,11 +269,11 @@ internal static class Descriptors
         "'{0}' derives from '{1}'; map one IEndpoint per operation instead",
         "A WebApi project never routes requests through MVC controllers or ControllerBase.");
 
-    /// <summary>The LS2004 descriptor: Command handler writes through a document session.</summary>
+    /// <summary>The LS2004 descriptor: Command handler writes through a document session or database context.</summary>
     public static readonly DiagnosticDescriptor LS2004 = Create("LS2004", LayersCategory, RepositoryWrites,
-        "Command handler writes through a document session",
+        "Command handler writes through a document session or database context",
         "Command handler '{0}' uses '{1}'; stage aggregate writes through a Domain repository",
-        "A command handler reaches persistence only through a Domain repository, never through IDocumentSession.");
+        "A command handler reaches persistence only through a Domain repository, never through IDocumentSession or DbContext.");
 
     /// <summary>The LS2005 descriptor: Handler name lacks its command or query suffix.</summary>
     public static readonly DiagnosticDescriptor LS2005 = Create("LS2005", LayersCategory, RoleSuffixes,

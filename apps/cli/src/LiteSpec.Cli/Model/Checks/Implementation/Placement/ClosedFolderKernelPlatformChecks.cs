@@ -68,20 +68,38 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports the Platform capability past 20 files with no sub-area folder. Every capability groups into one folder per sub-area of its own naming.</summary>
+    /// <summary>Reports the Platform capability past 20 files with no sub-area folder. Every capability groups into one folder per sub-area of its own naming, while Persistence also holds Migrations with optional provider subfolders.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="capability">The absolute capability folder under the Platform root.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckCapabilityLevel(ConsumerConfig config, string capability, List<Finding> findings)
     {
+        var isPersistence = string.Equals(Path.GetFileName(capability), "Persistence", StringComparison.OrdinalIgnoreCase);
         var children = ChildFolders(capability);
 
         foreach (var child in children)
         {
+            if (isPersistence && string.Equals(Path.GetFileName(child), "Migrations", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var nested in ChildFolders(child))
+                {
+                    CheckUseCaseFilesOnly(config, nested, "migrations", findings);
+                }
+
+                continue;
+            }
+
             CheckUseCaseFilesOnly(config, child, "grouping", findings);
         }
 
-        CheckUngrouped(config, capability, children, _ => true, "group them into one folder per sub-area", findings, [".cs"]);
+        CheckUngrouped(
+            config,
+            capability,
+            children,
+            child => !isPersistence || !string.Equals(Path.GetFileName(child), "Migrations", StringComparison.OrdinalIgnoreCase),
+            "group them into one folder per sub-area",
+            findings,
+            [".cs"]);
     }
 
     /// <summary>Reports every folder under the Rulebooks root that is neither a rulebook model nor a set of a model the folder holds, and every file directly at the root: the root holds one model project per area and one set project per variant.</summary>

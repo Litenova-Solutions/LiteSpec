@@ -745,6 +745,56 @@ public sealed class FolderGroupingCheckTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>EF Core Persistence Files And Platform Migrations Pass.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void EfCorePersistenceFilesAndPlatformMigrationsPass()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        model.Records.Add(Rec("module/lending", "lending", temp.Path));
+        model.Records.Add(AggregateRec("aggregate/lending.loan", "lending", "loans", temp.Path));
+        WriteSource(
+            ModuleFile(temp.Path, "Lending", "Infrastructure", "Persistence", "LendingModelContribution.cs"),
+            "namespace Library.Lending.Infrastructure.Persistence;\n\npublic sealed class LendingModelContribution\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Lending", "Infrastructure", "Persistence", "Loans", "LoanConfiguration.cs"),
+            "namespace Library.Lending.Infrastructure.Persistence.Loans;\n\npublic sealed class LoanConfiguration\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Lending", "Infrastructure", "Persistence", "Loans", "LoanDocumentRow.cs"),
+            "namespace Library.Lending.Infrastructure.Persistence.Loans;\n\npublic sealed class LoanDocumentRow\n{\n}\n");
+        WriteSource(
+            Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Persistence", "Migrations", "Sqlite", "20261129_Initial.cs"),
+            "namespace Library.Platform.Persistence.Migrations.Sqlite;\n\npublic sealed class Initial\n{\n}\n");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>Application Startup Folder With Validator Files Passes And Subfolder Reports Drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ApplicationStartupFolderAllowsFilesOnly()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        model.Records.Add(Rec("module/lending", "lending", temp.Path));
+        model.Records.Add(AggregateRec("aggregate/lending.loan", "lending", "loans", temp.Path));
+        model.Records.Add(UseCaseRec("use-case/lending.borrow-copy", "lending", "loans", "borrow-copy", temp.Path));
+        WriteSource(
+            ModuleFile(temp.Path, "Lending", "Application", "Startup", "LendingRulesStartupValidator.cs"),
+            "namespace Library.Lending.Application.Startup;\n\npublic sealed class LendingRulesStartupValidator\n{\n}\n");
+
+        Assert.Empty(Run(model));
+
+        var nested = ModuleFile(temp.Path, "Lending", "Application", "Startup", "Extra");
+        Directory.CreateDirectory(nested);
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(nested, finding.Path);
+        Assert.Contains("sits in 'Startup/', which holds files only", finding.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Persistence Adapter File Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]

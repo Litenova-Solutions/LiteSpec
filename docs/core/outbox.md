@@ -4,7 +4,7 @@
 
 **Concern:** infrastructure
 
-Durable delivery carries committed changes to their readers through the outbox: the product stages each after-commit effect in the same transaction as its changes, and a Worker delivers it later. This page states how a project stages, claims, dispatches, and replays those effects. It is for developers who send facts across modules or systems and operators who replay them. A message sent from memory dies with the process, so the change and its message commit together.
+Durable delivery carries committed changes to their readers through the outbox: the product stages each after-commit effect in the same transaction as its changes, and the WebApi host or a separate Worker host delivers it later. This page states how a project stages, claims, dispatches, and replays those effects. It is for developers who send facts across modules or systems and operators who replay them. A message sent from memory dies with the process, so the change and its message commit together.
 
 ## Concepts
 
@@ -23,31 +23,33 @@ Module facts travel in process through the outbox with no broker, since a module
 
 A reaction or job whose loss the operators accept and repeat by hand carries no outbox records, and its `onFailure` states how failures are handled. The facts raised by the use case such an excluded reaction or job runs publish after that use case's commit succeeds, with no outbox record staged. Publishing before the commit fires for a change the database then rolls back.
 
-### How the Worker Delivers
+### How a Host Delivers
 
-The Worker claims pending records in a short transaction naming the lease owner, expiry, and fencing value, then releases the claim before any network call. It dispatches a bounded batch and records each outcome, while WebApi commits only to make the message eligible. Holding the claim across the call pins locks and connection slots the database needs for other work.
+The delivery host claims pending records in a short transaction naming the lease owner, expiry, and fencing value, then releases the claim before any network call. It dispatches a bounded batch and records each outcome, while WebApi commits only to make the message eligible. Holding the claim across the call pins locks and connection slots the database needs for other work.
 
-Each outbox record carries identity, kind, type, schema version, time, payload, tenant, state, attempt, and next-attempt data, with the last error summary and the completion time for the operator. Each message carries a stable type name with an explicit schema version, so the dispatcher tells which reader parses each record written by an older deployment. The writer serializes each pending message into an outbox record, giving the later Worker everything it needs once the request scope is gone.
+The WebApi host can run the outbox processor as a hosted service beside request handling. A separate Worker host is the other supported shape, with its own process lifetime and scaling policy. Both shapes use the same claim, fencing, retry, dead-letter, and replay rules, and a deployment can split deliveries between them without changing the message contract.
+
+Each outbox record carries identity, kind, type, schema version, time, payload, tenant, state, attempt, and next-attempt data, with the last error summary and the completion time for the operator. Each message carries a stable type name with an explicit schema version, so the dispatcher tells which reader parses each record written by an older deployment. The writer serializes each pending message into an outbox record, giving the later delivery host everything it needs once the request scope is gone.
 
 Each record names its kind: a module event with its module-event record, an integration event with its integration-event record, a flow-step command, or a provider side effect. Each handler gets its own delivery with its own retries and dead letter, so one failing handler retries on its own schedule while the others stay complete. In the library product, a loan-borrowed event feeds a due-notice delivery and a statistics delivery that complete independently.
 
-Delivery is at-least-once: the target accepts a message while the Worker crashes before recording completion, and the requeued claim dispatches it again. Each event handler absorbs the repeat with the message ID or a business idempotency key at its command or side-effect boundary, keeping correct state when the same message arrives twice. The record moves through pending, processing, dispatched, and dead-letter, and audited replay moves dead-letter back to pending.
+Delivery is at-least-once: the target accepts a message while the delivery host crashes before recording completion, and the requeued claim dispatches it again. Each event handler absorbs the repeat with the message ID or a business idempotency key at its command or side-effect boundary, keeping correct state when the same message arrives twice. The record moves through pending, processing, dispatched, and dead-letter, and audited replay moves dead-letter back to pending.
 
-New writers wait until every active Worker reads their type and schema version, and each release deploys compatible readers before the writers that emit new shapes. During rollout and rollback, old and new records share one store, so the dispatcher keeps a reader for every application version that coexists. Adding an optional member with defined absent-value behavior needs no new version, while removing or renaming a member, narrowing a type, or changing a discriminator needs one.
+New writers wait until every active delivery host reads their type and schema version, and each release deploys compatible readers before the writers that emit new shapes. During rollout and rollback, old and new records share one store, so the dispatcher keeps a reader for every application version that coexists. Adding an optional member with defined absent-value behavior needs no new version, while removing or renaming a member, narrowing a type, or changing a discriminator needs one.
 
 ### How Operators See Delivery
 
 Pending count, failed count, oldest pending age, attempts, dispatch duration, and success rate show whether delivery keeps up. Growth in the backlog or its age reveals a stall, while duration and success rate reveal a struggling target. Each use case sets alert thresholds from its own delivery target, held in setting records.
 
-A dead store and a failed delivery carry separate signals: store availability reads as a gauge the readiness endpoint serves, while each claimed message outcome reads as a counter. A single error counter leaves the operator guessing whether to restore a database or investigate one destination. A Worker facing a dead store backs off with rate-limited logging instead of filling disks with one exception per iteration.
+A dead store and a failed delivery carry separate signals: store availability reads as a gauge the readiness endpoint serves, while each claimed message outcome reads as a counter. A single error counter leaves the operator guessing whether to restore a database or investigate one destination. A delivery host facing a dead store backs off with rate-limited logging instead of filling disks with one exception per iteration.
 
 Retry and poison handling touch claimed records only, since a message with no claim waits for no delivery and double-counts attempts under an outage. A host that reports unready stops dispatch and stops polling stores that serve no requests. Each replay records its actor, reason, time, and failure without editing the payload, so a duplicate delivery reads as an operator decision instead of a dispatcher bug.
 
 Published events stay available apart from the delivery records for as long as a read model needs them for a rebuild, with erased personal fields removed or the key shredded. Claimwick rebuilds its reimbursed-expense read model by replaying the kept expense-reimbursed module events while the outbox deletes its delivery records after seven days. A retained event keeps its shape with the erased fields removed, and the read model carries an erasure tombstone for the erased key.
 
-The outbox record, storage, claim, and dispatch code live together under `Infrastructure/Messaging/Outbox/`, and the Worker host runs as its own project with its own lifetime, scaling, and configuration. Provider mapping lives in the integration that owns the side effect, so a provider change touches one integration instead of the shared dispatch path. A flow-step command travels through `ICommandMediator` in a fresh Worker scope, running the whole application pipeline for it. A durable bus package arrives only with a manifest pin and an integration test proving it commits the message in the same transaction as the business work.
+The outbox record, storage, claim, and dispatch code live together under `Infrastructure/Messaging/Outbox/`. The delivery host can be the WebApi project or a separate Worker project with its own lifetime, scaling, and configuration. Provider mapping lives in the integration that owns the side effect, so a provider change touches one integration instead of the shared dispatch path. A flow-step command travels through `ICommandMediator` in a fresh delivery scope, running the whole application pipeline for it. A durable bus package arrives only with a manifest pin and an integration test proving it commits the message in the same transaction as the business work.
 
-Each record update checks the current lease and fencing value, so a Worker that lost its lease through a crash, a pause, or an expiry leaves the current owner's result intact. A claim whose lease expired returns to eligible work for a live Worker, so one crash delays a message instead of losing it.
+Each record update checks the current lease and fencing value, so a delivery host that lost its lease through a crash, a pause, or an expiry leaves the current owner's result intact. A claim whose lease expired returns to eligible work for a live delivery host, so one crash delays a message instead of losing it.
 
 Module facts consumed in process are scheduled through [Scheduled Jobs and Reports](jobs.md). Provider calls behind durable effects are isolated per the integrations design. Live push updates beyond polling belong to the `realtime` extension.
 
@@ -121,11 +123,11 @@ Module facts consumed in process are scheduled through [Scheduled Jobs and Repor
 
 **Applies to:** artifact: any
 
-**Statement:** A Worker MUST NOT hold an outbox claim transaction open during a network call.
+**Statement:** A delivery host MUST NOT hold an outbox claim transaction open during a network call.
 
-**Rationale:** A network call to a slow target lasts seconds or minutes. An open claim across that call pins locks and connection slots, starving the Workers behind it. Releasing the claim first lets the database serve other work while the call runs.
+**Rationale:** A network call to a slow target lasts seconds or minutes. An open claim across that call pins locks and connection slots, starving the other delivery hosts. Releasing the claim first lets the database serve other work while the call runs.
 
-**Reviewed for:** Does any claim transaction stay open across a network call? Check the Worker's dispatch path.
+**Reviewed for:** Does any claim transaction stay open across a network call? Check the WebApi or Worker dispatch path.
 
 ### Accept Repeated Delivery
 
@@ -137,7 +139,7 @@ Module facts consumed in process are scheduled through [Scheduled Jobs and Repor
 
 **Statement:** An event handler that receives an outbox delivery MUST handle the same message more than once.
 
-**Rationale:** The target accepts a message while the Worker crashes before recording completion, and the requeued claim dispatches it again. Each handler absorbs the repeat without corrupting its state, since work assuming exactly-once delivery breaks on the first uncertain failure.
+**Rationale:** The target accepts a message while the delivery host crashes before recording completion, and the requeued claim dispatches it again. Each handler absorbs the repeat without corrupting its state, since work assuming exactly-once delivery breaks on the first uncertain failure.
 
 **Reviewed for:** Does every event handler keep correct state when the same message arrives twice? Check the handler tests that deliver a message twice.
 
@@ -149,11 +151,11 @@ Module facts consumed in process are scheduled through [Scheduled Jobs and Repor
 
 **Applies to:** artifact: any
 
-**Statement:** A Worker MUST NOT mark an outbox record complete before the target boundary accepts it.
+**Statement:** A delivery host MUST NOT mark an outbox record complete before the target boundary accepts it.
 
-**Rationale:** A completion marked before acceptance declares a delivery with no acceptance behind it, and no retry follows a complete-looking record. The Worker records completion after the target boundary accepts.
+**Rationale:** A completion marked before acceptance declares a delivery with no acceptance behind it, and no retry follows a complete-looking record. The delivery host records completion after the target boundary accepts.
 
-**Reviewed for:** Does any outbox record mark completion before the target accepts the message? Check the Worker's completion code and the target's acceptance response.
+**Reviewed for:** Does any outbox record mark completion before the target accepts the message? Check the WebApi or Worker completion code and the target's acceptance response.
 
 ### Retry Delivery with Bounded Backoff and Jitter
 

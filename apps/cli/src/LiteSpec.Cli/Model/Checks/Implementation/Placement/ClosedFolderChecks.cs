@@ -65,10 +65,10 @@ internal static partial class ClosedFolderChecks
         "States", "Entities", "Values", "Snapshots", "Policies", "Events", "Exceptions", "UseCases",
     };
 
-    /// <summary>Fixed folders under a module Application folder besides its use case folders: its trigger homes and its settings.</summary>
+    /// <summary>Fixed folders under a module Application folder besides its use case folders: its trigger homes, its settings and its startup validators.</summary>
     static readonly HashSet<string> ApplicationFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Notifications", "ExternalSystems", "ReadModels", "Settings",
+        "Notifications", "ExternalSystems", "ReadModels", "Settings", "Startup",
     };
 
     /// <summary>Fixed folders under a module Infrastructure folder besides its adapter folders: its persistence, its message pipeline pieces and its HTTP pipeline pieces.</summary>
@@ -83,10 +83,10 @@ internal static partial class ClosedFolderChecks
         "Application", "WebApi", "Mcp",
     };
 
-    /// <summary>Fixed folders under a layer folder that hold no use case: the trigger homes, persistence and settings.</summary>
+    /// <summary>Fixed folders under a layer folder that hold no use case: the trigger homes, persistence, settings and startup validators.</summary>
     static readonly HashSet<string> FixedLayerFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Notifications", "ExternalSystems", "ReadModels", "Persistence", "Settings",
+        "Notifications", "ExternalSystems", "ReadModels", "Persistence", "Settings", "Startup",
     };
 
     /// <summary>The file name suffixes of transport types, which sit in a use case WebApi folder and no other.</summary>

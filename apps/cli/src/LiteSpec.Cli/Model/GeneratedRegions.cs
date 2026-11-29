@@ -210,7 +210,7 @@ static partial class GeneratedRegions
                 flags.Add("`decision-unimplemented`");
             }
 
-            if (!decision.Ids(RecordFields.BasedOn).Any())
+            if (decision.Ids(RecordFields.BasedOn).Count == 0)
             {
                 flags.Add("`decision-basis-missing`");
             }

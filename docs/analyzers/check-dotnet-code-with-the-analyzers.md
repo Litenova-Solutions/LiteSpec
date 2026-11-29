@@ -6,7 +6,7 @@ Install the analyzer package once for the backend projects and their tests, read
 
 You need:
 
-- The .NET 10 SDK, which the manifest names as the .NET stack release.
+- The .NET 11 SDK, which the manifest names as the .NET stack release.
 - A solution laid out with the business projects and hosts that [the .NET architecture page](../packs/dotnet/architecture.md) requires: the Kernel, Platform, and module projects, plus a WebApi host for composition and HTTP plumbing.
 - One shared build file imported by every project, such as `apps/api/Directory.Build.props`, with central package management enabled as [the .NET configuration page](../packs/dotnet/config.md) describes.
 

@@ -45,13 +45,13 @@ Decision, filter, and mapping logic lives in pure `.ts` modules beside the compo
 
 **Applies to:** artifact: component
 
-**Statement:** Route and module code MUST pass the ESLint rules that refuse raw layout and interactive elements, class and style bindings, and layout utilities outside visual files, with each refusal naming the composite to use.
+**Statement:** Route, module, and `*.visual.svelte` code MUST pass the ESLint `no-restricted-syntax` rules, with each refusal naming the composite to use.
 
-**Rationale:** A refusal without a replacement leaves the author searching the shared package. A refusal that names the composite tells the author the replacement inside the error itself. Visual files stay allowlisted because a drawing outside the composites has no composite to name.
+**Rationale:** A refusal without a replacement leaves the author searching the shared package. A refusal that names the composite tells the author the replacement inside the error itself. A visual file keeps the drawing boundary, but its suffix disables no restricted-syntax rule: the file draws through `<svg` or `<canvas` and holds no form or layout element.
 
 **Example:** The Claimwick expense form uses `Button` from the shared package instead of `button`, so the page-code rule passes with no refusal.
 
-**Reviewed for:** Does any refused element, binding, or layout utility show in the consumer's lint output outside visual files in route and module code? Check the lint output the consumer's configuration produces in CI.
+**Reviewed for:** Does any refused element, binding, or layout utility show in the consumer's lint output in route, module, or visual-file code? Check the lint output the consumer's configuration produces in CI.
 
 ### Keep Component Boundaries Typed
 
@@ -124,9 +124,9 @@ Decision, filter, and mapping logic lives in pure `.ts` modules beside the compo
 
 **Rationale:** The suffix marks the one place outside the composites. A search over the suffix finds every custom drawing in one pass.
 
-**Example:** The Claimwick receipt sparkline lives in `ExpenseSparkline.visual.svelte`. The suffix tells review that the file draws outside the composites.
+**Example:** The Claimwick receipt sparkline lives in `ExpenseSparkline.visual.svelte` and contains `<svg`. The suffix tells review that the file draws outside the composites, while the ESLint rules keep form and layout elements out of it.
 
-**Reviewed for:** Does every file holding a custom drawing end with the stated suffix? Check the component folders.
+**Reviewed for:** Does every file holding a custom drawing end with the stated suffix, contain `<svg` or `<canvas`, and hold no form or layout element? Check the component folders and lint output.
 
 ### Render Raw HTML Through the Stack Sink
 

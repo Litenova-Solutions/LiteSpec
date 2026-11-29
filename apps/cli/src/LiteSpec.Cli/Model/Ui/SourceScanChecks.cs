@@ -2,9 +2,10 @@ namespace LiteSpec.Cli.Model.Ui;
 
 /// <summary>
 ///     The source-scan checks of the UI validator: the shared package's own
-///     source against the Tailwind utility rules.
+///     source against the Tailwind utility rules and visual file boundaries.
 /// </summary>
 /// <follows>litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes</follows>
+/// <follows>litespec/packs/svelte/components#name-visual-files-with-the-stack-suffix</follows>
 sealed class SourceScanChecks
 {
     /// <summary>The state of the run.</summary>
@@ -43,6 +44,11 @@ sealed class SourceScanChecks
                 continue;
             }
 
+            if (SourceFiles.VisualFile.IsMatch(source))
+            {
+                ClassStringChecks.InspectVisualFile(source, text, (code, message, line) => session.Add(code, message, source, line));
+            }
+
             var reported = new HashSet<string>(StringComparer.Ordinal);
             foreach (var value in ClassStringChecks.ClassStrings(text))
             {
@@ -56,7 +62,6 @@ sealed class SourceScanChecks
                     session.Add("ui-class-invalid", $"[litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes] {ClassStringChecks.UtilityMessages[kind]} '{token}'", source);
                 }, variants: false);
             }
-
         }
     }
 }

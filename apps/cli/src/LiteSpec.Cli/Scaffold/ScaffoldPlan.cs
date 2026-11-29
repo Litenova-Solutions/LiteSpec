@@ -94,6 +94,8 @@ static class ScaffoldPlan
     /// <param name="SuccessMeaning">The success result meaning, or null when no success result states one.</param>
     /// <param name="Files">The rendered files in write order.</param>
     /// <param name="ExpectsLine">The console line naming the aggregate act scaffold expects, or null for a query.</param>
+    /// <param name="PersistenceOrm">The configured .NET ORM: marten or efcore.</param>
+    /// <param name="PersistenceProvider">The configured .NET persistence provider: postgresql or sqlite.</param>
     public sealed record ScaffoldedUseCase(
         string UseCaseId,
         string Title,
@@ -128,7 +130,9 @@ static class ScaffoldPlan
         string? FirstStatement,
         string? SuccessMeaning,
         IReadOnlyList<ScaffoldFile> Files,
-        string? ExpectsLine);
+        string? ExpectsLine,
+        string PersistenceOrm,
+        string PersistenceProvider);
 
     /// <summary>Builds the scaffold plan for one use case id, without touching the disk.</summary>
     /// <param name="model">The built project model the files render from.</param>
@@ -242,7 +246,9 @@ static class ScaffoldPlan
             FirstStatementOf(record),
             SuccessMeaningOf(model, record),
             files,
-            kind == "command" ? $"Expects aggregate act {AggregateTypeOf(aggregateName)}.{act} for {id}." : null);
+            kind == "command" ? $"Expects aggregate act {AggregateTypeOf(aggregateName)}.{act} for {id}." : null,
+            model.Config.DotnetPersistenceOrm,
+            model.Config.DotnetPersistenceProvider);
 
         files.AddRange(ScaffoldRender.Render(resolved, model.Config.Root));
         plan = resolved;

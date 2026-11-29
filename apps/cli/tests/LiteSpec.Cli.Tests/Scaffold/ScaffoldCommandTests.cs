@@ -142,6 +142,32 @@ public sealed class ScaffoldCommandTests
         Assert.Contains("TypedResults.Ok(", endpoint);
     }
 
+    /// <summary>Scaffold emits IReadDbContext instead of IQuerySession for queries when stackConfig.dotnet.persistence.orm is efcore.</summary>
+    [Fact]
+    public void ScaffoldUsesReadDbContextForEfCoreQueries()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        RemoveStaleScaffoldOutputs(temp.Path);
+        var projectFile = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.WriteAllText(
+            projectFile,
+            File.ReadAllText(projectFile).Replace(
+                "    modules: apps/api/src/Modules/Library.Lending",
+                "    modules: apps/api/src/Modules/Library.Lending\n    persistence:\n      provider: sqlite\n      orm: efcore",
+                StringComparison.Ordinal));
+
+        var result = Run("use-case/lending.list-loans", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+
+        var expected = AppFiles("Loans", "ListLoans", "ListLoansQuery", query: true);
+        var handler = Read(temp.Path, expected, "ListLoansQueryHandler.cs");
+        Assert.Contains("private readonly IReadDbContext _readContext;", handler);
+        Assert.Contains("public ListLoansQueryHandler(IReadDbContext readContext)", handler);
+        Assert.Contains("_readContext = readContext;", handler);
+        Assert.DoesNotContain("IQuerySession", handler);
+    }
+
     /// <summary>A command with no structural input rule keeps no validator file.</summary>
     [Fact]
     public void ScaffoldOmitsValidatorWithoutStructuralRules()

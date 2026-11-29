@@ -74,7 +74,7 @@ dotnet_diagnostic.LS3004.severity = none
 
 When a project sets the enforced Standard aside, it records a waiver covering the provision instead of suppressing the diagnostic silently.
 
-The package targets `netstandard2.0` and needs the .NET 10 SDK, which the manifest names as the .NET stack release. Older compilers cannot load the analyzers.
+The package targets `netstandard2.0` and needs the .NET 11 SDK, which the manifest names as the .NET stack release. Older compilers cannot load the analyzers.
 
 ## Detection Limits
 

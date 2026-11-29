@@ -16,7 +16,7 @@ Every consumer interface passes the required gates in order, with one optional v
 2. **Stage 1.5: Standalone visual reference mockup.** This gate is optional. A team may author one offline interactive HTML mockup covering palette, typography, radii, light and dark modes, and key archetype layouts. The owner approves it in a browser, and the agent promotes its CSS variables into `packages/ui/src/tokens.json` before calibrating the five live golden screens.
 3. **Stage 2: Golden archetype calibration.** The agent builds five real browser-rendered interactive archetype screens: the app shell with navigation and workspace switcher, a list screen, a record detail with URL tabs, a settings screen with left sub-navigation, and a complex form or workbench. The owner opens these five live screens, gives plain visual feedback, and locks the rendered PNGs as the golden baseline.
 4. **Stage 3: Constrained route implementation.** Workers build or migrate every route from the approved sitemap using locked archetypes and layout primitives alone, guarded by the route layout rule, the route line-count budget, and post-write checks.
-5. **Stage 4: Geometry sensors and visual critic.** Deterministic Playwright sensors run on every route, and an independent vision-capable critic reviews each new or changed route against the golden baseline.
+5. **Stage 4: Geometry sensors and visual critic.** Deterministic Playwright sensors run on every route in its selected application states, and an independent vision-capable critic reviews each new or changed route against the golden baseline.
 
 ### Stage Gates
 
@@ -38,7 +38,7 @@ Claimwick locks its app shell with the workspace switcher, its expense list, its
 
 ### Deterministic Geometry Sensors
 
-The sensor suite runs on every route at `1440x900`, `1280x800`, and `390x844` viewports in light and dark modes. Each sensor states a numeric tolerance, so a run passes or fails without judgment. The suite reports each breach with its measured value, and the worker fixes the route or files a ticket.
+The sensor suite runs on every route at `1440x900`, `1280x800`, and `390x844` viewports in light and dark modes. Each sensor states its pass condition, using a numeric tolerance where it measures geometry, so a run passes or fails without judgment. The suite reports each breach with its measured value, and the worker fixes the route or files a ticket.
 
 | Sensor | Tolerance | Scope |
 |:---|:---|:---|
@@ -48,7 +48,21 @@ The sensor suite runs on every route at `1440x900`, `1280x800`, and `390x844` vi
 | Form width cap | Main form containers on `FormPage` and `SettingsPage` stay within 720px | Form and settings routes |
 | Vertical bloat cap | Non-list, non-report screens stay within 2.2 times the viewport height at `1440x900` | Non-list screens |
 | Surface discipline | 3 top-level sections, cards, or drawers at most on standard archetypes (5 flat top-level sections at most on HomePage and ReportPage), and 0 nested surfaces on every route | Every route |
+| Archetype width consistency | 0px difference between routes of the same archetype at one viewport | Routes sharing an archetype |
+| Standalone viewport padding | The approved outer padding stays inside the viewport on standalone `EmptyState`, `AuthPage`, and `OutcomePage` screens | Standalone edge screens |
 | Baseline health | 0 console errors, 0 failed requests, 0 horizontal overflow, 4.5 to 1 text contrast, 3 to 1 control and focus contrast, exactly one `h1`, visible keyboard focus, and hidden unauthorized commands | Every route |
+
+### Application States and Interactive Overlays
+
+`litespec ui audit` accepts `--states` with `anonymous`, `authenticated`, and `no-workspace`. It runs each route in the states that apply and uses the named storage state for authenticated routes. A route that renders a different shell, empty state, or permission set in one state does not pass because another state passes.
+
+For each dialog, drawer, or command palette, the audit opens the overlay, checks that its bounding box is centered and not at `(0,0)`, presses `Escape`, and checks that `document.body.style.overflow` returns to its prior value and focus returns to the opening control. An overlay that traps scroll or focus after dismissal fails the route.
+
+### Cross-Route Widths and the Default Locale
+
+The audit compares the main content width of routes that share an archetype and reports an audit finding when one route drifts. It also checks the outer viewport padding of standalone empty, authentication, and outcome screens, where no app shell supplies the usual content frame.
+
+On a fresh anonymous load, the audit compares `document.documentElement.lang` with the first value in the entry point's `languages`. A mismatch reports `default-locale-mismatch`, so server markup and client localization start from the same declared locale.
 
 ### Calibration in Plain Words
 
@@ -72,13 +86,61 @@ Claimwick's text contrast requirement names `token-limits` and stays measured wh
 
 **Applies to:** artifact: route
 
-**Statement:** Every route MUST pass the deterministic geometry and health sensor suite at `1440x900`, `1280x800`, and `390x844` in light and dark modes: column edges within 1px, control height with 0 variance and centers within 1px, balanced grids with no orphan cell, form containers within 720px, non-list screens within 2.2 viewport heights, 3 top-level sections, cards, or drawers at most on standard archetypes (5 flat top-level sections at most on HomePage and ReportPage), 0 nested surfaces on every route, and the baseline health checks.
+**Statement:** Every route MUST pass the deterministic geometry and health sensor suite at `1440x900`, `1280x800`, and `390x844` in light and dark modes: column edges within 1px, control height with 0 variance and centers within 1px, balanced grids with no orphan cell, form containers within 720px, non-list screens within 2.2 viewport heights, 3 top-level sections, cards, or drawers at most on standard archetypes (5 flat top-level sections at most on HomePage and ReportPage), 0 nested surfaces, matching content widths across each archetype, approved outer padding on standalone edge screens, and the baseline health checks.
 
-**Rationale:** Alignment, uniform controls, symmetric grids, capped widths, bounded length, and flat surfaces are visible and measurable. Numeric tolerances turn each into a pass or fail, and the health checks ride in the same pass. An overview or report needs its extra flat sections for summary metrics, a grouped table, and a chart fallback; the higher cap stays flat and read-only.
+**Rationale:** Alignment, uniform controls, symmetric grids, capped widths, bounded length, flat surfaces, and consistent archetype widths are visible and measurable. Numeric tolerances turn each into a pass or fail, and the health checks ride in the same pass. An overview or report needs its extra flat sections for summary metrics, a grouped table, and a chart fallback; the higher cap stays flat and read-only.
 
-**Example:** Claimwick's expense form passes with its `max-w-2xl` container, uniform 36px controls, and one `h1` at all three viewports in both modes, while its spending report passes with 5 flat sections and a table fallback for its chart.
+**Example:** Claimwick's expense form passes with its `max-w-2xl` container, uniform 36px controls, and one `h1` at all three viewports in both modes, while its spending report passes with 5 flat sections and a table fallback for its chart. Every list route keeps the same content width, so none reports width drift.
 
-**Checked by:** `litespec ui review` reports the failing sensor with its measured value for every route outside tolerance.
+**Checked by:** `litespec ui audit` reports the failing sensor with its measured value for every route outside tolerance.
+
+### Audit Each Route in Its Application States
+
+**ID:** `litespec/core/ui-verification#audit-each-route-in-its-application-states`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** Every route MUST pass the sensor suite in each applicable state named by `litespec ui audit --states`.
+
+**Rationale:** Anonymous, authenticated, and no-workspace states can render different shells, data, empty states, and commands. A pass in one state leaves the other states unproved, so the audit runs each applicable state with its matching storage state.
+
+**Example:** Claimwick's expense list passes with an authenticated workspace and also renders its no-workspace empty state without overflow or a second `h1`.
+
+**Checked by:** `litespec ui audit --states anonymous,authenticated,no-workspace` reports each failing route and state with its measured sensor result.
+
+### Verify Interactive Overlay Dismissal
+
+**ID:** `litespec/core/ui-verification#verify-interactive-overlay-dismissal`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** Each interactive overlay MUST center its rendered bounding box and restore body scrolling and focus after `Escape`.
+
+**Rationale:** An overlay can look correct while it sits at the viewport origin, leaves the body scroll locked, or moves focus away from the control that opened it. Opening and dismissing the real overlay proves the interaction a screenshot cannot.
+
+**Example:** Claimwick's invite-member dialog opens centered, closes with `Escape`, unlocks `document.body.style.overflow`, and returns focus to the invite button.
+
+**Checked by:** `litespec ui audit` opens each dialog, drawer, and palette, checks its bounding box, presses `Escape`, and reports any overlay that leaves scrolling locked or focus outside the opening control.
+
+### Match the Default Locale on a Fresh Anonymous Load
+
+**ID:** `litespec/core/ui-verification#match-the-default-locale-on-a-fresh-anonymous-load`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** A fresh anonymous page load MUST set `document.documentElement.lang` to the first locale in the browser entry point's `languages`.
+
+**Rationale:** Server markup, browser language behavior, and client dictionaries need one starting locale. A mismatch makes assistive technology and the rendered copy disagree before the reader chooses a language.
+
+**Example:** A browser entry point whose first language is `en` renders a fresh anonymous Claimwick page with `<html lang="en">`, and the audit reads `document.documentElement.lang` as `en`.
+
+**Checked by:** `litespec ui audit` reports `default-locale-mismatch` when a fresh anonymous load has no matching `document.documentElement.lang` value.
 
 ### Review Changed Routes with an Independent Visual Critic
 

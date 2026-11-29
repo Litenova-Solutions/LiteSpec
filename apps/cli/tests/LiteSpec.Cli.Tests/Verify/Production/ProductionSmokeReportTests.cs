@@ -46,4 +46,20 @@ public sealed class ProductionSmokeReportTests
         Assert.StartsWith(".litespec/project.yaml:1 [S] [stub-adapter-shown]", line, StringComparison.Ordinal);
         Assert.Contains("mail", line, StringComparison.Ordinal);
     }
+
+    /// <summary>A disabled non-optional capability finding formats under production-readiness-failed in both line and JSON report.</summary>
+    [Fact]
+    public void DisabledCapabilityFindingAppearsInReportAndLine()
+    {
+        var production = new VerifyProduction("deploy/compose.yaml", ".env.example", "http://localhost:8080", null, "/health/ready", []);
+        var finding = new ProductionSmokeFinding("production-readiness-failed", "payout-bank", "The production readiness lists disabled capability 'payout-bank', which does not map to an optional external system.");
+
+        var line = finding.Line(".litespec/project.yaml");
+        var report = ProductionSmokeReport.AsJson("http://localhost:8080", production, [finding]);
+
+        Assert.StartsWith(".litespec/project.yaml:1 [S] [production-readiness-failed]", line, StringComparison.Ordinal);
+        var stored = Assert.Single(report["findings"]!.AsArray());
+        Assert.Equal("production-readiness-failed", stored!["code"]!.GetValue<string>());
+        Assert.Equal("payout-bank", stored["subject"]!.GetValue<string>());
+    }
 }

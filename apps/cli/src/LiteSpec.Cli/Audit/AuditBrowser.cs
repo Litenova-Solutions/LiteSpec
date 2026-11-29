@@ -16,6 +16,9 @@ static class AuditBrowser
     /// <summary>The viewport height for every audited width.</summary>
     const int ViewportHeight = 900;
 
+    /// <summary>Maximum number of dialog triggers exercised per page during the interactive overlay check.</summary>
+    const int MaxOverlayTriggersPerPage = 5;
+
     /// <summary>How long one protocol command may take to answer: fifteen seconds.</summary>
     static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(15);
 
@@ -25,7 +28,10 @@ static class AuditBrowser
     /// <summary>The quiet network wait after the load event: half a second without a request.</summary>
     static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>Runs the audit script over every route, width and scheme, screenshotting each page.</summary>
+    /// <summary>How long the interactive overlay audit waits for a dialog open or close transition to settle.</summary>
+    static readonly TimeSpan OverlayTransitionWait = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>Runs the audit script over every route, state, width and scheme, screenshotting each page.</summary>
     /// <param name="options">The parsed audit options.</param>
     /// <param name="routes">The routes to visit.</param>
     /// <param name="script">The audit script text.</param>
@@ -36,7 +42,7 @@ static class AuditBrowser
     {
         if (Runner is not null)
         {
-            return await Runner(options, routes, script, outDir);
+            return await Runner(options, routes, script, outDir).ConfigureAwait(false);
         }
 
         var browserPath = AuditBrowserDiscovery.Find(options.Browser);
@@ -53,29 +59,90 @@ static class AuditBrowser
             storage = AuditStorage.Read(options.StorageState);
         }
 
-        using var browser = await AuditBrowserProcess.StartAsync(browserPath, CancellationToken.None);
-        using var cdp = await AuditCdp.ConnectAsync(browser.WebSocketUrl, CancellationToken.None);
+        using var browser = await AuditBrowserProcess.StartAsync(browserPath, CancellationToken.None).ConfigureAwait(false);
+        using var cdp = await AuditCdp.ConnectAsync(browser.WebSocketUrl, CancellationToken.None).ConfigureAwait(false);
 
         var raw = new List<AuditRawFinding>();
         var shots = new List<string>();
-        var seeded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var measurements = new List<AuditMainWidth>();
+        IReadOnlyList<string?> statesToRun = options.States is { Count: > 0 } declaredStates
+            ? [.. declaredStates.Select(state => (string?)state)]
+            : [null];
 
-        foreach (var route in routes)
+        foreach (var stateTag in statesToRun)
         {
-            foreach (var width in options.Widths)
+            var effectiveStorage = StorageForState(storage, stateTag);
+            var isAnonymous = string.Equals(stateTag, "anonymous", StringComparison.Ordinal)
+                || (stateTag is null && effectiveStorage is null);
+            var seeded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var route in routes)
             {
-                foreach (var scheme in options.Schemes)
+                foreach (var width in options.Widths)
                 {
-                    raw.AddRange(await AuditPageAsync(cdp, options, storage, seeded, route, width, scheme, script, outDir));
-                    shots.Add(AuditReport.FileName(route.Path, scheme, width));
+                    foreach (var scheme in options.Schemes)
+                    {
+                        var (pageFindings, measurement) = await AuditPageAsync(
+                            cdp, options, effectiveStorage, seeded, route, width, scheme, stateTag, isAnonymous, script, outDir).ConfigureAwait(false);
+                        raw.AddRange(pageFindings);
+
+                        if (measurement is not null)
+                        {
+                            measurements.Add(measurement);
+                        }
+
+                        shots.Add(AuditReport.FileName(route.Path, scheme, width, stateTag));
+                    }
                 }
             }
         }
 
+        raw.AddRange(AuditReport.DetectArchetypeWidthDrift(measurements));
+
         return new Run(raw, shots);
     }
 
-    /// <summary>Audits one page: loads it, reads the script findings back, and screenshots it.</summary>
+    /// <summary>Filters storage state for one session state pass: anonymous drops all state, no-workspace drops workspace selection cookies and keys.</summary>
+    /// <param name="storage">The loaded storage state, or null.</param>
+    /// <param name="state">The session state name, or null when --states was omitted.</param>
+    /// <returns>The storage state for the pass.</returns>
+    internal static AuditStorage.State? StorageForState(AuditStorage.State? storage, string? state)
+    {
+        if (string.Equals(state, "anonymous", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (storage is null)
+        {
+            return null;
+        }
+
+        if (!string.Equals(state, "no-workspace", StringComparison.Ordinal))
+        {
+            return storage;
+        }
+
+        var cookies = storage.Cookies
+            .Where(cookie => !IsWorkspaceKey(cookie.Name))
+            .ToList();
+        var origins = storage.Origins
+            .Select(origin => new AuditStorage.Origin(
+                origin.Url,
+                [.. origin.Entries.Where(entry => !IsWorkspaceKey(entry.Name))]))
+            .ToList();
+
+        return new AuditStorage.State(cookies, origins);
+    }
+
+    /// <summary>Whether a cookie or storage key selects a workspace or tenant.</summary>
+    /// <param name="name">The cookie or local storage key name.</param>
+    /// <returns>True when the key names a workspace or tenant selector.</returns>
+    static bool IsWorkspaceKey(string name) =>
+        name.Contains("workspace", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("tenant", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Audits one page: loads it, reads the script findings back, screenshots it, and verifies interactive overlays.</summary>
     /// <param name="cdp">The connected protocol client.</param>
     /// <param name="options">The parsed audit options.</param>
     /// <param name="storage">The storage state, or null for signed-out pages.</param>
@@ -83,10 +150,12 @@ static class AuditBrowser
     /// <param name="route">The route to visit.</param>
     /// <param name="width">The viewport width.</param>
     /// <param name="scheme">The color scheme.</param>
+    /// <param name="stateTag">The session state tag, or null when --states was omitted.</param>
+    /// <param name="isAnonymous">Whether this load is a fresh anonymous page load.</param>
     /// <param name="script">The audit script text.</param>
     /// <param name="outDir">The folder receiving the screenshot.</param>
-    /// <returns>The script findings at this width.</returns>
-    static async Task<IReadOnlyList<AuditRawFinding>> AuditPageAsync(
+    /// <returns>The script findings at this width and the measured main width when present.</returns>
+    static async Task<(List<AuditRawFinding> Findings, AuditMainWidth? MainWidth)> AuditPageAsync(
         AuditCdp cdp,
         AuditOptions options,
         AuditStorage.State? storage,
@@ -94,6 +163,8 @@ static class AuditBrowser
         AuditRoute route,
         int width,
         string scheme,
+        string? stateTag,
+        bool isAnonymous,
         string script,
         string outDir)
     {
@@ -102,7 +173,7 @@ static class AuditBrowser
 
         try
         {
-            var created = await cdp.SendAsync("Target.createTarget", new JsonObject { ["url"] = "about:blank" }, null, CommandTimeout, CancellationToken.None);
+            var created = await cdp.SendAsync("Target.createTarget", new JsonObject { ["url"] = "about:blank" }, null, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
             targetId = created["targetId"] is JsonValue createdId && createdId.TryGetValue<string>(out var createdText) ? createdText : null;
 
             if (targetId is null)
@@ -111,7 +182,7 @@ static class AuditBrowser
             }
 
             var attached = await cdp.SendAsync(
-                "Target.attachToTarget", new JsonObject { ["targetId"] = targetId, ["flatten"] = true }, null, CommandTimeout, CancellationToken.None);
+                "Target.attachToTarget", new JsonObject { ["targetId"] = targetId, ["flatten"] = true }, null, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
             var sessionId = attached["sessionId"] is JsonValue attachedId && attachedId.TryGetValue<string>(out var attachedText) ? attachedText : null;
 
             if (sessionId is null)
@@ -120,10 +191,10 @@ static class AuditBrowser
             }
 
             // An exception the page throws and never catches breaks what the reader sees, so
-            // each one the page raises while it loads and settles becomes a finding. A data
-            // request the page made that answers 5xx or fails at the network level breaks it
-            // the same way, even when the page handles the failure and throws nothing.
+            // each one the page raises while it loads and settles becomes a finding. Console
+            // errors and failed same-origin data requests break it the same way.
             var thrown = new List<string>();
+            var consoleErrors = new List<string>();
             var failed = new List<string>();
             var sent = new ConcurrentDictionary<string, (string Method, string Url)>(StringComparer.Ordinal);
             var listenFor = sessionId;
@@ -141,6 +212,13 @@ static class AuditBrowser
                     lock (thrown)
                     {
                         thrown.Add(ExceptionText(thrownDetails));
+                    }
+                }
+                else if (evt.Method == "Runtime.consoleAPICalled" && ConsoleErrorText(evt.Params) is { } consoleError)
+                {
+                    lock (consoleErrors)
+                    {
+                        consoleErrors.Add(consoleError);
                     }
                 }
                 else if (evt.Method == "Network.requestWillBeSent" && SentRequest(evt.Params) is { } line)
@@ -165,94 +243,116 @@ static class AuditBrowser
 
             Action<AuditCdp.CdpEvent> onEvent = OnEvent;
             cdp.Received += onEvent;
-            await cdp.SendAsync("Page.enable", null, sessionId, CommandTimeout, CancellationToken.None);
-            await cdp.SendAsync("Network.enable", null, sessionId, CommandTimeout, CancellationToken.None);
-            await cdp.SendAsync("Runtime.enable", null, sessionId, CommandTimeout, CancellationToken.None);
-            await cdp.SendAsync(
-                "Emulation.setDeviceMetricsOverride",
-                new JsonObject { ["width"] = width, ["height"] = ViewportHeight, ["deviceScaleFactor"] = 1, ["mobile"] = width < 600 },
-                sessionId,
-                CommandTimeout,
-                CancellationToken.None);
-            await cdp.SendAsync(
-                "Emulation.setEmulatedMedia",
-                new JsonObject
+
+            try
+            {
+                await cdp.SendAsync("Page.enable", null, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
+                await cdp.SendAsync("Network.enable", null, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
+                await cdp.SendAsync("Runtime.enable", null, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
+                await cdp.SendAsync(
+                    "Emulation.setDeviceMetricsOverride",
+                    new JsonObject { ["width"] = width, ["height"] = ViewportHeight, ["deviceScaleFactor"] = 1, ["mobile"] = width < 600 },
+                    sessionId,
+                    CommandTimeout,
+                    CancellationToken.None).ConfigureAwait(false);
+                await cdp.SendAsync(
+                    "Emulation.setEmulatedMedia",
+                    new JsonObject
+                    {
+                        ["media"] = "screen",
+                        ["features"] = new JsonArray((JsonNode)new JsonObject { ["name"] = "prefers-color-scheme", ["value"] = scheme }),
+                    },
+                    sessionId,
+                    CommandTimeout,
+                    CancellationToken.None).ConfigureAwait(false);
+
+                if (storage is not null && storage.Cookies.Count > 0)
                 {
-                    ["media"] = "screen",
-                    ["features"] = new JsonArray((JsonNode)new JsonObject { ["name"] = "prefers-color-scheme", ["value"] = scheme }),
-                },
-                sessionId,
-                CommandTimeout,
-                CancellationToken.None);
-
-            if (storage is not null && storage.Cookies.Count > 0)
-            {
-                await SetCookiesAsync(cdp, sessionId, storage.Cookies);
-            }
-
-            await NavigateAsync(cdp, sessionId, url);
-            await WaitForSettledAsync(cdp, sessionId);
-
-            if (storage is not null)
-            {
-                await SeedLocalStorageAsync(cdp, sessionId, storage, seeded, url);
-            }
-
-            var selectorJson = JsonValue.Create(options.PrimarySelector)!.ToJsonString();
-            var evaluated = await cdp.SendAsync(
-                "Runtime.evaluate",
-                new JsonObject { ["expression"] = $"({script.Trim().TrimEnd(';')})({selectorJson})", ["returnByValue"] = true },
-                sessionId,
-                CommandTimeout,
-                CancellationToken.None);
-
-            if (evaluated["exceptionDetails"] is JsonObject details)
-            {
-                throw new InvalidOperationException(ExceptionText(details));
-            }
-
-            var json = evaluated["result"] is JsonObject result
-                && result["value"] is JsonValue value
-                && value.TryGetValue<string>(out var text) ? text : null;
-
-            if (json is null)
-            {
-                throw new InvalidOperationException("The audit script returned no findings array.");
-            }
-
-            var findings = ReadScriptFindings(json, route.Path, scheme, width);
-            cdp.Received -= onEvent;
-
-            lock (thrown)
-            {
-                foreach (var message in thrown.Distinct(StringComparer.Ordinal))
-                {
-                    findings.Add(new AuditRawFinding(
-                        "page-exception-unhandled", "page", $"The page throws an exception it never catches: {message}", route.Path, scheme, width));
+                    await SetCookiesAsync(cdp, sessionId, storage.Cookies).ConfigureAwait(false);
                 }
-            }
 
-            lock (failed)
-            {
-                foreach (var message in failed.Distinct(StringComparer.Ordinal))
+                await NavigateAsync(cdp, sessionId, url).ConfigureAwait(false);
+                await WaitForSettledAsync(cdp, sessionId).ConfigureAwait(false);
+
+                if (storage is not null)
                 {
-                    findings.Add(new AuditRawFinding(
-                        "page-request-failed", "page", message, route.Path, scheme, width));
+                    await SeedLocalStorageAsync(cdp, sessionId, storage, seeded, url).ConfigureAwait(false);
                 }
+
+                string? declaredArchetype = null;
+                options.ArchetypesByRoute?.TryGetValue(route.Path, out declaredArchetype);
+
+                string? expectedLang = null;
+
+                if (options.LanguagesByRoute is null || !options.LanguagesByRoute.TryGetValue(route.Path, out expectedLang))
+                {
+                    expectedLang = options.DefaultLanguage;
+                }
+
+                var scriptInput = new JsonObject
+                {
+                    ["primarySelector"] = options.PrimarySelector,
+                    ["archetype"] = declaredArchetype,
+                    ["expectedLang"] = isAnonymous ? expectedLang : null,
+                    ["isAnonymous"] = isAnonymous,
+                    ["includeMetrics"] = true,
+                };
+
+                var json = await EvaluateScriptAsync(cdp, sessionId, script, scriptInput).ConfigureAwait(false);
+                var (findings, mainWidth, detectedArchetype) = ReadScriptResult(json, route.Path, scheme, width, stateTag);
+
+                var file = AuditReport.FileName(route.Path, scheme, width, stateTag);
+                await CaptureScreenshotAsync(cdp, sessionId, Path.Combine(outDir, file)).ConfigureAwait(false);
+
+                await AuditOverlaysAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, findings).ConfigureAwait(false);
+
+                lock (thrown)
+                {
+                    foreach (var message in thrown.Distinct(StringComparer.Ordinal))
+                    {
+                        findings.Add(new AuditRawFinding(
+                            "page-exception-unhandled", "page", $"The page throws an exception it never catches: {message}", route.Path, scheme, width, stateTag));
+                    }
+                }
+
+                lock (consoleErrors)
+                {
+                    foreach (var message in consoleErrors.Distinct(StringComparer.Ordinal))
+                    {
+                        findings.Add(new AuditRawFinding(
+                            "page-console-error", "page", $"The page logs a console error: {message}", route.Path, scheme, width, stateTag));
+                    }
+                }
+
+                lock (failed)
+                {
+                    foreach (var message in failed.Distinct(StringComparer.Ordinal))
+                    {
+                        findings.Add(new AuditRawFinding(
+                            "page-request-failed", "page", message, route.Path, scheme, width, stateTag));
+                    }
+                }
+
+                var effectiveArchetype = declaredArchetype ?? detectedArchetype;
+                var measurement = mainWidth is > 0 && effectiveArchetype is { Length: > 0 }
+                    ? new AuditMainWidth(route.Path, effectiveArchetype, scheme, width, stateTag, mainWidth.Value)
+                    : null;
+
+                await CloseTargetAsync(cdp, targetId).ConfigureAwait(false);
+                targetId = null;
+
+                return (findings, measurement);
             }
-            var file = AuditReport.FileName(route.Path, scheme, width);
-            await CaptureScreenshotAsync(cdp, sessionId, Path.Combine(outDir, file));
-
-            await CloseTargetAsync(cdp, targetId);
-            targetId = null;
-
-            return findings;
+            finally
+            {
+                cdp.Received -= onEvent;
+            }
         }
         catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or TaskCanceledException or OperationCanceledException or HttpRequestException or WebSocketException or IOException or UnauthorizedAccessException)
         {
             if (targetId is not null)
             {
-                await CloseTargetAsync(cdp, targetId);
+                await CloseTargetAsync(cdp, targetId).ConfigureAwait(false);
             }
 
             if (exception.Message.StartsWith("Cannot audit '", StringComparison.Ordinal))
@@ -262,6 +362,141 @@ static class AuditBrowser
 
             throw new InvalidOperationException($"Cannot audit '{url}': {FirstLine(exception.Message)}", exception);
         }
+    }
+
+    /// <summary>Evaluates the audit script with one configuration payload and returns the serialized JSON result.</summary>
+    /// <param name="cdp">The connected protocol client.</param>
+    /// <param name="sessionId">The target session.</param>
+    /// <param name="script">The audit script text.</param>
+    /// <param name="input">The configuration object passed to the script.</param>
+    /// <returns>The JSON string returned by the script.</returns>
+    static async Task<string> EvaluateScriptAsync(AuditCdp cdp, string sessionId, string script, JsonObject input)
+    {
+        var inputJson = input.ToJsonString();
+        var evaluated = await cdp.SendAsync(
+            "Runtime.evaluate",
+            new JsonObject { ["expression"] = $"({script.Trim().TrimEnd(';')})({inputJson})", ["returnByValue"] = true },
+            sessionId,
+            CommandTimeout,
+            CancellationToken.None).ConfigureAwait(false);
+
+        if (evaluated["exceptionDetails"] is JsonObject details)
+        {
+            throw new InvalidOperationException(ExceptionText(details));
+        }
+
+        return evaluated["result"] is JsonObject result
+            && result["value"] is JsonValue value
+            && value.TryGetValue<string>(out var text)
+            ? text
+            : throw new InvalidOperationException("The audit script returned no findings array.");
+    }
+
+    /// <summary>Exercises visible <c>[data-dialog-trigger]</c> controls: verifies centered viewport placement on open, presses Escape, and verifies body scroll unlock and focus return.</summary>
+    /// <param name="cdp">The connected protocol client.</param>
+    /// <param name="sessionId">The target session.</param>
+    /// <param name="route">The route path being audited.</param>
+    /// <param name="scheme">The emulated color scheme.</param>
+    /// <param name="width">The viewport width.</param>
+    /// <param name="stateTag">The session state tag, or null.</param>
+    /// <param name="script">The audit script text.</param>
+    /// <param name="findings">The findings list appended in place.</param>
+    /// <returns>A task that completes when overlay checks finish.</returns>
+    static async Task AuditOverlaysAsync(
+        AuditCdp cdp,
+        string sessionId,
+        string route,
+        string scheme,
+        int width,
+        string? stateTag,
+        string script,
+        List<AuditRawFinding> findings)
+    {
+        var countJson = await EvaluateScriptAsync(cdp, sessionId, script, new JsonObject { ["mode"] = "overlay-count" }).ConfigureAwait(false);
+
+        if (JsonNode.Parse(countJson) is not JsonObject countObj
+            || countObj["count"] is not JsonValue countValue
+            || !countValue.TryGetValue<int>(out var triggerCount)
+            || triggerCount <= 0)
+        {
+            return;
+        }
+
+        var limit = Math.Min(triggerCount, MaxOverlayTriggersPerPage);
+
+        for (var index = 0; index < limit; index++)
+        {
+            var clickJson = await EvaluateScriptAsync(
+                cdp,
+                sessionId,
+                script,
+                new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index }).ConfigureAwait(false);
+
+            if (JsonNode.Parse(clickJson) is not JsonObject clickObj
+                || clickObj["clicked"] is not JsonValue clickedValue
+                || !clickedValue.TryGetValue<bool>(out var clicked)
+                || !clicked)
+            {
+                continue;
+            }
+
+            var triggerSelector = clickObj["selector"] is JsonValue selectorValue && selectorValue.TryGetValue<string>(out var sel)
+                ? sel
+                : "[data-dialog-trigger]";
+
+            await Task.Delay(OverlayTransitionWait).ConfigureAwait(false);
+
+            var openJson = await EvaluateScriptAsync(
+                cdp,
+                sessionId,
+                script,
+                new JsonObject { ["mode"] = "overlay-open-check", ["triggerSelector"] = triggerSelector }).ConfigureAwait(false);
+            findings.AddRange(ReadScriptFindings(openJson, route, scheme, width, stateTag));
+
+            await DispatchEscapeKeyAsync(cdp, sessionId).ConfigureAwait(false);
+            await Task.Delay(OverlayTransitionWait).ConfigureAwait(false);
+
+            var closeJson = await EvaluateScriptAsync(
+                cdp,
+                sessionId,
+                script,
+                new JsonObject { ["mode"] = "overlay-close-check" }).ConfigureAwait(false);
+            findings.AddRange(ReadScriptFindings(closeJson, route, scheme, width, stateTag));
+        }
+    }
+
+    /// <summary>Dispatches a trusted Escape key press to the target page via CDP Input.dispatchKeyEvent.</summary>
+    /// <param name="cdp">The connected protocol client.</param>
+    /// <param name="sessionId">The target session.</param>
+    /// <returns>A task that completes when keyDown and keyUp are dispatched.</returns>
+    static async Task DispatchEscapeKeyAsync(AuditCdp cdp, string sessionId)
+    {
+        await cdp.SendAsync(
+            "Input.dispatchKeyEvent",
+            new JsonObject
+            {
+                ["type"] = "keyDown",
+                ["key"] = "Escape",
+                ["code"] = "Escape",
+                ["windowsVirtualKeyCode"] = 27,
+                ["nativeVirtualKeyCode"] = 27,
+            },
+            sessionId,
+            CommandTimeout,
+            CancellationToken.None).ConfigureAwait(false);
+        await cdp.SendAsync(
+            "Input.dispatchKeyEvent",
+            new JsonObject
+            {
+                ["type"] = "keyUp",
+                ["key"] = "Escape",
+                ["code"] = "Escape",
+                ["windowsVirtualKeyCode"] = 27,
+                ["nativeVirtualKeyCode"] = 27,
+            },
+            sessionId,
+            CommandTimeout,
+            CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>Sets the storage state cookies on one target.</summary>
@@ -316,14 +551,14 @@ static class AuditBrowser
 
         try
         {
-            await cdp.SendAsync("Network.setCookies", new JsonObject { ["cookies"] = entries }, sessionId, CommandTimeout, CancellationToken.None);
+            await cdp.SendAsync("Network.setCookies", new JsonObject { ["cookies"] = entries }, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
         }
         catch (InvalidOperationException exception) when (IsUnknownMethod(exception))
         {
             // An older browser names the singular command only; each cookie is set alone.
             foreach (var entry in entries.OfType<JsonObject>())
             {
-                await cdp.SendAsync("Network.setCookie", (JsonObject)entry.DeepClone(), sessionId, CommandTimeout, CancellationToken.None);
+                await cdp.SendAsync("Network.setCookie", (JsonObject)entry.DeepClone(), sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
             }
         }
     }
@@ -368,9 +603,9 @@ static class AuditBrowser
         }
 
         setter.Append("})()");
-        await cdp.SendAsync("Runtime.evaluate", new JsonObject { ["expression"] = setter.ToString(), ["returnByValue"] = true }, sessionId, CommandTimeout, CancellationToken.None);
-        await NavigateAsync(cdp, sessionId, url);
-        await WaitForSettledAsync(cdp, sessionId);
+        await cdp.SendAsync("Runtime.evaluate", new JsonObject { ["expression"] = setter.ToString(), ["returnByValue"] = true }, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
+        await NavigateAsync(cdp, sessionId, url).ConfigureAwait(false);
+        await WaitForSettledAsync(cdp, sessionId).ConfigureAwait(false);
     }
 
     /// <summary>Navigates one target to its address.</summary>
@@ -380,7 +615,7 @@ static class AuditBrowser
     /// <returns>A task that completes when the navigation starts.</returns>
     static async Task NavigateAsync(AuditCdp cdp, string sessionId, string url)
     {
-        var navigated = await cdp.SendAsync("Page.navigate", new JsonObject { ["url"] = url }, sessionId, CommandTimeout, CancellationToken.None);
+        var navigated = await cdp.SendAsync("Page.navigate", new JsonObject { ["url"] = url }, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
 
         if (navigated["errorText"] is JsonValue error && error.TryGetValue<string>(out var text) && text.Length > 0)
         {
@@ -442,11 +677,11 @@ static class AuditBrowser
 
                 if (loaded && DateTimeOffset.UtcNow - last >= QuietWait)
                 {
-                    await WaitForQuietDocumentAsync(cdp, sessionId);
+                    await WaitForQuietDocumentAsync(cdp, sessionId).ConfigureAwait(false);
                     return;
                 }
 
-                await Task.Delay(50);
+                await Task.Delay(50).ConfigureAwait(false);
             }
         }
         finally
@@ -491,7 +726,7 @@ static class AuditBrowser
             new JsonObject { ["expression"] = Quiet, ["awaitPromise"] = true, ["returnByValue"] = true },
             sessionId,
             CommandTimeout,
-            CancellationToken.None);
+            CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>Captures the full page into its screenshot file.</summary>
@@ -506,7 +741,7 @@ static class AuditBrowser
 
         try
         {
-            var metrics = await cdp.SendAsync("Page.getLayoutMetrics", null, sessionId, CommandTimeout, CancellationToken.None);
+            var metrics = await cdp.SendAsync("Page.getLayoutMetrics", null, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
 
             if (metrics["contentSize"] is JsonObject size
                 && size["width"] is JsonValue widthValue && widthValue.TryGetValue<double>(out var width)
@@ -537,7 +772,7 @@ static class AuditBrowser
             parameters = new JsonObject { ["format"] = "png", ["captureBeyondViewport"] = true };
         }
 
-        var shot = await cdp.SendAsync("Page.captureScreenshot", parameters, sessionId, CommandTimeout, CancellationToken.None);
+        var shot = await cdp.SendAsync("Page.captureScreenshot", parameters, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
         var data = shot["data"] is JsonValue encoded && encoded.TryGetValue<string>(out var base64) ? base64 : null;
 
         if (string.IsNullOrEmpty(data))
@@ -558,7 +793,7 @@ static class AuditBrowser
 
         try
         {
-            await File.WriteAllBytesAsync(filePath, bytes, CancellationToken.None);
+            await File.WriteAllBytesAsync(filePath, bytes, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -574,7 +809,7 @@ static class AuditBrowser
     {
         try
         {
-            await cdp.SendAsync("Target.closeTarget", new JsonObject { ["targetId"] = targetId }, null, TimeSpan.FromSeconds(5), CancellationToken.None);
+            await cdp.SendAsync("Target.closeTarget", new JsonObject { ["targetId"] = targetId }, null, TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or TaskCanceledException or OperationCanceledException or WebSocketException)
         {
@@ -582,13 +817,15 @@ static class AuditBrowser
         }
     }
 
-    /// <summary>Reads the script's JSON array back into raw findings at one width.</summary>
+    /// <summary>Reads the script's JSON result (array or metrics-wrapped object) into raw findings, main width, and detected archetype.</summary>
     /// <param name="json">The script's JSON text.</param>
     /// <param name="route">The route path the findings were read on.</param>
     /// <param name="scheme">The color scheme the findings were read in.</param>
     /// <param name="width">The viewport width the findings were read at.</param>
-    /// <returns>The raw findings the script reported.</returns>
-    static List<AuditRawFinding> ReadScriptFindings(string json, string route, string scheme, int width)
+    /// <param name="state">The session state tag, or null.</param>
+    /// <returns>The raw findings, optional main width, and optional detected archetype.</returns>
+    internal static (List<AuditRawFinding> Findings, int? MainWidth, string? Archetype) ReadScriptResult(
+        string json, string route, string scheme, int width, string? state = null)
     {
         JsonNode? root;
 
@@ -601,11 +838,44 @@ static class AuditBrowser
             throw new InvalidOperationException("The audit script returned no findings array.");
         }
 
-        if (root is not JsonArray entries)
+        if (root is JsonArray array)
         {
-            throw new InvalidOperationException("The audit script returned no findings array.");
+            return (ReadFindingEntries(array, route, scheme, width, state), null, null);
         }
 
+        if (root is JsonObject obj && obj["findings"] is JsonArray wrapped)
+        {
+            int? mainWidth = obj["mainWidth"] is JsonValue mw && mw.TryGetValue<int>(out var measuredWidth)
+                ? measuredWidth
+                : null;
+            var archetype = obj["archetype"] is JsonValue arch && arch.TryGetValue<string>(out var archText) && archText.Length > 0
+                ? archText
+                : null;
+            return (ReadFindingEntries(wrapped, route, scheme, width, state), mainWidth, archetype);
+        }
+
+        throw new InvalidOperationException("The audit script returned no findings array.");
+    }
+
+    /// <summary>Reads the script's JSON array back into raw findings at one width.</summary>
+    /// <param name="json">The script's JSON text.</param>
+    /// <param name="route">The route path the findings were read on.</param>
+    /// <param name="scheme">The color scheme the findings were read in.</param>
+    /// <param name="width">The viewport width the findings were read at.</param>
+    /// <param name="state">The session state tag, or null.</param>
+    /// <returns>The raw findings the script reported.</returns>
+    static List<AuditRawFinding> ReadScriptFindings(string json, string route, string scheme, int width, string? state = null) =>
+        ReadScriptResult(json, route, scheme, width, state).Findings;
+
+    /// <summary>Reads finding objects out of a parsed JSON array.</summary>
+    /// <param name="entries">The parsed JSON array.</param>
+    /// <param name="route">The route path.</param>
+    /// <param name="scheme">The color scheme.</param>
+    /// <param name="width">The viewport width.</param>
+    /// <param name="state">The session state tag, or null.</param>
+    /// <returns>The parsed raw findings.</returns>
+    static List<AuditRawFinding> ReadFindingEntries(JsonArray entries, string route, string scheme, int width, string? state)
+    {
         var findings = new List<AuditRawFinding>();
 
         foreach (var entry in entries)
@@ -618,10 +888,49 @@ static class AuditBrowser
                 continue;
             }
 
-            findings.Add(new AuditRawFinding(code, selector, message, route, scheme, width));
+            findings.Add(new AuditRawFinding(code, selector, message, route, scheme, width, state));
         }
 
         return findings;
+    }
+
+    /// <summary>Reads a <c>Runtime.consoleAPICalled</c> error event into its message text, or null when the call is not an error.</summary>
+    /// <param name="parameters">The event parameters.</param>
+    /// <returns>The formatted console error message, or null.</returns>
+    internal static string? ConsoleErrorText(JsonObject parameters)
+    {
+        if (parameters["type"] is not JsonValue typeValue
+            || !typeValue.TryGetValue<string>(out var callType)
+            || !string.Equals(callType, "error", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (parameters["args"] is not JsonArray args || args.Count == 0)
+        {
+            return "console.error() was called.";
+        }
+
+        var parts = new List<string>();
+
+        foreach (var arg in args)
+        {
+            if (arg is not JsonObject obj)
+            {
+                continue;
+            }
+
+            if (obj["value"] is JsonValue val && val.TryGetValue<string>(out var text) && text.Length > 0)
+            {
+                parts.Add(text);
+            }
+            else if (obj["description"] is JsonValue desc && desc.TryGetValue<string>(out var descText) && descText.Length > 0)
+            {
+                parts.Add(FirstLine(descText));
+            }
+        }
+
+        return parts.Count > 0 ? string.Join(" ", parts) : "console.error() was called.";
     }
 
     /// <summary>The origin of an address: its scheme, host, and port.</summary>

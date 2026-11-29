@@ -138,7 +138,7 @@ public sealed partial class UiValidatorTests
         using var fixture = UiFixture.Create();
         UiFixture.AssertClean(fixture.PathCase(
             "apps/web/src/modules/seat-map/seat-map.visual.svelte",
-            "<div class=\"grid\" style=\"width: 120px\">Map</div>\n"));
+            "<svg viewBox=\"0 0 120 40\" style=\"width: 120px\"><rect width=\"120\" height=\"40\" /></svg>\n"));
     }
 
     /// <summary>A Visual File Is Still Held To The Token Rule.</summary>

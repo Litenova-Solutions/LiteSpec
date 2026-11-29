@@ -441,9 +441,9 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Statement:** Each audited command MUST declare beside the message the audit target and reason that the message carries, leaving the handler to add only the values it learns while running.
 
-**Rationale:** Values from the message exist before the handler runs, so the pipeline records them on every outcome, including a denial. The handler adds a generated identity or a reason composed from loaded state alone.
+**Rationale:** Values from the message exist before the handler runs, so the pipeline records them on every outcome, including a denial. The target can name one input, a composite input, a handler-produced output, a batch boundary through `{ kind: batch, by: <inputField> }`, or each processed aggregate through `{ kind: per-record, aggregate: <aggregateId> }`. The handler adds a generated identity or a reason composed from loaded state alone.
 
-**Example:** The Claimwick approve-expense command declares its expense id as the audit target with the reason the message carries, and the handler adds the approval reference it learns while running.
+**Example:** The Claimwick approve-expense command declares its expense id as the audit target with the reason the message carries, and the handler adds the approval reference it learns while running. The erase-expired-data job declares `{ kind: batch, by: cutoffDate }`, so its audit rows name the selected batch without treating the cutoff as one expense identity.
 
 **Reviewed for:** Does any command handler add an audit target or reason that the message already carries? Look at each audit call in the command handlers.
 

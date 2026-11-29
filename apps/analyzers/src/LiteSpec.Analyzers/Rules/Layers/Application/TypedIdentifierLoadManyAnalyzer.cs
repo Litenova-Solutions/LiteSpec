@@ -53,7 +53,7 @@ public sealed class TypedIdentifierLoadManyAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!IsSessionCall(method, invocation))
+        if (!MartenQuerySurface.IsMartenSessionCall(method, invocation))
         {
             return;
         }
@@ -72,20 +72,6 @@ public sealed class TypedIdentifierLoadManyAnalyzer : LayerAnalyzer
             Descriptors.LS2033, InvocationLocation(invocation), method.Name, document.Name));
     }
 
-    /// <summary>Returns true when the call runs on a document or query session; otherwise false.</summary>
-    /// <param name="method">The invoked LoadMany method.</param>
-    /// <param name="invocation">The invocation operation whose target and arguments the check reads.</param>
-    /// <returns>True when the receiver is named IDocumentSession or IQuerySession; otherwise false.</returns>
-    private static bool IsSessionCall(IMethodSymbol method, IInvocationOperation invocation)
-    {
-        ITypeSymbol? receiver = method.IsStatic
-            ? method.ContainingType
-            : invocation.Instance?.Type;
-        return receiver is INamedTypeSymbol named
-            && (named.Name.Equals("IDocumentSession", StringComparison.Ordinal)
-                || named.Name.Equals("IQuerySession", StringComparison.Ordinal));
-    }
-
     /// <summary>Returns true when the document identifies itself with a typed identifier; otherwise false.</summary>
     /// <param name="document">The loaded document type.</param>
     /// <returns>True when an instance Id member is typed as a typed identifier; otherwise false.</returns>
@@ -93,38 +79,12 @@ public sealed class TypedIdentifierLoadManyAnalyzer : LayerAnalyzer
     {
         foreach (var member in document.GetMembers("Id"))
         {
-            if (member is IPropertySymbol { IsStatic: false } property && IsTypedIdentifier(property.Type))
+            if (member is IPropertySymbol { IsStatic: false } property && MartenQuerySurface.IsTypedIdentifier(property.Type))
             {
                 return true;
             }
 
-            if (member is IFieldSymbol { IsStatic: false } field && IsTypedIdentifier(field.Type))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Returns true when the type is a typed identifier; otherwise false.</summary>
-    /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the struct is named *Id or implements IStronglyTypedId; otherwise false.</returns>
-    private static bool IsTypedIdentifier(ITypeSymbol type)
-    {
-        if (type is not INamedTypeSymbol named || named.TypeKind != TypeKind.Struct)
-        {
-            return false;
-        }
-
-        if (named.Name.EndsWith("Id", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        foreach (var contract in named.AllInterfaces)
-        {
-            if (contract.Name.Equals("IStronglyTypedId", StringComparison.Ordinal))
+            if (member is IFieldSymbol { IsStatic: false } field && MartenQuerySurface.IsTypedIdentifier(field.Type))
             {
                 return true;
             }

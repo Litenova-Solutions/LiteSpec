@@ -3,7 +3,7 @@
 **Stack:** any
 **Concern:** workspace
 
-Local development needs a running stack, representative data, and a way to sign in without the real identity provider. The shortcuts that make this fast stay out of each release: a development sign-in that reaches a release is a sign-in bypass. This page states how to start the stack, which defaults keep local work close to production, and the rule that keeps each shortcut out of release builds.
+Local development needs a running .NET 11 stack, representative data, and a way to sign in without the real identity provider. The shortcuts that make this fast stay out of each release: a development sign-in that reaches a release is a sign-in bypass. This page states how to start the stack, which defaults keep local work close to production, and the rule that keeps each shortcut out of release builds.
 
 ## Concepts
 
@@ -35,11 +35,11 @@ The screen review and the rendered-page audit run on a stack seeded with each sc
 
 **Applies to:** artifact: any
 
-**Statement:** A workspace MUST start WebApi, PostgreSQL, configured frontends, and its Worker where one exists, with one local command named in the consumer `AGENTS.md`.
+**Statement:** A workspace MUST start WebApi, the selected persistence provider, configured frontends, and its Worker where one exists, with one local command named in the consumer `AGENTS.md`.
 
-**Rationale:** A stack that needs several terminals and a wiki page starts differently for each developer, and the differences turn into bug reports nobody reproduces. One named command brings WebApi, PostgreSQL, the frontends, and the background Worker up together, so each developer and each agent starts from the same running system. The baseline command is the Aspire `AppHost`, with `ServiceDefaults` supplying the shared discovery, health, resilience, and telemetry defaults its resources rely on.
+**Rationale:** A stack that needs several terminals and a wiki page starts differently for each developer, and the differences turn into bug reports nobody reproduces. One named command brings WebApi, the database, the frontends, and any separate Worker up together, so each developer and each agent starts from the same running system. The baseline command is the Aspire `AppHost`, with `ServiceDefaults` supplying the shared discovery, health, resilience, and telemetry defaults its resources rely on. The AppHost starts PostgreSQL for a Marten project; an embedded SQLite project starts the WebApi with its isolated database file and applies its reviewed migrations before readiness.
 
-**Reviewed for:** Does one command named in the consumer `AGENTS.md` start WebApi, PostgreSQL, the frontends, and the Worker? Look at `AGENTS.md` and the AppHost project.
+**Reviewed for:** Does one command named in the consumer `AGENTS.md` start WebApi, the selected database provider, the frontends, and any separate Worker? Look at `AGENTS.md`, the AppHost project, and the SQLite startup path when the project selects it.
 
 ### Keep Development Shortcuts Out of Release Builds
 

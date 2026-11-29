@@ -28,11 +28,11 @@ static class PublishLocalCommand
         package, the framework-dependent package, and the native package of the
         machine the command runs on, which is what the restore installs.
 
-        With --fast, the command packs only the framework-dependent tool package and
-        the analyzers, skipping the native package of the machine. A fast run pins
-        the consumer exactly as a full run does. The restore still installs the
-        native package of the machine, so it needs that package in the feed at the
-        pinned version, which a fast run does not pack.
+        With --fast, the command packs the analyzers, the top-level tool package
+        pointing at the framework-dependent runtime only, and the framework-dependent
+        tool package, skipping the native package of the machine. A fast run pins
+        the consumer exactly as a full run does, and dotnet tool restore installs
+        the framework-dependent package without needing a native package in the feed.
 
         With --from-ci <run>, the command packs nothing: it pins the consumer to the
         manifest release with a -dev.<run> suffix, the build the dev-feed workflow

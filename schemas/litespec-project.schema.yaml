@@ -144,6 +144,23 @@ properties:
           templateStore:
             description: 'The one C# file holding the notification template store: its top-level dictionary keys are the template keys, and its texts write parameters as {{PascalCaseName}}. Defaults to none, which leaves the template checks silent.'
             $ref: '#/$defs/projectPath'
+          persistence:
+            description: 'The persistence provider and ORM selected by the .NET backend: postgresql or sqlite, paired with marten or efcore. Defaults to postgresql with marten.'
+            type: object
+            additionalProperties: false
+            properties:
+              provider:
+                type: string
+                enum:
+                - postgresql
+                - sqlite
+                default: postgresql
+              orm:
+                type: string
+                enum:
+                - marten
+                - efcore
+                default: marten
     propertyNames:
       enum:
       - dotnet

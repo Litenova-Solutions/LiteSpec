@@ -1422,7 +1422,7 @@ $defs:
         - bulk-export
         - background-process-change
       target:
-        description: The audited record as one input, a list of two or more inputs forming a composite target, or the outputs field carrying it when the handler determines it.
+        description: The audited record as one input, a list of two or more inputs forming a composite target, the outputs field carrying it when the handler determines it, a batch cutoff input, or a per-record aggregate reference.
         anyOf:
         - $ref: '#/$defs/nonEmptyString'
         - type: array
@@ -1431,6 +1431,8 @@ $defs:
           items:
             $ref: '#/$defs/nonEmptyString'
         - $ref: '#/$defs/auditTargetFromOutput'
+        - $ref: '#/$defs/auditTargetBatch'
+        - $ref: '#/$defs/auditTargetPerRecord'
       targetKind:
         $ref: '#/$defs/nonEmptyString'
       properties:
@@ -1475,6 +1477,30 @@ $defs:
       from:
         const: outputs
       field:
+        $ref: '#/$defs/nonEmptyString'
+  auditTargetBatch:
+    description: The input cutoff or selector field identifying a batch audit target where each execution records against a batch boundary rather than one named aggregate.
+    type: object
+    additionalProperties: false
+    required:
+    - kind
+    - by
+    properties:
+      kind:
+        const: batch
+      by:
+        $ref: '#/$defs/nonEmptyString'
+  auditTargetPerRecord:
+    description: The per-record aggregate target named explicitly alongside each processed record.
+    type: object
+    additionalProperties: false
+    required:
+    - kind
+    - aggregate
+    properties:
+      kind:
+        const: per-record
+      aggregate:
         $ref: '#/$defs/nonEmptyString'
   auditExempt:
     type: object
@@ -4290,6 +4316,12 @@ $defs:
           $ref: '#/$defs/externalOperation'
       erasure:
         $ref: '#/$defs/erasureValue'
+      optional:
+        description: Whether the external system can remain unconfigured in an environment; when true, production readiness allows disabled capabilities matching this system instead of treating its absence as a failure.
+        type: boolean
+      whenDisabled:
+        description: What the application does when an optional external system is disabled or unconfigured.
+        $ref: '#/$defs/nonEmptyString'
       basedOn:
         $ref: '#/$defs/acceptanceBasedOnArray'
         x-reads-as: is based on

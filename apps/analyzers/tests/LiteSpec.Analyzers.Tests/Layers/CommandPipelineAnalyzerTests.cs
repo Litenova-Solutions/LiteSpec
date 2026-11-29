@@ -199,6 +199,57 @@ public sealed class CommandPipelineAnalyzerTests
             }
             """, path: "Shop.Spending/Application/Source.cs");
 
+    /// <summary>LS2004 reports a DbContext field and DbSet field.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/persistence#stage-aggregate-writes-through-repositories</proves>
+    [Fact(DisplayName = "LS2004 reports a DbContext field and DbSet field")]
+    public Task ReportsADbContextAndDbSetField() =>
+        Verify.AnalyzerAsync<CommandPipelineAnalyzer>("""
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public class DbContext { }
+
+                public class DbSet<T> { }
+            }
+
+            namespace Shop.Orders
+            {
+                internal sealed class Order { }
+
+                internal sealed class PlaceOrderCommandHandler
+                {
+                    private readonly {|LS2004:DbContext|} _dbContext = null!;
+                    private readonly {|LS2004:DbSet<Order>|} _orders = null!;
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2004 accepts a query handler using DbContext.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/persistence#stage-aggregate-writes-through-repositories</proves>
+    [Fact(DisplayName = "LS2004 accepts a query handler using DbContext")]
+    public Task AcceptsAQueryHandlerUsingDbContext() =>
+        Verify.AnalyzerAsync<CommandPipelineAnalyzer>("""
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public class DbContext { }
+            }
+
+            namespace Shop.Orders
+            {
+                public sealed class ShopDb : DbContext { }
+
+                internal sealed class GetOrderQueryHandler
+                {
+                    private readonly ShopDb _db = null!;
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
     /// <summary>LS2004 stays silent in WebApi.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/persistence#stage-aggregate-writes-through-repositories</proves>

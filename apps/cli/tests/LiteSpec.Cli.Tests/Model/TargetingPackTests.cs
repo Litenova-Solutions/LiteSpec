@@ -13,6 +13,7 @@ public sealed class TargetingPackTests
     /// <param name="minor">The expected minor version.</param>
     /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
     [Theory]
+    [InlineData("net11.0", 11, 0)]
     [InlineData("net10.0", 10, 0)]
     [InlineData("net8.0", 8, 0)]
     [InlineData("net6.0", 6, 0)]

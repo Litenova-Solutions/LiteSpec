@@ -6,7 +6,7 @@
 # The local-packages feed the gate populates carries LiteSpec.Analyzers;
 # every other package comes from nuget.org.
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY nuget.config ./
 COPY local-packages ./local-packages
@@ -15,7 +15,7 @@ WORKDIR /src/apps/api
 RUN dotnet restore __NAMESPACE__.slnx
 RUN dotnet publish src/Hosts/__NAMESPACE__.WebApi/__NAMESPACE__.WebApi.csproj --no-restore --configuration Release --output /out/api
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS api
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS api
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*

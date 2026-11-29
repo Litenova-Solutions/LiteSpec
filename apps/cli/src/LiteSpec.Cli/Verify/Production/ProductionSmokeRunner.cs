@@ -25,7 +25,28 @@ static class ProductionSmokeRunner
         string workdir,
         TimeSpan healthTimeout,
         TimeSpan pollInterval,
-        TimeSpan requestTimeout)
+        TimeSpan requestTimeout) =>
+        Run(production, baseUrl, processes, workdir, healthTimeout, pollInterval, requestTimeout, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Runs the whole smoke and returns its findings, allowing disabled capabilities that map to optional external systems, always running the down command before returning.</summary>
+    /// <param name="production">The production settings from the verify block.</param>
+    /// <param name="baseUrl">The production address the smoke probes.</param>
+    /// <param name="processes">The runner that starts the container commands.</param>
+    /// <param name="workdir">The consumer root the container commands run in.</param>
+    /// <param name="healthTimeout">How long the health wait polls before reporting production-readiness-failed.</param>
+    /// <param name="pollInterval">How long the health wait rests between polls.</param>
+    /// <param name="requestTimeout">How long one probe request may take before it counts as no answer.</param>
+    /// <param name="optionalExternalSystems">Normalized names and record identifiers of external-system records marked optional.</param>
+    /// <returns>The findings the smoke raised, in run order.</returns>
+    internal static IReadOnlyList<ProductionSmokeFinding> Run(
+        VerifyProduction production,
+        string baseUrl,
+        IProductionProcessRunner processes,
+        string workdir,
+        TimeSpan healthTimeout,
+        TimeSpan pollInterval,
+        TimeSpan requestTimeout,
+        IReadOnlySet<string> optionalExternalSystems)
     {
         var up = processes.Run("docker", UpArgs(production), workdir);
 
@@ -73,7 +94,7 @@ static class ProductionSmokeRunner
             }
 
             findings.AddRange(CheckPaths(baseUrl, production.Paths, requestTimeout));
-            findings.AddRange(ReadStubs(body));
+            findings.AddRange(ReadReadiness(body, optionalExternalSystems));
             return findings;
         }
         finally
@@ -175,10 +196,17 @@ static class ProductionSmokeRunner
         return findings;
     }
 
-    /// <summary>Reads the readiness body and reports one stub-adapter-shown finding per listed stub adapter.</summary>
+    /// <summary>Normalizes a capability name or external-system identifier for case-insensitive matching across kebab, snake and Pascal case.</summary>
+    /// <param name="value">The raw capability name or record identifier.</param>
+    /// <returns>The normalized value without hyphens or underscores.</returns>
+    internal static string NormalizeCapability(string value) =>
+        value.Replace("-", "", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
+
+    /// <summary>Reads the readiness body and reports stub adapters and any disabled capabilities not backed by an optional external system.</summary>
     /// <param name="body">The readiness answer body.</param>
-    /// <returns>One stub-adapter-shown finding per entry of the top-level stubAdapters array.</returns>
-    static List<ProductionSmokeFinding> ReadStubs(string? body)
+    /// <param name="optionalExternalSystems">Normalized names and record identifiers of external-system records marked optional.</param>
+    /// <returns>One stub-adapter-shown finding per stubAdapters entry, plus one production-readiness-failed finding per non-optional disabled capability.</returns>
+    static List<ProductionSmokeFinding> ReadReadiness(string? body, IReadOnlySet<string> optionalExternalSystems)
     {
         if (string.IsNullOrEmpty(body))
         {
@@ -196,18 +224,38 @@ static class ProductionSmokeRunner
             return [];
         }
 
-        if (node is not JsonObject report || report["stubAdapters"] is not JsonArray adapters)
+        if (node is not JsonObject report)
         {
             return [];
         }
 
         var findings = new List<ProductionSmokeFinding>();
 
-        foreach (var entry in adapters)
+        if (report["stubAdapters"] is JsonArray adapters)
         {
-            if (entry is JsonValue value && value.TryGetValue<string>(out var adapter) && adapter.Length > 0)
+            foreach (var entry in adapters)
             {
-                findings.Add(new ProductionSmokeFinding("stub-adapter-shown", adapter, $"The production readiness lists stub adapter '{adapter}', so a stand-in serves production traffic."));
+                if (entry is JsonValue value && value.TryGetValue<string>(out var adapter) && adapter.Length > 0)
+                {
+                    findings.Add(new ProductionSmokeFinding("stub-adapter-shown", adapter, $"The production readiness lists stub adapter '{adapter}', so a stand-in serves production traffic."));
+                }
+            }
+        }
+
+        if (report["disabledCapabilities"] is JsonArray disabled)
+        {
+            foreach (var entry in disabled)
+            {
+                if (entry is JsonValue value
+                    && value.TryGetValue<string>(out var capability)
+                    && capability.Length > 0
+                    && !optionalExternalSystems.Contains(NormalizeCapability(capability)))
+                {
+                    findings.Add(new ProductionSmokeFinding(
+                        "production-readiness-failed",
+                        capability,
+                        $"The production readiness lists disabled capability '{capability}', which does not map to an optional external system."));
+                }
             }
         }
 

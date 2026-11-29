@@ -154,7 +154,7 @@ An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K
 
 **Applies to:** artifact: route
 
-**Statement:** A route file MUST stay under 350 lines with an explicit waiver decision covering any file above that limit.
+**Statement:** A route file MUST hold at most 350 lines with an explicit waiver decision covering any file above that limit.
 
 **Rationale:** A route file of 500 to 1,500 lines holds several jobs, modes, or facets in one file. The count is the cheapest proxy for that defect, pushing modes into isolated parts and facets into sub-routes where the archetype guardrails check them. Teams treat 250 lines as the practical target, with the 350-line limit as the defect boundary.
 

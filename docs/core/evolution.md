@@ -16,11 +16,11 @@ This page covers four changes to a product already serving users. It covers addi
 
 ### How Stored Documents Stay Readable
 
-Marten stores each aggregate root as the JSON the code wrote at the time, and a code change rewrites no rows already on disk. Schema objects and document JSON are two different things: the store migrates tables and indexes from the model, while old JSON stays as written until the code reads it. The [persistence page](backend-persistence.md) states the split, and the [.NET persistence page](../packs/dotnet/persistence.md) states how it binds for Marten.
+Marten stores each aggregate root as document JSON, and EF Core stores the aggregate shape in a hybrid row's JSON document column. A code change rewrites neither form already on disk. Schema objects and stored JSON are two different things: the store applies reviewed migrations for tables, columns, indexes, and triggers, while old JSON stays as written until the code reads it. The [persistence page](backend-persistence.md) states the split, and the [.NET persistence page](../packs/dotnet/persistence.md) states both provider bindings.
 
 A new optional field reads as missing on old rows, so the reader supplies its default. Claimwick adds an optional receipt note to its expense aggregate with a default old rows read as empty. A renamed field reads under two names for one release window, so a converter or an upcaster maps the old name to the new shape before deserialization finishes. Claimwick renames a flat amount field into a money value with its currency, and a converter reads both the old number and the new object during the release window.
 
-A frozen JSON snapshot per aggregate root and outbox envelope, recorded at each consumer release, proves the mapping: the build deserializes every prior snapshot through the real serializer and fails when a change breaks a stored form without a registered step.
+A frozen JSON snapshot per aggregate root and outbox envelope, recorded at each consumer release, proves the mapping: the build deserializes every prior snapshot through the real serializer or JSON converter and fails when a change breaks a stored form without a registered step.
 
 ### How Routes Stay Stable
 

@@ -60,7 +60,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
             && map.ReferencedLayer(type, context.Compilation) == ArchitectureLayer.Infrastructure
             && IsAggregateDocument(type, context.Compilation))
         {
-            reason += ". Query the aggregate type through IQuerySession instead of naming the Infrastructure document type.";
+            reason += ". Query the aggregate type through IQuerySession or DbContext instead of naming the Infrastructure document type.";
         }
 
         context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS2018, node.Identifier.GetLocation(), source, name, reason));

@@ -3,7 +3,7 @@
 **Stack:** any
 **Concern:** application
 
-Scheduled jobs and heavy reports run outside request handling: a timetable starts the jobs, and a Worker carries the reports a request fails to finish. This page states how a project records each schedule, runs each item once, and recovers after failure. It is for developers who schedule recurring work and operators who replay it. A batch that replays a finished item charges twice, so each cursor, lease, and export path is explicit.
+Scheduled jobs and heavy reports run outside request handling: a timetable starts the jobs, and the WebApi host or a separate Worker host carries the reports a request fails to finish. This page states how a project records each schedule, runs each item once, and recovers after failure. It is for developers who schedule recurring work and operators who replay it. A batch that replays a finished item charges twice, so each cursor, lease, and export path is explicit.
 
 ## Concepts
 
@@ -22,17 +22,17 @@ runs: CloseOverdue ideal
 cursor: { field: lastClosedAt }
 ```
 
-Each occurrence takes its identity from the schedule ID plus the scheduled instant, so retries and replicas recognize the same planned work. The cursor marks where a batch stopped, and the store keeps the last scheduled, started, and completed time per occurrence. Each occurrence carries scheduled, processing, completed, or dead-letter state, so a restarted Worker tells finished work from work in flight and work not yet started.
+Each occurrence takes its identity from the schedule ID plus the scheduled instant, so retries and replicas recognize the same planned work. The cursor marks where a batch stopped, and the store keeps the last scheduled, started, and completed time per occurrence. Each occurrence carries scheduled, processing, completed, or dead-letter state, so a restarted host tells finished work from work in flight and work not yet started.
 
-### How the Worker Runs Each Item Once
+### How a Host Runs Each Item Once
 
-The Worker runs scheduled work outside WebApi request handling, with its own scheduler lifetime and a shutdown order that drains running occurrences before schedule polling stops. Each job dispatches an Application command or a declared Application port, and enters through the use case message like every other caller. Handler code sits in the `Application/` folder of the use case it runs, beside the notification it sends or the outside system it calls when it runs none. No job mutates a session directly or calls WebApi endpoints.
+The WebApi host can run scheduled work outside request handling with a hosted scheduler, and a separate Worker host can run the same scheduler with its own process lifetime. Each host drains running occurrences before schedule polling stops. Each job dispatches an Application command or a declared Application port, and enters through the use case message like every other caller. Handler code sits in the `Application/` folder of the use case it runs, beside the notification it sends or the outside system it calls when it runs none. No job mutates a session directly or calls WebApi endpoints.
 
 Each planned occurrence carries a lease with its owner, expiry, and fencing value, and the fencing value rises with each claim. A replica renews the lease it holds and stops when renewal fails, while a live replica picks up a claim whose lease expired. In a product that isolates tenants, each occurrence and its lease scope to one tenant. Completion lands only with a current fencing value, and the occurrence identity scopes the command idempotency key, so overlapping replicas complete each occurrence once.
 
-A lease or process failure replays a job whose completion stayed uncertain, so the command and its side effects absorb the repeat. Each job watches cancellation and ends its current step when it fires, and each job carries a bounded duration so a Worker stops without leaving running work it monitors. Manual replay opens a new attempt under the same occurrence identity, recorded in the audit trail where audit is selected. Occurrences older than the retention setting leave the store, keeping the key space bounded: a daily schedule retained for 90 days holds 90 rows, while a per-minute schedule with the same retention holds over 100,000.
+A lease or process failure replays a job whose completion stayed uncertain, so the command and its side effects absorb the repeat. Each job watches cancellation and ends its current step when it fires, and each job carries a bounded duration so its host stops without leaving running work it monitors. Manual replay opens a new attempt under the same occurrence identity, recorded in the audit trail where audit is selected. Occurrences older than the retention setting leave the store, keeping the key space bounded: a daily schedule retained for 90 days holds 90 rows, while a per-minute schedule with the same retention holds over 100,000.
 
-### How the Worker Handles Failure
+### How a Host Handles Failure
 
 Bounded attempts with cancellation-aware backoff cap what one failed occurrence consumes, and a poison state parks the occurrence that fails permanently instead of retrying it forever. A dead scheduler store reads as an outage of the dependency, with backed-off and rate-limited logging and no poisoned occurrence, and retry and poison handling touch only claimed occurrences.
 
@@ -42,11 +42,11 @@ Runbook records carry inspection, manual replay, and disable, each naming the co
 
 ### How Reports Reach Storage
 
-Reports cover one documented query or export the normal request path fails to serve, with the use case page carrying the measurements that prove the gap. Each report or export justifies its Worker, storage, and operating attention with a current cost boundary, and speculative systems wait until an accepted query needs them. The report meaning lives in Application under its module, while SQL, row mappings, and storage calls live in Infrastructure, and scheduling, chunking, and progress tracking live in Worker code apart from the report rules.
+Reports cover one documented query or export the normal request path fails to serve, with the use case page carrying the measurements that prove the gap. Each report or export justifies its execution host, storage, and operating attention with a current cost boundary, and speculative systems wait until an accepted query needs them. The report meaning lives in Application under its module, while SQL, row mappings, and storage calls live in Infrastructure, and scheduling, chunking, and progress tracking live in host code apart from the report rules.
 
 Report SQL binds every actor, tenant, filter, range, sort, and pagination value as a parameter, keeping tenant isolation intact and injection holes closed. The export query states its `paging` with `mode` of `pages` or `none` with the reason behind reading all rows at once. Each report declares its bounds as setting records for date range, rows, execution time, concurrent jobs, output size, and storage lifetime, and query plans pass review against representative data before the report ships.
 
-An export past its request budget runs in a Worker, and its output lands in approved object storage under a tenant-scoped path with a named contact, an expiry, and a short-lived authorized download. Each export states its audit reason and target kind, honors cancellation, and drops expired output. Values starting with `=`, `+`, `-`, or `@` go out escaped outside formula fields, and each format states its character encoding with stable columns.
+An export past its request budget runs on its declared execution host, and its output lands in approved object storage under a tenant-scoped path with a named contact, an expiry, and a short-lived authorized download. Each export states its audit reason and target kind, honors cancellation, and drops expired output. Values starting with `=`, `+`, `-`, or `@` go out escaped outside formula fields, and each format states its character encoding with stable columns.
 
 A report that reads ten thousand rows crosses the same actor, role, ownership, tenant, and sensitive-field boundaries as ten thousand single reads. The bulk path enforces the item-read rules, so the report exposes only rows its reader opens one by one.
 
@@ -124,7 +124,7 @@ Delivery that survives a process failure travels through [Durable Delivery](outb
 
 **Rationale:** A lease or process failure replays a job whose completion stayed uncertain. A command that absorbs the repeat keeps one accepted effect, while work assuming exactly-once execution breaks on the first uncertain failure.
 
-**Example:** Claimwick's nightly close replays the close command for the same scheduled instant after a Worker restart, and the second run records no second close.
+**Example:** Claimwick's nightly close replays the close command for the same scheduled instant after a WebApi or Worker restart, and the second run records no second close.
 
 **Reviewed for:** Does any job Command or side effect record more than one accepted effect after a replayed occurrence? Check the replay tests.
 
@@ -150,9 +150,9 @@ Delivery that survives a process failure travels through [Durable Delivery](outb
 
 **Applies to:** artifact: job
 
-**Statement:** A Worker MUST mark completion only while its fencing value remains current.
+**Statement:** A job host MUST mark completion only while its fencing value remains current.
 
-**Rationale:** A stale fencing value marks ownership that moved to another replica. The Worker marks completion while its value stays current, so one result lands per occurrence.
+**Rationale:** A stale fencing value marks ownership that moved to another replica. The WebApi or Worker host marks completion while its value stays current, so one result lands per occurrence.
 
 **Reviewed for:** Does any completion write succeed on a stale fencing value? Check the store write path and its fencing tests.
 

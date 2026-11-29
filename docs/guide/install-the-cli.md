@@ -10,9 +10,9 @@ Start by picking the install method that fits the machine. The table compares th
 
 | Method | Needs | Pins the release in | Runs as |
 |:---|:---|:---|:---|
-| [Local .NET tool](#1-install-the-local-net-tool) | .NET 10 SDK | `.config/dotnet-tools.json` | `dotnet litespec <command>` |
-| [Global .NET tool](#2-install-the-global-net-tool) | .NET 10 SDK | the machine | `litespec <command>` |
-| [One-off run](#3-run-a-release-without-installing-it) | .NET 10 SDK | the command line | `dnx LiteSpec.Cli@<version> <command>` |
+| [Local .NET tool](#1-install-the-local-net-tool) | .NET 11 SDK | `.config/dotnet-tools.json` | `dotnet litespec <command>` |
+| [Global .NET tool](#2-install-the-global-net-tool) | .NET 11 SDK | the machine | `litespec <command>` |
+| [One-off run](#3-run-a-release-without-installing-it) | .NET 11 SDK | the command line | `dnx LiteSpec.Cli@<version> <command>` |
 | [Install script](#4-install-with-the-install-script) | `curl` or `wget`, or PowerShell | `reviewedLiteSpecVersion` | `litespec <command>` |
 | [Manual download](#5-download-and-install-an-archive) | a browser or `curl` | the install folder | `litespec <command>` |
 
@@ -34,7 +34,7 @@ dotnet tool install LiteSpec.Cli --version 7.0.0
 dotnet litespec --version
 ```
 
-Commit `.config/dotnet-tools.json`. Teammates and CI jobs then run `dotnet tool restore` once and run `dotnet litespec <command>` from the consumer root. The `LiteSpec.Cli` package names one native package per platform, and the SDK installs the one that matches the machine. On a platform with no native build, you get a framework-dependent package that runs on the .NET 10 runtime.
+Commit `.config/dotnet-tools.json`. Teammates and CI jobs then run `dotnet tool restore` once and run `dotnet litespec <command>` from the consumer root. The `LiteSpec.Cli` package names one native package per platform, and the SDK installs the one that matches the machine. On a platform with no native build, you get a framework-dependent package that runs on the .NET 11 runtime.
 
 ### 2. Install the Global .NET Tool
 
@@ -99,7 +99,7 @@ Match the CI install to the way the repository pins the release. With the local 
 ```yaml
 - uses: actions/setup-dotnet@v6
   with:
-    dotnet-version: "10.0.x"
+    dotnet-version: "11.0.x"
 - run: dotnet tool restore
 - run: dotnet litespec model check --record-proof
 ```
@@ -117,12 +117,12 @@ The release ships a native executable for these runtime identifiers:
 
 | Runtime identifier | Runs on |
 |:---|:---|
-| `win-x64`, `win-arm64` | The Windows versions .NET 10 supports |
-| `osx-x64`, `osx-arm64` | The macOS versions .NET 10 supports |
+| `win-x64`, `win-arm64` | The Windows versions .NET 11 supports |
+| `osx-x64`, `osx-arm64` | The macOS versions .NET 11 supports |
 | `linux-x64`, `linux-arm64` | Linux with glibc 2.28 or later, such as RHEL 8, Debian 10, and Ubuntu 20.04 |
 | `linux-musl-x64`, `linux-musl-arm64` | Alpine 3.21 or later |
 
-The [.NET 10 supported OS list](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md) names which Windows and macOS versions those cover. A Linux executable needs only the C library: no ICU, no OpenSSL, and no .NET runtime. Every other platform runs the framework-dependent .NET tool on the .NET 10 runtime.
+The [.NET 11 supported OS list](https://github.com/dotnet/core/blob/main/release-notes/11.0/supported-os.md) names which Windows and macOS versions those cover. A Linux executable needs only the C library: no ICU, no OpenSSL, and no .NET runtime. Every other platform runs the framework-dependent .NET tool on the .NET 11 runtime.
 
 ### 8. Install a Release Candidate
 

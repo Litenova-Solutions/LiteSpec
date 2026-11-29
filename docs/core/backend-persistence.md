@@ -12,7 +12,7 @@ Commands change aggregates and queries read them, and neither touches the databa
 
 A command handler reaches persistence through Domain repositories alone. It loads aggregates through them, calls Domain behavior, and stages the changed aggregates back through them.
 
-Exactly one command post-handler commits the command session. A query handler projects its result through the read session instead of loading an aggregate, applying filtering, scope, ordering, and limit before materialization.
+Exactly one command post-handler commits the command session or database context. A query handler projects its result through the read session or read-only database context instead of loading an aggregate, applying filtering, scope, ordering, and limit before materialization.
 
 In the Claimwick product, `use-case/spending.submit-expense` stages the new expense through its repository, and one post-handler commits once after the handler returns. A failed submission leaves the session uncommitted, so no partial expense is stored.
 
@@ -24,7 +24,7 @@ Each use-case record declares one consistency mode, and persistence commits exac
 
 ### Stored Data Obligations
 
-Stored JSON member names, mandatory values, and discriminator values are database schema: old documents stay on disk after the code changes. A rename, removal, type change, member move, or discriminator change ships with a reviewed transformation or an expand-and-contract rollout. An additive member defines its behavior for documents written earlier, and counts as additive only when each earlier document stays valid.
+Stored JSON member names, mandatory values, and discriminator values are database schema: old documents and hybrid-row JSON stay on disk after the code changes. A rename, removal, type change, member move, or discriminator change ships with a reviewed transformation or an expand-and-contract rollout. An additive member defines its behavior for records written earlier, and counts as additive only when each earlier record stays valid.
 
 Each stored aggregate carries a version the store compares at commit, so a stale write fails instead of silently overwriting newer work. Each uniqueness rule lives in the store: a unique index over the stored value, or an identity derived from its owner for a record existing at most once per owner. A check in code sees only its own transaction, while the store sees each concurrent write and arbitrates the race. When the rule ignores case or spacing, the stored value is normalized before writing and the index covers the normalized field.
 
@@ -34,13 +34,13 @@ Document numbers for legal documents allocate from a per-owner sequence taken in
 
 Each aggregate document embeds only collections with an accepted business bound. Data with no accepted bound belongs in another aggregate, an owned document record, or a separate query-shaped document, depending on the consistency boundary it needs. Repeated cross-aggregate composition, deep traversal, or a distorting index shape belongs in a module-owned read document carrying that shape directly, with its owning use case defining consistency and rebuild behavior.
 
-Serialization metadata lives on no Domain type: Infrastructure owns member names, constructors, converters, and polymorphic registration, with each stored concrete type registered once. One shared serializer configuration serves the document store, the outbox, and any scheduled-job store, so a typed identifier or money value round-trips the same everywhere. Tests for repository behavior, projections, mappings, correctness indexes, commit behavior, and schema application run against the pinned database, which alone runs the real query planner, constraints, and type behavior.
+Serialization and persistence metadata live on no Domain type: Infrastructure owns member names, constructors, converters, and polymorphic registration, with each stored concrete type registered once. One shared mapping configuration serves the aggregate store, outbox, and any scheduled-job store, so a typed identifier or money value round-trips the same everywhere. Tests for repository behavior, projections, mappings, correctness indexes, commit behavior, and schema application run against the pinned database, which alone runs the real query planner, constraints, and type behavior.
 
-Indexes start from an accepted query or a measured operating need, with plans inspected on representative data: each index costs write throughput on each change to its table. Schema names use `snake_case` for schemas, tables, columns, indexes, constraints, document aliases, and SQL identifiers, with the store configuration setting the casing once. Schema changes in hosted environments apply through a reviewed step before traffic shifts, with no change applied from a starting replica; development and disposable integration databases still apply schema automatically.
+Indexes start from an accepted query or a measured operating need, with plans inspected on representative data: each index costs write throughput on each change to its table. Schema names use `snake_case` for schemas, tables, columns, indexes, constraints, document aliases, and SQL identifiers, with the store configuration setting the casing once. Schema changes in hosted environments apply through a reviewed versioned step before traffic shifts, with no unreviewed change applied from a starting replica; development and disposable integration databases still apply schema automatically.
 
 ### Where the Stack Binding Lives
 
-The provisions below state the boundary, the transaction shape, and the obligations on stored data: writes travel through Domain repositories, queries project through the read session, and exactly one post-handler commits each command. The [.NET persistence binding](../packs/dotnet/persistence.md) names the members and configuration surface the pinned provider supplies. Each aggregate runs under exactly one provider.
+The provisions below state the boundary, the transaction shape, and the obligations on stored data: writes travel through Domain repositories, queries project through the read context, and exactly one post-handler commits each command. The [.NET persistence binding](../packs/dotnet/persistence.md) names the members and configuration surface for PostgreSQL with Marten and embedded SQLite with EF Core 11. Each aggregate runs under exactly one provider.
 
 The manifest pins the providers' packages, and `.litespec/project.yaml` records which choices a consumer took.
 
@@ -54,9 +54,9 @@ The manifest pins the providers' packages, and `.litespec/project.yaml` records 
 
 **Applies to:** artifact: command-handler
 
-**Statement:** A command handler MUST reach persistence only through a Domain repository, never through the session directly.
+**Statement:** A command handler MUST reach persistence only through a Domain repository, never through the store session or database context directly.
 
-**Rationale:** The repository is the one reviewable path from a handler to the store, shaped around one aggregate type. Without it, handlers reach the session directly, bypass aggregate loading, and scatter store calls through Application. Infrastructure implements each repository with the command session. The repository exposes no session, generic query, or save operation.
+**Rationale:** The repository is the one reviewable path from a handler to the store, shaped around one aggregate type. Without it, handlers reach the session or context directly, bypass aggregate loading, and scatter store calls through Application. Infrastructure implements each repository with the command session or context. The repository exposes no session, context, generic query, or save operation.
 
 **Example:** The submit-expense handler stages the new expense through the expense repository, without touching the session or issuing a store call of its own.
 
@@ -70,11 +70,11 @@ The manifest pins the providers' packages, and `.litespec/project.yaml` records 
 
 **Applies to:** artifact: query-handler
 
-**Statement:** A query handler MUST project through the read session, applying filter, scope, ordering, and limit before materialization.
+**Statement:** A query handler MUST project through the read session or read-only database context, applying filter, scope, ordering, and limit before materialization.
 
-**Rationale:** The session already projects, filters, and pages. A read-store interface per aggregate, a generic read repository, or a callback wrapper adds a layer that only repeats it. Applying filter, scope, ordering, and limit before materialization keeps that work in the database. Materializing first loads rows the caller sees nowhere. Ordering and paging follow `litespec/core/backend-api#bound-collection-queries`.
+**Rationale:** The read context already projects, filters, and pages. A read-store interface per aggregate, a generic read repository, or a callback wrapper adds a layer that only repeats it. Applying filter, scope, ordering, and limit before materialization keeps that work in the database. Materializing first loads rows the caller sees nowhere. Ordering and paging follow `litespec/core/backend-api#bound-collection-queries`.
 
-**Reviewed for:** Is any query handler projecting outside the read session, or applying filter, scope, ordering, or limit after materialization? Look at each query handler body.
+**Reviewed for:** Is any query handler projecting outside the read context, or applying filter, scope, ordering, or limit after materialization? Look at each query handler body.
 
 ### Commit Each Command Pipeline Once
 
@@ -84,9 +84,9 @@ The manifest pins the providers' packages, and `.litespec/project.yaml` records 
 
 **Applies to:** artifact: any
 
-**Statement:** Exactly one global command post-handler MUST commit the session for a command pipeline.
+**Statement:** Exactly one global command post-handler MUST commit the session or database context for a command pipeline.
 
-**Rationale:** One commit point makes the transaction boundary visible. Everything the handler staged succeeds or fails together, and a failed command leaves the session uncommitted. When handlers or repositories commit, a later failure in the same pipeline leaves a partial write behind. Handlers, repositories, validators, reactions, jobs, and endpoints commit nothing. Each command runs as a top-level pipeline with its own commit, because no handler sends a command. A command uses no caller's commit. A declared consistency mode other than `atomic` splits work across commands. Each command still commits once.
+**Rationale:** One commit point makes the transaction boundary visible. Everything the handler staged succeeds or fails together, and a failed command leaves the store uncommitted. When handlers or repositories commit, a later failure in the same pipeline leaves a partial write behind. Handlers, repositories, validators, reactions, jobs, and endpoints commit nothing. Each command runs as a top-level pipeline with its own commit, because no handler sends a command. A command uses no caller's commit. A declared consistency mode other than `atomic` splits work across commands. Each command still commits once.
 
 **Example:** In the Claimwick product, `use-case/spending.submit-expense` stages the expense through its Domain repository, and one post-handler commits once after the handler returns:
 
@@ -110,9 +110,9 @@ A failed submission leaves the session uncommitted, so no partial expense is sto
 
 **Statement:** A rename, removal, type change, member move, or discriminator change MUST have a reviewed data transformation or an expand-and-contract rollout.
 
-**Rationale:** Stored JSON member names, mandatory values, and discriminator values are database schema. Old documents stay on disk after the code changes. Without a reviewed transformation or an expand-and-contract rollout, a rename or type change makes old documents unreadable. An additive member defines its behavior for documents written earlier.
+**Rationale:** Stored JSON member names, mandatory values, and discriminator values are database schema. Old documents and hybrid-row JSON stay on disk after the code changes. Without a reviewed transformation or an expand-and-contract rollout, a rename or type change makes old records unreadable. An additive member defines its behavior for records written earlier.
 
-An additive change is the only kind that needs no transformation. It counts as additive only when each earlier document stays valid. A new member with a defined absent-value behavior qualifies. A new mandatory member, a narrowed type, or a new discriminator value that an earlier reader rejects counts as breaking instead.
+An additive change is the only kind that needs no transformation. It counts as additive only when each earlier record stays valid. A new member with a defined absent-value behavior qualifies. A new mandatory member, a narrowed type, or a new discriminator value that an earlier reader rejects counts as breaking instead.
 
 **Reviewed for:** Is any rename, removal, type change, member move, or discriminator change shipping without a reviewed transformation or an expand-and-contract rollout? Look at each stored-contract change.
 
@@ -124,13 +124,27 @@ An additive change is the only kind that needs no transformation. It counts as a
 
 **Applies to:** artifact: migration
 
-**Statement:** A hosted environment MUST apply schema changes through a reviewed step before traffic shifts, not from a starting replica.
+**Statement:** A hosted environment MUST apply schema changes through a reviewed versioned step before traffic shifts, not through an unreviewed schema diff from a starting replica.
 
-**Rationale:** A schema change that runs from a starting replica races each other starting replica. The winner is nondeterministic. A reviewed step produces the migration artifact instead. A deployment step applies that artifact before traffic shifts. Development and disposable integration databases still apply schema automatically.
+**Rationale:** A schema diff that runs from each starting replica races the other replicas, and the winner is nondeterministic. A reviewed step produces the migration artifact instead. A deployment step applies that artifact before traffic shifts. Development and disposable integration databases still apply schema automatically. The single-instance embedded SQLite case uses the separate permission below because one host owns the file and can finish the reviewed step before readiness.
 
-A tool that alters the schema from application startup is no reviewed step, whichever provider runs it.
+**Reviewed for:** Is any hosted schema change applied outside a reviewed versioned step before traffic shifts, or through an unreviewed diff from a starting replica? Look at the deployment steps beside the startup paths.
 
-**Reviewed for:** Is any hosted schema change applied outside a reviewed step before traffic shifts, or from a starting replica? Look at the deployment steps beside the startup paths.
+### Apply Reviewed SQLite Migrations on Single-Instance Startup
+
+**ID:** `litespec/core/backend-persistence#apply-reviewed-sqlite-migrations-on-single-instance-startup`
+
+**Strength:** advisory
+
+**Applies to:** artifact: migration; when: project
+
+**Statement:** A single-instance embedded SQLite host MAY apply reviewed versioned migrations during startup before it reports readiness.
+
+**Rationale:** The host owns the database file, so no second replica can race its migration. Applying the reviewed migrations before readiness keeps a separate migration container out of a small deployment without allowing startup to invent schema from the current model.
+
+**Example:** The library product applies its reviewed EF Core migrations to the one loan database file before the WebApi reports ready, and no Worker or second WebApi opens that file.
+
+**Reviewed for:** Does one host own the SQLite file, and does that host apply only reviewed versioned migrations before readiness? Check the database path, host count, migration list, and startup order.
 
 ### Page and Filter Collection Queries in the Store
 
@@ -222,11 +236,11 @@ A tool that alters the schema from application startup is no reviewed step, whic
 
 **Applies to:** artifact: any
 
-**Default:** Place store setup in the product `Infrastructure/` folder, each module's store setup in its own `Infrastructure/Persistence/` folder, and each aggregate's repository implementation, stored documents, and mapping in `Infrastructure/Persistence/{Aggregates}/`.
+**Default:** Place store setup in the product `Infrastructure/` folder, each module's store setup in its own `Infrastructure/Persistence/` folder, and each aggregate's repository implementation, stored documents or hybrid-row configuration, and mapping in `Infrastructure/Persistence/{Aggregates}/`.
 
 **Replacement:** A project names its persistence layout in its backend documentation.
 
-**Rationale:** The product `Infrastructure/` folder holds store setup, session and commit plumbing, and serialization shared by each module. Each persistence type then has one discoverable home. Each module keeps its store setup in its own `Infrastructure/Persistence/` folder, and each aggregate's repository implementation, stored documents, and mapping in `Infrastructure/Persistence/{Aggregates}/`, so each layer nests by aggregate. Scattered configuration hides the provider setup across the product.
+**Rationale:** The product `Infrastructure/` folder holds store setup, session or context plumbing, commit handling, and value mapping shared by each module. Each persistence type then has one discoverable home. Each module keeps its store setup in its own `Infrastructure/Persistence/` folder, and each aggregate's repository implementation, stored documents or hybrid-row configuration, and mapping in `Infrastructure/Persistence/{Aggregates}/`, so each layer nests by aggregate. Scattered configuration hides the provider setup across the product.
 
 **Example:**
 
@@ -270,13 +284,13 @@ Aggregate-specific configuration sits beside its aggregate's repository. Session
 
 **Applies to:** artifact: any
 
-**Default:** Resolve one session for the repositories and the commit handler in one command.
+**Default:** Resolve one session or database context for the repositories and the commit handler in one command.
 
-**Replacement:** A project names its session scope in its backend documentation.
+**Replacement:** A project names its store scope in its backend documentation.
 
-**Rationale:** One session per command means the repositories and the commit handler stage and commit the same unit of work. Two sessions in one command commit separately. A failure between them leaves a partial write behind.
+**Rationale:** One store scope per command means the repositories and the commit handler stage and commit the same unit of work. Two scopes in one command commit separately. A failure between them leaves a partial write behind.
 
-**Reviewed for:** Is any command resolving more than one session across its repositories and commit handler? Look at the session wiring in each command.
+**Reviewed for:** Is any command resolving more than one session or database context across its repositories and commit handler? Look at the store wiring in each command.
 
 ### Add Read Documents for Query-Shaped Data
 

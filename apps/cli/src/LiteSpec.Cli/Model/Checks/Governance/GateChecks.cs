@@ -54,7 +54,7 @@ internal static class GateChecks
         foreach (var decision in model.Records.Where(candidate =>
             candidate.Type == RecordTypes.Decision && MarkChecks.UnderImplementationDecisions(model.Config, candidate.File)))
         {
-            if (!decision.Ids(RecordFields.BasedOn).Any())
+            if (decision.Ids(RecordFields.BasedOn).Count == 0)
             {
                 findings.Add(new Finding("decision-basis-missing", $"Decision '{decision.Id}' names no constraint or requirement in basedOn.", decision.File, decision.Line, SubjectOf(decision)));
             }

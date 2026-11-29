@@ -468,10 +468,11 @@ public sealed class ClaimwickBackendCompileTests
     /// <returns>The metadata references the Claimwick backend compiles against.</returns>
     static ImmutableArray<MetadataReference> LoadReferences()
     {
+        var aspNet = AspNetCoreReferencePaths().ToList();
+        var aspNetNames = aspNet.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var platform = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
-        var platformNames = platform.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var paths = platform
-            .Concat(AspNetCoreReferencePaths().Where(path => !platformNames.Contains(Path.GetFileName(path))));
+        var paths = aspNet
+            .Concat(platform.Where(path => !aspNetNames.Contains(Path.GetFileName(path))));
         return [.. paths.Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))];
     }
 

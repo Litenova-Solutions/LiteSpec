@@ -1,5 +1,7 @@
 using System.Text;
+using System.Text.Json;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 
@@ -91,6 +93,7 @@ static class ProductionSmokeCommand
         }
 
         var baseUrl = parsed.Value("--base-url") ?? production.BaseUrl;
+        var optionalExternalSystems = OptionalExternalSystems(config);
         IReadOnlyList<ProductionSmokeFinding> findings;
 
         try
@@ -102,7 +105,8 @@ static class ProductionSmokeCommand
                 config.Root,
                 healthTimeout ?? TimeSpan.FromSeconds(120),
                 pollInterval ?? TimeSpan.FromSeconds(2),
-                requestTimeout ?? TimeSpan.FromSeconds(10));
+                requestTimeout ?? TimeSpan.FromSeconds(10),
+                optionalExternalSystems);
         }
         catch (Exception exception) when (exception is UriFormatException or InvalidOperationException or HttpRequestException)
         {
@@ -199,5 +203,40 @@ static class ProductionSmokeCommand
 
         exitCode = 2;
         return null;
+    }
+
+    /// <summary>Reads every external-system record marked optional and returns its normalized names and identifier.</summary>
+    /// <param name="config">The loaded consumer configuration holding the record roots.</param>
+    /// <returns>The normalized names and identifiers of optional external systems.</returns>
+    static HashSet<string> OptionalExternalSystems(ConsumerConfig config)
+    {
+        var optional = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (!config.RecordRoots.Any(Directory.Exists))
+        {
+            return optional;
+        }
+
+        var read = RecordReader.Read(config);
+
+        foreach (var record in read.Records)
+        {
+            if (record.Type != RecordTypes.ExternalSystem
+                || record.Raw.ValueKind != JsonValueKind.Object
+                || !record.Raw.TryGetProperty("optional", out var flag)
+                || flag.ValueKind != JsonValueKind.True)
+            {
+                continue;
+            }
+
+            optional.Add(ProductionSmokeRunner.NormalizeCapability(record.Id));
+
+            if (Identifiers.TrySplit(record.Id, out _, out _, out var name) && name.Length > 0)
+            {
+                optional.Add(ProductionSmokeRunner.NormalizeCapability(name));
+            }
+        }
+
+        return optional;
     }
 }

@@ -3,7 +3,7 @@
 **Stack:** dotnet
 **Concern:** application
 
-This page states how a .NET backend fills the Kernel, the Platform, modules, rulebook models, and hosts. It is for developers who place types, projects, and folders in a LiteSpec backend. A type in the wrong project breaks the build, so each project has one job and the compiler holds the line.
+This page states how a .NET 11 backend fills the Kernel, the Platform, modules, rulebook models, and hosts. It is for developers who place types, projects, and folders in a LiteSpec backend. A type in the wrong project breaks the build, so each project has one job and the compiler holds the line.
 
 ## Concepts
 
@@ -18,6 +18,7 @@ apps/api/src/
       SpendingModule.cs           the entry type that registers the module
       Domain/Expenses/            the Expense aggregate
       Application/Expenses/SubmitExpense/
+      Application/Startup/        module startup validators
       Ports/ReceiptPdf/           IReceiptPdf with its signature types in Models/
       Infrastructure/ReceiptPdf/  the adapter with its wire types in Models/
       WebApi/Expenses/SubmitExpense/
@@ -52,13 +53,13 @@ Each module project centers on its entry type, a public class that implements `I
 
 Namespaces track folders from the product name down, with each project name as its own root namespace. Aggregate folders use the plural, so `Domain/Expenses` holds the `Expense` type and `Application/Expenses/SubmitExpense` holds its command, handler, and result without shadowing the type. The record tree maps to the code tree by dropping typed container folders and turning names into PascalCase, while module-level reads drop the aggregate segment in each layer.
 
-Layer folders show the role of each file: `Domain` for aggregates, `Application` for use cases, `Ports` for driven ports, `Infrastructure` for adapters and store code, `WebApi` for endpoints, and `Mcp` for tool adapters beside `WebApi`. Domain reads narrow rulebook interfaces directly instead of copying rule rows into per-aggregate copies. Reactions and jobs sit with the use case they run, or with the notification or external system they serve when they run none. Read models sit together in `Application/ReadModels`, one plural folder per model with its document, its projections, and its reader.
+Layer folders show the role of each file: `Domain` for aggregates, `Application` for use cases, `Ports` for driven ports, `Infrastructure` for adapters and store code, `WebApi` for endpoints, and `Mcp` for tool adapters beside `WebApi`. Domain reads narrow rulebook interfaces directly instead of copying rule rows into per-aggregate copies. Reactions and jobs sit with the use case they run, or with the notification or external system they serve when they run none. Read models sit together in `Application/ReadModels`, one plural folder per model with its document, its projections, and its reader. Module-wide startup validators sit in `Application/Startup/`, where they read Domain policies and the module options without taking over a use case.
 
 The module record lists the modules it builds on in `dependsOn`, covering Contracts references, `queries` and `commands` edges, and reactions to published facts. The graph of those edges stays acyclic: a cycle points to a concept split across two modules, and the fix places the concept in one of them. Contracts references follow the same direction, with module projects pointing at Contracts projects instead of each other.
 
 ### How Hosts and Variant Sets Fit
 
-Each `Program.cs` wires one process: transport setup, then `AddPlatform`, then `AddModules` with the modules of that host, then the endpoint map. Two hosts share wiring through the platform instead of a folder beside the modules. Endpoints without a use case folder, such as protocol endpoints, static assets, and development-only tooling, live in the host project with their marks.
+Each `Program.cs` wires one process: transport setup, then `AddPlatform`, then `AddModules` with the modules of that host, then the endpoint map. Two hosts share wiring through the platform instead of a folder beside the modules. A WebApi host can also compose the recurring-job scheduler and outbox processor; a separate Worker host remains available when background work needs its own process. Endpoints without a use case folder, such as protocol endpoints, static assets, and development-only tooling, live in the host project with their marks.
 
 Each rulebook compiles as one model project with one set project per variant under `Rulebooks`, with subject folders mirrored between model and sets. Claimwick compiles `Claimwick.Travel` with `Germany` and `Netherlands` sets, each repeating the `PerDiem` and `Mileage` folders of the model. Modules point at the model, sets point at their model and the Kernel, and hosts point at the sets they register at startup.
 
@@ -92,6 +93,7 @@ Reactions and jobs sit with the use case, notification, or external system they 
 |:---|:---|
 | Kernel project root | `Domain/`, `Values/`, `Auditing/`; no files |
 | Platform project root | `Persistence/`, `Messaging/`, `Access/`, `Http/`, `Rulebooks/`, `Mcp/`, `Modules/`; no files; inside a capability past 20 files, one folder per sub-area. `Rulebooks/` keeps its loader and registry at its root and groups rulebook types into one folder per sub-area of its own naming |
+| Platform `Persistence/Migrations/` | reviewed versioned EF Core migrations and the model snapshot; files only |
 | `Modules/` folder | one project folder per declared module, and one Contracts project folder per declared module |
 | `Rulebooks/` folder | one model project folder per rulebook and one set project folder per variant of a model the folder holds; no files |
 | Model or set project root | one folder per subject, mirrored in each set of the model |
@@ -115,9 +117,10 @@ Reactions and jobs sit with the use case, notification, or external system they 
 | Module `Domain/{Aggregates}/Exceptions/` | one `DomainException` subclass per refusal rule; files only |
 | Module `Domain/{Aggregates}/UseCases/` | one folder per use case declared under that aggregate, in the exact PascalCase name of the use case; no files |
 | Module `Domain/{Aggregates}/UseCases/{UseCase}/` | the partial file `{Root}.{UseCase}.cs` and the input records only that use case reads; files only |
-| Module `Application/` | one folder per declared aggregate that has use cases, one folder per declared module-level read, `Notifications/`, `ExternalSystems/`, `ReadModels/`, `Settings/` |
+| Module `Application/` | one folder per declared aggregate that has use cases, one folder per declared module-level read, `Notifications/`, `ExternalSystems/`, `ReadModels/`, `Settings/`, `Startup/` |
 | Module `Application/{Aggregates}/`, `WebApi/{Aggregates}/`, `Mcp/{Aggregates}/` | one folder per use case declared under that aggregate; no files |
 | Module `Application/Settings/` | the module options class; no other files |
+| Module `Application/Startup/` | module startup validators that read Domain policies and module options; files only, with no use-case behavior |
 | Module `Ports/` | one folder per driven port of the module; no files |
 | Module `Ports/{Port}/` | the interface `I{Port}` and `Models/` |
 | Module `Ports/{Port}/Models/` | every type the interface's signatures name |
@@ -127,8 +130,8 @@ Reactions and jobs sit with the use case, notification, or external system they 
 | Module `Infrastructure/{Port}/` | the adapter class, its options class `{Adapter}Options.cs`, `Models/`, and `Parts/` when the adapter calls helpers; several adapters of one port sit side by side |
 | Module `Infrastructure/{Port}/Models/` | the external system's wire types: requests, responses, file records |
 | Module `Infrastructure/{Port}/Parts/` | the helpers the adapter calls |
-| Module `Infrastructure/Persistence/` | the module store contribution, and one folder per aggregate with a repository; no other files |
-| Module `Infrastructure/Persistence/{Aggregates}/` | the aggregate's repository implementation, stored documents, and mapping |
+| Module `Infrastructure/Persistence/` | the module store contribution, the EF Core model contribution when selected, and one folder per aggregate with a repository; no other files |
+| Module `Infrastructure/Persistence/{Aggregates}/` | the aggregate's repository implementation, stored documents, EF Core configuration, hybrid JSON and indexed-column mappings, and value converters |
 | Module `WebApi/` | the aggregate use case folders and module-level read folders of use cases reached over HTTP |
 | Module `WebApi/{Aggregates}/{UseCase}/Models/` | the transport sub-models of that use case, one top-level type per file in a namespace ending in `Models`; files only |
 | Module `Mcp/` | the aggregate use case folders and module-level read folders of tools reached through MCP |
@@ -140,7 +143,7 @@ Reactions and jobs sit with the use case, notification, or external system they 
 | Module `Application/Notifications/` | one per notification a reaction or job of the module sends |
 | Module `Application/ExternalSystems/` | one per external system a reaction or job of the module calls |
 | Module `Application/ReadModels/` | one per declared read model of the module, in the plural |
-| Each use case folder holding its message, handler, validator, definitions, and result, and each folder under `Notifications/`, `ExternalSystems/`, `ReadModels/`, and `Settings/` | Files only, except `Models/` and `Definitions/` subfolders where the rows above allow them |
+| Each use case folder holding its message, handler, validator, definitions, and result, and each folder under `Notifications/`, `ExternalSystems/`, `ReadModels/`, `Settings/`, and `Startup/` | Files only, except `Models/` and `Definitions/` subfolders where the rows above allow them |
 
 ```text
 {Product}.Kernel/
@@ -158,6 +161,7 @@ Modules/{Product}.Spending/
   Application/
     Expenses/
       SubmitExpense/     command, handler, validator, definitions, result, with Models/ and Definitions/
+    Startup/             validators that read Domain policies and module options
     ReadExpenseDirectory/  a module-level read with no aggregate folder
     Notifications/
       MemberRemoved/       a reaction that sends this notification
@@ -227,7 +231,9 @@ Modules/{Product}.Spending.Contracts/
 
 **Rationale:** One use case fills one folder per serving layer: its command, query, result, handler, validator, definitions, and triggers in `Application/{Aggregates}/{UseCase}/`, with sub-types in `Models/` and pipeline definitions in `Definitions/`, with its endpoint and transport models in `WebApi/{Aggregates}/{UseCase}/Models/`, and with its tool adapter in `Mcp/{Aggregates}/{UseCase}/`. A module-level read drops the aggregate segment in each. A shape shared by two use cases appears in each, as `litespec/core/backend-architecture#give-each-use-case-its-own-models` states.
 
-Rules shared by two or more use cases of one aggregate live in `Domain/{Aggregates}/`. Each port of the module fills its own `Ports/{Port}/` folder, so `Ports/` shows the full list of what the module needs from outside: the interface `I{Port}` with the types its signatures name in `Models/`, with no files directly in `Ports/`. Each adapter fills `Infrastructure/{Port}/` under the same folder name, with the adapter class, its options class, its wire types in `Models/`, and its helpers in `Parts/`. Whether an interface counts as a port stays a reviewer judgment on the owning module. A module publishes data only through its Contracts project, grouped by aggregate, with no refusal and no interface in the published surface.
+Rules shared by two or more use cases of one aggregate live in `Domain/{Aggregates}/`. Module startup validators live in `Application/Startup/` and read Domain policies and module options; they hold no use-case behavior.
+
+Each port of the module fills its own `Ports/{Port}/` folder, so `Ports/` shows the full list of what the module needs from outside: the interface `I{Port}` with the types its signatures name in `Models/`, with no files directly in `Ports/`. Each adapter fills `Infrastructure/{Port}/` under the same folder name, with the adapter class, its options class, its wire types in `Models/`, and its helpers in `Parts/`. Whether an interface counts as a port stays a reviewer judgment on the owning module. A module publishes data only through its Contracts project, grouped by aggregate, with no refusal and no interface in the published surface.
 
 **Checked by:** `litespec model check` reports `code-placement-drift` for a port folder holding no interface or more than one, for a port folder whose name is not its interface name without the `I`, for a type in a port folder outside `Models/` that the interface signatures do not name, for a type beside the adapter class outside `Models/` and `Parts/`, and for a `Models/` or `Parts/` type no adapter file names, and `dotnet build` reports `LS2018` for a `Ports/` file naming an `Application/`, `Infrastructure/`, `WebApi/`, or `Mcp/` type.
 
@@ -306,6 +312,7 @@ Modules/Claimwick.Reporting/Application/ReadModels/ReimbursedExpenses/
 | `Domain/` | Kernel and the module's own `Domain/`, and the identifiers in other modules' Contracts projects | analyzer (folder) |
 | `Ports/` | Kernel, the module's `Domain/` types, the identifiers in other modules' Contracts projects, Platform abstractions; never `Application/`, `Infrastructure/`, `WebApi/`, or `Mcp/` | analyzer (folder) |
 | `Application/{Aggregates}/{UseCase}/` | `Domain/`, its own use case folder including its `Models/` and `Definitions/`, `Ports/`, `Application/ReadModels/`, the identifiers in other modules' Contracts projects, the facts its reactions answer, another module's public queries and query results with a declared `queries` edge, Platform abstractions; never another use case folder, never `Infrastructure/`, `WebApi/`, or `Mcp/`, never another module's public command | analyzer (folder) |
+| `Application/Startup/` | `Domain/`, `Application/Settings/`, Kernel values, and Platform abstractions; never a use-case folder, `Infrastructure/`, `WebApi/`, or `Mcp/` | analyzer (folder) |
 | `Infrastructure/` | `Domain/`, `Ports/` (to implement them), Platform, libraries | analyzer (folder) |
 | `WebApi/{Aggregates}/{UseCase}/` | its own `Application/{Aggregates}/{UseCase}/` (message and result) with its `Models/`, Kernel values, typed identifiers, Platform `Http/` and `Access/`; never `Ports/`, `Domain/` types, repositories, `Infrastructure/`, `Mcp/`, another module's public query, public command or result, or another use case | analyzer (folder) |
 | `Mcp/{Aggregates}/{UseCase}/` | its own `Application/{Aggregates}/{UseCase}/` (message and result), Kernel values, typed identifiers, Platform `Mcp/` and `Access/`; never `Ports/`, `Domain/` types, repositories, `Infrastructure/`, `WebApi/`, another module's public query, public command or result, or another use case | analyzer (folder) |
@@ -313,7 +320,7 @@ Modules/Claimwick.Reporting/Application/ReadModels/ReimbursedExpenses/
 
 **Example:** Domain names Kernel types, its own `Domain` types, and identifiers from other Contracts projects. `Ports` adds the module `Domain` types it serves and Platform abstractions, with no `Application`, `Infrastructure`, `WebApi/`, or `Mcp/` types.
 
-Application names `Domain`, its own use case folder with its `Models/` and `Definitions/`, `Ports`, `ReadModels`, identifiers from other Contracts, facts its reactions answer, and public queries with a declared `queries` edge. Infrastructure names `Domain`, the `Ports` it implements, Platform, and libraries. WebApi names its own Application message and result with its `Models/`, Kernel values, typed identifiers, and Platform `Http` and `Access`. Mcp names its own Application message and result, Kernel values, typed identifiers, and Platform `Mcp` and `Access`.
+Application names `Domain`, its own use case folder with its `Models/` and `Definitions/`, `Ports`, `ReadModels`, identifiers from other Contracts, facts its reactions answer, and public queries with a declared `queries` edge. A startup validator names `Domain`, module `Settings`, Kernel values, and Platform abstractions. Infrastructure names `Domain`, the `Ports` it implements, Platform, and libraries. WebApi names its own Application message and result with its `Models/`, Kernel values, typed identifiers, and Platform `Http` and `Access`. Mcp names its own Application message and result, Kernel values, typed identifiers, and Platform `Mcp` and `Access`.
 
 Handlers, reactions, and jobs name another module public query or query result with a declared `queries` edge, and reactions and jobs name public commands with a declared `commands` edge. An adapter in `Infrastructure/{Port}/` names Kernel values, typed identifiers, and the types of the port interfaces it implements, with no WebApi type and no Mcp type. A variant set points at its model and the Kernel, and a module points at the rulebook model it reads.
 
@@ -333,7 +340,7 @@ Handlers, reactions, and jobs name another module public query or query result w
 
 A shape shared by two use cases appears in each, as `litespec/core/backend-architecture#give-each-use-case-its-own-models` states. Behavior shared more widely lives in the module or product folder that holds every consumer, as `litespec/core/backend-architecture#place-a-type-at-the-lowest-folder-that-holds-its-consumers` states. The rule covers files and global usings alike.
 
-Kernel values stay referenced directly: money, typed identifiers, dates, and closed sets the Kernel owns come from any layer the layer table allows, and WebApi models carry them on the wire. The shared `Application` folders `Notifications`, `ExternalSystems`, `ReadModels`, and `Settings` belong to no use case: a use case folder names those types freely, and the check reports no link either way.
+Kernel values stay referenced directly: money, typed identifiers, dates, and closed sets the Kernel owns come from any layer the layer table allows, and WebApi models carry them on the wire. The shared `Application` folders `Notifications`, `ExternalSystems`, `ReadModels`, `Settings`, and `Startup` belong to no use case: a use case folder names those types freely, and the check reports no link either way.
 
 **Checked by:** `dotnet build` reports `LS2019` for a use case folder naming a type in another use case folder.
 
@@ -572,11 +579,13 @@ The handler in the tree above has namespace `Claimwick.Spending.Application.Expe
 | `Domain/{Aggregates}/` | the aggregate with its state, entity, value, snapshot, policy, event, exception, and use-case groupings, with narrow rulebook interfaces read directly | the module declares an aggregate |
 | `Application/{Aggregates}/{UseCase}/` | the message, handler, validator, one definition class per concern, the result, the reaction or job that runs the use case, with sub-types in `Models/` and pipeline definitions in `Definitions/` | always |
 | `Application/Settings/` | the module options class | the module binds a setting |
+| `Application/Startup/` | validators that read Domain policies and module options | the module validates policy or option combinations at startup |
 | `Ports/{Port}/` | the interface `I{Port}` with its signature types in `Models/` | the module declares a port |
 | `WebApi/{Aggregates}/{UseCase}/` | the endpoint with its request and response models in `Models/`, with no tool code and no empty per-endpoint marker interface | the use case is reached over HTTP |
 | `Mcp/{Aggregates}/{UseCase}/` | the tool adapter serving the use case, beside its endpoint | the use case is reached through MCP |
 | `Infrastructure/Messaging/` | the module's message pipeline pieces | the module registers message pipeline pieces |
 | `Infrastructure/Pipeline/` | the module's HTTP pipeline pieces serving no single use case | the module holds HTTP pipeline pieces |
+| `Infrastructure/Persistence/` | the module store contribution, EF Core model contribution, repositories, stored documents, configurations, mappings, and value converters | the module stores aggregates or read models |
 | `Infrastructure/{Port}/` | the adapter implementing the module's port, with its options class, its wire types in `Models/`, and the collaborators it needs in `Parts/` | the module declares a port |
 
 A module-level read drops the aggregate segment: `Application/{UseCase}/`, `WebApi/{UseCase}/`, and `Mcp/{UseCase}/`.

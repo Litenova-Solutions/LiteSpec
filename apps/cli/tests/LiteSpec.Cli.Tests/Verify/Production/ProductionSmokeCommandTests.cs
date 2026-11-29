@@ -209,6 +209,74 @@ public sealed class ProductionSmokeCommandTests
         Assert.DoesNotContain("[stub-adapter-shown]", stdout, StringComparison.Ordinal);
     }
 
+    /// <summary>Disabled capabilities matching optional external systems pass the readiness check.</summary>
+    [Fact]
+    public void OptionalExternalSystemAllowsMatchingDisabledCapability()
+    {
+        using var consumer = CreateConsumer();
+        WriteExternalSystem(consumer.Path, "mail-relay", optional: true);
+        using var server = TestSmokeServer.Start(request => (200, """{"disabledCapabilities":["mail-relay"]}"""));
+        WriteProductionBlock(consumer.Path, server.BaseUrl, paths: []);
+        var fake = new FakeProductionProcessRunner();
+
+        var (status, stdout, _) = RunSmoke(consumer.Path, fake, ["--root", consumer.Path], TimeSpan.FromSeconds(5), Poll, TimeSpan.FromSeconds(2));
+
+        Assert.Equal(0, status);
+        Assert.DoesNotContain("[production-readiness-failed]", stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Disabled capabilities matching optional external systems also accept PascalCase capability names.</summary>
+    [Fact]
+    public void OptionalExternalSystemAllowsNormalizedDisabledCapabilityName()
+    {
+        using var consumer = CreateConsumer();
+        WriteExternalSystem(consumer.Path, "mail-relay", optional: true);
+        using var server = TestSmokeServer.Start(request => (200, """{"disabledCapabilities":["MailRelay"]}"""));
+        WriteProductionBlock(consumer.Path, server.BaseUrl, paths: []);
+        var fake = new FakeProductionProcessRunner();
+
+        var (status, stdout, _) = RunSmoke(consumer.Path, fake, ["--root", consumer.Path], TimeSpan.FromSeconds(5), Poll, TimeSpan.FromSeconds(2));
+
+        Assert.Equal(0, status);
+        Assert.DoesNotContain("[production-readiness-failed]", stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>A disabled capability not mapped to an optional external system fails with production-readiness-failed.</summary>
+    [Fact]
+    public void NonOptionalDisabledCapabilityReportsReadinessFailed()
+    {
+        using var consumer = CreateConsumer();
+        WriteExternalSystem(consumer.Path, "mail-relay", optional: true);
+        WriteExternalSystem(consumer.Path, "payout-bank", optional: false);
+        using var server = TestSmokeServer.Start(request => (200, """{"disabledCapabilities":["mail-relay","payout-bank"]}"""));
+        WriteProductionBlock(consumer.Path, server.BaseUrl, paths: []);
+        var fake = new FakeProductionProcessRunner();
+
+        var (status, stdout, _) = RunSmoke(consumer.Path, fake, ["--root", consumer.Path], TimeSpan.FromSeconds(5), Poll, TimeSpan.FromSeconds(2));
+
+        Assert.Equal(1, status);
+        Assert.Equal(1, CountOccurrences(stdout, "[production-readiness-failed]"));
+        Assert.Contains("payout-bank", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("mail-relay", stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>A stub adapter still fails with stub-adapter-shown even when the external system is optional.</summary>
+    [Fact]
+    public void StubAdapterStillFailsWhenExternalSystemIsOptional()
+    {
+        using var consumer = CreateConsumer();
+        WriteExternalSystem(consumer.Path, "mail-relay", optional: true);
+        using var server = TestSmokeServer.Start(request => (200, """{"disabledCapabilities":["mail-relay"],"stubAdapters":["mail-relay"]}"""));
+        WriteProductionBlock(consumer.Path, server.BaseUrl, paths: []);
+        var fake = new FakeProductionProcessRunner();
+
+        var (status, stdout, _) = RunSmoke(consumer.Path, fake, ["--root", consumer.Path], TimeSpan.FromSeconds(5), Poll, TimeSpan.FromSeconds(2));
+
+        Assert.Equal(1, status);
+        Assert.Contains("[stub-adapter-shown]", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("[production-readiness-failed]", stdout, StringComparison.Ordinal);
+    }
+
     /// <summary>A readiness body that is not JSON reports nothing.</summary>
     [Fact]
     public void NonJsonHealthBodyReportsNothing()
@@ -398,6 +466,20 @@ public sealed class ProductionSmokeCommandTests
         production["paths"] = new JsonArray([.. (paths ?? ["/api", "/auth"]).Select(path => (JsonNode?)path)]);
         project["verify"] = new JsonObject { ["production"] = production };
         File.WriteAllText(file, project.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+    }
+
+    /// <summary>Writes one external-system record file under the fixture behavior folder.</summary>
+    /// <param name="root">The consumer root.</param>
+    /// <param name="name">The external system kebab-case name.</param>
+    /// <param name="optional">Whether the external system sets optional: true.</param>
+    static void WriteExternalSystem(string root, string name, bool optional)
+    {
+        var folder = Path.Combine(root, ".litespec", "behavior", "external-systems", name);
+        Directory.CreateDirectory(folder);
+        var optionalLine = optional ? "optional: true\n" : string.Empty;
+        File.WriteAllText(
+            Path.Combine(folder, name + ".yaml"),
+            $"type: external-system\nid: external-system/{name}\ntitle: {name}\n{optionalLine}");
     }
 
     /// <summary>The report file the command writes for one consumer.</summary>

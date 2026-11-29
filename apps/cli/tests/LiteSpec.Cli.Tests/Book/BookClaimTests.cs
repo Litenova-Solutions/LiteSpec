@@ -305,7 +305,7 @@ public sealed class BookClaimTests
         }
         """)!;
 
-    static JsonElement Raw(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    static JsonElement Raw(string json) => JsonElement.Parse(json);
 
     /// <summary>Reads the Intent coverage entries the book writes as a bare list in its coverage shard.</summary>
     /// <param name="path">The coverage shard path.</param>
