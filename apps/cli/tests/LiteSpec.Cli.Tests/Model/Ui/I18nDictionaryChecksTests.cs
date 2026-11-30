@@ -148,6 +148,39 @@ public sealed class I18nDictionaryChecksTests
         Assert.Contains(findings, finding => finding.Message.Contains("loans.missingSubtitle", StringComparison.Ordinal));
     }
 
+    /// <summary>Imports referencing words.ts and helper method calls such as words.text(...) do not report false-positive unknown keys, while language.text and words.text string literals are checked.</summary>
+    /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
+    [Fact(DisplayName = "words.ts imports and words.text calls ignore non-key properties while validating text calls")]
+    public void WordsImportAndMethodCallsValidateProperly()
+    {
+        using var root = CreateFrontend(["en"]);
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/en.ts", """
+            export const words = {
+              loans: {
+                title: "Loans",
+              },
+            } as const;
+            """);
+        WriteFile(root.Path, "apps/web/src/routes/loans/+page.svelte", """
+            <script lang="ts">
+              import { useWords } from "#lib/app/i18n/words.ts";
+              import { useLanguage } from "#lib/app/i18n/language.svelte.ts";
+              const language = useLanguage();
+              const words = useWords({}, {});
+              const key = "loans.title";
+            </script>
+            <h1>{words.text(key)}</h1>
+            <p>{words.text("loans.title")}</p>
+            <p>{language.text("loans.missingTitle")}</p>
+            """);
+
+        var report = UiValidator.Validate(root.Path);
+
+        var finding = Assert.Single(report.Problems, problem => problem.Code == "ui-i18n-key-unknown");
+        Assert.Contains("loans.missingTitle", finding.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(report.Problems, p => p.Code == "ui-i18n-key-unknown" && (p.Message.Contains("'ts'", StringComparison.Ordinal) || p.Message.Contains("'text'", StringComparison.Ordinal)));
+    }
+
     /// <summary>Widened template-literal key types in dictionary helpers report ui-i18n-key-wide.</summary>
     /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
     [Fact(DisplayName = "widened template key types report ui-i18n-key-wide")]

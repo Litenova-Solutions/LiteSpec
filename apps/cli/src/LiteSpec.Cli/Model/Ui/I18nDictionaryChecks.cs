@@ -40,13 +40,13 @@ sealed class I18nDictionaryChecks
     static readonly Regex WidenedKeyType = new(@"`\$\{\s*string\s*\}(?:\.\$\{\s*string\s*\})+`", RegexOptions.Compiled);
 
     /// <summary>Matches a translation helper call with a static string literal key.</summary>
-    static readonly Regex ExplicitTranslationCall = new(@"(?<![A-Za-z0-9_$])(?:\$t|translate|i18n\.t)\s*\(\s*(['""])([^'""`\r\n]+)\1", RegexOptions.Compiled);
+    static readonly Regex ExplicitTranslationCall = new(@"(?<![A-Za-z0-9_$.])(?:\$t|translate|i18n\.t|language\.text|words\.text)\s*\(\s*(['""])([^'""`\r\n]+)\1", RegexOptions.Compiled);
 
     /// <summary>Matches a short <c>t(...)</c> translation call with a static string literal key.</summary>
     static readonly Regex ShortTranslationCall = new(@"(?<![A-Za-z0-9_$.])t\s*\(\s*(['""])([^'""`\r\n]+)\1", RegexOptions.Compiled);
 
-    /// <summary>Matches dotted property access on an imported <c>words</c> dictionary object.</summary>
-    static readonly Regex WordsMemberAccess = new(@"\bwords((?:\.[A-Za-z_$][\w$]*)+)", RegexOptions.Compiled);
+    /// <summary>Matches dotted property access on an imported <c>words</c> dictionary object, skipping method calls and string paths.</summary>
+    static readonly Regex WordsMemberAccess = new(@"(?<![A-Za-z0-9_$./'""`])words((?:\.[A-Za-z_$][\w$]*)+)(?![A-Za-z0-9_$]|\s*\()", RegexOptions.Compiled);
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="I18nDictionaryChecks"/> class.
@@ -633,7 +633,9 @@ sealed class I18nDictionaryChecks
 
             if (importsI18n)
             {
-                foreach (Match match in WordsMemberAccess.Matches(stripped))
+                var withoutStrings = StripCommentsPreservingLines(text, stripStrings: true);
+
+                foreach (Match match in WordsMemberAccess.Matches(withoutStrings))
                 {
                     var key = match.Groups[1].Value.TrimStart('.');
 
@@ -643,7 +645,7 @@ sealed class I18nDictionaryChecks
                             "ui-i18n-key-unknown",
                             $"[litespec/packs/svelte/structure#group-the-web-frame-by-capability] {label}: unknown translation key '{key}'",
                             file,
-                            LineOf(stripped, match.Index));
+                            LineOf(withoutStrings, match.Index));
                     }
                 }
             }
@@ -706,10 +708,11 @@ sealed class I18nDictionaryChecks
         }
     }
 
-    /// <summary>Replaces comments outside string literals with spaces while keeping newline characters so 1-based line numbers remain exact.</summary>
+    /// <summary>Replaces comments (and optionally string literals) with spaces while keeping newline characters so 1-based line numbers remain exact.</summary>
     /// <param name="text">The source text.</param>
-    /// <returns>The comment-stripped source text.</returns>
-    static string StripCommentsPreservingLines(string text)
+    /// <param name="stripStrings">True to blank string-literal contents so regex scans skip module paths such as <c>'#lib/app/i18n/words.ts'</c>.</param>
+    /// <returns>The stripped source text.</returns>
+    static string StripCommentsPreservingLines(string text, bool stripStrings = false)
     {
         var builder = new StringBuilder(text.Length);
 
@@ -720,21 +723,23 @@ sealed class I18nDictionaryChecks
             if (ch is '"' or '\'' or '`')
             {
                 var quote = ch;
-                builder.Append(ch);
+                builder.Append(stripStrings ? ' ' : ch);
                 i++;
 
                 while (i < text.Length)
                 {
                     var inner = text[i];
-                    builder.Append(inner);
 
                     if (inner == '\\' && i + 1 < text.Length)
                     {
+                        builder.Append(stripStrings ? ' ' : inner);
                         i++;
-                        builder.Append(text[i]);
+                        builder.Append(stripStrings ? (text[i] == '\n' ? '\n' : ' ') : text[i]);
                         i++;
                         continue;
                     }
+
+                    builder.Append(stripStrings ? (inner == '\n' ? '\n' : ' ') : inner);
 
                     if (inner == quote)
                     {
