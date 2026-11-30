@@ -70,6 +70,12 @@
         <AllowedReferenceRelatedFileExtensions>.dll.config</AllowedReferenceRelatedFileExtensions>
     </PropertyGroup>
 
+    <!-- In .NET 11 NativeAOT on macOS x64 with Xcode 16, -ld_classic fails on libSystem.Net.Security.Native.a
+         with unaligned pointers; pass -ld_new to use the modern Apple linker. -->
+    <ItemGroup Condition="'$(RuntimeIdentifier)' == 'osx-x64'">
+        <LinkerArg Include="-ld_new" />
+    </ItemGroup>
+
     <ItemGroup>
         <!-- The NuGet listing shows this page; it is written for a consumer installing the tool. -->
         <None Include="README.md" Pack="true" PackagePath="README.md" />
