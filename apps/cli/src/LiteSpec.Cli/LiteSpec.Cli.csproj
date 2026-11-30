@@ -71,10 +71,12 @@
     </PropertyGroup>
 
     <!-- In .NET 11 NativeAOT on macOS x64 with Xcode 16, -ld_classic fails on libSystem.Net.Security.Native.a
-         with unaligned pointers; pass -ld_new to use the modern Apple linker. -->
-    <ItemGroup Condition="'$(RuntimeIdentifier)' == 'osx-x64'">
-        <LinkerArg Include="-ld_new" />
-    </ItemGroup>
+         with unaligned pointers; strip -ld_classic so clang uses the default modern Apple linker. -->
+    <Target Name="AvoidLdClassicOnOsxX64" BeforeTargets="LinkNative" Condition="'$(RuntimeIdentifier)' == 'osx-x64'">
+        <ItemGroup>
+            <CustomLinkerArg Remove="-ld_classic" />
+        </ItemGroup>
+    </Target>
 
     <ItemGroup>
         <!-- The NuGet listing shows this page; it is written for a consumer installing the tool. -->
