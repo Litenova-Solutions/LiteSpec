@@ -394,7 +394,7 @@ sealed class I18nDictionaryChecks
 
         foreach (var rawKey in rawKeys)
         {
-            if (shouldPrefix && !rawKey.StartsWith(stem + ".", StringComparison.Ordinal))
+            if (shouldPrefix && !rawKey.Contains('.', StringComparison.Ordinal))
             {
                 keys.Add($"{stem}.{rawKey}");
             }

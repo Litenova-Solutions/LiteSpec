@@ -181,6 +181,38 @@ public sealed class I18nDictionaryChecksTests
         Assert.DoesNotContain(report.Problems, p => p.Code == "ui-i18n-key-unknown" && (p.Message.Contains("'ts'", StringComparison.Ordinal) || p.Message.Contains("'text'", StringComparison.Ordinal)));
     }
 
+    /// <summary>Multi-file locale folders whose files export pre-namespaced dotted keys do not prepend the file stem.</summary>
+    /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
+    [Fact(DisplayName = "multi-file locale folders keep pre-namespaced dotted keys without stem prefix")]
+    public void MultiFileLocaleFolderKeepsNamespacedDottedKeys()
+    {
+        using var root = CreateFrontend(["en", "nl"]);
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/en/frame.ts", """
+            export const frameEn = {
+              "common.save": "Save",
+              "screen.home.title": "Home",
+            } as const;
+            """);
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/nl/frame.ts", """
+            export const frameNl = {
+              "common.save": "Opslaan",
+              "screen.home.title": "Overzicht",
+            } as const;
+            """);
+        WriteFile(root.Path, "apps/web/src/routes/+page.svelte", """
+            <script lang="ts">
+              import { useLanguage } from "#lib/app/i18n/language.svelte.ts";
+              const language = useLanguage();
+            </script>
+            <h1>{language.text("screen.home.title")}</h1>
+            <button>{language.text("common.save")}</button>
+            """);
+
+        var report = UiValidator.Validate(root.Path);
+
+        Assert.DoesNotContain(report.Problems, problem => problem.Code.StartsWith("ui-i18n-", StringComparison.Ordinal));
+    }
+
     /// <summary>Widened template-literal key types in dictionary helpers report ui-i18n-key-wide.</summary>
     /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
     [Fact(DisplayName = "widened template key types report ui-i18n-key-wide")]
