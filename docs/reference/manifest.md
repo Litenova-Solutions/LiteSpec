@@ -214,6 +214,7 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | npm | `@sveltejs/adapter-node` | `6.x` |
 | npm | `@sveltejs/adapter-static` | `4.x` |
 | npm | `@sveltejs/kit` | `3.x` |
+| npm | `@sveltejs/package` | `3.x` |
 | npm | `@sveltejs/vite-plugin-svelte` | `7.x` |
 | npm | `@tailwindcss/cli` | `4.x` |
 | npm | `@tailwindcss/vite` | `4.x` |
@@ -225,6 +226,7 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | npm | `@tanstack/svelte-query` | `6.x` |
 | npm | `@tanstack/svelte-query-devtools` | `6.x` |
 | npm | `@tanstack/svelte-table` | `9.x` |
+| npm | `@tanstack/table-core` | `9.x` |
 | npm | `@testing-library/svelte` | `5.x` |
 | npm | `@types/node` | `26.x` |
 | npm | `bits-ui` | `2.x` |
@@ -240,6 +242,7 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | npm | `shadcn-svelte` | `1.7.0` |
 | npm | `svelte` | `5.x` |
 | npm | `svelte-check` | `4.x` |
+| npm | `svelte-eslint-parser` | `1.x` |
 | npm | `svelte-i18n` | `4.x` |
 | npm | `tailwind-merge` | `3.x` |
 | npm | `tailwind-variants` | `4.x` |

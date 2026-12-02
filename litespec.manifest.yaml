@@ -171,6 +171,7 @@ packages:
     "@sveltejs/adapter-node": 6.x
     "@sveltejs/adapter-static": 4.x
     "@sveltejs/kit": 3.x
+    "@sveltejs/package": 3.x
     "@sveltejs/vite-plugin-svelte": 7.x
     "@tailwindcss/cli": 4.x
     "@tailwindcss/vite": 4.x
@@ -182,6 +183,7 @@ packages:
     "@tanstack/svelte-query": 6.x
     "@tanstack/svelte-query-devtools": 6.x
     "@tanstack/svelte-table": 9.x
+    "@tanstack/table-core": 9.x
     "@testing-library/svelte": 5.x
     "@types/node": 26.x
     bits-ui: 2.x
@@ -197,6 +199,7 @@ packages:
     shadcn-svelte: 1.7.0
     svelte: 5.x
     svelte-check: 4.x
+    svelte-eslint-parser: 1.x
     svelte-i18n: 4.x
     tailwind-merge: 3.x
     tailwind-variants: 4.x
