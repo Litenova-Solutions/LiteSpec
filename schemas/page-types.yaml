@@ -1,0 +1,136 @@
+# yaml-language-server: $schema=./page-types.schema.yaml
+# The LiteSpec page types. A screen record names one in `pageType` and fills its regions in `slots`.
+# The schema, the model checks, the book, the @litespec/ui-svelte prop types, the docs tables and
+# `litespec sync` all read this file; nothing else defines a page type.
+#
+# width: form, narrow, medium or wide (the package maps them to max-w-3xl, max-w-5xl, max-w-6xl, max-w-7xl).
+# maxSections: the most flat top-level sections the page holds.
+# regions: each region's `holds` names what the screen record writes in that slot; `of` names the
+# region whose use case the fields belong to; `excludes` names regions the slot cannot appear with.
+pageTypes:
+  HomePage:
+    standard: true
+    generated: true
+    width: wide
+    maxSections: 5
+    job: What needs my attention, and how are things going?
+    regions:
+      metrics:      { holds: metrics, max: 4 }
+      workLists:    { holds: workLists, required: true, max: 4 }
+      summaryChart: { holds: chart }
+      onboarding:   { holds: onboarding }
+  ListPage:
+    standard: true
+    generated: true
+    width: wide
+    maxSections: 3
+    job: Which items are there, and which one do I open?
+    regions:
+      query:    { holds: listQuery, required: true }
+      primary:  { holds: command, max: 1 }
+      views:    { holds: views, max: 5 }
+      filters:  { holds: inputFields, of: query, max: 4 }
+      moreFilters: { holds: inputFields, of: query, max: 8 }
+      columns:  { holds: outputFields, of: query, required: true, max: 8 }
+      rowOpens: { holds: screen, pageType: RecordPage }
+      empty:    { holds: sentence, required: true }
+  RecordPage:
+    standard: true
+    generated: true
+    width: medium
+    maxSections: 3
+    job: What is this item, and what can I do with it now?
+    regions:
+      query:    { holds: detailQuery, required: true }
+      title:    { holds: field, of: query, required: true }
+      state:    { holds: field, of: query }
+      commands: { holds: commands, max: 4 }
+      modes:    { holds: modes }
+      document: { holds: field, of: query }
+      tabs:     { holds: tabs, of: query, excludes: [sections] }
+      sections: { holds: fieldGroups, of: query, max: 2, excludes: [tabs] }
+      lines:    { holds: lines, of: query, max: 2 }
+      aside:    { holds: fieldGroups, of: query, max: 1 }
+  FormPage:
+    standard: true
+    generated: true
+    width: form
+    maxSections: 6
+    job: How do I create or change this one item?
+    regions:
+      command:  { holds: command, required: true }
+      load:     { holds: detailQuery }
+      sections: { holds: fieldGroups, of: command, required: true, maxFields: 6 }
+      lines:    { holds: lines, of: command }
+      variants: { holds: variants, max: 3 }
+      cancelTo: { holds: screen, required: true }
+  SettingsPage:
+    standard: true
+    generated: true
+    width: narrow
+    maxSections: 4
+    job: How does this area of the product or workspace behave?
+    regions:
+      facet:  { holds: facet, required: true }
+      groups: { holds: settingGroups, required: true, max: 4 }
+  WorkPage:
+    standard: false
+    generated: false
+    width: wide
+    maxSections: 2
+    job: Which branch do I decide for this one item?
+    regions:
+      query:    { holds: detailQuery, required: true }
+      context:  { holds: context, of: query }
+      decision: { holds: modes, required: true }
+  WizardPage:
+    standard: false
+    generated: false
+    width: form
+    maxSections: 1
+    job: How do I finish this ordered, high-stakes task one step at a time?
+    regions:
+      command: { holds: command, required: true }
+      steps:   { holds: steps, of: command, required: true, min: 2 }
+      review:  { holds: sentence, required: true }
+  ReportPage:
+    standard: false
+    generated: false
+    width: wide
+    maxSections: 5
+    job: What happened over this period?
+    regions:
+      query:   { holds: query, required: true }
+      period:  { holds: inputFields, of: query, max: 2 }
+      metrics: { holds: metrics, max: 4 }
+      body:    { holds: outputFields, of: query, required: true }
+      chart:   { holds: chart }
+      drill:   { holds: screen }
+      export:  { holds: command }
+  AuthPage:
+    standard: false
+    generated: false
+    width: form
+    maxSections: 1
+    job: Who are you, and what do you allow?
+    regions:
+      query:    { holds: query }
+      details:  { holds: outputFields, of: query, max: 6 }
+      commands: { holds: commands, max: 2 }
+  OutcomePage:
+    standard: false
+    generated: false
+    width: form
+    maxSections: 1
+    job: What just happened, and what do I do next?
+    regions:
+      sentence: { holds: sentence, required: true }
+      next:     { holds: screen }
+  LandingPage:
+    standard: false
+    generated: false
+    width: wide
+    maxSections: 3
+    job: Where do I start?
+    regions:
+      entryPoints: { holds: screens, required: true }
