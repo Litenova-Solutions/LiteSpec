@@ -92,6 +92,7 @@ public static class ArchitectureLayerResolver
             case "DOMAIN": return ArchitectureLayer.Domain;
             case "APPLICATION": return ArchitectureLayer.Application;
             case "PORTS": return ArchitectureLayer.Ports;
+            case "READMODELS": return ArchitectureLayer.ReadModels;
             case "INFRASTRUCTURE": return ArchitectureLayer.Infrastructure;
             case "WEBAPI": return ArchitectureLayer.WebApi;
             case "WORKER": return ArchitectureLayer.Worker;
@@ -147,10 +148,23 @@ public static class ArchitectureLayerResolver
                     }
 
                     return ArchitectureLayer.Ports;
+                case "ReadModels":
+                    // Read model store configuration and backfill sources live under
+                    // Infrastructure/Persistence/ReadModels/ and remain Infrastructure.
+                    for (var parent = index - 1; parent >= 0; parent--)
+                    {
+                        if (segments[parent] is "Infrastructure" or "Application")
+                        {
+                            goto ContinueLoop;
+                        }
+                    }
+
+                    return ArchitectureLayer.ReadModels;
                 case "Infrastructure": return ArchitectureLayer.Infrastructure;
                 case "WebApi": return ArchitectureLayer.WebApi;
                 case "Contracts": return ArchitectureLayer.Application;
             }
+            ContinueLoop:;
         }
 
         return null;

@@ -492,6 +492,72 @@ internal static class Descriptors
         "'{0}' is the result of '{1}' and must be named '{2}'",
         "The result of a command named {UseCase}Command is named {UseCase}CommandResult, and the result of a query named {UseCase}Query is named {UseCase}QueryResult, so the result type says which use case and which kind of message produced it.");
 
+    /// <summary>The LS2043 descriptor: Handler exceeds constructor dependency budget.</summary>
+    public static readonly DiagnosticDescriptor LS2043 = Create("LS2043", LayersCategory, CommandHandlerStages,
+        "Handler exceeds constructor dependency budget",
+        "Handler '{0}' injects {1} dependencies, exceeding the maximum of {2}",
+        "Keep handlers focused by injecting at most the configured maximum number of business dependencies (excluding IExecutionContext and IParsedMessage<T> plumbing).");
+
+    /// <summary>The LS2044 descriptor: Ambient execution context read in Application or WebApi.</summary>
+    public static readonly DiagnosticDescriptor LS2044 = Create("LS2044", LayersCategory, ProductionClockReads,
+        "Ambient execution context read directly",
+        "'{0}' reads AmbientExecutionContext.Current; inject IExecutionContext instead",
+        "Application and WebApi code injects IExecutionContext through the constructor instead of reading AmbientExecutionContext.Current.");
+
+    /// <summary>The LS2045 descriptor: Procedural static class in Application.</summary>
+    public static readonly DiagnosticDescriptor LS2045 = Create("LS2045", LayersCategory, StaticHelpers,
+        "Procedural static class in Application",
+        "Static class '{0}' in Application is not an allowed role (*Mappings, *Cursor, *Schedule, or extensions); move pure business logic to Domain",
+        "Pure business rules and calculations belong in stateless Domain policy or service classes, not static Application helper classes.");
+
+    /// <summary>The LS2046 descriptor: Asynchronous read inside a loop.</summary>
+    public static readonly DiagnosticDescriptor LS2046 = Create("LS2046", LayersCategory, CommandHandlerStages,
+        "Asynchronous read inside a loop",
+        "'{0}' performs an asynchronous read ('{1}') inside a loop; batch the read before the loop",
+        "Load needed records in one batched query before iterating instead of executing queries or repository reads inside a loop.");
+
+    /// <summary>The LS2047 descriptor: Batch sweep, polling loop, or broad catch inside a command handler.</summary>
+    public static readonly DiagnosticDescriptor LS2047 = Create("LS2047", LayersCategory, PerRecordWork,
+        "Batch sweep, polling loop, or broad catch in command handler",
+        "Command handler '{0}' {1}; move batch sweeps to a Job and drain waits to event-driven signaling or holds",
+        "A command handler executes one targeted business act per transaction; batch iteration belongs in a Job dispatching per-record commands.");
+
+    /// <summary>The LS2048 descriptor: Direct instantiation of a Domain service or policy.</summary>
+    public static readonly DiagnosticDescriptor LS2048 = Create("LS2048", LayersCategory, CommandHandlerStages,
+        "Direct instantiation of Domain service or policy",
+        "Handler '{0}' instantiates Domain collaborator '{1}' with new; inject it through the constructor",
+        "Resolve stateless Domain policies and services through dependency injection instead of calling new inside Application handlers.");
+
+    /// <summary>The LS2049 descriptor: Impure Application mapper.</summary>
+    public static readonly DiagnosticDescriptor LS2049 = Create("LS2049", LayersCategory, QueryProjection,
+        "Application mapper performs I/O or business decisions",
+        "Mapper '{0}' {1}; Application mappers must stay synchronous and strictly pure",
+        "An Application *Mappings class translates loaded data to results with zero I/O, repositories, sessions, mediators, rulebooks, or DomainException throws.");
+
+    /// <summary>The LS2050 descriptor: Impure inbound message parser.</summary>
+    public static readonly DiagnosticDescriptor LS2050 = Create("LS2050", LayersCategory, CommandHandlerStages,
+        "Inbound message parser performs I/O or domain lookups",
+        "Parser '{0}' depends on '{1}'; message parsers must stay structural and pure",
+        "An IMessageParser implementation parses raw primitives into strongly-typed inputs without repositories, IReadDbContext, IQueryMediator, rulebooks, or external ports.");
+
+    /// <summary>The LS2051 descriptor: Impure read-model projection handler.</summary>
+    public static readonly DiagnosticDescriptor LS2051 = Create("LS2051", LayersCategory, RespectLayerDirection,
+        "Read-model projection performs I/O",
+        "Projection '{0}' depends on '{1}'; projections must stay pure",
+        "An IProjection or IStatefulProjection implementation computes read-model writes purely from the event and current state without DbContext, sessions, repositories, mediators, or ports.");
+
+    /// <summary>The LS2052 descriptor: Repository crosses aggregate root boundary.</summary>
+    public static readonly DiagnosticDescriptor LS2052 = Create("LS2052", LayersCategory, RepositoryWrites,
+        "Repository crosses its aggregate root boundary",
+        "Repository '{0}' {1}; a repository touches only its own aggregate root",
+        "Keep each aggregate repository focused on its own aggregate root and auxiliary persistence rows, without querying sibling aggregates or calling Domain services.");
+
+    /// <summary>The LS2053 descriptor: Unfiltered full-table load.</summary>
+    public static readonly DiagnosticDescriptor LS2053 = Create("LS2053", LayersCategory, QueryProjection,
+        "Unfiltered full-table load",
+        "'{0}' calls '{1}' directly on an unfiltered table query; add a .Where(...) predicate before loading",
+        "Filter persisted sets with an indexed .Where(...) predicate before calling LoadListAsync or LoadListForWriteAsync to prevent multi-tenant full-table scans.");
+
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
         "Asynchronous method name lacks Async",
@@ -523,6 +589,25 @@ internal static class Descriptors
         "'{0}' declares a primary constructor; declare private readonly fields and an explicit constructor",
         "Classes and structs state their state with private readonly fields and an explicit constructor. Positional records stay allowed for immutable data.",
         severity: DiagnosticSeverity.Info);
+
+    /// <summary>The LS3006 descriptor: Member or record exceeds parameter budget.</summary>
+    public static readonly DiagnosticDescriptor LS3006 = Create("LS3006", StyleCategory, ImplementationStyle,
+        "Member or record exceeds parameter budget",
+        "'{0}' declares {1} parameters, exceeding the maximum of {2}; group related values into cohesive sub-records or value objects",
+        "Methods and non-DI constructors take at most 5 parameters (excluding CancellationToken) and positional records take at most 6 parameters.");
+
+    /// <summary>The LS3007 descriptor: Member exceeds nullable parameter budget.</summary>
+    public static readonly DiagnosticDescriptor LS3007 = Create("LS3007", StyleCategory, ImplementationStyle,
+        "Member exceeds nullable parameter budget",
+        "'{0}' declares {1} nullable parameters, exceeding the maximum of 2; group optional fields into a cohesive optional record or closed set",
+        "Avoid flat bags of nullable parameters by grouping optional inputs into cohesive records or closed-set unions.");
+
+    /// <summary>The LS3008 descriptor: Member declares boolean trap parameters.</summary>
+    public static readonly DiagnosticDescriptor LS3008 = Create("LS3008", StyleCategory, ImplementationStyle,
+        "Member declares boolean trap parameters",
+        "'{0}' declares {1} boolean parameters; use a closed set, enum, or distinct named methods",
+        "Avoid passing multiple boolean flags into one method or constructor; name the modes explicitly.",
+        severity: DiagnosticSeverity.Warning);
 
     /// <summary>The LS4001 descriptor: Test contains no assertion.</summary>
     public static readonly DiagnosticDescriptor LS4001 = Create("LS4001", TestsCategory, ScenarioProof,

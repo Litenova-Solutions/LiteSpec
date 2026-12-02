@@ -13,6 +13,8 @@ public enum ArchitectureLayer
     Application,
     /// <summary>Driven ports: the interfaces the module declares for what it does not compute in memory, with the types their signatures name.</summary>
     Ports,
+    /// <summary>Read models: query-shaped documents, keys, pure projections, and narrow reader interfaces beside Ports.</summary>
+    ReadModels,
     /// <summary>Technical adapters: repository implementations, mappings, module registration, store setup.</summary>
     Infrastructure,
     /// <summary>HTTP hosting: endpoints, request and response models, transport mappings, host projects.</summary>
