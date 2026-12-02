@@ -30,7 +30,7 @@ Screens render glossary labels for closed-set codes, using a declared plain labe
 
 ### Canonical Terms and Plain Labels
 
-A glossary term holds one canonical wording and optional plain labels for readers who do not know the domain. The canonical `term` and its `labels` per language stay in `.litespec/` records, C# and TypeScript domain types, API contracts, and opt-in specialist screens. The optional `plainLabels` appear on default end-user screens when the entry point's `voice` addresses a non-specialist audience, and the active language selects the string.
+A glossary term holds one canonical wording and optional plain labels for readers who do not know the domain. The canonical `term` and its `labels` per language stay in `.litespec/` records, C# and TypeScript domain types, API contracts, and screens at a higher detail level. The optional `plainLabels` appear on screens at the default detail level when the entry point's `voice` addresses a non-specialist audience, and the active language selects the string.
 
 Claimwick keeps `reimbursement voucher` in finance audit records and shows `Travel claim` on the employee screen. The library product keeps `loan ledger` in its records and shows `Borrowed books` to patrons. Both spellings name one glossary term, so a reader who follows a plain label reaches the same rule and value as the canonical wording.
 

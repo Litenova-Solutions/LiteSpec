@@ -40,14 +40,14 @@ internal static class GateChecks
         foreach (var decision in model.Records.Where(candidate =>
             candidate.Type == RecordTypes.Decision && !MarkChecks.UnderImplementationDecisions(model.Config, candidate.File)))
         {
-            // A product decision is settled by the rules and requirements that name it in
-            // basedOn; a decision no settled record names settles nothing.
-            var settled = model.Records.Any(record => record.Type is RecordTypes.Rule or RecordTypes.Requirement
+            // A product decision is settled by the rules, requirements and screens that name it
+            // in basedOn; a decision no settled record names settles nothing.
+            var settled = model.Records.Any(record => record.Type is RecordTypes.Rule or RecordTypes.Requirement or RecordTypes.Screen
                 && record.Ids(RecordFields.BasedOn).Contains(decision.Id, StringComparer.Ordinal));
 
             if (!settled)
             {
-                findings.Add(new Finding("decision-decides-missing", $"Decision '{decision.Id}' is named by no rule or requirement in basedOn.", decision.File, decision.Line, SubjectOf(decision)));
+                findings.Add(new Finding("decision-decides-missing", $"Decision '{decision.Id}' is named by no rule, requirement or screen in basedOn.", decision.File, decision.Line, SubjectOf(decision)));
             }
         }
 

@@ -203,8 +203,9 @@ internal static class TokenLimitChecks
         }
 
         CheckContrastLimits(tokensFile, scheme, roles, findings);
-        CheckSurfaces(tokensFile, scheme, roles, findings);
+        CheckSurfaces(tokensFile, scheme, root, group, roles, findings);
         CheckTones(tokensFile, scheme, roles, findings);
+        CheckCategories(tokensFile, scheme, root, group, roles, findings);
         CheckCharts(tokensFile, scheme, roles, findings);
         CheckMagnitude(tokensFile, root, scheme, group, findings);
     }
@@ -413,6 +414,7 @@ internal static class TokenLimitChecks
         CheckContrast(tokensFile, scheme, roles, "text", "layer-1", 4.5, findings);
         CheckContrast(tokensFile, scheme, roles, "muted-text", "page", 4.5, findings);
         CheckContrast(tokensFile, scheme, roles, "muted-text", "layer-1", 4.5, findings);
+        CheckContrast(tokensFile, scheme, roles, "control-boundary", "page", 3.0, findings);
         CheckContrast(tokensFile, scheme, roles, "control-boundary", "layer-1", 3.0, findings);
         CheckContrast(tokensFile, scheme, roles, "focus-ring", "layer-1", 3.0, findings);
         CheckContrast(tokensFile, scheme, roles, "focus-ring", "page", 3.0, findings);
@@ -455,15 +457,58 @@ internal static class TokenLimitChecks
     /// <summary>Checks each layer against the surface it sits on, the layer edge against both, and the separator against the edge.</summary>
     /// <param name="tokensFile">The absolute token file path.</param>
     /// <param name="scheme">The scheme name.</param>
+    /// <param name="root">The token file aliases resolve against.</param>
+    /// <param name="group">The scheme group.</param>
     /// <param name="roles">The resolved roles by name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckSurfaces(string tokensFile, string scheme, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    private static void CheckSurfaces(string tokensFile, string scheme, JsonText root, JsonText group, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
     {
-        CheckSeparation(tokensFile, scheme, roles, "layer-1", "page", 1.06, findings);
-        CheckSeparation(tokensFile, scheme, roles, "layer-2", "layer-1", 1.06, findings);
+        CheckSeparation(tokensFile, scheme, roles, "layer-1", "page", 1.08, findings);
+        CheckSeparation(tokensFile, scheme, roles, "layer-2", "layer-1", 1.08, findings);
         CheckSeparation(tokensFile, scheme, roles, "layer-accent", "layer-1", 1.06, findings);
         CheckSeparation(tokensFile, scheme, roles, "layer-accent", "layer-2", 1.06, findings);
-        CheckContrast(tokensFile, scheme, roles, "layer-edge", "page", 1.2, findings);
+
+        if (string.Equals(scheme, "light", StringComparison.Ordinal) && Ready(roles, "layer-2", "page"))
+        {
+            var layer2Lum = LuminanceOf(roles["layer-2"].Red, roles["layer-2"].Green, roles["layer-2"].Blue);
+            var pageLum = LuminanceOf(roles["page"].Red, roles["page"].Green, roles["page"].Blue);
+
+            if (layer2Lum < pageLum - 0.01 - Tolerance)
+            {
+                findings.Add(new Finding(
+                    "design-token-limit-failed",
+                    $"Token role 'layer-2' is darker than 'page' in scheme '{scheme}'; keep nested surface bands at least as light as the page canvas.",
+                    tokensFile, roles["layer-2"].Line, null));
+            }
+        }
+
+        if (group.TryGetProperty("border-strong", out _))
+        {
+            var borderStrong = ResolveRole(root, group, "border-strong");
+
+            if (borderStrong.Problem is null)
+            {
+                roles["border-strong"] = borderStrong;
+                CheckContrast(tokensFile, scheme, roles, "border-strong", "page", 3.0, findings);
+                CheckContrast(tokensFile, scheme, roles, "border-strong", "layer-1", 3.0, findings);
+            }
+        }
+
+        if (group.TryGetProperty("group-band", out _))
+        {
+            var groupBand = ResolveRole(root, group, "group-band");
+
+            if (groupBand.Problem is null)
+            {
+                roles["group-band"] = groupBand;
+                CheckSeparation(tokensFile, scheme, roles, "group-band", "layer-2", 1.08, findings);
+                CheckSeparation(tokensFile, scheme, roles, "group-band", "layer-1", 1.15, findings);
+            }
+        }
+
+        var edgeOnLayerLimit = string.Equals(scheme, "dark", StringComparison.Ordinal) ? 1.45 : 1.35;
+        CheckContrast(tokensFile, scheme, roles, "layer-edge", "layer-1", edgeOnLayerLimit, findings);
+        CheckContrast(tokensFile, scheme, roles, "layer-edge", "page", 1.35, findings);
 
         if (Ready(roles, "layer-edge", "layer-1") && SameColor(roles["layer-edge"], roles["layer-1"]))
         {
@@ -538,7 +583,7 @@ internal static class TokenLimitChecks
     private static bool SameColor(ResolvedColor first, ResolvedColor second) =>
         first.Red == second.Red && first.Green == second.Green && first.Blue == second.Blue;
 
-    /// <summary>Checks each tone's text against its fill.</summary>
+    /// <summary>Checks each tone's fill, edge and text contrast.</summary>
     /// <param name="tokensFile">The absolute token file path.</param>
     /// <param name="scheme">The scheme name.</param>
     /// <param name="roles">The resolved roles by name.</param>
@@ -547,7 +592,78 @@ internal static class TokenLimitChecks
     {
         foreach (var tone in Tones)
         {
-            CheckContrast(tokensFile, scheme, roles, $"tone.{tone}.text", $"tone.{tone}.fill", 4.5, findings);
+            var fillKey = $"tone.{tone}.fill";
+            var edgeKey = $"tone.{tone}.edge";
+            var textKey = $"tone.{tone}.text";
+
+            CheckSeparation(tokensFile, scheme, roles, fillKey, "layer-1", 1.10, findings);
+            CheckContrast(tokensFile, scheme, roles, edgeKey, "layer-1", 1.50, findings);
+            CheckContrast(tokensFile, scheme, roles, textKey, fillKey, 4.5, findings);
+
+            if (Ready(roles, edgeKey, fillKey) && SameColor(roles[edgeKey], roles[fillKey]))
+            {
+                findings.Add(new Finding(
+                    "design-token-limit-failed",
+                    $"Token role '{edgeKey}' equals '{fillKey}' in scheme '{scheme}'; the tone edge must differ from its fill.",
+                    tokensFile, roles[edgeKey].Line, null));
+            }
+        }
+    }
+
+    /// <summary>Checks optional categorical palette slots (category.1 through category.8) when declared.</summary>
+    /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="scheme">The scheme name.</param>
+    /// <param name="root">The token file aliases resolve against.</param>
+    /// <param name="group">The scheme group.</param>
+    /// <param name="roles">The resolved roles by name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckCategories(string tokensFile, string scheme, JsonText root, JsonText group, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    {
+        if (!group.TryGetProperty("category", out var categoryNode) || categoryNode.Kind != JsonKind.Object)
+        {
+            return;
+        }
+
+        for (var slot = 1; slot <= 8; slot++)
+        {
+            var key = slot.ToString(CultureInfo.InvariantCulture);
+
+            if (!categoryNode.TryGetProperty(key, out _))
+            {
+                continue;
+            }
+
+            var markRole = $"category.{key}.mark";
+            var fillRole = $"category.{key}.fill";
+            var edgeRole = $"category.{key}.edge";
+            var textRole = $"category.{key}.text";
+
+            foreach (var role in new[] { markRole, fillRole, edgeRole, textRole })
+            {
+                var resolved = ResolveRole(root, group, role);
+                roles[role] = resolved;
+
+                if (resolved.Problem is { } problem)
+                {
+                    findings.Add(new Finding(
+                        "design-token-limit-failed",
+                        $"Token role '{role}' has no color in scheme '{scheme}': {problem}.",
+                        tokensFile, resolved.Line, null));
+                }
+            }
+
+            CheckContrast(tokensFile, scheme, roles, markRole, "layer-1", 3.0, findings);
+            CheckSeparation(tokensFile, scheme, roles, fillRole, "layer-1", 1.10, findings);
+            CheckContrast(tokensFile, scheme, roles, edgeRole, "layer-1", 1.50, findings);
+            CheckContrast(tokensFile, scheme, roles, textRole, fillRole, 4.5, findings);
+
+            if (Ready(roles, edgeRole, fillRole) && SameColor(roles[edgeRole], roles[fillRole]))
+            {
+                findings.Add(new Finding(
+                    "design-token-limit-failed",
+                    $"Token role '{edgeRole}' equals '{fillRole}' in scheme '{scheme}'; the category edge must differ from its fill.",
+                    tokensFile, roles[edgeRole].Line, null));
+            }
         }
     }
 

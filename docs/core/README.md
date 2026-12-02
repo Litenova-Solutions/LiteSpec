@@ -36,7 +36,10 @@ The Core pages state what every LiteSpec project shares: the principles, the rec
 - [Data Lifecycle](lifecycle.md): retention, deletion, archival, and restore behavior for records with a lifetime duty.
 - [Localization](locale.md): locales, catalogs, and formatting for a product shipping in more than one locale.
 - [User Interface Information Architecture](ui-ia.md): the sitemap, the route decomposition table, the screen budgets, and the locked page archetypes.
-- [User Interface Verification](ui-verification.md): the four-stage workflow, the golden archetype screens, the geometry sensors, and the visual critic.
+- [User Interface Craft and Interaction Contracts](ui-craft.md): the pointer, surface, list, detail, overlay, triage, tab, and header contracts every route follows.
+- [User Interface Stability](ui-stability.md): the shell, column, and frame rules that keep screens still across navigation.
+- [User Interface Detail Levels](ui-detail-levels.md): the audience-scoped detail levels, their storage, and the plain labels on default-level screens.
+- [User Interface Verification](ui-verification.md): the four-stage workflow, the golden archetype screens, the browser sensors, and the visual critic.
 - [Agent](agent.md): how agents select context, resolve standards, and report completion.
 - [Authoring](authoring.md): page styles, provision contracts, identifiers, and prose style; what `litespec-maintain validate` checks.
 - [Record Language](language.md): the grammar for every field name, value, record name, finding code, and tool name a project writes or reads.

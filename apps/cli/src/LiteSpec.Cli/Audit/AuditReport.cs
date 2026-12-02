@@ -28,7 +28,7 @@ static class AuditReport
         }
 
         return [.. raw
-            .GroupBy(finding => (finding.Code, finding.Route, finding.State, finding.Scheme, finding.Selector, finding.Message))
+            .GroupBy(finding => (finding.Code, finding.Route, finding.State, finding.Scheme, finding.Selector, finding.Message, finding.Sensor))
             .Select(group => new AuditFinding(
                 group.Key.Code,
                 subjects.TryGetValue(group.Key.Route, out var subject) ? subject : group.Key.Route,
@@ -37,13 +37,15 @@ static class AuditReport
                 group.Key.Scheme,
                 [.. group.Select(finding => finding.Width).Distinct().Order()],
                 group.Key.Selector,
-                group.Key.State))
+                group.Key.State,
+                group.Key.Sensor))
             .OrderBy(finding => finding.Route, StringComparer.Ordinal)
             .ThenBy(finding => finding.State ?? string.Empty, StringComparer.Ordinal)
             .ThenBy(finding => finding.Scheme, StringComparer.Ordinal)
             .ThenBy(finding => finding.Code, StringComparer.Ordinal)
             .ThenBy(finding => finding.Selector, StringComparer.Ordinal)
-            .ThenBy(finding => finding.Message, StringComparer.Ordinal)];
+            .ThenBy(finding => finding.Message, StringComparer.Ordinal)
+            .ThenBy(finding => finding.Sensor ?? string.Empty, StringComparer.Ordinal)];
     }
 
     /// <summary>Detects cross-route <c>archetype-width-drift</c> across routes sharing the same declared archetype at each viewport width, scheme and state.</summary>
@@ -190,6 +192,11 @@ static class AuditReport
             if (finding.State is { Length: > 0 } state)
             {
                 entry["state"] = state;
+            }
+
+            if (finding.Sensor is { Length: > 0 } sensor)
+            {
+                entry["sensor"] = sensor;
             }
 
             return (JsonNode?)entry;

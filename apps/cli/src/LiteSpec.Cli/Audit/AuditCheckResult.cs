@@ -21,10 +21,13 @@ static class AuditCheckResult
     /// <param name="findings">The merged findings the audit reported.</param>
     internal static void Write(ConsumerConfig config, IReadOnlyList<AuditRoute> routes, IReadOnlyList<AuditFinding> findings)
     {
-        var passed = findings.Count == 0;
-        var value = passed
+        var blocking = findings.Count(finding => IsBlocking(config, finding.Sensor));
+        var passed = blocking == 0;
+        var value = findings.Count == 0
             ? $"No findings across {Count(routes.Count, "route")}."
-            : $"{Count(findings.Count, "finding")} across {Count(routes.Count, "route")}.";
+            : passed
+                ? $"{Count(findings.Count, "warning")} across {Count(routes.Count, "route")}."
+                : $"{Count(findings.Count, "finding")} across {Count(routes.Count, "route")}.";
 
         var routeNodes = new JsonArray();
 
@@ -65,6 +68,22 @@ static class AuditCheckResult
             throw new InvalidOperationException($"Cannot write the route-suite check result: {exception.Message}", exception);
         }
     }
+
+    /// <summary>The level one sensor reads: the stated block, warn or off, or block for a finding the policy does not name.</summary>
+    /// <param name="config">The consumer configuration holding the sensor levels.</param>
+    /// <param name="sensor">The policy sensor id, or null when the finding names none.</param>
+    /// <returns>The sensor level: block, warn or off.</returns>
+    internal static string LevelOf(ConsumerConfig config, string? sensor) =>
+        sensor is { Length: > 0 } id && config.UiVerification.Checks.TryGetValue(id, out var level)
+            ? level
+            : "block";
+
+    /// <summary>Whether a finding fails the audit: its sensor reads block.</summary>
+    /// <param name="config">The consumer configuration holding the sensor levels.</param>
+    /// <param name="sensor">The policy sensor id, or null when the finding names none.</param>
+    /// <returns>True when the finding blocks the audit; warn and off findings are warnings.</returns>
+    internal static bool IsBlocking(ConsumerConfig config, string? sensor) =>
+        string.Equals(LevelOf(config, sensor), "block", StringComparison.Ordinal);
 
     /// <summary>The count with its noun, singular for one.</summary>
     /// <param name="count">The count.</param>

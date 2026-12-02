@@ -176,7 +176,9 @@ static class AuditCommand
 
         CliHost.Out.WriteLine($"Wrote {reportPath} ({run.Screenshots.Count} screenshots).");
 
-        return findings.Count > 0 && enrichedOptions.FailOn == "blocking" ? 1 : 0;
+        var blocking = findings.Count(finding => AuditCheckResult.IsBlocking(config, finding.Sensor));
+
+        return blocking > 0 && enrichedOptions.FailOn == "blocking" ? 1 : 0;
     }
 
     /// <summary>Reads the audited routes and record metadata (archetypes and default languages).</summary>
@@ -222,6 +224,7 @@ static class AuditCommand
                 DefaultLanguage = defaultLang,
                 ArchetypesByRoute = archetypes,
                 LanguagesByRoute = langsByRoute,
+                Policy = AuditPolicy.Build(config),
             };
 
             return (fromFile, enriched);
@@ -243,6 +246,7 @@ static class AuditCommand
             DefaultLanguage = recordDefaultLang,
             ArchetypesByRoute = collectedArchetypes,
             LanguagesByRoute = recordLangsByRoute,
+            Policy = AuditPolicy.Build(config),
         });
     }
 

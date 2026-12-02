@@ -123,6 +123,21 @@ sealed class ConsumerConfig
     /// <summary>Gets the screen composition limits the checks read, from <c>ui.limits</c> or their defaults.</summary>
     public UiLimits UiLimits { get; private set; } = UiLimits.Defaults;
 
+    /// <summary>Gets the archetypes the screens may follow, from <c>ui.archetypes</c> or the baseline set.</summary>
+    public UiArchetypesConfig UiArchetypes { get; private set; } = UiArchetypesConfig.Defaults;
+
+    /// <summary>Gets how screens show the path back to the start of their entry point, from <c>ui.breadcrumbs</c> or its defaults.</summary>
+    public UiBreadcrumbsConfig UiBreadcrumbs { get; private set; } = UiBreadcrumbsConfig.Defaults;
+
+    /// <summary>Gets the capitalization rules for interface labels across every screen, from <c>ui.copy</c> or its defaults.</summary>
+    public UiCopyConfig UiCopy { get; private set; } = UiCopyConfig.Defaults;
+
+    /// <summary>Gets the density profile and sensor levels the route checks read, from <c>ui.verification</c> or the standard profile.</summary>
+    public UiVerificationConfig UiVerification { get; private set; } = UiVerificationConfig.Defaults;
+
+    /// <summary>Gets the destructive vocabulary the checks read, from <c>ui.actions</c> or its defaults.</summary>
+    public UiActionsConfig UiActions { get; private set; } = UiActionsConfig.Defaults;
+
     /// <summary>Gets where test result files live.</summary>
     public string TestResultsDir { get; private set; } = "";
 
@@ -369,6 +384,11 @@ sealed class ConsumerConfig
         }
 
         config.UiLimits = UiLimits.Read(document);
+        config.UiArchetypes = UiArchetypesConfig.Read(document);
+        config.UiBreadcrumbs = UiBreadcrumbsConfig.Read(document);
+        config.UiActions = UiActionsConfig.Read(document);
+        config.UiCopy = UiCopyConfig.Read(document);
+        config.UiVerification = UiVerificationConfig.Read(document);
         config.TestResultsDir = Combine(config.Root, ReadString(paths, "testResults", "TestResults"));
         config.ContractPath = ReadString(paths, "contract", "") is { Length: > 0 } contract ? Combine(config.Root, contract) : null;
 

@@ -1,0 +1,15 @@
+type: decision
+id: decision/0006-focused-expense-decision
+title: Focused Expense Decision
+summary: Managers clear one submitted expense on a focused decision page.
+context: A manager clears one submitted expense by approving or refusing it. Approval and refusal are mutually exclusive branches with their own commands, and the expense record already holds the facts, the state, and the history.
+options:
+- name: RecordPage
+  pros: The manager decides where the facts already sit, with no second address.
+  cons: Two commands with opposite outcomes share one header beside reimbursement and erasure, and the choice has no room of its own.
+- name: WorkPage
+  pros: The decision has its own address with one branch on screen at a time, while the record keeps the facts.
+  cons: Expenses gain a second address beside the record, and the list must point at the record first.
+choice: WorkPage
+consequences: The expense decision lives at its own address with approval and refusal as isolated branches, and the expense record stays the one place for facts, state, and history.
+reopenedWhen: Managers decide from the record itself without confusion, or the second address costs more than it carries.

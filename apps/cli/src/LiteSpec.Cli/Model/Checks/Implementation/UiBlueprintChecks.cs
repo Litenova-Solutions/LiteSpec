@@ -12,14 +12,15 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 /// <summary>
 ///     The screen blueprint checks: the primary action names an offered use case, every screen
 ///     is led to or starts its entry point, no screen ends with nothing done, each non-hub screen
-///     and WorkPage mode stays within the command limit, browser navigation stays within its
-///     disclosure limit, interface text uses glossary terms rather than their aliases, every
-///     refusal a screen can reach carries its sentence, and every written refusal carries its
-///     sentence in each language its entry points declare beside the default.
+///     and WorkPage mode stays within the command limit, every exception archetype names a decision,
+///     interface text uses glossary terms rather than their aliases, every refusal a screen can
+///     reach carries its sentence, and every written refusal carries its sentence in each language
+///     its entry points declare beside the default.
 /// </summary>
 /// <follows>litespec/core/ui-ia#declare-each-screen-job-and-archetype</follows>
 /// <follows>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</follows>
 /// <follows>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</follows>
+/// <follows>litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise</follows>
 /// <follows>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</follows>
 internal static class UiBlueprintChecks
 {
@@ -32,22 +33,7 @@ internal static class UiBlueprintChecks
     /// <summary>The field holding the name of a WorkPage mode.</summary>
     private const string ModeNameField = "name";
 
-    /// <summary>The field holding the navigation items of a group.</summary>
-    private const string ItemsField = "items";
-
-    /// <summary>The most navigation groups a primary sidebar holds.</summary>
-    private const int MaxNavigationGroups = 4;
-
-    /// <summary>The most default navigation groups a primary sidebar holds.</summary>
-    private const int MaxDefaultNavigationGroups = 3;
-
-    /// <summary>The most opt-in navigation groups a primary sidebar holds.</summary>
-    private const int MaxOptInNavigationGroups = 1;
-
-    /// <summary>The most navigation items visible at first on a primary sidebar.</summary>
-    private const int MaxDefaultNavigationItems = 10;
-
-    /// <summary>Reports screen-primary-action-unknown, screen-unreachable, screen-dead-end, screen-command-limit, record-invalid, wording-alias, refusal-sentence-missing and sentence-language-missing.</summary>
+    /// <summary>Reports screen-primary-action-unknown, screen-unreachable, screen-dead-end, screen-command-limit, screen-basis-missing, record-invalid, wording-alias, refusal-sentence-missing and sentence-language-missing.</summary>
     /// <param name="model">The loaded project model that holds every screen, result and glossary term.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
@@ -56,10 +42,61 @@ internal static class UiBlueprintChecks
         CheckUnreachable(model, findings);
         CheckDeadEnd(model, findings);
         CheckCommandBudget(model, findings);
-        CheckNavigationDisclosure(model, findings);
+        CheckArchetypeBasis(model, findings);
         CheckWordingAliases(model, findings);
         CheckRefusalSentences(model, findings);
         CheckSentenceLanguages(model, findings);
+    }
+
+    /// <summary>The page kinds every product offers without a decision.</summary>
+    private static readonly HashSet<string> StandardArchetypes = new(StringComparer.Ordinal)
+    {
+        "HomePage", "ListPage", "RecordPage", "FormPage", "SettingsPage",
+    };
+
+    /// <summary>Reports each screen whose archetype is not a standard page kind and whose basedOn names no existing decision.</summary>
+    /// <param name="model">The loaded project model that holds every screen and decision.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckArchetypeBasis(ProjectModel model, List<Finding> findings)
+    {
+        foreach (var screen in ScreenRecords(model).OrderBy(screen => screen.Id, StringComparer.Ordinal))
+        {
+            var archetype = screen.Field(RecordFields.Archetype);
+
+            if (archetype is not { Length: > 0 } || StandardArchetypes.Contains(archetype))
+            {
+                continue;
+            }
+
+            var basedOn = screen.Ids(RecordFields.BasedOn);
+            var namesDecision = false;
+
+            foreach (var target in basedOn)
+            {
+                if (model.ById.TryGetValue(Identifiers.BaseId(target), out var resolved))
+                {
+                    if (string.Equals(resolved.Type, RecordTypes.Decision, StringComparison.Ordinal))
+                    {
+                        namesDecision = true;
+                    }
+                    else
+                    {
+                        findings.Add(new Finding(
+                            "record-invalid",
+                            $"Screen '{screen.Id}' links basedOn to '{target}', which is a {resolved.Type}, not a decision.",
+                            screen.File, screen.Line, SubjectOf(screen)));
+                    }
+                }
+            }
+
+            if (!namesDecision)
+            {
+                findings.Add(new Finding(
+                    "screen-basis-missing",
+                    $"Screen '{screen.Id}' uses exception archetype '{archetype}' with no decision in basedOn.",
+                    screen.File, screen.Line, SubjectOf(screen)));
+            }
+        }
     }
 
     /// <summary>Reports each non-hub screen whose commands, or whose WorkPage mode's commands, exceed the declared offer limit.</summary>
@@ -79,13 +116,16 @@ internal static class UiBlueprintChecks
             }
 
             var modes = ArrayObjects(screen.Raw, RecordFields.Modes);
-            var isWorkPage = string.Equals(archetype, "WorkPage", StringComparison.Ordinal);
+            // A workbench branches one decision, and a record page offers the commands its
+            // state allows; both may name those branches in modes.
+            var allowsModes = string.Equals(archetype, "WorkPage", StringComparison.Ordinal)
+                || string.Equals(archetype, "RecordPage", StringComparison.Ordinal);
 
-            if (modes.Count > 0 && !isWorkPage)
+            if (modes.Count > 0 && !allowsModes)
             {
                 findings.Add(new Finding(
                     "record-invalid",
-                    $"Screen '{screen.Id}' declares modes but its archetype is '{archetype}', not 'WorkPage'.",
+                    $"Screen '{screen.Id}' declares modes but its archetype is '{archetype}', not 'WorkPage' or 'RecordPage'.",
                     screen.File, screen.Line, SubjectOf(screen)));
                 continue;
             }
@@ -186,62 +226,6 @@ internal static class UiBlueprintChecks
             || useCase.Type != RecordTypes.UseCase
             || !string.Equals(useCase.Field(RecordFields.Kind), "query", StringComparison.Ordinal));
 
-    /// <summary>Reports each browser entry point whose declared navigation exceeds the sidebar disclosure limits.</summary>
-    /// <param name="model">The loaded project model that holds every entry point.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckNavigationDisclosure(ProjectModel model, List<Finding> findings)
-    {
-        foreach (var point in model.Records
-            .Where(record => record.Type == RecordTypes.EntryPoint
-                && string.Equals(record.Field(RecordFields.Kind), "browser", StringComparison.Ordinal))
-            .OrderBy(record => record.Id, StringComparer.Ordinal))
-        {
-            var groups = ArrayObjects(point.Raw, RecordFields.Navigation);
-
-            if (groups.Count == 0)
-            {
-                continue;
-            }
-
-            var defaultGroups = groups.Count(IsDefaultDisclosure);
-            var optInGroups = groups.Count(group => DisclosureOf(group) == "opt-in");
-            var defaultItems = groups
-                .Where(IsDefaultDisclosure)
-                .Sum(group => ArrayObjects(group, ItemsField).Count(IsDefaultDisclosure));
-            var breaches = new List<string>();
-
-            if (groups.Count > MaxNavigationGroups)
-            {
-                breaches.Add($"{groups.Count} groups");
-            }
-
-            if (defaultGroups > MaxDefaultNavigationGroups)
-            {
-                breaches.Add($"{defaultGroups} default groups");
-            }
-
-            if (optInGroups > MaxOptInNavigationGroups)
-            {
-                breaches.Add($"{optInGroups} opt-in groups");
-            }
-
-            if (defaultItems > MaxDefaultNavigationItems)
-            {
-                breaches.Add($"{defaultItems} default items");
-            }
-
-            if (breaches.Count == 0)
-            {
-                continue;
-            }
-
-            findings.Add(new Finding(
-                "record-invalid",
-                $"Entry point '{point.Id}' declares navigation with {string.Join(", ", breaches)}; keep at most {MaxNavigationGroups} groups, {MaxDefaultNavigationGroups} default groups, {MaxOptInNavigationGroups} opt-in group and {MaxDefaultNavigationItems} default items.",
-                point.File, point.Line, SubjectOf(point)));
-        }
-    }
-
     /// <summary>The object entries of one array field, skipping entries of another shape.</summary>
     /// <param name="parent">The object holding the field.</param>
     /// <param name="field">The field name to read.</param>
@@ -289,21 +273,6 @@ internal static class UiBlueprintChecks
         && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
-
-    /// <summary>Whether a navigation group or item shows at first: it names no disclosure or names default.</summary>
-    /// <param name="entry">The navigation group or item to read.</param>
-    /// <returns>True when the entry shows at first; otherwise false.</returns>
-    private static bool IsDefaultDisclosure(JsonElement entry)
-    {
-        var disclosure = DisclosureOf(entry);
-
-        return disclosure is null || string.Equals(disclosure, "default", StringComparison.Ordinal);
-    }
-
-    /// <summary>The disclosure of one navigation group or item.</summary>
-    /// <param name="entry">The navigation group or item to read.</param>
-    /// <returns>The declared disclosure, or null when none is declared.</returns>
-    private static string? DisclosureOf(JsonElement entry) => StringOf(entry, RecordFields.Disclosure);
 
     /// <summary>Reports each screen no other screen leads to that is not its entry point's start.</summary>
     /// <param name="model">The loaded project model that holds every screen.</param>

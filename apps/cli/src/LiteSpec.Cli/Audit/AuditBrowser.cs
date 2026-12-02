@@ -31,6 +31,18 @@ static class AuditBrowser
     /// <summary>How long the interactive overlay audit waits for a dialog open or close transition to settle.</summary>
     static readonly TimeSpan OverlayTransitionWait = TimeSpan.FromMilliseconds(200);
 
+    /// <summary>How long the interactive tab layout audit waits after clicking a tab before reading the tab bar back.</summary>
+    static readonly TimeSpan TabTransitionWait = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>How long the navigation sensors sample animation frames after clicking a navigation link: about 1.2 seconds.</summary>
+    static readonly TimeSpan NavigationSettleWait = TimeSpan.FromMilliseconds(1200);
+
+    /// <summary>Maximum allowed header height and heading offset difference in pixels across routes sharing an archetype and header variant.</summary>
+    const int HeaderGeometryTolerancePx = 2;
+
+    /// <summary>The viewport width at and above which a page audits as the desktop header class; narrower pages audit as mobile.</summary>
+    const int DesktopWidthPx = 1024;
+
     /// <summary>Runs the audit script over every route, state, width and scheme, screenshotting each page.</summary>
     /// <param name="options">The parsed audit options.</param>
     /// <param name="routes">The routes to visit.</param>
@@ -65,6 +77,7 @@ static class AuditBrowser
         var raw = new List<AuditRawFinding>();
         var shots = new List<string>();
         var measurements = new List<AuditMainWidth>();
+        var headerMeasurements = new List<AuditHeaderMeasurement>();
         IReadOnlyList<string?> statesToRun = options.States is { Count: > 0 } declaredStates
             ? [.. declaredStates.Select(state => (string?)state)]
             : [null];
@@ -82,13 +95,18 @@ static class AuditBrowser
                 {
                     foreach (var scheme in options.Schemes)
                     {
-                        var (pageFindings, measurement) = await AuditPageAsync(
+                        var (pageFindings, measurement, headerMeasurement) = await AuditPageAsync(
                             cdp, options, effectiveStorage, seeded, route, width, scheme, stateTag, isAnonymous, script, outDir).ConfigureAwait(false);
                         raw.AddRange(pageFindings);
 
                         if (measurement is not null)
                         {
                             measurements.Add(measurement);
+                        }
+
+                        if (headerMeasurement is not null)
+                        {
+                            headerMeasurements.Add(headerMeasurement);
                         }
 
                         shots.Add(AuditReport.FileName(route.Path, scheme, width, stateTag));
@@ -98,6 +116,7 @@ static class AuditBrowser
         }
 
         raw.AddRange(AuditReport.DetectArchetypeWidthDrift(measurements));
+        raw.AddRange(DetectHeaderGeometryDrift(headerMeasurements, options.Policy));
 
         return new Run(raw, shots);
     }
@@ -154,8 +173,8 @@ static class AuditBrowser
     /// <param name="isAnonymous">Whether this load is a fresh anonymous page load.</param>
     /// <param name="script">The audit script text.</param>
     /// <param name="outDir">The folder receiving the screenshot.</param>
-    /// <returns>The script findings at this width and the measured main width when present.</returns>
-    static async Task<(List<AuditRawFinding> Findings, AuditMainWidth? MainWidth)> AuditPageAsync(
+    /// <returns>The script findings at this width, the measured main width when present, and the header geometry when present.</returns>
+    static async Task<(List<AuditRawFinding> Findings, AuditMainWidth? MainWidth, AuditHeaderMeasurement? Header)> AuditPageAsync(
         AuditCdp cdp,
         AuditOptions options,
         AuditStorage.State? storage,
@@ -296,15 +315,27 @@ static class AuditBrowser
                     ["expectedLang"] = isAnonymous ? expectedLang : null,
                     ["isAnonymous"] = isAnonymous,
                     ["includeMetrics"] = true,
+                    ["policy"] = options.Policy?.DeepClone(),
                 };
 
                 var json = await EvaluateScriptAsync(cdp, sessionId, script, scriptInput).ConfigureAwait(false);
                 var (findings, mainWidth, detectedArchetype) = ReadScriptResult(json, route.Path, scheme, width, stateTag);
+                var headerMeasurement = TryReadHeaderMeasurement(json, route.Path, declaredArchetype ?? detectedArchetype, scheme, width, stateTag);
 
                 var file = AuditReport.FileName(route.Path, scheme, width, stateTag);
                 await CaptureScreenshotAsync(cdp, sessionId, Path.Combine(outDir, file)).ConfigureAwait(false);
 
-                await AuditOverlaysAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, findings).ConfigureAwait(false);
+                await AuditOverlaysAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, options, findings).ConfigureAwait(false);
+
+                if (options.Widths.Count > 0 && width == options.Widths.Max())
+                {
+                    await AuditTabLayoutAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, options, findings).ConfigureAwait(false);
+                }
+
+                if (options.Widths.Count > 0 && width == options.Widths.Max())
+                {
+                    await AuditNavigationSensorsAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, options, findings).ConfigureAwait(false);
+                }
 
                 lock (thrown)
                 {
@@ -341,7 +372,7 @@ static class AuditBrowser
                 await CloseTargetAsync(cdp, targetId).ConfigureAwait(false);
                 targetId = null;
 
-                return (findings, measurement);
+                return (findings, measurement, headerMeasurement);
             }
             finally
             {
@@ -400,6 +431,7 @@ static class AuditBrowser
     /// <param name="width">The viewport width.</param>
     /// <param name="stateTag">The session state tag, or null.</param>
     /// <param name="script">The audit script text.</param>
+    /// <param name="options">The parsed audit options carrying the UI policy.</param>
     /// <param name="findings">The findings list appended in place.</param>
     /// <returns>A task that completes when overlay checks finish.</returns>
     static async Task AuditOverlaysAsync(
@@ -410,9 +442,10 @@ static class AuditBrowser
         int width,
         string? stateTag,
         string script,
+        AuditOptions options,
         List<AuditRawFinding> findings)
     {
-        var countJson = await EvaluateScriptAsync(cdp, sessionId, script, new JsonObject { ["mode"] = "overlay-count" }).ConfigureAwait(false);
+        var countJson = await EvaluateScriptAsync(cdp, sessionId, script, new JsonObject { ["mode"] = "overlay-count", ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
 
         if (JsonNode.Parse(countJson) is not JsonObject countObj
             || countObj["count"] is not JsonValue countValue
@@ -430,7 +463,7 @@ static class AuditBrowser
                 cdp,
                 sessionId,
                 script,
-                new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index }).ConfigureAwait(false);
+                new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index, ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
 
             if (JsonNode.Parse(clickJson) is not JsonObject clickObj
                 || clickObj["clicked"] is not JsonValue clickedValue
@@ -450,7 +483,7 @@ static class AuditBrowser
                 cdp,
                 sessionId,
                 script,
-                new JsonObject { ["mode"] = "overlay-open-check", ["triggerSelector"] = triggerSelector }).ConfigureAwait(false);
+                new JsonObject { ["mode"] = "overlay-open-check", ["triggerSelector"] = triggerSelector, ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
             findings.AddRange(ReadScriptFindings(openJson, route, scheme, width, stateTag));
 
             await DispatchEscapeKeyAsync(cdp, sessionId).ConfigureAwait(false);
@@ -460,9 +493,375 @@ static class AuditBrowser
                 cdp,
                 sessionId,
                 script,
-                new JsonObject { ["mode"] = "overlay-close-check" }).ConfigureAwait(false);
+                new JsonObject { ["mode"] = "overlay-close-check", ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
             findings.AddRange(ReadScriptFindings(closeJson, route, scheme, width, stateTag));
         }
+    }
+
+    /// <summary>Clicks every tab of the first page-level tablist and reports a tab bar that moves or header actions that change.</summary>
+    /// <param name="cdp">The connected protocol client.</param>
+    /// <param name="sessionId">The target session.</param>
+    /// <param name="route">The route path being audited.</param>
+    /// <param name="scheme">The emulated color scheme.</param>
+    /// <param name="width">The viewport width.</param>
+    /// <param name="stateTag">The session state tag, or null.</param>
+    /// <param name="script">The audit script text.</param>
+    /// <param name="options">The parsed audit options carrying the UI policy.</param>
+    /// <param name="findings">The findings list appended in place.</param>
+    /// <returns>A task that completes when the tab layout check finishes.</returns>
+    static async Task AuditTabLayoutAsync(
+        AuditCdp cdp,
+        string sessionId,
+        string route,
+        string scheme,
+        int width,
+        string? stateTag,
+        string script,
+        AuditOptions options,
+        List<AuditRawFinding> findings)
+    {
+        if (options.Policy is JsonObject policy
+            && policy["levels"] is JsonObject levels
+            && levels["tabLayoutJump"] is JsonValue level
+            && level.TryGetValue<string>(out var name)
+            && name == "off")
+        {
+            return;
+        }
+
+        var countJson = await EvaluateScriptAsync(
+            cdp,
+            sessionId,
+            script,
+            new JsonObject { ["mode"] = "tab-layout", ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
+
+        if (JsonNode.Parse(countJson) is not JsonObject countObj
+            || countObj["count"] is not JsonValue countValue
+            || !countValue.TryGetValue<int>(out var tabCount)
+            || tabCount <= 0)
+        {
+            return;
+        }
+
+        for (var index = 0; index < tabCount; index++)
+        {
+            var clickJson = await EvaluateScriptAsync(
+                cdp,
+                sessionId,
+                script,
+                new JsonObject { ["mode"] = "tab-layout", ["tabIndex"] = index, ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
+
+            if (JsonNode.Parse(clickJson) is not JsonObject clickObj
+                || clickObj["clicked"] is not JsonValue clickedValue
+                || !clickedValue.TryGetValue<bool>(out var clicked)
+                || !clicked)
+            {
+                continue;
+            }
+
+            await Task.Delay(TabTransitionWait).ConfigureAwait(false);
+
+            var checkJson = await EvaluateScriptAsync(
+                cdp,
+                sessionId,
+                script,
+                new JsonObject { ["mode"] = "tab-layout-check", ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
+            findings.AddRange(ReadScriptFindings(checkJson, route, scheme, width, stateTag));
+        }
+    }
+
+    /// <summary>Clicks each primary navigation and section sub-navigation link with real clicks and audits route stability, loading frames and focus continuity.</summary>
+    /// <param name="cdp">The connected protocol client.</param>
+    /// <param name="sessionId">The target session.</param>
+    /// <param name="route">The route path being audited.</param>
+    /// <param name="scheme">The color scheme.</param>
+    /// <param name="width">The viewport width.</param>
+    /// <param name="stateTag">The session state tag, or null.</param>
+    /// <param name="script">The audit script text.</param>
+    /// <param name="options">The parsed audit options carrying the UI policy.</param>
+    /// <param name="findings">The findings list appended in place.</param>
+    /// <returns>A task that completes when the navigation checks finish.</returns>
+    static async Task AuditNavigationSensorsAsync(
+        AuditCdp cdp,
+        string sessionId,
+        string route,
+        string scheme,
+        int width,
+        string? stateTag,
+        string script,
+        AuditOptions options,
+        List<AuditRawFinding> findings)
+    {
+        var policy = options.Policy;
+        var runStability = SensorEnabled(policy, "routeStability");
+        var runLoading = SensorEnabled(policy, "loadingFrameStability");
+        var runFocus = SensorEnabled(policy, "navigationFocusContinuity");
+
+        if (!runStability && !runLoading && !runFocus)
+        {
+            return;
+        }
+
+        var targetsJson = await EvaluateScriptAsync(
+            cdp,
+            sessionId,
+            script,
+            new JsonObject { ["mode"] = "route-nav-targets", ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+
+        if (JsonNode.Parse(targetsJson) is not JsonObject targets
+            || targets["primary"] is not JsonArray primary
+            || targets["sub"] is not JsonArray sub)
+        {
+            return;
+        }
+
+        var navigations = NavTargets(primary, "primary").Concat(NavTargets(sub, "sub")).ToList();
+        var baseOrigin = OriginOf(options.BaseUrl) ?? string.Empty;
+        var pageUrl = options.BaseUrl + (route.StartsWith('/') ? route : "/" + route);
+
+        foreach (var navigation in navigations)
+        {
+            if (!IsSameOrigin(navigation.Href, baseOrigin))
+            {
+                continue;
+            }
+
+            await EvaluateScriptAsync(
+                cdp,
+                sessionId,
+                script,
+                new JsonObject { ["mode"] = "route-shift-start", ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+
+            var clickJson = await EvaluateScriptAsync(
+                cdp,
+                sessionId,
+                script,
+                new JsonObject { ["mode"] = "route-nav-click", ["group"] = navigation.Group, ["index"] = navigation.Index, ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+
+            if (JsonNode.Parse(clickJson) is not JsonObject click
+                || click["clicked"] is not JsonValue clickedValue
+                || !clickedValue.TryGetValue<bool>(out var clicked)
+                || !clicked)
+            {
+                continue;
+            }
+
+            await Task.Delay(NavigationSettleWait).ConfigureAwait(false);
+
+            if (runStability)
+            {
+                var shiftJson = await EvaluateScriptAsync(
+                    cdp,
+                    sessionId,
+                    script,
+                    new JsonObject { ["mode"] = "route-shift-read", ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+                findings.AddRange(ReadScriptFindings(shiftJson, route, scheme, width, stateTag));
+            }
+
+            if (runLoading)
+            {
+                var loadingJson = await EvaluateScriptAsync(
+                    cdp,
+                    sessionId,
+                    script,
+                    new JsonObject { ["mode"] = "loading-frame-read", ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+                findings.AddRange(ReadScriptFindings(loadingJson, route, scheme, width, stateTag));
+            }
+
+            if (runFocus)
+            {
+                var focusJson = await EvaluateScriptAsync(
+                    cdp,
+                    sessionId,
+                    script,
+                    new JsonObject { ["mode"] = "navigation-focus-read", ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+                findings.AddRange(ReadScriptFindings(focusJson, route, scheme, width, stateTag));
+            }
+
+            // Each navigation starts from the audited page, so the next click measures the same page.
+            await NavigateAsync(cdp, sessionId, pageUrl).ConfigureAwait(false);
+            await WaitForSettledAsync(cdp, sessionId).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Reads one navigation target list out of a script targets array.</summary>
+    /// <param name="entries">The parsed targets array.</param>
+    /// <param name="group">The navigation group: primary or sub.</param>
+    /// <returns>The targets with their group, index and address.</returns>
+    static IEnumerable<(string Group, int Index, string Href)> NavTargets(JsonArray entries, string group)
+    {
+        for (var index = 0; index < entries.Count; index++)
+        {
+            if (entries[index] is JsonObject entry
+                && entry["href"] is JsonValue hrefValue
+                && hrefValue.TryGetValue<string>(out var href)
+                && href.Length > 0)
+            {
+                yield return (group, index, href);
+            }
+        }
+    }
+
+    /// <summary>Whether a sensor runs: the policy states any level but off, or the policy is absent.</summary>
+    /// <param name="policy">The resolved UI policy, or null for the script defaults.</param>
+    /// <param name="sensor">The sensor name.</param>
+    /// <returns>True when the sensor reads any level but off.</returns>
+    static bool SensorEnabled(JsonObject? policy, string sensor) =>
+        policy is not JsonObject
+        || policy["levels"] is not JsonObject levels
+        || levels[sensor] is not JsonValue level
+        || !level.TryGetValue<string>(out var name)
+        || name != "off";
+
+    /// <summary>Whether a navigation address stays in the audited application.</summary>
+    /// <param name="href">The absolute link address.</param>
+    /// <param name="baseOrigin">The origin of the audited base URL.</param>
+    /// <returns>True for an http address on the audited origin.</returns>
+    static bool IsSameOrigin(string href, string baseOrigin) =>
+        (href.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || href.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        && string.Equals(OriginOf(href), baseOrigin, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Reads the header geometry from the script metrics object.</summary>
+    /// <param name="json">The script JSON text.</param>
+    /// <param name="route">The route path the geometry was read on.</param>
+    /// <param name="archetype">The declared or detected page archetype, or null.</param>
+    /// <param name="scheme">The color scheme the geometry was read in.</param>
+    /// <param name="width">The viewport width the geometry was read at.</param>
+    /// <param name="state">The session state tag, or null.</param>
+    /// <returns>The header measurement, or null when the page carries no measurable header.</returns>
+    internal static AuditHeaderMeasurement? TryReadHeaderMeasurement(
+        string json, string route, string? archetype, string scheme, int width, string? state = null)
+    {
+        if (string.IsNullOrWhiteSpace(archetype))
+        {
+            return null;
+        }
+
+        JsonNode? root;
+
+        try
+        {
+            root = JsonNode.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        if (root is not JsonObject obj
+            || obj["headerHeight"] is not JsonValue heightValue
+            || !heightValue.TryGetValue<double>(out var height)
+            || obj["headerVariant"] is not JsonValue variantValue
+            || !variantValue.TryGetValue<string>(out var variant)
+            || variant.Length == 0)
+        {
+            return null;
+        }
+
+        double? top = obj["h1Top"] is JsonValue topValue && topValue.TryGetValue<double>(out var parsedTop)
+            ? parsedTop
+            : null;
+
+        return new AuditHeaderMeasurement(route, archetype, variant, scheme, width, state, height, top);
+    }
+
+    /// <summary>Detects cross-route <c>page-header-height-invalid</c> across routes sharing the same archetype and header variant.</summary>
+    /// <param name="measurements">The header geometry collected during the browser run.</param>
+    /// <param name="policy">The resolved UI policy, or null for the script defaults.</param>
+    /// <returns>Raw findings for each route whose header drifts beyond tolerance from its group median.</returns>
+    internal static List<AuditRawFinding> DetectHeaderGeometryDrift(IReadOnlyList<AuditHeaderMeasurement> measurements, JsonObject? policy)
+    {
+        var findings = new List<AuditRawFinding>();
+
+        if (!SensorEnabled(policy, "headerGeometry") || measurements.Count < 2)
+        {
+            return findings;
+        }
+
+        var groups = measurements
+            .Where(item => !string.IsNullOrWhiteSpace(item.Archetype)
+                && !string.IsNullOrWhiteSpace(item.Variant)
+                && !IsShellExemptArchetype(item.Archetype))
+            .GroupBy(item => (item.Archetype, item.Variant, WidthClass: item.Width >= DesktopWidthPx ? "desktop" : "mobile", item.State, item.Scheme));
+
+        foreach (var group in groups)
+        {
+            var entries = group
+                .GroupBy(item => item.Route, StringComparer.Ordinal)
+                .Select(routeGroup => routeGroup.First())
+                .ToList();
+
+            if (entries.Count < 2)
+            {
+                continue;
+            }
+
+            var isDesktop = group.Key.WidthClass == "desktop";
+            var tops = entries.Where(item => item.H1Top.HasValue).Select(item => item.H1Top!.Value).ToList();
+
+            if (tops.Count < 2)
+            {
+                continue;
+            }
+
+            var medianTop = Median(tops);
+            var medianHeight = isDesktop
+                ? Median(entries.Select(item => item.HeaderHeight).ToList())
+                : (double?)null;
+
+            foreach (var item in entries
+                .OrderBy(entry => entry.Route, StringComparer.Ordinal)
+                .ThenBy(entry => entry.Width))
+            {
+                if (isDesktop && medianHeight.HasValue && Math.Abs(item.HeaderHeight - medianHeight.Value) > HeaderGeometryTolerancePx)
+                {
+                    findings.Add(new AuditRawFinding(
+                        "page-header-height-invalid",
+                        "main header",
+                        $"Route '{item.Route}' renders header height {item.HeaderHeight:0.0}px for header '{item.Archetype} {item.Variant}', drifting from the peer median {medianHeight.Value:0.0}px.",
+                        item.Route,
+                        item.Scheme,
+                        item.Width,
+                        item.State,
+                        "headerGeometry"));
+                    continue;
+                }
+
+                if (item.H1Top.HasValue && Math.Abs(item.H1Top.Value - medianTop) > HeaderGeometryTolerancePx)
+                {
+                    findings.Add(new AuditRawFinding(
+                        "page-header-height-invalid",
+                        "main header",
+                        $"Route '{item.Route}' renders the heading {item.H1Top.Value:0.0}px below main for header '{item.Archetype} {item.Variant}', drifting from the peer median {medianTop:0.0}px.",
+                        item.Route,
+                        item.Scheme,
+                        item.Width,
+                        item.State,
+                        "headerGeometry"));
+                }
+            }
+        }
+
+        return findings;
+    }
+
+    /// <summary>Whether an archetype sits outside the application shell and skips header comparison.</summary>
+    /// <param name="archetype">The page archetype.</param>
+    /// <returns>True for authentication and landing archetypes, which compose their own frame.</returns>
+    static bool IsShellExemptArchetype(string archetype) =>
+        archetype.Contains("Auth", StringComparison.Ordinal) || archetype.Contains("Landing", StringComparison.Ordinal);
+
+    /// <summary>The median of measured values.</summary>
+    /// <param name="values">The measured values, at least one.</param>
+    /// <returns>The middle value, or the mean of the two middle values.</returns>
+    static double Median(IReadOnlyList<double> values)
+    {
+        var ordered = values.OrderBy(value => value).ToList();
+        var middle = ordered.Count / 2;
+
+        return ordered.Count % 2 == 1
+            ? ordered[middle]
+            : (ordered[middle - 1] + ordered[middle]) / 2;
     }
 
     /// <summary>Dispatches a trusted Escape key press to the target page via CDP Input.dispatchKeyEvent.</summary>
@@ -888,7 +1287,11 @@ static class AuditBrowser
                 continue;
             }
 
-            findings.Add(new AuditRawFinding(code, selector, message, route, scheme, width, state));
+            var sensor = finding["sensor"] is JsonValue sensorValue && sensorValue.TryGetValue<string>(out var sensorText)
+                ? sensorText
+                : null;
+
+            findings.Add(new AuditRawFinding(code, selector, message, route, scheme, width, state, sensor));
         }
 
         return findings;
@@ -1117,4 +1520,15 @@ static class AuditBrowser
     /// <param name="Raw">Every script finding, each at its own width.</param>
     /// <param name="Screenshots">The screenshot file names inside the output folder, in run order.</param>
     internal sealed record Run(IReadOnlyList<AuditRawFinding> Raw, IReadOnlyList<string> Screenshots);
+
+    /// <summary>The header geometry of one audited page, used to detect cross-route header drift.</summary>
+    /// <param name="Route">The route path the geometry was measured on.</param>
+    /// <param name="Archetype">The declared or detected page archetype.</param>
+    /// <param name="Variant">The header variant: title or lead, with tabs when a tab row follows.</param>
+    /// <param name="Scheme">The color scheme the geometry was measured in.</param>
+    /// <param name="Width">The viewport width the geometry was measured at.</param>
+    /// <param name="State">The audited session state, or null when no state pass was selected.</param>
+    /// <param name="HeaderHeight">The rendered header height, in pixels.</param>
+    /// <param name="H1Top">The heading top relative to main, in pixels, or null when the page shows no heading.</param>
+    internal sealed record AuditHeaderMeasurement(string Route, string Archetype, string Variant, string Scheme, int Width, string? State, double HeaderHeight, double? H1Top);
 }

@@ -9,6 +9,7 @@ namespace LiteSpec.Cli.Audit;
 /// <param name="Widths">The viewport widths that showed the finding, ascending.</param>
 /// <param name="Selector">The selector of the element the finding names.</param>
 /// <param name="State">The audited session state, or null when no state pass was selected.</param>
+/// <param name="Sensor">The policy sensor id the finding was read under, or null for a finding the policy does not name.</param>
 sealed record AuditFinding(
     string Code,
     string Subject,
@@ -17,4 +18,5 @@ sealed record AuditFinding(
     string Scheme,
     IReadOnlyList<int> Widths,
     string Selector,
-    string? State = null);
+    string? State = null,
+    string? Sensor = null);

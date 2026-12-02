@@ -60,6 +60,8 @@ frontends:
   ui:
     profile: application-balanced
 ui:
+  copy:
+    casing: sentence-case
   package:
     name: '@claimwick/ui'
     path: packages/ui

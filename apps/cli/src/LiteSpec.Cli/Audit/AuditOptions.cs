@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using LiteSpec.CommandLine;
 
 namespace LiteSpec.Cli.Audit;
@@ -18,6 +19,7 @@ namespace LiteSpec.Cli.Audit;
 /// <param name="DefaultLanguage">The default BCP 47 language tag declared on the entry point, or null.</param>
 /// <param name="ArchetypesByRoute">Declared screen archetypes keyed by route path, or null.</param>
 /// <param name="LanguagesByRoute">Declared default entry-point language tags keyed by route path, or null.</param>
+/// <param name="Policy">The resolved UI policy the browser passes to the audit script, or null for the script defaults.</param>
 sealed record AuditOptions(
     string BaseUrl,
     string? RoutesFile,
@@ -32,7 +34,8 @@ sealed record AuditOptions(
     IReadOnlyList<string>? States = null,
     string? DefaultLanguage = null,
     IReadOnlyDictionary<string, string>? ArchetypesByRoute = null,
-    IReadOnlyDictionary<string, string>? LanguagesByRoute = null)
+    IReadOnlyDictionary<string, string>? LanguagesByRoute = null,
+    JsonObject? Policy = null)
 {
     /// <summary>The viewport widths the audit uses when --widths is absent: phone, laptop and wide.</summary>
     internal const string DefaultWidths = "390,1440,2560";

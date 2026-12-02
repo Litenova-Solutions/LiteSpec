@@ -334,6 +334,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       shows:
         $ref: '#/$defs/nonEmptyString'
+      detailLevel:
+        $ref: '#/$defs/detailLevelName'
   screenMode:
     description: One mutually exclusive branch of a WorkPage decision, with the commands that branch offers.
     type: object
@@ -3048,11 +3050,8 @@ $defs:
         x-read-back-as: is opened from
       route:
         $ref: '#/$defs/nonEmptyString'
-      disclosure:
-        description: 'Whether the navigation shows at first or only after the person turns it on: default or opt-in.'
-        enum:
-        - default
-        - opt-in
+      detailLevel:
+        $ref: '#/$defs/detailLevelName'
   entryPointNavigation:
     description: One navigation group of an entry point, with the items it holds.
     type: object
@@ -3068,11 +3067,30 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/entryPointLinkItem'
-      disclosure:
-        description: 'Whether the navigation shows at first or only after the person turns it on: default or opt-in.'
-        enum:
-        - default
-        - opt-in
+      detailLevel:
+        $ref: '#/$defs/detailLevelName'
+  entryPointDetailLevel:
+    description: One detail level of an entry point, in order, with the audiences it serves.
+    type: object
+    additionalProperties: false
+    required:
+    - id
+    - label
+    properties:
+      id:
+        description: The level identifier the navigation groups, items and screen states name.
+        type: string
+        pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+      label:
+        $ref: '#/$defs/nonEmptyString'
+      audiences:
+        $ref: '#/$defs/actorIdArray'
+        x-reads-as: is used by
+        x-read-back-as: uses
+  detailLevelName:
+    description: The detail level that first shows a group, item or state, by level id; shown from that level up.
+    type: string
+    pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
   entryPointSection:
     description: One named section of an entry point, with its title and ordered items.
     type: object
@@ -3195,8 +3213,19 @@ $defs:
         $ref: '#/$defs/mcpEntryPoint'
         x-reads-as: is mounted as
         x-read-back-as: mounts
+      detailLevels:
+        description: The detail levels of the entry point in order, the first being the default level every audience sees.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/entryPointDetailLevel'
+      detailLevelStorage:
+        description: 'Where the entry point keeps the chosen detail level: with the person across devices, or in the browser on one device.'
+        enum:
+        - person
+        - browser
       navigation:
-        description: The navigation groups of the entry point, at most three default groups and one opt-in group for a primary sidebar.
+        description: The navigation groups of the entry point, at most three groups at the default level and one group added by higher levels for a primary sidebar.
         type: array
         minItems: 1
         maxItems: 4
@@ -3208,6 +3237,16 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/entryPointSection'
+    allOf:
+    - if:
+        required:
+        - detailLevels
+        properties:
+          detailLevels:
+            minItems: 2
+      then:
+        required:
+        - detailLevelStorage
   configurationKey:
     description: 'A configuration path in the host''s spelling: sections and the key joined by colons.'
     type: string
@@ -4840,8 +4879,19 @@ $defs:
         $ref: '#/$defs/mcpEntryPoint'
         x-reads-as: is mounted as
         x-read-back-as: mounts
+      detailLevels:
+        description: The detail levels of the entry point in order, the first being the default level every audience sees.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/entryPointDetailLevel'
+      detailLevelStorage:
+        description: 'Where the entry point keeps the chosen detail level: with the person across devices, or in the browser on one device.'
+        enum:
+        - person
+        - browser
       navigation:
-        description: The navigation groups of the entry point, at most three default groups and one opt-in group for a primary sidebar.
+        description: The navigation groups of the entry point, at most three groups at the default level and one group added by higher levels for a primary sidebar.
         type: array
         minItems: 1
         maxItems: 4
@@ -4853,6 +4903,16 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/entryPointSection'
+    allOf:
+    - if:
+        required:
+        - detailLevels
+        properties:
+          detailLevels:
+            minItems: 2
+      then:
+        required:
+        - detailLevelStorage
   entryPointSetPage:
     type: object
     additionalProperties: false
@@ -4938,17 +4998,31 @@ $defs:
         description: The single user job the screen serves, in one plain sentence.
         $ref: '#/$defs/nonEmptyString'
       archetype:
-        description: The locked archetype the screen follows.
-        enum:
-        - HomePage
-        - ListPage
-        - WorkPage
-        - RecordPage
-        - SettingsPage
-        - FormPage
-        - AuthPage
-        - OutcomePage
-        - ReportPage
+        description: The locked archetype the screen follows, or a custom archetype ending in Page.
+        anyOf:
+        - enum:
+          - HomePage
+          - ListPage
+          - WorkPage
+          - RecordPage
+          - SettingsPage
+          - FormPage
+          - AuthPage
+          - OutcomePage
+          - ReportPage
+          - WizardPage
+          - LandingPage
+        - type: string
+          pattern: '^[A-Z][A-Za-z0-9]*Page$'
+      basedOn:
+        description: The decisions stating why an exception archetype fits, required when the archetype is not a standard page kind.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/decisionId'
+        x-reads-as: is based on
+        x-read-back-as: is a basis for
       section:
         description: The sub-nav parent the screen sits under, for a screen inside a sectioned entry point.
         $ref: '#/$defs/nonEmptyString'
@@ -4968,6 +5042,35 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/screenMode'
+      placement:
+        description: 'Where the screen renders: a full page, a tab, a sheet, a modal dialog or one step of a wizard.'
+        enum:
+        - page
+        - tab
+        - sheet
+        - modal
+        - wizard
+      parentScreen:
+        description: The screen that owns this screen, for a screen that renders inside another screen.
+        $ref: '#/$defs/screenId'
+        x-reads-as: belongs to
+        x-read-back-as: owns
+      tabs:
+        description: The tab names the screen shows, for a screen that renders its content in tabs.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: string
+          minLength: 1
+      wizardSteps:
+        description: The step names of the wizard, for a screen that guides the person through steps.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: string
+          minLength: 1
     oneOf:
     - required:
       - route

@@ -47,6 +47,9 @@ The audit codes are:
 | `page-exception-unhandled` | The page throws an exception it never catches while it loads. | Fix the code that throws, or catch the failure and show its problem state. |
 | `page-request-failed` | A fetch or XHR request the page makes to its own origin answers 5xx or fails at the network level while the page loads and settles. | Fix the endpoint the finding names, or catch the failure and show its problem state. |
 | `page-error-shown` | A visible `role="alert"` element holds text once the page settles. | Fix the failure the alert reports. |
+| `text-wrap-invalid` | Text renders on 3 or more lines at fewer than 6 characters per line. | Widen the column or shorten the text so each line holds whole words. |
+| `status-text-duplicate` | The status badge text repeats as a heading or in the lead paragraph after the title. | State the status once in its badge and give headings and the lead their own words. |
+| `section-top-invalid` | Two side-by-side surfaces in one grid or flex row start at different tops. | Align the tops of the surfaces that share a row. |
 
 The primary action is read with `--primary-selector`, which defaults to `[data-variant=primary]`. The command prints one line per finding, then the finding count and the report path.
 

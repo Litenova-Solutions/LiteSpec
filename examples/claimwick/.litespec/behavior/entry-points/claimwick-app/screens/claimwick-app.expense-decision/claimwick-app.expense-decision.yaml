@@ -13,6 +13,8 @@ leadsTo:
 - screen/claimwick-app.expense-record
 job: The manager clears one submitted expense by choosing one decision branch.
 archetype: WorkPage
+basedOn:
+- decision/0006-focused-expense-decision
 states:
 - name: Loading
   shows: The expense facts show as placeholders while the expense loads.

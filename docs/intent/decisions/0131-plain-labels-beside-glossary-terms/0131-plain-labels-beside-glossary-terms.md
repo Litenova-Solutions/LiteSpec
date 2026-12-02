@@ -14,7 +14,7 @@ LiteSpec compared 3 options. The table sets each against what it gains and what 
 
 | Option | Gains | Costs |
 |:---|:---|:---|
-| Keep canonical terms in records and code and add optional plain labels on glossary terms for default screens | The model, the contracts, and opt-in specialist screens keep one exact term. A declared plain label covers the words a non-specialist reads, and the word check still reports an undeclared synonym. | A glossary term carries up to two strings per language, and a term with no plain label shows its canonical wording on every screen. |
+| Keep canonical terms in records and code and add optional plain labels on glossary terms for default screens | The model, the contracts, and screens at a higher detail level keep one exact term. A declared plain label covers the words a non-specialist reads, and the word check still reports an undeclared synonym. | A glossary term carries up to two strings per language, and a term with no plain label shows its canonical wording on every screen. |
 | Replace the canonical term with the everyday word wherever a screen shows it | Each concept carries one string, and a reader sees the same word in the record and on the screen. | Records, domain types, and contracts lose the exact term, so checks and specialist readers work from a different word from the one the product stores. |
 | Keep a separate screen catalog of plain words with no link to glossary terms | Translators edit product copy without opening the glossary. | Nothing ties a plain word to its concept, so the word check reports it as an unapproved alias and a reader cannot follow it to a rule. |
 
@@ -24,7 +24,7 @@ The glossary term schema takes optional `plainLabels`, an object keyed by two-le
 
 `UiBlueprintChecks.ShieldMatches` adds every declared plain label to the word-check shields. `wording-alias` then passes on declared plain wording and still reports unlisted synonyms.
 
-Records under `.litespec/`, domain types, API contracts, and opt-in specialist screens keep the canonical term. Default end-user screens use `plainLabels` when the entry point's `voice` addresses a non-specialist audience, and the active language selects the string.
+Records under `.litespec/`, domain types, API contracts, and screens at a higher detail level keep the canonical term. Screens at the default detail level use `plainLabels` when the entry point's `voice` addresses a non-specialist audience, and the active language selects the string.
 
 ## Consequences
 

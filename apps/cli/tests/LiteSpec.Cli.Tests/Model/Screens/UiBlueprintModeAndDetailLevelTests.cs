@@ -8,12 +8,12 @@ using Record = LiteSpec.Cli.Model.Records.Record;
 namespace LiteSpec.Cli.Tests.Model.Screens;
 
 /// <summary>
-///     The WorkPage mode budget and browser navigation disclosure limits, each proved on a
+///     The WorkPage mode budget and browser navigation detail levels, each proved on a
 ///     small model that holds one passing, one failing and one boundary case.
 /// </summary>
 /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
 /// <proves>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</proves>
-public sealed class UiBlueprintModeAndDisclosureTests
+public sealed class UiBlueprintModeAndDetailLevelTests
 {
     /// <summary>A WorkPage with two modes of three commands each reports no command-limit finding.</summary>
     /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
@@ -94,6 +94,20 @@ public sealed class UiBlueprintModeAndDisclosureTests
         Assert.Contains("not 'WorkPage'", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A RecordPage may name the commands each record state allows in modes.</summary>
+    /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
+    [Fact]
+    public void RecordPageScreenWithModesIsAccepted()
+    {
+        using var temp = TestCli.Temp("ui-blueprint-modes");
+        var model = BaseModel(temp.Path);
+        var commands = AddCommands(model, temp.Path, "decide", 2);
+        model.Records.Add(Screen(
+            "screen/app.expense-record", "RecordPage", commands, GroupsJson(Mode("Submitted", commands))));
+
+        Assert.Empty(WithInvalidContaining(model, "declares modes"));
+    }
+
     /// <summary>A WorkPage mode naming a use case the screen does not offer reports record-invalid.</summary>
     /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
     [Fact]
@@ -111,18 +125,18 @@ public sealed class UiBlueprintModeAndDisclosureTests
         Assert.Contains("use-case/lending.unoffered-1", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Three default groups beside one opt-in group report no navigation finding.</summary>
+    /// <summary>Three default groups beside one finance group report no navigation finding.</summary>
     /// <proves>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</proves>
     [Fact]
-    public void ThreeDefaultGroupsAndOneOptInGroupReportNothing()
+    public void ThreeDefaultGroupsAndOneFinanceGroupReportNothing()
     {
         using var temp = TestCli.Temp("ui-blueprint-navigation");
         var model = BaseModel(temp.Path);
-        SetNavigation(model, temp.Path, GroupsJson(
-            Group("Daily work", "default", "Loan list"),
-            Group("Periodic work", "default", "Loan review"),
-            Group("Settings", "default", "Loan settings"),
-            Group("Finance audit", "opt-in", "Loan audit")));
+        SetLeveledNavigation(model, temp.Path, GroupsJson(
+            Group("Daily work", null, "Loan list"),
+            Group("Periodic work", null, "Loan review"),
+            Group("Settings", null, "Loan settings"),
+            Group("Finance audit", "finance", "Loan audit")));
 
         Assert.Empty(WithInvalidContaining(model, "navigation"));
     }
@@ -134,29 +148,46 @@ public sealed class UiBlueprintModeAndDisclosureTests
     {
         using var temp = TestCli.Temp("ui-blueprint-navigation");
         var model = BaseModel(temp.Path);
-        SetNavigation(model, temp.Path, GroupsJson(
-            Group("Daily work", "default", "Loan list"),
-            Group("Periodic work", "default", "Loan review"),
-            Group("Settings", "default", "Loan settings"),
-            Group("Reports", "default", "Loan report")));
+        SetLeveledNavigation(model, temp.Path, GroupsJson(
+            Group("Daily work", null, "Loan list"),
+            Group("Periodic work", null, "Loan review"),
+            Group("Settings", null, "Loan settings"),
+            Group("Reports", null, "Loan report")));
 
         var finding = Assert.Single(WithInvalidContaining(model, "navigation"));
 
-        Assert.Contains("4 default groups", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("4 groups at the default level", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Ten default navigation items report no navigation finding.</summary>
+    /// <summary>A second group above the default level reports record-invalid.</summary>
+    /// <proves>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</proves>
+    [Fact]
+    public void TwoGroupsAboveTheDefaultLevelReportRecordInvalid()
+    {
+        using var temp = TestCli.Temp("ui-blueprint-navigation");
+        var model = BaseModel(temp.Path);
+        SetLeveledNavigation(model, temp.Path, GroupsJson(
+            Group("Daily work", null, "Loan list"),
+            Group("Finance audit", "finance", "Loan audit"),
+            Group("Nightly close", "finance", "Loan close")));
+
+        var finding = Assert.Single(WithInvalidContaining(model, "navigation"));
+
+        Assert.Contains("2 groups above the default level", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Ten default navigation items beside finance items report no navigation finding.</summary>
     /// <proves>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</proves>
     [Fact]
     public void TenDefaultItemsReportNothing()
     {
         using var temp = TestCli.Temp("ui-blueprint-navigation");
         var model = BaseModel(temp.Path);
-        SetNavigation(model, temp.Path, GroupsJson(
-            Group("Daily work", "default", Items(4)),
-            Group("Periodic work", "default", Items(4)),
-            Group("Settings", "default", Items(2)),
-            Group("Finance audit", "opt-in", "Loan audit")));
+        SetLeveledNavigation(model, temp.Path, GroupsJson(
+            Group("Daily work", null, Items(4)),
+            Group("Periodic work", null, Items(4)),
+            Group("Settings", null, Items(2)),
+            Group("Finance audit", "finance", "Loan audit")));
 
         Assert.Empty(WithInvalidContaining(model, "navigation"));
     }
@@ -168,15 +199,68 @@ public sealed class UiBlueprintModeAndDisclosureTests
     {
         using var temp = TestCli.Temp("ui-blueprint-navigation");
         var model = BaseModel(temp.Path);
-        SetNavigation(model, temp.Path, GroupsJson(
-            Group("Daily work", "default", Items(4)),
-            Group("Periodic work", "default", Items(4)),
-            Group("Settings", "default", Items(3)),
-            Group("Finance audit", "opt-in", "Loan audit")));
+        SetLeveledNavigation(model, temp.Path, GroupsJson(
+            Group("Daily work", null, Items(4)),
+            Group("Periodic work", null, Items(4)),
+            Group("Settings", null, Items(3)),
+            Group("Finance audit", "finance", "Loan audit")));
 
         var finding = Assert.Single(WithInvalidContaining(model, "navigation"));
 
         Assert.Contains("11 default items", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A group naming a level the entry point does not declare reports detail-level-unknown.</summary>
+    /// <proves>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</proves>
+    [Fact]
+    public void UnknownGroupLevelReportsDetailLevelUnknown()
+    {
+        using var temp = TestCli.Temp("ui-blueprint-navigation");
+        var model = BaseModel(temp.Path);
+        SetLeveledNavigation(model, temp.Path, GroupsJson(
+            Group("Daily work", null, "Loan list"),
+            Group("Nightly close", "nightly", "Loan close")));
+
+        var finding = Assert.Single(WithCode(model, "detail-level-unknown"));
+
+        Assert.Contains("nightly", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Nightly close", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>An item naming a level the entry point does not declare reports detail-level-unknown.</summary>
+    /// <proves>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</proves>
+    [Fact]
+    public void UnknownItemLevelReportsDetailLevelUnknown()
+    {
+        using var temp = TestCli.Temp("ui-blueprint-navigation");
+        var model = BaseModel(temp.Path);
+        SetLeveledNavigation(model, temp.Path, GroupsJson(
+            GroupWithItems("Daily work", null, [Item("Loan list"), LeveledItem("Nightly close", "screen/app.loans", "nightly")])));
+
+        var finding = Assert.Single(WithCode(model, "detail-level-unknown"));
+
+        Assert.Contains("nightly", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Nightly close", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A screen state naming a level the entry point does not declare reports detail-level-unknown.</summary>
+    /// <proves>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</proves>
+    [Fact]
+    public void UnknownStateLevelReportsDetailLevelUnknown()
+    {
+        using var temp = TestCli.Temp("ui-blueprint-navigation");
+        var model = BaseModel(temp.Path);
+        SetLeveledNavigation(model, temp.Path, GroupsJson(
+            Group("Daily work", null, "Loan list")));
+        model.Records.Add(Rec(
+            "screen", "screen/app.loans",
+            """{"route":"/loans","job":"The reader handles one loan.","archetype":"ListPage","states":[{"name":"Ready","shows":"The loan is ready."},{"name":"Nightly","shows":"The nightly figures.","detailLevel":"nightly"}]}""",
+            temp.Path));
+
+        var finding = Assert.Single(WithCode(model, "detail-level-unknown"));
+
+        Assert.Contains("nightly", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("screen/app.loans", finding.Message, StringComparison.Ordinal);
     }
 
     static List<Finding> WithCode(ProjectModel model, string code) =>
@@ -206,14 +290,22 @@ public sealed class UiBlueprintModeAndDisclosureTests
         + ",\"label\":" + JsonSerializer.Serialize(name)
         + ",\"offers\":" + JsonSerializer.Serialize(offers) + "}";
 
-    static string Group(string name, string disclosure, params string[] labels) =>
+    static string Group(string name, string? level, params string[] labels) =>
+        GroupWithItems(name, level, labels.Select(Item).ToArray());
+
+    static string GroupWithItems(string name, string? level, string[] items) =>
         "{\"name\":" + JsonSerializer.Serialize(name)
-        + ",\"disclosure\":" + JsonSerializer.Serialize(disclosure)
-        + ",\"items\":" + GroupsJson(labels.Select(Item).ToArray()) + "}";
+        + (level is null ? "" : ",\"detailLevel\":" + JsonSerializer.Serialize(level))
+        + ",\"items\":" + GroupsJson(items) + "}";
 
     static string Item(string label) =>
         "{\"label\":" + JsonSerializer.Serialize(label)
         + ",\"screen\":\"screen/app.loans\"}";
+
+    static string LeveledItem(string label, string screen, string level) =>
+        "{\"label\":" + JsonSerializer.Serialize(label)
+        + ",\"screen\":" + JsonSerializer.Serialize(screen)
+        + ",\"detailLevel\":" + JsonSerializer.Serialize(level) + "}";
 
     static string[] Items(int count) =>
         [.. Enumerable.Range(1, count).Select(index => $"Loan {index}")];
@@ -225,6 +317,20 @@ public sealed class UiBlueprintModeAndDisclosureTests
         model.Records.RemoveAll(record => record.Id == "entry-point/app");
         model.Records.Add(Rec(
             "entry-point", "entry-point/app", "{\"kind\":\"browser\",\"navigation\":" + navigation + "}", root));
+    }
+
+    static void SetLeveledNavigation(ProjectModel model, string root, string navigation)
+    {
+        model.Records.RemoveAll(record => record.Id == "entry-point/app");
+        model.Records.Add(Rec(
+            "entry-point", "entry-point/app",
+            "{\"kind\":\"browser\","
+            + "\"detailLevels\":["
+            + "{\"id\":\"everyday\",\"label\":\"Everyday\",\"audiences\":[\"actor/employee\"]},"
+            + "{\"id\":\"finance\",\"label\":\"Finance\",\"audiences\":[\"actor/finance\"]}],"
+            + "\"detailLevelStorage\":\"person\","
+            + "\"navigation\":" + navigation + "}",
+            root));
     }
 
     static ProjectModel BaseModel(string root, int? offerLimit = null)
@@ -239,7 +345,7 @@ public sealed class UiBlueprintModeAndDisclosureTests
             + limits + "}");
 
         var model = new ProjectModel { Config = ConsumerConfig.Load(root) };
-        var navigation = GroupsJson(Group("Work", "default", "Loan list"));
+        var navigation = GroupsJson(Group("Work", null, "Loan list"));
         model.Records.Add(Rec(
             "entry-point", "entry-point/app", "{\"kind\":\"browser\",\"navigation\":" + navigation + "}", root));
 

@@ -13,6 +13,12 @@ A public route carries a title, a description, a canonical address, and an index
 
 A failing route draws the shared problem state on the error surface. The Claimwick expense list shows that state with its trace identifier when the list load fails. One surface keeps every failure in the same shape with the same recovery.
 
+### Stable Navigation in SvelteKit
+
+A SvelteKit route keeps navigation stable with a browser query client that holds results for a stale time of about 30 seconds. Hover and focus prefetch reuses the screen's own query options without blocking, so moving back paints from cache. The floorplan and the header mount at once, and each reserved slot shows a geometry-matched skeleton after a short delay of about 120 ms instead of flashing on fast responses.
+
+`onNavigate` wraps the swap in `document.startViewTransition` where the platform provides it. The wrapper stands down under reduced motion, on same-path changes, while a dialog is open, and while a transition is already running, so the move switches without animation there. Awaiting every query in the route `load` is not the recommended default: on slow networks the old page freezes behind the wait, and an inline retry card becomes a full-page error.
+
 ## Standards
 
 ### Declare Titles and Indexing Policy on Every Route

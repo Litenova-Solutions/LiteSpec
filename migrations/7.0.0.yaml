@@ -261,6 +261,10 @@ findingCodes:
   - path-failed
   - stub-adapter-shown
   - code-unimplemented
+  - detail-level-unknown
+  - step-default-screen-missing
+  - term-specialist-shown
+  - term-plain-label-missing
 analyzers:
   removed: [LS2017]
   added: [LS1018, LS1019, LS2022, LS2025, LS2028, LS2041, LS2042]

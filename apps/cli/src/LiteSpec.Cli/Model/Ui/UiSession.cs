@@ -52,7 +52,7 @@ sealed class UiSession
     /// <summary>The LiteSpec pages the UI checks own waivers against.</summary>
     static readonly HashSet<string> UiWaiverPages = new(StringComparer.Ordinal)
     {
-        "core/ui-ia", "core/ui-verification", "packs/svelte/ui-primitives", "packs/android/ui-primitives",
+        "core/ui-ia", "core/ui-verification", "core/ui-craft", "packs/svelte/ui-primitives", "packs/android/ui-primitives",
     };
 
     /// <summary>An ISO calendar date.</summary>
@@ -373,6 +373,7 @@ sealed class UiSession
                     : null;
 
                 new I18nDictionaryChecks(this).ValidateDictionaries(label, frontendRoot, entryPointId);
+                new CopyCasingChecks(this).ValidateCasing(label, frontendRoot, entryPointId);
                 new RouteCoverageChecks(this).ValidateRouteSuites(label, frontendRoot, platform, entryPointId, routeSuitePath);
             }
         }

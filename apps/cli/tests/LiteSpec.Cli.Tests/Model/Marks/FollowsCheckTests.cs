@@ -184,7 +184,7 @@ public sealed class FollowsCheckTests
         var empty = MarksFixture.WithCode(MarksFixture.Check(temp.Path), "decision-decides-missing");
 
         var finding = Assert.Single(empty);
-        Assert.Equal("Decision 'decision/0001-loan-threshold' is named by no rule or requirement in basedOn.", finding.Message);
+        Assert.Equal("Decision 'decision/0001-loan-threshold' is named by no rule, requirement or screen in basedOn.", finding.Message);
     }
 
     /// <summary>Excluded shapes report nothing.</summary>

@@ -364,72 +364,6 @@ properties:
             description: 'Whether the trail names the active tab. Defaults to true.'
             type: boolean
             default: true
-      motion:
-        description: 'The motion style the screens animate with: minimal, restrained, expressive, or none to animate nothing. Defaults to the verification preset value.'
-        type: object
-        additionalProperties: false
-        properties:
-          style:
-            description: 'The motion style the screens animate with.'
-            type: string
-            enum:
-            - minimal
-            - restrained
-            - expressive
-            - none
-            default: restrained
-      surfaces:
-        description: 'The surface style the screens compose with: carded, canvas or hybrid. Defaults to the verification preset value.'
-        type: object
-        additionalProperties: false
-        properties:
-          style:
-            description: 'The surface style the screens compose with.'
-            type: string
-            enum:
-            - carded
-            - canvas
-            - hybrid
-            default: carded
-      header:
-        description: 'The header anatomy the screens compose with: where the primary action sits, whether every action stays on the right at one height, and how many labelled actions a header holds. Defaults to the verification preset values.'
-        type: object
-        additionalProperties: false
-        properties:
-          primaryPosition:
-            description: 'Where the primary action sits: rightmost, leftmost, or any position.'
-            type: string
-            enum:
-            - rightmost
-            - leftmost
-            - any
-            default: rightmost
-          actionsOnlyRight:
-            description: 'Whether every header action stays on the right. Defaults to true.'
-            type: boolean
-            default: true
-          uniformActionHeight:
-            description: 'Whether every header action keeps one height. Defaults to true.'
-            type: boolean
-            default: true
-          maxActions:
-            description: 'The most labelled actions a header holds. Defaults to 3.'
-            type: integer
-            minimum: 1
-            default: 3
-      overlays:
-        description: 'The dialog button order the screens compose with. Defaults to the verification preset value.'
-        type: object
-        additionalProperties: false
-        properties:
-          buttonOrder:
-            description: 'The dialog button order: Cancel on the left, on the right, or any order.'
-            type: string
-            enum:
-            - cancel-left
-            - cancel-right
-            - any
-            default: cancel-left
       actions:
         description: 'The destructive vocabulary the checks read: the verbs the project states merged with the built-in base verbs, and the selector that marks a destructive control.'
         type: object
@@ -444,35 +378,6 @@ properties:
               minLength: 1
           destructiveSelector:
             description: 'The selector that marks a destructive control, such as [data-variant=danger].'
-            type: string
-            minLength: 1
-      selectors:
-        description: 'The CSS selectors the browser audit reads when the semantic lookup misses.'
-        type: object
-        additionalProperties: false
-        properties:
-          primary:
-            description: 'The selector that marks a primary control, such as [data-variant=primary].'
-            type: string
-            minLength: 1
-          danger:
-            description: 'The selector that marks a destructive control, such as [data-variant=danger].'
-            type: string
-            minLength: 1
-          headerActions:
-            description: 'The selector that marks the header actions cluster, such as [data-header-actions].'
-            type: string
-            minLength: 1
-          tableFooter:
-            description: 'The selector that marks a table footer, such as [data-table-footer].'
-            type: string
-            minLength: 1
-          surface:
-            description: 'The selector that marks a surface, such as [data-surface].'
-            type: string
-            minLength: 1
-          statusBadge:
-            description: 'The selector that marks a status badge, such as [data-state-badge].'
             type: string
             minLength: 1
       copy:
@@ -545,20 +450,10 @@ properties:
                   - sentence-case
                   - none
       verification:
-        description: The density profile, the selected UI preset, and the sensor levels the route checks read.
+        description: The density profile and the sensor levels the route checks read.
         type: object
         additionalProperties: false
         properties:
-          preset:
-            description: 'The named UI policy the project selects: b2b-saas, consumer, editorial, developer-tool or custom. Defaults to custom, which reads every sensor at the profile default level.'
-            type: string
-            enum:
-            - b2b-saas
-            - consumer
-            - editorial
-            - developer-tool
-            - custom
-            default: custom
           profile:
             description: 'The density profile the checks read: compact, standard, spacious or custom. Defaults to standard.'
             enum:

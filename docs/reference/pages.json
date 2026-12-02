@@ -1472,20 +1472,6 @@
       ]
     },
     {
-      "file": "docs/core/ui-motion.md",
-      "path": "core/ui-motion",
-      "style": "standard",
-      "area": "core",
-      "title": "User Interface Motion",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
       "file": "docs/core/ui-stability.md",
       "path": "core/ui-stability",
       "style": "standard",
@@ -5587,7 +5573,6 @@
         "docs/core/ui-craft.md",
         "docs/core/ui-detail-levels.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-motion.md",
         "docs/core/ui-stability.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
@@ -5734,7 +5719,6 @@
         "docs/core/ui-craft.md",
         "docs/core/ui-detail-levels.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-motion.md",
         "docs/core/ui-stability.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
@@ -5815,7 +5799,6 @@
         "docs/core/ui-craft.md",
         "docs/core/ui-detail-levels.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-motion.md",
         "docs/core/ui-stability.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
@@ -5905,7 +5888,6 @@
         "docs/core/ui-craft.md",
         "docs/core/ui-detail-levels.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-motion.md",
         "docs/core/ui-stability.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
@@ -5994,7 +5976,6 @@
         "docs/core/ui-craft.md",
         "docs/core/ui-detail-levels.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-motion.md",
         "docs/core/ui-stability.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
@@ -6070,7 +6051,6 @@
         "docs/core/ui-craft.md",
         "docs/core/ui-detail-levels.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-motion.md",
         "docs/core/ui-stability.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",

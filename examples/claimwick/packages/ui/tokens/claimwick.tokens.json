@@ -55,11 +55,11 @@
           "$type": "color"
         },
         "fill": {
-          "$value": "#f1f5f9",
+          "$value": "#edeff4",
           "$type": "color"
         },
         "edge": {
-          "$value": "#cbd5e1",
+          "$value": "#c5ccd8",
           "$type": "color"
         }
       },
@@ -69,11 +69,11 @@
           "$type": "color"
         },
         "fill": {
-          "$value": "#dcfce7",
+          "$value": "#e2f8ec",
           "$type": "color"
         },
         "edge": {
-          "$value": "#86efac",
+          "$value": "#86dba9",
           "$type": "color"
         }
       },
@@ -83,11 +83,11 @@
           "$type": "color"
         },
         "fill": {
-          "$value": "#fef9c3",
+          "$value": "#ffefd6",
           "$type": "color"
         },
         "edge": {
-          "$value": "#fde047",
+          "$value": "#f2b65d",
           "$type": "color"
         }
       },

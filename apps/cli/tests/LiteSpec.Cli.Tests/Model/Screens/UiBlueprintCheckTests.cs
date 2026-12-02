@@ -88,7 +88,7 @@ public sealed class UiBlueprintCheckTests
 
         var findings = WithCode(model, "design-token-limit-failed");
 
-        Assert.Contains(findings, finding => finding.Message.Contains("'layer-1'", StringComparison.Ordinal) && finding.Message.Contains("1.06", StringComparison.Ordinal));
+        Assert.Contains(findings, finding => finding.Message.Contains("'layer-1'", StringComparison.Ordinal) && finding.Message.Contains("1.08", StringComparison.Ordinal));
     }
 
     /// <summary>A layer accent matching a layer reports design-token-limit-failed naming the accent and the layer.</summary>
@@ -388,6 +388,70 @@ public sealed class UiBlueprintCheckTests
         Assert.Contains("'fr'", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>An exception archetype with no decision in basedOn reports screen-basis-missing.</summary>
+    /// <proves>litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise</proves>
+    [Fact]
+    public void ExceptionArchetypeWithoutDecisionReportsBasedOnMissing()
+    {
+        using var temp = TestCli.Temp("ui-blueprint");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.decision", "/decision", ["use-case/lending.list-loans"], [],
+            archetype: "WorkPage"));
+
+        var findings = WithCode(model, "screen-basis-missing");
+
+        Assert.Single(findings);
+        Assert.Contains("screen/app.decision", findings[0].Message, StringComparison.Ordinal);
+        Assert.Contains("WorkPage", findings[0].Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A standard page kind with no basedOn reports no screen-basis-missing.</summary>
+    /// <proves>litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise</proves>
+    [Fact]
+    public void StandardArchetypeWithoutDecisionReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-blueprint");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.record", "/record", ["use-case/lending.list-loans"], [],
+            archetype: "RecordPage"));
+
+        Assert.Empty(WithCode(model, "screen-basis-missing"));
+    }
+
+    /// <summary>An exception archetype naming an existing decision reports no screen-basis-missing.</summary>
+    /// <proves>litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise</proves>
+    [Fact]
+    public void ExceptionArchetypeWithDecisionReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-blueprint");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("decision", "decision/0001-test-decision", """{"title":"Test decision"}""", temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.decision", "/decision", ["use-case/lending.list-loans"], [],
+            archetype: "WorkPage", basedOn: ["decision/0001-test-decision"]));
+
+        Assert.Empty(WithCode(model, "screen-basis-missing"));
+    }
+
+    /// <summary>An exception archetype naming a record that is not a decision reports record-invalid.</summary>
+    /// <proves>litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise</proves>
+    [Fact]
+    public void ExceptionArchetypeWithNonDecisionBasedOnReportsInvalid()
+    {
+        using var temp = TestCli.Temp("ui-blueprint");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("constraint", "constraint/test-case", """{"title":"Test constraint"}""", temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.decision", "/decision", ["use-case/lending.list-loans"], [],
+            archetype: "WorkPage", basedOn: ["constraint/test-case"]));
+
+        var findings = WithCode(model, "record-invalid");
+
+        Assert.Contains(findings, finding => finding.Message.Contains("screen/app.decision", StringComparison.Ordinal) && finding.Message.Contains("not a decision", StringComparison.Ordinal));
+    }
+
     static List<Finding> WithCode(ProjectModel model, string code) =>
         Checker.Check(model).Findings.Where(finding => finding.Code == code).ToList();
 
@@ -467,7 +531,7 @@ public sealed class UiBlueprintCheckTests
         return model;
     }
 
-    static Record Screen(string id, string route, IReadOnlyList<string> offers, IReadOnlyList<string> serves, IReadOnlyList<string>? leadsTo = null, string? primaryAction = null) =>
+    static Record Screen(string id, string route, IReadOnlyList<string> offers, IReadOnlyList<string> serves, IReadOnlyList<string>? leadsTo = null, string? primaryAction = null, string archetype = "ListPage", IReadOnlyList<string>? basedOn = null) =>
         new()
         {
             Type = "screen",
@@ -481,9 +545,14 @@ public sealed class UiBlueprintCheckTests
                 + ",\"serves\":" + JsonSerializer.Serialize(serves)
                 + ",\"leadsTo\":" + JsonSerializer.Serialize(leadsTo ?? [])
                 + ",\"job\":\"The reader lists loans and opens one to read it.\""
-                + ",\"archetype\":\"ListPage\""
+                + ",\"archetype\":" + JsonSerializer.Serialize(archetype)
+                + BasedOnJson(basedOn)
+                + ",\"states\":[{\"name\":\"Empty\",\"shows\":\"The screen shows its empty state.\"}]"
                 + PrimaryActionJson(primaryAction) + "}"),
         };
+
+    static string BasedOnJson(IReadOnlyList<string>? basedOn) =>
+        basedOn is null ? "" : ",\"basedOn\":" + JsonSerializer.Serialize(basedOn);
 
     static string PrimaryActionJson(string? primary) =>
         primary is null ? "" : ",\"primaryAction\":" + JsonSerializer.Serialize(primary);

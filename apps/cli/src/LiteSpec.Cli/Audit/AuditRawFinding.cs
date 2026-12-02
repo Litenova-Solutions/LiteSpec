@@ -8,4 +8,5 @@ namespace LiteSpec.Cli.Audit;
 /// <param name="Scheme">The color scheme the finding was read in.</param>
 /// <param name="Width">The viewport width the finding was read at.</param>
 /// <param name="State">The audited session state, or null when no state pass was selected.</param>
-sealed record AuditRawFinding(string Code, string Selector, string Message, string Route, string Scheme, int Width, string? State = null);
+/// <param name="Sensor">The policy sensor id the finding was read under, or null for a finding the policy does not name.</param>
+sealed record AuditRawFinding(string Code, string Selector, string Message, string Route, string Scheme, int Width, string? State = null, string? Sensor = null);

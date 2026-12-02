@@ -48,7 +48,7 @@ internal sealed class FieldValidator
 
     /// <summary>Gets the field names that name a closed set.</summary>
     private static readonly HashSet<string> ClosedSetNouns = new(
-        ["kind", "mode", "trust", "reach", "level", "archetype", "status", "disclosure"],
+        ["kind", "mode", "trust", "reach", "level", "archetype", "status"],
         StringComparer.Ordinal);
 
     /// <summary>Gets the field names that name prose.</summary>
@@ -941,6 +941,15 @@ internal sealed class FieldValidator
         {
             if (obj[key] is JsonArray branches && branches.Count > 0)
             {
+                if (key == "anyOf")
+                {
+                    var hasEnum = branches.Any(branch => HoldsEnum(branch, defs, visited));
+                    var allConstrained = branches.All(branch =>
+                        HoldsEnum(branch, defs, visited)
+                        || (branch is JsonObject b && b["pattern"] is JsonValue));
+                    return hasEnum && allConstrained;
+                }
+
                 return branches.All(branch => HoldsEnum(branch, defs, visited));
             }
         }

@@ -1,10 +1,10 @@
 # Expense Record
 
-The expense record is the page where one expense is read and decided: its facts, its state, and the actions that state permits. Every decision and payout starts from what this page shows.
+The expense record is the page where one expense is read and decided: its facts, its state, and the actions that state permits, with the receipt beside the facts. Every decision and payout starts from what this page shows.
 
 ## Task
 
-The reader checks the expense, then acts depending on who they are and what the state permits.
+The reader checks the expense against its receipt, then acts depending on who they are and what the state permits.
 
 ```wireframe
 page
@@ -18,20 +18,22 @@ page
     action "Attach Receipt"
     action "Reimburse Expense"
     link "Erase personal data"
-  split 2:1
+  split equal
+    region "Receipt"
+      text "Receipt for the client visit, EUR 48.90, sticky while the facts scroll."
     region "The expense"
       fact "Spender" "Ava"
       fact "Amount" "EUR 48.90"
       fact "Receipt" "Attached"
-    aside
-      region "What happened"
-        timeline 2
-          item: text "Submitted" · text muted "18 Nov 2026, 09:32"
+  aside
+    region "What happened"
+      timeline 2
+        item: text "Submitted" · text muted "18 Nov 2026, 09:32"
   region "Refusals"
     message "You submitted this expense, so another manager must decide it." critical
 ```
 
-Each action shows only when the expense state permits it: approval and refusal on a submitted expense and reimbursement on an approved one. Past its retention, the page links to the erasure form.
+The receipt stays beside the facts in every state: a draft expense edits its facts beside the receipt, and submission changes the commands, not the layout. Each action shows only when the expense state permits it: approval and refusal on a submitted expense and reimbursement on an approved one. Past its retention, the page links to the erasure form.
 
 ## States
 

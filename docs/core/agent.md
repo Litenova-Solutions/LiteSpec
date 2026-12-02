@@ -68,7 +68,7 @@ A running project takes new Intent through one sequence. Other pages link to thi
 1. Scaffold Intent. Load the records the change touches with `dotnet litespec model query <id>`. Add or confirm the problem and the feature, then the requirement and the flow step. Raise every undecided figure, such as a price, a term, a retention period, or a date-dependent default, to the owner with a recommendation, or place it on the backlog board, as `litespec/core/layers#raise-open-needs-as-owner-questions-or-backlog-items` states.
 2. Specify Behavior. Scaffold the use case, its results, and its scenarios with `dotnet litespec new <type> <id>`, `dotnet litespec new result <use-case-id> <name>`, and `dotnet litespec new scenario <use-case-id> <name>`. Name the rules, access, aggregates, consistency, and effects the use case carries.
 3. Validate the records. Run `dotnet litespec model check`. Fix every finding before code moves.
-4. Load provisions and choose patterns. Run `dotnet litespec rules <path>` for each path the change touches before editing it. Build the pattern Default and record it with `source: recommended`. Wait for an owner only where the route departs from the Default or no Default exists. Scaffold each screen with `dotnet litespec new screen <entry-point>.<name>`.
+4. Load provisions and choose patterns. Run `dotnet litespec rules <path>` for each path the change touches before editing it. Build the pattern Default and record it with `source: recommended`. Wait for an owner only where the route departs from the Default or no Default exists. Scaffold each screen with `dotnet litespec new screen <entry-point>.<name>`, choosing one of the five standard page kinds unless a decision states why another archetype fits, as `litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise` states.
 5. Implement. Build the Domain change, the handler, the endpoint, the persistence, and the frontend, in that default layer order. Use `dotnet build` for the backend code. Approval gate: an explicit task instruction naming the action and its bounds approves before this step adds a package, a schema migration, an authentication change, a public API change, production data work, a release, spending, or an outside call changing state.
 6. Write proofs from Then. Write one test for each scenario through the public boundary, taking every expected value from the scenario Then, not from code runs. The scenario Then states the decided Intent, so the test checks the behavior instead of copying it. Refusals and calculations carrying the money risk also run against example rows held back from the agent writing the code, written by a different author and run in CI, as `litespec/core/agent#protect-proofs-from-implementation-edits` states. Other refusals and calculations verify against held-back rows as good practice. The suites in the next step run the proofs.
 7. Run the gates and the model commands in order. Run the boundary-selected gates and the test suites first, then `dotnet litespec model check`, then `dotnet litespec model render`.
@@ -382,6 +382,22 @@ Packages, migrations, authentication, a public API, production data, releases, s
 **Example:** After a change to Claimwick's submit-expense handler, `litespec audit semantic --since main` writes the submit-expense packet, and a second agent reads it and reports that the receipt threshold rule is never consulted for foreign-currency expenses.
 
 **Checked by:** `litespec audit semantic` writes the packet of each changed use case and reports `code-unimplemented` for a changed line outside the tests that still holds a stub marker.
+
+### Inspect Rendered Screens Before a Sweep
+
+**ID:** `litespec/core/agent#inspect-rendered-screens-before-a-sweep`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Before an agent copies a shared component change or a screen pattern across more than one route, the agent MUST render the changed component in the gallery and at least one real route that uses it, inspect the images, and report what it saw, reporting a sweep verified only by checks and sensors as visually unverified.
+
+**Rationale:** Checks and sensors measure geometry while the eye reads the result: a widened fact list passes every tolerance and still wraps one syllable per line at a narrow width. Rendering the gallery and a real route shows what the sweep looks like where readers meet it, and naming the sweep visually unverified keeps an uninspected spread from passing as reviewed.
+
+**Example:** Before copying a widened fact list across the expense routes, an agent renders the gallery and the expense record that uses it, inspects both images, and reports that the long project name holds without mid-word breaks. A sweep with no images is reported as visually unverified.
+
+**Reviewed for:** Does the completion report name the gallery and route images the agent inspected and mark a sensor-only sweep as visually unverified? Check the report beside the changed routes.
 
 ## Conventions
 
