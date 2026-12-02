@@ -5,7 +5,9 @@ name: Dev feed
 # restores the exact build its developers use. The run calls the same CI the
 # release workflow calls, at the dev version, then pushes the same artifacts
 # the release publishes: the top-level tool package, the framework-dependent
-# package, every native platform package, and the analyzers. A maintainer pins
+# package, every native platform package, and the analyzers. It also packs the
+# two npm packages at the dev version and keeps them as a workflow artifact;
+# only the release workflow publishes to the npm registry. A maintainer pins
 # a consumer to one of these builds with
 # 'litespec-maintain publish-local --consumer <path> --from-ci <run number>'.
 on:
@@ -47,6 +49,36 @@ jobs:
     with:
       configuration: Release
       package_version: ${{ needs.version.outputs.package_version }}
+
+  # Packs the two npm packages at the dev version and keeps the tarballs, so a
+  # later run can install the exact build developers use. Only the release
+  # workflow publishes them to the npm registry.
+  npm:
+    needs: [version, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node
+
+      - name: Install the workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The tarballs carry the dev version, which the run number suffixes.
+      - name: Pack both npm packages at the dev version
+        env:
+          PACKAGE_VERSION: ${{ needs.version.outputs.package_version }}
+        run: .github/scripts/npm-pack.sh npm-packages "$PACKAGE_VERSION"
+
+      - name: Keep the npm tarballs for the publishing jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: npm-packages/*.tgz
+          if-no-files-found: error
 
   publish:
     needs: [version, ci]

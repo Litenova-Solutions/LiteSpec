@@ -17,7 +17,7 @@ public sealed partial class UiValidatorTests
         using var fixture = UiFixture.Create();
         UiFixture.AssertProblem(
             fixture.PathCase(
-                "packages/ui/src/floorplans/card.svelte",
+                "packages/ui/src/page-types/card.svelte",
                 "<div class=\"text-red-500\">Overdue</div>\n"),
             "raw Tailwind palette value requires a semantic token 'text-red-500'");
     }
@@ -170,7 +170,7 @@ public sealed partial class UiValidatorTests
         fixture.AsSvelte();
         UiFixture.AssertProblem(
             fixture.PathCase(
-                "packages/ui/src/floorplans/card.svelte",
+                "packages/ui/src/page-types/card.svelte",
                 "<div class=\"text-red-500\">Overdue</div>\n"),
             "[litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes] raw Tailwind palette value requires a semantic token 'text-red-500'");
     }

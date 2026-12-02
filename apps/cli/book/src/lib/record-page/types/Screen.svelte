@@ -17,7 +17,7 @@
   const job = $derived(stringField(f, "job") ?? "");
   const jobHtml = $derived(job ? inline(book, job, r.src ?? null) : "");
   const states = $derived(objectList(f, "states"));
-  const archetype = $derived(stringField(f, "archetype") ?? "");
+  const pageType = $derived(stringField(f, "pageType") ?? "");
   const sf = $derived(screenFields(f));
   const off = $derived(sf.offers.map((x) => stripStep(x)));
   const calls = $derived(r.calls ?? []);
@@ -55,8 +55,8 @@
     {#if sf.entryPoint}
       <DefinitionRow label="entryPoint"><RecordLink id={stripStep(sf.entryPoint)} /></DefinitionRow>
     {/if}
-    {#if archetype}
-      <DefinitionRow label="archetype">{archetype}</DefinitionRow>
+    {#if pageType}
+      <DefinitionRow label="pageType">{pageType}</DefinitionRow>
     {/if}
     <DefinitionRow label="Route">
       {#if r.route}

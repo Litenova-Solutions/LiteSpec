@@ -39,7 +39,7 @@ This example holds no solution file, C# project file or package manifest, so its
 
 Run metadata and model checks for each changed record, source, or test. Run `dotnet litespec model check` and query the model again after the change, and report what stays red. (litespec/core/system#update-records-with-behavior, litespec/core/model#hold-every-record-file-and-frontmatter-block-to-the-schema)
 
-Compose each route from one floorplan in the frontend `packages/ui/DESIGN.md`, or name the decision behind a freestyle route. (litespec/core/ui-ia#compose-each-route-from-one-locked-archetype, litespec/core/ui-ia#declare-each-screen-job-and-archetype)
+Compose each route from one page type in the frontend `packages/ui/DESIGN.md`, or name the decision behind a freestyle route. (litespec/core/ui-ia#compose-each-route-from-one-page-type, litespec/core/ui-ia#declare-each-screen-job-and-page-type)
 
 Reach each declared refusal in an evidence specification and assert it by its result's code. (litespec/frontend/testing#assert-each-declared-refusal-by-its-code)
 

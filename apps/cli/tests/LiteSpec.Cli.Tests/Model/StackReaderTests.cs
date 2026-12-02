@@ -429,7 +429,7 @@ public sealed class StackReaderTests
           "status": "reviewed",
           "entryPoint": "entry-point/library-app",
           "route": "/loans",
-          "archetype": "ListPage",
+          "pageType": "ListPage",
           "job": "The reader reviews their loans and opens one to read it.",
           "states": [
             {

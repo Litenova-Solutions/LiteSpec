@@ -16,9 +16,9 @@ The module script carries the screen's mark, which names the record the route im
 </script>
 ```
 
-The screen record is `.litespec/behavior/entry-points/claimwick-app/screens/claimwick-app.expense-list/claimwick-app.expense-list.yaml`, with the address `/expenses`. The record names its page frame, `list-page`, and the chosen option; the design contract maps the frame to the `ListPage` floorplan. The record also fulfills the six interface quality requirements in `fulfills`, so each requirement about the interface traces to the screen that shows it.
+The screen record is `.litespec/behavior/entry-points/claimwick-app/screens/claimwick-app.expense-list/claimwick-app.expense-list.yaml`, with the address `/expenses`. The record names its page type, `list-page`, and the chosen option; the design contract maps the page type to the `ListPage` component. The record also fulfills the six interface quality requirements in `fulfills`, so each requirement about the interface traces to the screen that shows it.
 
-The route file holds no reusable logic. It imports the client and the shared floorplan, and it renders the rows it gets back.
+The route file holds no reusable logic. It imports the client and the shared page type, and it renders the rows it gets back.
 
 ## The Use Case Code
 
@@ -38,15 +38,15 @@ export const listExpenses = <ThrowOnError extends boolean = false>(options: Opti
 
 The response type `ListExpensesResponse` holds one array, `expenses`, of `ExpenseRow` values. Both types live in `packages/api/src/generated/types.gen.ts`, so a change to the contract regenerates them, and the screen does not copy the contract.
 
-The route calls `listExpenses` in its script and passes the result to the table through the `ListPage` floorplan. The example route has no separate load file, so it does not prefetch the list before rendering.
+The route calls `listExpenses` in its script and passes the result to the table through the `ListPage` page type. The example route has no separate load file, so it does not prefetch the list before rendering.
 
 Compare it with the frontend rendering rules and you see the gap: the rules ask for a load that the example does not yet write.
 
 ## The Shared UI Package
 
-The screen is composed from `@claimwick/ui`, which lives in `packages/ui`. The route imports `ListPage` and `DataTable` from `@claimwick/ui/floorplans`. The floorplan file `packages/ui/src/floorplans/list-page.svelte` is exported through `packages/ui/src/floorplans/index.ts`, and the table is `packages/ui/src/components/data/data-table.svelte`.
+The screen is composed from `@claimwick/ui`, which lives in `packages/ui`. The route imports `ListPage` and `DataTable` from `@claimwick/ui/page-types`. The page type file `packages/ui/src/page-types/list-page.svelte` is exported through `packages/ui/src/page-types/index.ts`, and the table is `packages/ui/src/components/data/data-table.svelte`.
 
-The package pins its baseline in `packages/ui/ui-source-lock.yaml`. The lock names the generator `shadcn-svelte` at CLI version `1.7.0`, and it lists the components the package holds with their status. The design contract at `packages/ui/DESIGN.md` names the three page frames the package allows, `list-page`, `record-page`, and `form-page`, and maps each to its floorplan; the screen uses `list-page`.
+The package pins its baseline in `packages/ui/ui-source-lock.yaml`. The lock names the generator `shadcn-svelte` at CLI version `1.7.0`, and it lists the components the package holds with their status. The design contract at `packages/ui/DESIGN.md` names the three page types the package allows, `list-page`, `record-page`, and `form-page`, and maps each to its component; the screen uses `list-page`.
 
 ## The Browser Proof
 

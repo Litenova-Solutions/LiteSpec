@@ -37,7 +37,7 @@ static class AuditBrowser
     /// <summary>How long the navigation sensors sample animation frames after clicking a navigation link: about 1.2 seconds.</summary>
     static readonly TimeSpan NavigationSettleWait = TimeSpan.FromMilliseconds(1200);
 
-    /// <summary>Maximum allowed header height and heading offset difference in pixels across routes sharing an archetype and header variant.</summary>
+    /// <summary>Maximum allowed header height and heading offset difference in pixels across routes sharing a page type and header variant.</summary>
     const int HeaderGeometryTolerancePx = 2;
 
     /// <summary>The viewport width at and above which a page audits as the desktop header class; narrower pages audit as mobile.</summary>
@@ -115,7 +115,7 @@ static class AuditBrowser
             }
         }
 
-        raw.AddRange(AuditReport.DetectArchetypeWidthDrift(measurements));
+        raw.AddRange(AuditReport.DetectPageTypeWidthDrift(measurements));
         raw.AddRange(DetectHeaderGeometryDrift(headerMeasurements, options.Policy));
 
         return new Run(raw, shots);
@@ -298,8 +298,8 @@ static class AuditBrowser
                     await SeedLocalStorageAsync(cdp, sessionId, storage, seeded, url).ConfigureAwait(false);
                 }
 
-                string? declaredArchetype = null;
-                options.ArchetypesByRoute?.TryGetValue(route.Path, out declaredArchetype);
+                string? declaredPageType = null;
+                options.PageTypesByRoute?.TryGetValue(route.Path, out declaredPageType);
 
                 string? expectedLang = null;
 
@@ -311,7 +311,7 @@ static class AuditBrowser
                 var scriptInput = new JsonObject
                 {
                     ["primarySelector"] = options.PrimarySelector,
-                    ["archetype"] = declaredArchetype,
+                    ["pageType"] = declaredPageType,
                     ["expectedLang"] = isAnonymous ? expectedLang : null,
                     ["isAnonymous"] = isAnonymous,
                     ["includeMetrics"] = true,
@@ -319,8 +319,8 @@ static class AuditBrowser
                 };
 
                 var json = await EvaluateScriptAsync(cdp, sessionId, script, scriptInput).ConfigureAwait(false);
-                var (findings, mainWidth, detectedArchetype) = ReadScriptResult(json, route.Path, scheme, width, stateTag);
-                var headerMeasurement = TryReadHeaderMeasurement(json, route.Path, declaredArchetype ?? detectedArchetype, scheme, width, stateTag);
+                var (findings, mainWidth, detectedPageType) = ReadScriptResult(json, route.Path, scheme, width, stateTag);
+                var headerMeasurement = TryReadHeaderMeasurement(json, route.Path, declaredPageType ?? detectedPageType, scheme, width, stateTag);
 
                 var file = AuditReport.FileName(route.Path, scheme, width, stateTag);
                 await CaptureScreenshotAsync(cdp, sessionId, Path.Combine(outDir, file)).ConfigureAwait(false);
@@ -364,9 +364,9 @@ static class AuditBrowser
                     }
                 }
 
-                var effectiveArchetype = declaredArchetype ?? detectedArchetype;
-                var measurement = mainWidth is > 0 && effectiveArchetype is { Length: > 0 }
-                    ? new AuditMainWidth(route.Path, effectiveArchetype, scheme, width, stateTag, mainWidth.Value)
+                var effectivePageType = declaredPageType ?? detectedPageType;
+                var measurement = mainWidth is > 0 && effectivePageType is { Length: > 0 }
+                    ? new AuditMainWidth(route.Path, effectivePageType, scheme, width, stateTag, mainWidth.Value)
                     : null;
 
                 await CloseTargetAsync(cdp, targetId).ConfigureAwait(false);
@@ -724,15 +724,15 @@ static class AuditBrowser
     /// <summary>Reads the header geometry from the script metrics object.</summary>
     /// <param name="json">The script JSON text.</param>
     /// <param name="route">The route path the geometry was read on.</param>
-    /// <param name="archetype">The declared or detected page archetype, or null.</param>
+    /// <param name="pageType">The declared or detected page type, or null.</param>
     /// <param name="scheme">The color scheme the geometry was read in.</param>
     /// <param name="width">The viewport width the geometry was read at.</param>
     /// <param name="state">The session state tag, or null.</param>
     /// <returns>The header measurement, or null when the page carries no measurable header.</returns>
     internal static AuditHeaderMeasurement? TryReadHeaderMeasurement(
-        string json, string route, string? archetype, string scheme, int width, string? state = null)
+        string json, string route, string? pageType, string scheme, int width, string? state = null)
     {
-        if (string.IsNullOrWhiteSpace(archetype))
+        if (string.IsNullOrWhiteSpace(pageType))
         {
             return null;
         }
@@ -762,10 +762,10 @@ static class AuditBrowser
             ? parsedTop
             : null;
 
-        return new AuditHeaderMeasurement(route, archetype, variant, scheme, width, state, height, top);
+        return new AuditHeaderMeasurement(route, pageType, variant, scheme, width, state, height, top);
     }
 
-    /// <summary>Detects cross-route <c>page-header-height-invalid</c> across routes sharing the same archetype and header variant.</summary>
+    /// <summary>Detects cross-route <c>page-header-height-invalid</c> across routes sharing the same page type and header variant.</summary>
     /// <param name="measurements">The header geometry collected during the browser run.</param>
     /// <param name="policy">The resolved UI policy, or null for the script defaults.</param>
     /// <returns>Raw findings for each route whose header drifts beyond tolerance from its group median.</returns>
@@ -779,10 +779,10 @@ static class AuditBrowser
         }
 
         var groups = measurements
-            .Where(item => !string.IsNullOrWhiteSpace(item.Archetype)
+            .Where(item => !string.IsNullOrWhiteSpace(item.PageType)
                 && !string.IsNullOrWhiteSpace(item.Variant)
-                && !IsShellExemptArchetype(item.Archetype))
-            .GroupBy(item => (item.Archetype, item.Variant, WidthClass: item.Width >= DesktopWidthPx ? "desktop" : "mobile", item.State, item.Scheme));
+                && !IsShellExemptPageType(item.PageType))
+            .GroupBy(item => (item.PageType, item.Variant, WidthClass: item.Width >= DesktopWidthPx ? "desktop" : "mobile", item.State, item.Scheme));
 
         foreach (var group in groups)
         {
@@ -818,7 +818,7 @@ static class AuditBrowser
                     findings.Add(new AuditRawFinding(
                         "page-header-height-invalid",
                         "main header",
-                        $"Route '{item.Route}' renders header height {item.HeaderHeight:0.0}px for header '{item.Archetype} {item.Variant}', drifting from the peer median {medianHeight.Value:0.0}px.",
+                        $"Route '{item.Route}' renders header height {item.HeaderHeight:0.0}px for header '{item.PageType} {item.Variant}', drifting from the peer median {medianHeight.Value:0.0}px.",
                         item.Route,
                         item.Scheme,
                         item.Width,
@@ -832,7 +832,7 @@ static class AuditBrowser
                     findings.Add(new AuditRawFinding(
                         "page-header-height-invalid",
                         "main header",
-                        $"Route '{item.Route}' renders the heading {item.H1Top.Value:0.0}px below main for header '{item.Archetype} {item.Variant}', drifting from the peer median {medianTop:0.0}px.",
+                        $"Route '{item.Route}' renders the heading {item.H1Top.Value:0.0}px below main for header '{item.PageType} {item.Variant}', drifting from the peer median {medianTop:0.0}px.",
                         item.Route,
                         item.Scheme,
                         item.Width,
@@ -845,11 +845,11 @@ static class AuditBrowser
         return findings;
     }
 
-    /// <summary>Whether an archetype sits outside the application shell and skips header comparison.</summary>
-    /// <param name="archetype">The page archetype.</param>
-    /// <returns>True for authentication and landing archetypes, which compose their own frame.</returns>
-    static bool IsShellExemptArchetype(string archetype) =>
-        archetype.Contains("Auth", StringComparison.Ordinal) || archetype.Contains("Landing", StringComparison.Ordinal);
+    /// <summary>Whether a page type sits outside the application shell and skips header comparison.</summary>
+    /// <param name="pageType">The page type.</param>
+    /// <returns>True for authentication and landing page types, which compose their own frame.</returns>
+    static bool IsShellExemptPageType(string pageType) =>
+        pageType.Contains("Auth", StringComparison.Ordinal) || pageType.Contains("Landing", StringComparison.Ordinal);
 
     /// <summary>The median of measured values.</summary>
     /// <param name="values">The measured values, at least one.</param>
@@ -1216,14 +1216,14 @@ static class AuditBrowser
         }
     }
 
-    /// <summary>Reads the script's JSON result (array or metrics-wrapped object) into raw findings, main width, and detected archetype.</summary>
+    /// <summary>Reads the script's JSON result (array or metrics-wrapped object) into raw findings, main width, and detected page type.</summary>
     /// <param name="json">The script's JSON text.</param>
     /// <param name="route">The route path the findings were read on.</param>
     /// <param name="scheme">The color scheme the findings were read in.</param>
     /// <param name="width">The viewport width the findings were read at.</param>
     /// <param name="state">The session state tag, or null.</param>
-    /// <returns>The raw findings, optional main width, and optional detected archetype.</returns>
-    internal static (List<AuditRawFinding> Findings, int? MainWidth, string? Archetype) ReadScriptResult(
+    /// <returns>The raw findings, optional main width, and optional detected page type.</returns>
+    internal static (List<AuditRawFinding> Findings, int? MainWidth, string? PageType) ReadScriptResult(
         string json, string route, string scheme, int width, string? state = null)
     {
         JsonNode? root;
@@ -1247,10 +1247,10 @@ static class AuditBrowser
             int? mainWidth = obj["mainWidth"] is JsonValue mw && mw.TryGetValue<int>(out var measuredWidth)
                 ? measuredWidth
                 : null;
-            var archetype = obj["archetype"] is JsonValue arch && arch.TryGetValue<string>(out var archText) && archText.Length > 0
-                ? archText
+            var pageType = obj["pageType"] is JsonValue page && page.TryGetValue<string>(out var pageText) && pageText.Length > 0
+                ? pageText
                 : null;
-            return (ReadFindingEntries(wrapped, route, scheme, width, state), mainWidth, archetype);
+            return (ReadFindingEntries(wrapped, route, scheme, width, state), mainWidth, pageType);
         }
 
         throw new InvalidOperationException("The audit script returned no findings array.");
@@ -1523,12 +1523,12 @@ static class AuditBrowser
 
     /// <summary>The header geometry of one audited page, used to detect cross-route header drift.</summary>
     /// <param name="Route">The route path the geometry was measured on.</param>
-    /// <param name="Archetype">The declared or detected page archetype.</param>
+    /// <param name="PageType">The declared or detected page type.</param>
     /// <param name="Variant">The header variant: title or lead, with tabs when a tab row follows.</param>
     /// <param name="Scheme">The color scheme the geometry was measured in.</param>
     /// <param name="Width">The viewport width the geometry was measured at.</param>
     /// <param name="State">The audited session state, or null when no state pass was selected.</param>
     /// <param name="HeaderHeight">The rendered header height, in pixels.</param>
     /// <param name="H1Top">The heading top relative to main, in pixels, or null when the page shows no heading.</param>
-    internal sealed record AuditHeaderMeasurement(string Route, string Archetype, string Variant, string Scheme, int Width, string? State, double HeaderHeight, double? H1Top);
+    internal sealed record AuditHeaderMeasurement(string Route, string PageType, string Variant, string Scheme, int Width, string? State, double HeaderHeight, double? H1Top);
 }

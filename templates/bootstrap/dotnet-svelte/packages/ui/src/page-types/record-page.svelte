@@ -1,8 +1,7 @@
 <script lang="ts">
-  // The settings floorplan of the __PROJECT__ shared UI package: the
-  // section header, the sub navigation, and the panel. The route fills the
-  // navigation slot with the links of one domain area and the panel slot
-  // with its form.
+  // The record page type of the __PROJECT__ shared UI package: the header,
+  // the optional tabs, the main facts and actions, and the optional aside.
+  // The route fills the main slot with the property list of one record.
   import type { Snippet } from "svelte";
   import { cn } from "../utils/cn.ts";
 
@@ -10,7 +9,8 @@
     title: string;
     description?: string;
     actions?: Snippet;
-    navigation?: Snippet;
+    tabs?: Snippet;
+    aside?: Snippet;
     children: Snippet;
     class?: string;
   };
@@ -19,7 +19,8 @@
     title,
     description = "",
     actions,
-    navigation,
+    tabs,
+    aside,
     children,
     class: className = "",
   }: Props = $props();
@@ -37,14 +38,15 @@
       <p class="text-sm text-muted-foreground">{description}</p>
     {/if}
   </header>
-  <div class="grid gap-6 md:grid-cols-4">
-    {#if navigation}
-      <nav aria-label="Settings sections" class="grid gap-4 md:col-span-1">
-        {@render navigation()}
-      </nav>
-    {/if}
-    <div class="grid gap-6 md:col-span-3">
+  {#if tabs}
+    {@render tabs()}
+  {/if}
+  <div class="grid gap-6 lg:grid-cols-3">
+    <div class="grid gap-6 lg:col-span-2">
       {@render children()}
     </div>
+    {#if aside}
+      {@render aside()}
+    {/if}
   </div>
 </div>

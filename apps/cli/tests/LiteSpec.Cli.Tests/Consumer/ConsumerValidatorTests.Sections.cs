@@ -3,7 +3,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Consumer;
 
-/// <summary>Consumer validator cases for the required sections of each page kind.</summary>
+/// <summary>Consumer validator cases for the required sections of each page style.</summary>
 public sealed partial class ConsumerValidatorTests
 {
     const string BriefPage = ".litespec/product.yaml";

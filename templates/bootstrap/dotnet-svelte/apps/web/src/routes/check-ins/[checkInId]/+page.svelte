@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-  import { PropertyList, RecordPage, TextLink } from "@__SCOPE__/ui/floorplans";
+  import { PropertyList, RecordPage, TextLink } from "@__SCOPE__/ui/page-types";
   import { HydrationBoundary, createQuery } from "@tanstack/svelte-query";
   import { checkInQueryFn, checkInQueryKey } from "#lib/modules/health/check-in-query.ts";
   import { formatRecordedAt } from "#lib/modules/health/recorded-at.ts";

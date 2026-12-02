@@ -24,7 +24,7 @@ leadsTo:
 - screen/claimwick-app.expense-erasure
 - screen/claimwick-app.expense-list
 job: The reader checks the expense, then acts depending on who they are and what the state permits.
-archetype: RecordPage
+pageType: RecordPage
 states:
 - name: Loading
   shows: The expense facts show as placeholders while the expense loads.

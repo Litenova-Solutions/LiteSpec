@@ -65,5 +65,5 @@ ui:
     sourceLock: packages/ui/ui-source-lock.yaml
     designContract: packages/ui/DESIGN.md
     publicExports:
-    - '@__PROJECT__/ui/floorplans'
+    - '@__PROJECT__/ui/page-types'
 selectedExtensions: []

@@ -12,7 +12,7 @@ serves:
 leadsTo:
 - screen/claimwick-app.expense-record
 job: The manager clears one submitted expense by choosing one decision branch.
-archetype: WorkPage
+pageType: WorkPage
 basedOn:
 - decision/0006-focused-expense-decision
 states:

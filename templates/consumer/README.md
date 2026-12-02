@@ -79,7 +79,7 @@ A record file holds its record in YAML, with the entries under `records`. A name
 | `rule-table.md` | `.litespec/behavior/modules/<module>/rule-tables/<name>/<name>.md` | Explains the rule tables beside its record file. |
 | `entry-point.yaml` | `.litespec/behavior/entry-points/<entry-point>/entry-point.yaml` | Records one entry point into the system: its kind, authentication, density, voice, and the content a browser entry point serves. |
 | `entry-point.md` | `.litespec/behavior/entry-points/<entry-point>/entry-point.md` | Explains the entry point beside its entry-point file. |
-| `screen.yaml` | `.litespec/behavior/entry-points/<entry-point>/screens/<home>.<name>/<home>.<name>.yaml` | Records one page a person sees through an entry point: what it offers, the steps it serves, the interface requirements it fulfills, its page frame, and the screens it leads to. |
+| `screen.yaml` | `.litespec/behavior/entry-points/<entry-point>/screens/<home>.<name>/<home>.<name>.yaml` | Records one page a person sees through an entry point: what it offers, the steps it serves, the interface requirements it fulfills, its page type, and the screens it leads to. |
 | `screen.md` | `.litespec/behavior/entry-points/<entry-point>/screens/<home>.<name>/<home>.<name>.md` | Explains the screen beside its record file. |
 | `release-record.md` | `.litespec/releases/<YYYY-MM-DD>.md` | Records one release: what it ships and the evidence it was gated on. |
 | `runbook.yaml` | `.litespec/implementation/runbooks/<name>/<name>.yaml` | Gives one repeatable recovery or operating procedure. |
@@ -150,7 +150,7 @@ An explanation file lives in the record's folder beside its record file, sharing
 
 | Template | Target | Purpose |
 |:---|:---|:---|
-| `design-contract.md` | `packages/ui/DESIGN.md` | Binds each page frame to its floorplan component, and names the token file, baseline, motion, and browser target. |
+| `design-contract.md` | `packages/ui/DESIGN.md` | Binds each page type to its page type component, and names the token file, baseline, motion, and browser target. |
 | `ui-source-lock.yaml` | `packages/ui/ui-source-lock.yaml` | Records the installed registry source, digests, and dependencies. |
 
 The model builder reads each record and computes its state in memory. The book renders that state.

@@ -23,9 +23,9 @@ function discover(folder: string): string[] {
 
 for (const address of discover(routesRoot)) {
   test.describe(`route ${address}`, () => {
-    test("renders one floorplan from a named registry item", proves("litespec/core/ui-verification#run-geometry-sensors-on-every-route"), async ({ page }) => {
+    test("renders one page type from a named registry item", proves("litespec/core/ui-verification#run-geometry-sensors-on-every-route"), async ({ page }) => {
       await page.goto(address);
-      await expect(page.locator("[data-floorplan]")).toHaveCount(1);
+      await expect(page.locator("[data-page-type]")).toHaveCount(1);
       await expect(page.locator("[data-registry-item]")).toHaveCount(1);
     });
 

@@ -1172,8 +1172,8 @@
         "slug":  "compose-each-process-explicitly"
     },
     {
-        "heading":  "Compose Each Route from One Floorplan",
-        "slug":  "compose-each-route-from-one-floorplan"
+        "heading":  "Compose Each Route from One Page Type",
+        "slug":  "compose-each-route-from-one-page-type"
     },
     {
         "heading":  "Compute Nothing Above Implementation from Code",
@@ -1552,8 +1552,8 @@
         "slug":  "declare-dotnet-as-the-backend-stack"
     },
     {
-        "heading":  "Declare a Closed Floorplan Set",
-        "slug":  "declare-a-closed-floorplan-set"
+        "heading":  "Declare a Closed Page Type Set",
+        "slug":  "declare-a-closed-page-type-set"
     },
     {
         "heading":  "Declare a Consumer That Has No Backend",
@@ -3256,8 +3256,8 @@
         "slug":  "keep-intent-in-its-homes"
     },
     {
-        "heading":  "Keep Layout Inside Floorplans",
-        "slug":  "keep-layout-inside-floorplans"
+        "heading":  "Keep Layout Inside Page Types",
+        "slug":  "keep-layout-inside-page-types"
     },
     {
         "heading":  "Keep Layouts Stable",
@@ -4700,8 +4700,8 @@
         "slug":  "patterns"
     },
     {
-        "heading":  "Patterns and Floorplans",
-        "slug":  "patterns-and-floorplans"
+        "heading":  "Patterns and Page Types",
+        "slug":  "patterns-and-page-types"
     },
     {
         "heading":  "Pause Media in the Background",
@@ -5244,8 +5244,8 @@
         "slug":  "publish-label-only-sets-as-string-enums"
     },
     {
-        "heading":  "Publish One Registry Item per Floorplan",
-        "slug":  "publish-one-registry-item-per-floorplan"
+        "heading":  "Publish One Registry Item per Page Type",
+        "slug":  "publish-one-registry-item-per-page-type"
     },
     {
         "heading":  "Publish Precise, Complete Schemas",
@@ -7104,8 +7104,8 @@
         "slug":  "show-intent-counts-in-the-job-summary"
     },
     {
-        "heading":  "Show One Primary Action in a Page Frame",
-        "slug":  "show-one-primary-action-in-a-page-frame"
+        "heading":  "Show One Primary Action in a Page Type",
+        "slug":  "show-one-primary-action-in-a-page-type"
     },
     {
         "heading":  "Show One Primary Action in a Record Header",
@@ -7916,8 +7916,8 @@
         "slug":  "the-five-projects"
     },
     {
-        "heading":  "The Floorplan Set",
-        "slug":  "the-floorplan-set"
+        "heading":  "The Page Type Set",
+        "slug":  "the-page-type-set"
     },
     {
         "heading":  "The Four Layers",

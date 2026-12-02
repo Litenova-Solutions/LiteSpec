@@ -4,7 +4,7 @@
 
 **Concern:** frontend-ui
 
-People find work through pages, while modules bound writes. This page is for teams that build screens, on browser or device frontends. A page that mixes jobs sends each reader to the wrong place, so every route carries one job, one of the locked archetypes, and a reviewed place in navigation. The sitemap follows the person's work cadence, not the shape of the stored records. The [verification page](ui-verification.md) states how each route is approved and checked.
+People find work through pages, while modules bound writes. This page is for teams that build screens, on browser or device frontends. A page that mixes jobs sends each reader to the wrong place, so every route carries one job, one of the locked page types, and a reviewed place in navigation. The sitemap follows the person's work cadence, not the shape of the stored records. The [verification page](ui-verification.md) states how each route is approved and checked.
 
 ## Concepts
 
@@ -27,7 +27,7 @@ The project records one sitemap and jobs table from its flows and use cases befo
 | `route` | The address the screen serves, such as `/expenses` or `/settings/policies`. |
 | `navGroup` | The primary navigation group: daily work, periodic work, or settings. |
 | `section` | The optional sub-nav parent for multi-facet areas, such as `settings`. |
-| `archetype` | One of the locked archetypes below. |
+| `pageType` | One of the locked page types below. |
 | `job` | One plain sentence naming the single user job. |
 | `commands` | The offered commands, 4 per screen at most. |
 
@@ -89,13 +89,13 @@ Each behavior record maps to exactly one surface from the gate above. The agent 
 | `refusal` | Inline refusal notice on the originating surface, naming the violated rule | Claimwick refuses an over-limit expense where it was submitted, citing the policy rule |
 | `setting` | One `SettingsPage` facet in the bounded sub-navigation | Claimwick edits notification preferences under settings |
 
-### The Locked Archetypes
+### The Locked Page Types
 
-A route composes exactly one archetype and fills its declared slots. The product package owns the archetype components, and routes compose archetypes, layout primitives, and feature components.
+A route composes exactly one page type and fills its declared slots. The product package owns the page type components, and routes compose page types, layout primitives, and feature components.
 
-Five standard page kinds are the default. Each answers one question, and a screen that answers one of these questions uses the matching kind with no decision. Peer sub-views of a list are tabs under the header, and each row opens that item's detail page. A form with repeated lines, such as an invoice with lines, is still a form. The header of a detail page holds the title, one state badge, and the commands the item's current state allows; cards hold facts and fields, never their own commands; facets of the item are tabs under the header.
+Five standard page types are the default. Each answers one question, and a screen that answers one of these questions uses the matching kind with no decision. Peer sub-views of a list are tabs under the header, and each row opens that item's detail page. A form with repeated lines, such as an invoice with lines, is still a form. The header of a detail page holds the title, one state badge, and the commands the item's current state allows; cards hold facts and fields, never their own commands; facets of the item are tabs under the header.
 
-| Archetype | Single Job | Max Content Width | Fixed Slots | Strict Guardrails |
+| Page Type | Single Job | Max Content Width | Fixed Slots | Strict Guardrails |
 |:---|:---|:---|:---|:---|
 | `HomePage` | What needs my attention, and how are things going: guided first-run setup, or waiting work and a key period summary, one per entry point | `max-w-7xl` | `header`, `metricsRow`, `workList`, optional `summaryChart`, optional `overviewCards`; first-run onboarding shows a guided setup banner or checklist when the workspace holds no operational records | 5 flat top-level sections at most with 0 nested surfaces; no embedded settings or multi-field forms |
 | `ListPage` | Which items are there, and which one do I open: search, filter, and open one item among many | `max-w-7xl` | `header` (1 primary CTA), optional `tabs` (URL-backed peer views), `filterBar`, one unified toolbar-plus-table card with a flush `DataTable` (or `emptyState`), `pagination` | One unified card; no secondary tables, charts, or rule boxes stacked below the table |
@@ -103,9 +103,9 @@ Five standard page kinds are the default. Each answers one question, and a scree
 | `FormPage` | Create or change one item through one multi-field command, including forms with repeated lines | `max-w-3xl` (or `max-w-5xl` with context aside) | `header`, `sections` (`FormSection` groups of 6 fields at most on a 12-column `FieldGrid` of `FieldCell` spans), `footer` (`ActionBar` with primary plus cancel) | Typed value controls such as `MoneyField` with a visible currency prefix; form inputs stay clear of full desktop width; uniform 36px control height; submit buttons keep auto width on desktop and never stretch full-width |
 | `SettingsPage` | How does this product or workspace behave: configure one domain or workspace area without vertical clutter | `max-w-5xl` | `sectionHeader`, `subNav` (sticky left nav on desktop, select or horizontal nav on mobile), `panel` (single focused `max-w-2xl` form or list plus optional preview `aside`) | One grouped facet per sub-route, typically 5 to 7 facets in one bounded area; consistent inline-save or single-list interaction across all siblings |
 
-Every other archetype is an exception. A screen using one names at least one decision in `basedOn` stating why no standard kind fits, as `litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise` states. Each exception serves one case:
+Every other page type is an exception. A screen using one names at least one decision in `basedOn` stating why no standard page type fits, as `litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise` states. Each exception serves one case:
 
-| Archetype | Case It Serves |
+| Page Type | Case It Serves |
 |:---|:---|
 | `WorkPage` | One high-complexity decision with mutually exclusive branches, such as a flagged-expense review with isolated mode views |
 | `WizardPage` | One sequential high-stakes or irreversible multi-step workflow in linear order |
@@ -113,7 +113,7 @@ Every other archetype is an exception. A screen using one names at least one dec
 | `AuthPage` | Sign-in, carrying no other job |
 | `OutcomePage` | A plain confirmation, carrying no other job |
 | `LandingPage` | Orienting a new or anonymous reader and sending them to one next job |
-| Custom `*Page` | A domain case registered under `ui.archetypes.custom` that no locked archetype covers |
+| Custom `*Page` | A domain case registered under `ui.pageTypes.custom` that no locked page type covers |
 
 `WorkPage` keeps its `header`, `contextPane` (document preview or compact summary), and `decisionPane` (focused mode tabs or single decision form, with optional `modes`), with a 2-column split on desktop, isolated per-mode sub-components under 250 lines, and 1 active form at most at a time. `WizardPage` keeps its `header`, numbered horizontal `stepper`, one-step-at-a-time `stepBody` with a non-editable review summary on the final step, and `footer` (`ActionBar`) on a centered `max-w-3xl` form surface, with linear steps and no skipped order.
 
@@ -125,7 +125,7 @@ Peer facets share one editing mechanism across siblings: inline section forms, d
 
 ### Consumer Configuration
 
-A consumer registers extra domain archetypes under `ui.archetypes.custom` instead of bending a locked archetype. Each entry names `maxWidth`, `maxSections`, `slots`, and `allowNestedSurfaces`, and the model check reads the entry the same way it reads the locked table. A consumer registers a `CanvasPage` for canvas work, a `CatalogPage` for catalog browsing, a `CalendarPage` for calendar scheduling, or a `SplitIDEPage` for side-by-side editing; each entry states its own width, section cap, slots, and whether nested surfaces are allowed. Every custom archetype is an exception: a screen using one names a decision in `basedOn`.
+A consumer registers extra domain page types under `ui.pageTypes.custom` instead of bending a locked page type. Each entry names `maxWidth`, `maxSections`, `slots`, and `allowNestedSurfaces`, and the model check reads the entry the same way it reads the locked table. A consumer registers a `CanvasPage` for canvas work, a `CatalogPage` for catalog browsing, a `CalendarPage` for calendar scheduling, or a `SplitIDEPage` for side-by-side editing; each entry states its own width, section cap, slots, and whether nested surfaces are allowed. Every custom page type is an exception: a screen using one names a decision in `basedOn`.
 
 Breadcrumbs stay configurable under `ui.breadcrumbs`. The `mode` takes `rooted-at-home`, `section-only`, `back-link`, or `off`, and `includeActiveTab` takes `true` or `false`. URL-backed tabs sync the active tab into the breadcrumb when `includeActiveTab` is `true`. Claimwick uses `rooted-at-home` with the active tab included, so the expense detail reads Home, Expenses, then the active tab.
 
@@ -167,21 +167,21 @@ An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K
 
 **Reviewed for:** Does every navigation group, route, and screen title name a user job rather than an internal module or aggregate? Compare the entry-point navigation beside the module and aggregate list.
 
-### Declare Each Screen Job and Archetype
+### Declare Each Screen Job and Page Type
 
-**ID:** `litespec/core/ui-ia#declare-each-screen-job-and-archetype`
+**ID:** `litespec/core/ui-ia#declare-each-screen-job-and-page-type`
 
 **Strength:** required
 
 **Applies to:** artifact: record:screen
 
-**Statement:** Each screen MUST declare `route`, its optional sub-nav parent in `section`, its `archetype` from the locked archetypes, its `job` as one plain sentence naming the single user job, its `offers`, its `primaryAction`, its `states`, and its `leadsTo`.
+**Statement:** Each screen MUST declare `route`, its optional sub-nav parent in `section`, its `pageType` from the locked page types, its `job` as one plain sentence naming the single user job, its `offers`, its `primaryAction`, its `states`, and its `leadsTo`.
 
-**Rationale:** A screen without a stated job and archetype is reviewed by feel. One sentence forces the one-job decision up front, and the archetype fixes which slots and guardrails the review checks. `primaryAction`, `states`, and `leadsTo` state what the person starts, what the page shows while busy or empty, and where each path continues. Organized jobs-first with locked archetypes and rendered-page proof by [decision/0124-jobs-first-ui-verification](../intent/decisions/0124-jobs-first-ui-verification/0124-jobs-first-ui-verification.md).
+**Rationale:** A screen without a stated job and page type is reviewed by feel. One sentence forces the one-job decision up front, and the page type fixes which slots and guardrails the review checks. `primaryAction`, `states`, and `leadsTo` state what the person starts, what the page shows while busy or empty, and where each path continues. Organized jobs-first with locked page types and rendered-page proof by [decision/0124-jobs-first-ui-verification](../intent/decisions/0124-jobs-first-ui-verification/0124-jobs-first-ui-verification.md).
 
-**Example:** Claimwick's expense list declares `route: /expenses`, `archetype: ListPage`, `job: "Find one expense among many and open it."`, `offers` with the list query and the new-expense command, `primaryAction: new-expense`, `states` for empty and loading, and `leadsTo` with the expense detail route.
+**Example:** Claimwick's expense list declares `route: /expenses`, `pageType: ListPage`, `job: "Find one expense among many and open it."`, `offers` with the list query and the new-expense command, `primaryAction: new-expense`, `states` for empty and loading, and `leadsTo` with the expense detail route.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a screen without `route`, `archetype`, `job`, `offers`, `primaryAction`, `states`, or `leadsTo`, and for an `archetype` outside the locked archetypes.
+**Checked by:** `litespec model check` reports `record-invalid` for a screen without `route`, `pageType`, `job`, `offers`, `primaryAction`, `states`, or `leadsTo`, and for a `pageType` outside the locked page types.
 
 ### Limit Each Non-Hub Screen to Four Offered Commands
 
@@ -209,7 +209,7 @@ An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K
 
 **Statement:** A route file MUST hold at most 350 lines with an explicit waiver decision covering any file above that limit.
 
-**Rationale:** A route file of 500 to 1,500 lines holds several jobs, modes, or facets in one file. The count is the cheapest proxy for that defect, pushing modes into isolated parts and facets into sub-routes where the archetype guardrails check them. Teams treat 250 lines as the practical target, with the 350-line limit as the defect boundary.
+**Rationale:** A route file of 500 to 1,500 lines holds several jobs, modes, or facets in one file. The count is the cheapest proxy for that defect, pushing modes into isolated parts and facets into sub-routes where the page type guardrails check them. Teams treat 250 lines as the practical target, with the 350-line limit as the defect boundary.
 
 **Example:** Claimwick's flagged-expense review keeps each mode view under 250 lines by isolating `Match`, `Split`, and `Reject` behind route-backed mode tabs.
 
@@ -247,37 +247,37 @@ An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K
 
 **Reviewed for:** Does every HomePage and ReportPage read bounded summary queries from its owning modules, with zero client-side pagination loops computing metrics? Check overview screen data loaders beside the queries they call.
 
-### Compose Each Route from One Locked Archetype
+### Compose Each Route from One Page Type
 
-**ID:** `litespec/core/ui-ia#compose-each-route-from-one-locked-archetype`
+**ID:** `litespec/core/ui-ia#compose-each-route-from-one-page-type`
 
 **Strength:** required
 
 **Applies to:** artifact: route
 
-**Statement:** A route MUST compose exactly one of the locked archetypes using only its declared slots.
+**Statement:** A route MUST compose exactly one of the locked page types using only its declared slots.
 
-**Rationale:** Open composition drifts: a list page grows a second form, a record page stacks drawers, a settings page buries a table. One archetype per route fixes the slots up front, and the declared slots keep each job in its approved shape.
+**Rationale:** Open composition drifts: a list page grows a second form, a record page stacks drawers, a settings page buries a table. One page type per route fixes the slots up front, and the declared slots keep each job in its approved shape.
 
 **Example:** Claimwick's expense list composes `ListPage` and fills `header`, `filterBar`, `table`, and `pagination`.
 
-**Reviewed for:** Does every route compose exactly one archetype and fill only its declared slots? Check each route against its archetype row.
+**Reviewed for:** Does every route compose exactly one page type and fill only its declared slots? Check each route against its page type row.
 
-### Use a Standard Page Kind Unless a Decision Says Otherwise
+### Use a Standard Page Type Unless a Decision Says Otherwise
 
-**ID:** `litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise`
+**ID:** `litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise`
 
 **Strength:** required
 
 **Applies to:** artifact: record:screen
 
-**Statement:** Each screen MUST use one of the five standard page kinds (`HomePage`, `ListPage`, `RecordPage`, `FormPage`, `SettingsPage`), unless its `basedOn` names at least one decision stating why no standard kind fits.
+**Statement:** Each screen MUST use one of the five standard page types (`HomePage`, `ListPage`, `RecordPage`, `FormPage`, `SettingsPage`), unless its `basedOn` names at least one decision stating why no standard page type fits.
 
-**Rationale:** Twelve archetypes offered as equal choices invite workbench pages for single records and queue navigation on detail pages. Five standard kinds cover the recurring jobs, and a decision keeps each remaining archetype tied to the case that needs it.
+**Rationale:** Twelve page types offered as equal choices invite workbench pages for single records and queue navigation on detail pages. Five standard page types cover the recurring jobs, and a decision keeps each remaining page type tied to the case that needs it.
 
-**Example:** Claimwick's expense decision keeps `WorkPage` with `basedOn` naming `decision/0006-focused-expense-decision`, which states that approval and refusal are mutually exclusive branches with their own commands; every other Claimwick screen uses a standard kind with no decision.
+**Example:** Claimwick's expense decision keeps `WorkPage` with `basedOn` naming `decision/0006-focused-expense-decision`, which states that approval and refusal are mutually exclusive branches with their own commands; every other Claimwick screen uses a standard page type with no decision.
 
-**Checked by:** `litespec model check` reports `screen-basis-missing` (level G) for a screen whose archetype is not a standard kind and whose `basedOn` names no existing decision, and `record-invalid` for a `basedOn` naming a record that is not a decision.
+**Checked by:** `litespec model check` reports `screen-basis-missing` (level G) for a screen whose page type is not a standard page type and whose `basedOn` names no existing decision, and `record-invalid` for a `basedOn` naming a record that is not a decision.
 
 ### Follow Overview Section List Detail Navigation
 
@@ -319,9 +319,9 @@ An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K
 
 **Applies to:** artifact: record:screen
 
-**Statement:** A record that carries a document MUST render as a `RecordPage` showing the document in a column of equal width beside the facts, document first and sticky while the facts scroll, with facts editable until the record's state locks them and state changing the commands rather than the layout, and never as a narrow aside, a separate tab, or a different archetype.
+**Statement:** A record that carries a document MUST render as a `RecordPage` showing the document in a column of equal width beside the facts, document first and sticky while the facts scroll, with facts editable until the record's state locks them and state changing the commands rather than the layout, and never as a narrow aside, a separate tab, or a different page type.
 
-**Rationale:** A receipt, a bill, a signed contract, or a scanned form is the proof the facts claim. A narrow aside shrinks the proof below reading size, a separate tab hides it at the moment of decision, and a different archetype rebuilds the record around one attachment. Equal columns keep the proof and the facts readable together.
+**Rationale:** A receipt, a bill, a signed contract, or a scanned form is the proof the facts claim. A narrow aside shrinks the proof below reading size, a separate tab hides it at the moment of decision, and a different page type rebuilds the record around one attachment. Equal columns keep the proof and the facts readable together.
 
 **Example:** Claimwick's expense record shows the receipt in a column of equal width beside the expense facts, receipt first and sticky while the facts scroll; a draft expense edits its facts beside the receipt, and submission changes the commands, not the layout.
 
@@ -333,6 +333,6 @@ None.
 
 ## Reference Example
 
-This informative example demonstrates `litespec/core/ui-ia#declare-each-screen-job-and-archetype` and `litespec/core/ui-ia#compose-each-route-from-one-locked-archetype`.
+This informative example demonstrates `litespec/core/ui-ia#declare-each-screen-job-and-page-type` and `litespec/core/ui-ia#compose-each-route-from-one-page-type`.
 
-Claimwick serves employees who submit expenses and managers who approve them. Its sitemap holds a `HomePage` at `/` showing the waiting approvals queue and one symmetric KPI strip, a `ListPage` at `/expenses` for finding one expense among many, a `RecordPage` at `/expenses/{id}` with URL-backed tabs for Overview, Payments and Reimbursements, and History, a `FormPage` at `/expenses/new` capped at `max-w-2xl` for submitting one expense with its receipt, a `ReportPage` at `/reports/spend` with a period selector and grouped table under its decision stating why a list does not fit, and a `SettingsPage` at `/settings/*` with one bounded sub-navigation across its grouped facets. Each route composes one archetype, offers 4 commands at most, and renders 5 flat sections at most on HomePage and ReportPage and 3 on every other route.
+Claimwick serves employees who submit expenses and managers who approve them. Its sitemap holds a `HomePage` at `/` showing the waiting approvals queue and one symmetric KPI strip, a `ListPage` at `/expenses` for finding one expense among many, a `RecordPage` at `/expenses/{id}` with URL-backed tabs for Overview, Payments and Reimbursements, and History, a `FormPage` at `/expenses/new` capped at `max-w-2xl` for submitting one expense with its receipt, a `ReportPage` at `/reports/spend` with a period selector and grouped table under its decision stating why a list does not fit, and a `SettingsPage` at `/settings/*` with one bounded sub-navigation across its grouped facets. Each route composes one page type, offers 4 commands at most, and renders 5 flat sections at most on HomePage and ReportPage and 3 on every other route.

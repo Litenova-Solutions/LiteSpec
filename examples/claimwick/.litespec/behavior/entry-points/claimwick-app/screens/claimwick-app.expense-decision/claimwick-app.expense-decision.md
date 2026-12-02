@@ -28,7 +28,7 @@ The approve branch confirms the expense and returns the manager to the expense r
 - Approve: The manager approves the submitted expense through `use-case/spending.approve-expense`.
 - Refuse: The manager refuses the submitted expense through `use-case/spending.refuse-expense`.
 
-Each mode renders on its own and holds one command. The screen offers both use cases, and the locked WorkPage archetype shows one branch at a time. Decision `decision/0006-focused-expense-decision` states why this choice is a WorkPage rather than a second RecordPage.
+Each mode renders on its own and holds one command. The screen offers both use cases, and the locked WorkPage page type shows one branch at a time. Decision `decision/0006-focused-expense-decision` states why this choice is a WorkPage rather than a second RecordPage.
 
 ## States
 

@@ -4,7 +4,7 @@
 
 **Concern:** tests
 
-This page states how a product proves its interface without asking an owner to judge spacing tokens or markup. It is for teams that ship browser or device frontends. A look that rests on taste drifts with each route, so a staged workflow carries every frontend from an approved sitemap to checked routes. The [information architecture page](ui-ia.md) states the sitemap, the decomposition table, the screen budgets, and the locked archetypes this workflow approves and checks.
+This page states how a product proves its interface without asking an owner to judge spacing tokens or markup. It is for teams that ship browser or device frontends. A look that rests on taste drifts with each route, so a staged workflow carries every frontend from an approved sitemap to checked routes. The [information architecture page](ui-ia.md) states the sitemap, the decomposition table, the screen budgets, and the locked page types this workflow approves and checks.
 
 ## Concepts
 
@@ -12,10 +12,10 @@ This page states how a product proves its interface without asking an owner to j
 
 Every consumer interface passes the required gates in order, with one optional visual gate between sitemap approval and golden calibration. Each gate produces an artifact the next gate consumes, so each route gains an approved job before it is built and checked geometry before it ships.
 
-1. **Stage 1: Sitemap approval.** The agent produces one sitemap and jobs table from flows and use cases (`route`, `navGroup`, `section`, `archetype`, `job`, `commands` of 4 at most). The owner checks that every page carries one clear job and a sensible grouping: a short review of a readable table.
-2. **Stage 1.5: Standalone visual reference mockup.** This gate is optional. A team may author one offline interactive HTML mockup covering palette, typography, radii, light and dark modes, and key archetype layouts. The owner approves it in a browser, and the agent promotes its CSS variables into `packages/ui/src/tokens.json` before calibrating the five live golden screens.
-3. **Stage 2: Golden archetype calibration.** The agent builds five real browser-rendered interactive archetype screens: the app shell with navigation and workspace switcher, a list screen, a record detail with URL tabs, a settings screen with left sub-navigation, and a complex form or workbench. The owner opens these five live screens, gives plain visual feedback, and locks the rendered PNGs as the golden baseline.
-4. **Stage 3: Constrained route implementation.** Workers build or migrate every route from the approved sitemap using locked archetypes and layout primitives alone, guarded by the route layout rule, the route line-count budget, and post-write checks.
+1. **Stage 1: Sitemap approval.** The agent produces one sitemap and jobs table from flows and use cases (`route`, `navGroup`, `section`, `pageType`, `job`, `commands` of 4 at most). The owner checks that every page carries one clear job and a sensible grouping: a short review of a readable table.
+2. **Stage 1.5: Standalone visual reference mockup.** This gate is optional. A team may author one offline interactive HTML mockup covering palette, typography, radii, light and dark modes, and key page type layouts. The owner approves it in a browser, and the agent promotes its CSS variables into `packages/ui/src/tokens.json` before calibrating the five live golden screens.
+3. **Stage 2: Golden page type calibration.** The agent builds five real browser-rendered interactive page type screens: the app shell with navigation and workspace switcher, a list screen, a record detail with URL tabs, a settings screen with left sub-navigation, and a complex form or workbench. The owner opens these five live screens, gives plain visual feedback, and locks the rendered PNGs as the golden baseline.
+4. **Stage 3: Constrained route implementation.** Workers build or migrate every route from the approved sitemap using locked page types and layout primitives alone, guarded by the route layout rule, the route line-count budget, and post-write checks.
 5. **Stage 4: Geometry, craft, and accessibility sensors plus visual critic.** Deterministic Playwright geometry, craft contract, and `axe-core` accessibility sensors run on every route in its selected application states, and an independent vision-capable critic reviews each new or changed route against the golden baseline.
 
 ### Stage Gates
@@ -27,7 +27,7 @@ Each stage ends in an artifact the next stage consumes.
 | 1. Sitemap approval | Sitemap and jobs table with one job per page | Owner, in a short readable review |
 | 1.5. Standalone visual mockup | Offline HTML reference with approved CSS variables | Owner, in a browser |
 | 2. Golden calibration | Five rendered screens with locked PNGs | Owner, in plain visual words |
-| 3. Constrained implementation | Every route built from locked archetypes | Layout rule, line budget, and post-write checks |
+| 3. Constrained implementation | Every route built from locked page types | Layout rule, line budget, and post-write checks |
 | 4. Sensors and critic | Geometry, craft, and `axe-core` passes and critic scores for every route | Suite tolerances and defect tickets |
 
 ### The Three-Tier Verification Model
@@ -57,8 +57,8 @@ The sensor suite runs on every route at desktop (`1440x900` and `1280x800`), nar
 | Grid symmetry | Multi-column `MetricGrid` or card grids produce balanced desktop rows with no orphan trailing cell | Routes with grids |
 | Form width cap | Main form containers on `FormPage` and `SettingsPage` stay within 720px | Form and settings routes |
 | Vertical bloat cap | Non-list, non-report screens stay within 2.2 times the viewport height at `1440x900` | Non-list screens |
-| Surface discipline | 3 top-level sections, cards, or drawers at most on standard archetypes (5 flat top-level sections at most on HomePage and ReportPage) read through the `surfaceCount` policy sensor, and 0 nested surfaces on every route as a universal rule; a surface needs its own fill and a frame (a border on three sides or rounded corners), so a band joined into a card, a part inside a control, a badge, a box narrower than 48px, and a frame around a picture are not surfaces | Every route |
-| Archetype width consistency | 0px difference between routes of the same archetype at one viewport | Routes sharing an archetype |
+| Surface discipline | 3 top-level sections, cards, or drawers at most on standard page types (5 flat top-level sections at most on HomePage and ReportPage) read through the `surfaceCount` policy sensor, and 0 nested surfaces on every route as a universal rule; a surface needs its own fill and a frame (a border on three sides or rounded corners), so a band joined into a card, a part inside a control, a badge, a box narrower than 48px, and a frame around a picture are not surfaces | Every route |
+| Page type width consistency | 0px difference between routes of the same page type at one viewport | Routes sharing a page type |
 | Standalone viewport padding | The approved outer padding stays inside the viewport on standalone `EmptyState`, `AuthPage`, and `OutcomePage` screens | Standalone edge screens |
 | Baseline health | 0 console errors, 0 failed requests, 0 horizontal overflow, 4.5 to 1 text contrast, 3 to 1 control and focus contrast, exactly one `h1`, visible keyboard focus, and hidden unauthorized commands | Every route |
 
@@ -87,9 +87,9 @@ The `axe-core` sensor runs the `axe-core` ruleset against the rendered page in e
 | `overlayButtonOrder` | `overlay-button-order-invalid` | policy | `none` | In an open dialog footer, Cancel is not on the configured side of the primary |
 | `headerAnatomy` | `header-anatomy-invalid` | policy | `none` | The header actions cluster holds a badge, `role=status`, `aria-haspopup=dialog`, or `role=radiogroup` (when `actionsOnlyRight`), heights differ by more than 2px (when `uniformActionHeight`), the primary is not at `primaryPosition`, or more than `maxActions` labelled actions appear |
 | `casingConsistency` | `copy-casing-invalid` | policy | `ui.copy` | A button, tab, `h1` or `h2`, or breadcrumb label breaks its role casing, skipping acronyms, record names marked `data-name`, dates in a `time` element, text hidden from assistive technology, the description a control names in `aria-describedby`, numbers, dates, amounts, file names, strings over 50 characters, and strings ending in `.`, `?`, or `!`; a hyphenated word is judged by its first part |
-| `headerGeometry` | `page-header-height-invalid` | policy | `none` | Routes of one `(archetype, headerVariant)` group differ by more than 2px from the group median in header height or `h1` top at desktop, or in `h1` top at mobile (checks `litespec/core/ui-stability#keep-the-shell-and-column-geometry-across-screens`) |
-| `surfaceCount` | `surface-count-exceeded` | policy | `ui.verification.checks` | More top-level sections, cards, or drawers than the archetype budget allows: 3 at most on standard archetypes, 5 at most on `HomePage` and `ReportPage` |
-| `loadingFrameStability` | `loading-frame-collapsed` | policy | `none` | A frame after navigation lacks the floorplan header, shows a busy status element while the header is absent, or renders the `h1` at an unsettled size (checks `litespec/core/ui-stability#preserve-frame-stability-during-navigation`) |
+| `headerGeometry` | `page-header-height-invalid` | policy | `none` | Routes of one `(pageType, headerVariant)` group differ by more than 2px from the group median in header height or `h1` top at desktop, or in `h1` top at mobile (checks `litespec/core/ui-stability#keep-the-shell-and-column-geometry-across-screens`) |
+| `surfaceCount` | `surface-count-exceeded` | policy | `ui.verification.checks` | More top-level sections, cards, or drawers than the page type budget allows: 3 at most on standard page types, 5 at most on `HomePage` and `ReportPage` |
+| `loadingFrameStability` | `loading-frame-collapsed` | policy | `none` | A frame after navigation lacks the page type header, shows a busy status element while the header is absent, or renders the `h1` at an unsettled size (checks `litespec/core/ui-stability#preserve-frame-stability-during-navigation`) |
 | `amountTypographyConsistency` | `amount-typography-inconsistent` | policy | `none` | Amount elements (default `[data-amount]`) use more than one font family or miss `tabular-nums` in `font-variant-numeric` (checks `litespec/core/ui-craft#place-list-counts-and-pagination-in-the-table-footer`) |
 | `duplicateMetricOrAction` | `duplicate-metric-or-action` | policy | `none` | One non-zero amount appears in two top-level surfaces, or a header action label equals the selected tab label or an empty-state button label (checks `litespec/core/ui-craft#enforce-top-down-tab-authority-and-header-anatomy` and `litespec/core/ui-craft#contain-record-detail-sections-in-surfaces`) |
 | `textWrapsPerCharacter` | `text-wrap-invalid` | universal | `none` | A value wraps mid-word instead of at word boundaries (checks `litespec/core/ui-craft#choose-layout-from-the-container-not-the-content`) |
@@ -125,7 +125,7 @@ The shared component library sets page markers, never a route. Sensors find page
 
 | Marker | Put It On | Sensors | Guess Without It |
 |:---|:---|:---|:---|
-| `data-archetype="<Name>"` | Root element of a floorplan; value names the screen record archetype | `form-width-exceeded`, `vertical-bloat-exceeded`, `surfaceCount`, `archetype-width-drift`, `headerGeometry` | Screen record archetype; unmarked routes with large tables read as lists |
+| `data-page-type="<Name>"` | Root element of a page type; value names the screen record page type | `form-width-exceeded`, `vertical-bloat-exceeded`, `surfaceCount`, `page-type-width-drift`, `headerGeometry` | Screen record page type; unmarked routes with large tables read as lists |
 | `data-header-title` | Element holding the page title text, when not an `h1` or `h2` | `overlap` | `h1`, `h2` in the header |
 | `data-header-actions` | Container of page-level commands in the header, commands only | `headerAnatomy`, `tabLayoutJump`, `duplicateMetricOrAction` | `main header [role=toolbar]`, then the last `div` or `nav` of `main > header` |
 | `data-lead` | Lead paragraph under the page title | `headerGeometry` | First `p` of the header, `.lead` |
@@ -172,11 +172,11 @@ The navigation sensors find primary navigation as the links inside `nav[aria-lab
 
 ### The Agent-Browser Visual Walkthrough Loop
 
-Beside the independent visual critic, the worker runs an agent-browser walkthrough over every new or changed route with Playwright. The loop opens each route at desktop, narrow-desktop, and mobile widths, exercises each application state and each interactive overlay, and captures fresh screenshots beside the locked golden archetype screenshots. A geometry breach or a stuck overlay stops the loop with its measured value, and the worker fixes the route before the critic scores it. Claimwick's new mileage claim route walks its form, its review step, and its confirmation dialog at all three widths before the critic compares it with the locked expense form baseline.
+Beside the independent visual critic, the worker runs an agent-browser walkthrough over every new or changed route with Playwright. The loop opens each route at desktop, narrow-desktop, and mobile widths, exercises each application state and each interactive overlay, and captures fresh screenshots beside the locked golden page type screenshots. A geometry breach or a stuck overlay stops the loop with its measured value, and the worker fixes the route before the critic scores it. Claimwick's new mileage claim route walks its form, its review step, and its confirmation dialog at all three widths before the critic compares it with the locked expense form baseline.
 
 ### Cross-Route Widths and the Default Locale
 
-The audit compares the main content width of routes that share an archetype and reports an audit finding when one route drifts. It also checks the outer viewport padding of standalone empty, authentication, and outcome screens, where no app shell supplies the usual content frame.
+The audit compares the main content width of routes that share a page type and reports an audit finding when one route drifts. It also checks the outer viewport padding of standalone empty, authentication, and outcome screens, where no app shell supplies the usual content frame.
 
 On a fresh anonymous load, the audit compares `document.documentElement.lang` with the first value in the entry point's `languages`. A mismatch reports `default-locale-mismatch`, so server markup and client localization start from the same declared locale.
 
@@ -202,9 +202,9 @@ Claimwick's text contrast requirement names `token-limits` and stays measured wh
 
 **Applies to:** artifact: route
 
-**Statement:** Every route MUST pass the deterministic geometry and health sensor suite at `1440x900`, `1280x800`, and `390x844` in light and dark modes: column edges within 1px, control height with 0 variance and centers within 1px, balanced grids with no orphan cell, form containers within 720px, non-list screens within 2.2 viewport heights, top-level surface count following the `surfaceCount` policy level, 0 nested surfaces, matching content widths across each archetype, approved outer padding on standalone edge screens, and the baseline health checks.
+**Statement:** Every route MUST pass the deterministic geometry and health sensor suite at `1440x900`, `1280x800`, and `390x844` in light and dark modes: column edges within 1px, control height with 0 variance and centers within 1px, balanced grids with no orphan cell, form containers within 720px, non-list screens within 2.2 viewport heights, top-level surface count following the `surfaceCount` policy level, 0 nested surfaces, matching content widths across each page type, approved outer padding on standalone edge screens, and the baseline health checks.
 
-**Rationale:** Alignment, uniform controls, symmetric grids, capped widths, bounded length, flat surfaces, and consistent archetype widths are visible and measurable. Numeric tolerances turn each into a pass or fail, and the health checks ride in the same pass. An overview or report needs its extra flat sections for summary metrics, a grouped table, and a chart fallback; the higher cap stays flat and read-only. The count stands in for the aim that each top-level surface holds one job with its own data, command, or state, which a person judges in review.
+**Rationale:** Alignment, uniform controls, symmetric grids, capped widths, bounded length, flat surfaces, and consistent page type widths are visible and measurable. Numeric tolerances turn each into a pass or fail, and the health checks ride in the same pass. An overview or report needs its extra flat sections for summary metrics, a grouped table, and a chart fallback; the higher cap stays flat and read-only. The count stands in for the aim that each top-level surface holds one job with its own data, command, or state, which a person judges in review.
 
 **Example:** Claimwick's expense form passes with its `max-w-2xl` container, uniform 36px controls, and one `h1` at all three viewports in both modes, while its spending report passes with 5 flat sections and a table fallback for its chart. Every list route keeps the same content width, so none reports width drift. Claimwick's expense record shows the expense, its receipts, its approval trail, and its payment in four surfaces with four separate jobs; under `b2b-saas` the fourth surface blocks, so Claimwick sets `surfaceCount: warn` and a reviewer confirms each surface holds its own job.
 
@@ -266,7 +266,7 @@ Claimwick's text contrast requirement names `token-limits` and stays measured wh
 
 **Applies to:** artifact: route
 
-**Statement:** Every new or changed route MUST be reviewed by an isolated vision-capable critic context that never built the route, scoring alignment, spacing rhythm, visual hierarchy, symmetry, golden archetype consistency, and single-job focus, with `litespec ui review --since <base>` capturing fresh screenshots beside the locked golden archetype screenshots.
+**Statement:** Every new or changed route MUST be reviewed by an isolated vision-capable critic context that never built the route, scoring alignment, spacing rhythm, visual hierarchy, symmetry, golden page type consistency, and single-job focus, with `litespec ui review --since <base>` capturing fresh screenshots beside the locked golden page type screenshots.
 
 **Rationale:** The builder reads intent instead of pixels. An isolated critic sees the screenshots and the golden baseline, so it reports what a person sees. Six named dimensions keep the review on the product look. A failing score produces concrete defect tickets that agents fix before the owner reviews anything. Settled by [decision/0119-audit-the-rendered-page](decision/0119-audit-the-rendered-page).
 
@@ -304,7 +304,7 @@ Claimwick's text contrast requirement names `token-limits` and stays measured wh
 
 **Example:** Claimwick's component gallery renders its fact list with a long project name, an empty receipts list, a single payment row, a narrow container, German date order, and both color schemes. The worker inspects the gallery images before the expense list takes the fact list.
 
-**Checked by:** `litespec ui review --since <base>` captures the component gallery under stress content beside the locked golden archetype screenshots and files defect tickets for gallery failures.
+**Checked by:** `litespec ui review --since <base>` captures the component gallery under stress content beside the locked golden page type screenshots and files defect tickets for gallery failures.
 
 ## Conventions
 

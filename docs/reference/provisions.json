@@ -1350,7 +1350,7 @@
       "strength": "required",
       "statement": "Every provision heading MUST be followed by an ID line holding the provision\u0027s identity.",
       "rationale": "A reader who cites a provision copies its ID from where the provision stands, instead of deriving a slug by hand or looking it up elsewhere. The ID line is the identity: a heading changes without changing it, so an ID line that reads differently from its heading still holds.",
-      "example": "\u0060### Compose Each Route from One Locked Archetype\u0060 on \u0060docs/core/ui-ia.md\u0060 is followed by the ID line \u0060litespec/core/ui-ia#compose-each-route-from-one-locked-archetype\u0060."
+      "example": "\u0060### Compose Each Route from One Page Type\u0060 on \u0060docs/core/ui-ia.md\u0060 is followed by the ID line \u0060litespec/core/ui-ia#compose-each-route-from-one-page-type\u0060."
     },
     {
       "id": "litespec/core/authoring#prefer-direct-action-headings",
@@ -1584,7 +1584,7 @@
       "strength": "required",
       "statement": "A provision ID MUST be \u0060litespec/\u003Cpage\u003E#\u003Cslug\u003E\u0060 as its ID line states it.",
       "rationale": "The page segment names the file and the ID line states the slug, so a citation resolves with no lookup table. One grammar keeps each identifier writable by hand and checkable by tool. The ID line is the identity: a reworded heading leaves it unchanged, and no two provisions share one.",
-      "example": "\u0060litespec/core/ui-ia#compose-each-route-from-one-locked-archetype\u0060 is the ID line under its heading on the user interface information architecture page."
+      "example": "\u0060litespec/core/ui-ia#compose-each-route-from-one-page-type\u0060 is the ID line under its heading on the user interface information architecture page."
     },
     {
       "id": "litespec/core/authoring#use-the-declared-page-contract",
@@ -9549,21 +9549,21 @@
       "example": "Claimwick\u0027s flagged-expense review declares \u0060modes\u0060 for \u0060Match\u0060, \u0060Split\u0060, and \u0060Reject\u0060, with 3 commands in each mode. Only the active mode renders, so the workbench stays one screen even though the branches together name more than 4 commands. Claimwick\u0027s expense record declares \u0060modes\u0060 for \u0060Draft\u0060 and \u0060Submitted\u0060: a draft offers submit and delete, a submitted expense offers withdraw, and the record stays one detail page."
     },
     {
-      "id": "litespec/core/ui-ia#compose-each-route-from-one-locked-archetype",
-      "heading": "Compose Each Route from One Locked Archetype",
+      "id": "litespec/core/ui-ia#compose-each-route-from-one-page-type",
+      "heading": "Compose Each Route from One Page Type",
       "page": "docs/core/ui-ia.md",
-      "anchor": "compose-each-route-from-one-locked-archetype",
+      "anchor": "compose-each-route-from-one-page-type",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does every route compose exactly one archetype and fill only its declared slots? Check each route against its archetype row.",
+      "evidence": "Does every route compose exactly one page type and fill only its declared slots? Check each route against its page type row.",
       "stack": "any",
       "concern": "frontend-ui",
       "artifact": "route",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A route MUST compose exactly one of the locked archetypes using only its declared slots.",
-      "rationale": "Open composition drifts: a list page grows a second form, a record page stacks drawers, a settings page buries a table. One archetype per route fixes the slots up front, and the declared slots keep each job in its approved shape.",
+      "statement": "A route MUST compose exactly one of the locked page types using only its declared slots.",
+      "rationale": "Open composition drifts: a list page grows a second form, a record page stacks drawers, a settings page buries a table. One page type per route fixes the slots up front, and the declared slots keep each job in its approved shape.",
       "example": "Claimwick\u0027s expense list composes \u0060ListPage\u0060 and fills \u0060header\u0060, \u0060filterBar\u0060, \u0060table\u0060, and \u0060pagination\u0060."
     },
     {
@@ -9585,22 +9585,22 @@
       "example": "Claimwick\u0027s expense detail joins the spending query for the expense with the payouts query for its reimbursements."
     },
     {
-      "id": "litespec/core/ui-ia#declare-each-screen-job-and-archetype",
-      "heading": "Declare Each Screen Job and Archetype",
+      "id": "litespec/core/ui-ia#declare-each-screen-job-and-page-type",
+      "heading": "Declare Each Screen Job and Page Type",
       "page": "docs/core/ui-ia.md",
-      "anchor": "declare-each-screen-job-and-archetype",
+      "anchor": "declare-each-screen-job-and-page-type",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060record-invalid\u0060 for a screen without \u0060route\u0060, \u0060archetype\u0060, \u0060job\u0060, \u0060offers\u0060, \u0060primaryAction\u0060, \u0060states\u0060, or \u0060leadsTo\u0060, and for an \u0060archetype\u0060 outside the locked archetypes.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060record-invalid\u0060 for a screen without \u0060route\u0060, \u0060pageType\u0060, \u0060job\u0060, \u0060offers\u0060, \u0060primaryAction\u0060, \u0060states\u0060, or \u0060leadsTo\u0060, and for a \u0060pageType\u0060 outside the locked page types.",
       "stack": "any",
       "concern": "frontend-ui",
       "artifact": "record:screen",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "Each screen MUST declare \u0060route\u0060, its optional sub-nav parent in \u0060section\u0060, its \u0060archetype\u0060 from the locked archetypes, its \u0060job\u0060 as one plain sentence naming the single user job, its \u0060offers\u0060, its \u0060primaryAction\u0060, its \u0060states\u0060, and its \u0060leadsTo\u0060.",
-      "rationale": "A screen without a stated job and archetype is reviewed by feel. One sentence forces the one-job decision up front, and the archetype fixes which slots and guardrails the review checks. \u0060primaryAction\u0060, \u0060states\u0060, and \u0060leadsTo\u0060 state what the person starts, what the page shows while busy or empty, and where each path continues. Organized jobs-first with locked archetypes and rendered-page proof by [decision/0124-jobs-first-ui-verification](../intent/decisions/0124-jobs-first-ui-verification/0124-jobs-first-ui-verification.md).",
-      "example": "Claimwick\u0027s expense list declares \u0060route: /expenses\u0060, \u0060archetype: ListPage\u0060, \u0060job: \u0022Find one expense among many and open it.\u0022\u0060, \u0060offers\u0060 with the list query and the new-expense command, \u0060primaryAction: new-expense\u0060, \u0060states\u0060 for empty and loading, and \u0060leadsTo\u0060 with the expense detail route."
+      "statement": "Each screen MUST declare \u0060route\u0060, its optional sub-nav parent in \u0060section\u0060, its \u0060pageType\u0060 from the locked page types, its \u0060job\u0060 as one plain sentence naming the single user job, its \u0060offers\u0060, its \u0060primaryAction\u0060, its \u0060states\u0060, and its \u0060leadsTo\u0060.",
+      "rationale": "A screen without a stated job and page type is reviewed by feel. One sentence forces the one-job decision up front, and the page type fixes which slots and guardrails the review checks. \u0060primaryAction\u0060, \u0060states\u0060, and \u0060leadsTo\u0060 state what the person starts, what the page shows while busy or empty, and where each path continues. Organized jobs-first with locked page types and rendered-page proof by [decision/0124-jobs-first-ui-verification](../intent/decisions/0124-jobs-first-ui-verification/0124-jobs-first-ui-verification.md).",
+      "example": "Claimwick\u0027s expense list declares \u0060route: /expenses\u0060, \u0060pageType: ListPage\u0060, \u0060job: \u0022Find one expense among many and open it.\u0022\u0060, \u0060offers\u0060 with the list query and the new-expense command, \u0060primaryAction: new-expense\u0060, \u0060states\u0060 for empty and loading, and \u0060leadsTo\u0060 with the expense detail route."
     },
     {
       "id": "litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point",
@@ -9689,7 +9689,7 @@
       "trace": false,
       "strength": "required",
       "statement": "A route file MUST hold at most 350 lines with an explicit waiver decision covering any file above that limit.",
-      "rationale": "A route file of 500 to 1,500 lines holds several jobs, modes, or facets in one file. The count is the cheapest proxy for that defect, pushing modes into isolated parts and facets into sub-routes where the archetype guardrails check them. Teams treat 250 lines as the practical target, with the 350-line limit as the defect boundary.",
+      "rationale": "A route file of 500 to 1,500 lines holds several jobs, modes, or facets in one file. The count is the cheapest proxy for that defect, pushing modes into isolated parts and facets into sub-routes where the page type guardrails check them. Teams treat 250 lines as the practical target, with the 350-line limit as the defect boundary.",
       "example": "Claimwick\u0027s flagged-expense review keeps each mode view under 250 lines by isolating \u0060Match\u0060, \u0060Split\u0060, and \u0060Reject\u0060 behind route-backed mode tabs."
     },
     {
@@ -9724,27 +9724,27 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A record that carries a document MUST render as a \u0060RecordPage\u0060 showing the document in a column of equal width beside the facts, document first and sticky while the facts scroll, with facts editable until the record\u0027s state locks them and state changing the commands rather than the layout, and never as a narrow aside, a separate tab, or a different archetype.",
-      "rationale": "A receipt, a bill, a signed contract, or a scanned form is the proof the facts claim. A narrow aside shrinks the proof below reading size, a separate tab hides it at the moment of decision, and a different archetype rebuilds the record around one attachment. Equal columns keep the proof and the facts readable together.",
+      "statement": "A record that carries a document MUST render as a \u0060RecordPage\u0060 showing the document in a column of equal width beside the facts, document first and sticky while the facts scroll, with facts editable until the record\u0027s state locks them and state changing the commands rather than the layout, and never as a narrow aside, a separate tab, or a different page type.",
+      "rationale": "A receipt, a bill, a signed contract, or a scanned form is the proof the facts claim. A narrow aside shrinks the proof below reading size, a separate tab hides it at the moment of decision, and a different page type rebuilds the record around one attachment. Equal columns keep the proof and the facts readable together.",
       "example": "Claimwick\u0027s expense record shows the receipt in a column of equal width beside the expense facts, receipt first and sticky while the facts scroll; a draft expense edits its facts beside the receipt, and submission changes the commands, not the layout."
     },
     {
-      "id": "litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise",
-      "heading": "Use a Standard Page Kind Unless a Decision Says Otherwise",
+      "id": "litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise",
+      "heading": "Use a Standard Page Type Unless a Decision Says Otherwise",
       "page": "docs/core/ui-ia.md",
-      "anchor": "use-a-standard-page-kind-unless-a-decision-says-otherwise",
+      "anchor": "use-a-standard-page-type-unless-a-decision-says-otherwise",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060screen-basis-missing\u0060 (level G) for a screen whose archetype is not a standard kind and whose \u0060basedOn\u0060 names no existing decision, and \u0060record-invalid\u0060 for a \u0060basedOn\u0060 naming a record that is not a decision.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060screen-basis-missing\u0060 (level G) for a screen whose page type is not a standard page type and whose \u0060basedOn\u0060 names no existing decision, and \u0060record-invalid\u0060 for a \u0060basedOn\u0060 naming a record that is not a decision.",
       "stack": "any",
       "concern": "frontend-ui",
       "artifact": "record:screen",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "Each screen MUST use one of the five standard page kinds (\u0060HomePage\u0060, \u0060ListPage\u0060, \u0060RecordPage\u0060, \u0060FormPage\u0060, \u0060SettingsPage\u0060), unless its \u0060basedOn\u0060 names at least one decision stating why no standard kind fits.",
-      "rationale": "Twelve archetypes offered as equal choices invite workbench pages for single records and queue navigation on detail pages. Five standard kinds cover the recurring jobs, and a decision keeps each remaining archetype tied to the case that needs it.",
-      "example": "Claimwick\u0027s expense decision keeps \u0060WorkPage\u0060 with \u0060basedOn\u0060 naming \u0060decision/0006-focused-expense-decision\u0060, which states that approval and refusal are mutually exclusive branches with their own commands; every other Claimwick screen uses a standard kind with no decision."
+      "statement": "Each screen MUST use one of the five standard page types (\u0060HomePage\u0060, \u0060ListPage\u0060, \u0060RecordPage\u0060, \u0060FormPage\u0060, \u0060SettingsPage\u0060), unless its \u0060basedOn\u0060 names at least one decision stating why no standard page type fits.",
+      "rationale": "Twelve page types offered as equal choices invite workbench pages for single records and queue navigation on detail pages. Five standard page types cover the recurring jobs, and a decision keeps each remaining page type tied to the case that needs it.",
+      "example": "Claimwick\u0027s expense decision keeps \u0060WorkPage\u0060 with \u0060basedOn\u0060 naming \u0060decision/0006-focused-expense-decision\u0060, which states that approval and refusal are mutually exclusive branches with their own commands; every other Claimwick screen uses a standard page type with no decision."
     },
     {
       "id": "litespec/core/ui-stability#animate-screen-changes-with-native-view-transitions",
@@ -9778,7 +9778,7 @@
       "layer": "any",
       "trace": false,
       "strength": "required",
-      "statement": "The persistent shell MUST stay mounted across navigation, every in-shell floorplan MUST keep one outer column frame so the main column left edge and the page heading do not move, sibling headers of one \u0060(archetype, headerVariant)\u0060 MUST share height and heading position within 2px, and the document scroll container MUST reserve a stable scrollbar gutter.",
+      "statement": "The persistent shell MUST stay mounted across navigation, every in-shell page type MUST keep one outer column frame so the main column left edge and the page heading do not move, sibling headers of one \u0060(pageType, headerVariant)\u0060 MUST share height and heading position within 2px, and the document scroll container MUST reserve a stable scrollbar gutter.",
       "rationale": "A shell that remounts flashes the whole page, a second column frame moves the main column sideways, and headers that differ by a few pixels bounce the heading on every move. A gutter that appears late shifts the page at the moment of reading. One mounted shell, one column frame, matched sibling headers, and a reserved gutter keep every move still.",
       "example": "Claimwick moves from the expense list to the expense form to settings with the shell mounted, one outer column frame, and the same header height and heading position within 2px, and its scroll container reserves the gutter before content arrives. The library moves from the patron catalogue to the loan form with the same still shell and column frame."
     },
@@ -9796,7 +9796,7 @@
       "layer": "any",
       "trace": false,
       "strength": "required",
-      "statement": "Primary navigation MUST keep the floorplan chrome (page header, tabs, toolbar, outer frame) and the reserved content slots mounted while data arrives, MUST never collapse to a generic viewport spinner, MUST paint a recently visited screen from cache with no loading state, and MUST keep inline error recovery in place; total layout shift per navigation MUST stay at or below the project limit (default 0.02).",
+      "statement": "Primary navigation MUST keep the page type chrome (page header, tabs, toolbar, outer frame) and the reserved content slots mounted while data arrives, MUST never collapse to a generic viewport spinner, MUST paint a recently visited screen from cache with no loading state, and MUST keep inline error recovery in place; total layout shift per navigation MUST stay at or below the project limit (default 0.02).",
       "rationale": "Chrome that unmounts forces the reader to find the page again after every move, and a full-viewport spinner erases the context the reader was using. A cached screen that replays its placeholder wastes a visit the product already paid for, and an error that replaces the page hides the retry beside the work. Mounted chrome, cached repaint, and inline recovery keep the move and the failure in place.",
       "example": "An approver opens Approvals and the header, tabs, and toolbar stay mounted while the flags arrive; returning to the expense list repaints from cache with no loading state, and a failed refresh keeps an inline retry card inside the reserved slot. The library holds the catalogue header and search toolbar in place while the loan list arrives."
     },
@@ -9880,7 +9880,7 @@
       "anchor": "render-shared-components-with-stress-content",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec ui review --since \u003Cbase\u003E\u0060 captures the component gallery under stress content beside the locked golden archetype screenshots and files defect tickets for gallery failures.",
+      "evidence": "\u0060litespec ui review --since \u003Cbase\u003E\u0060 captures the component gallery under stress content beside the locked golden page type screenshots and files defect tickets for gallery failures.",
       "stack": "any",
       "concern": "tests",
       "artifact": "component",
@@ -9905,7 +9905,7 @@
       "layer": "proof",
       "trace": false,
       "strength": "required",
-      "statement": "Every new or changed route MUST be reviewed by an isolated vision-capable critic context that never built the route, scoring alignment, spacing rhythm, visual hierarchy, symmetry, golden archetype consistency, and single-job focus, with \u0060litespec ui review --since \u003Cbase\u003E\u0060 capturing fresh screenshots beside the locked golden archetype screenshots.",
+      "statement": "Every new or changed route MUST be reviewed by an isolated vision-capable critic context that never built the route, scoring alignment, spacing rhythm, visual hierarchy, symmetry, golden page type consistency, and single-job focus, with \u0060litespec ui review --since \u003Cbase\u003E\u0060 capturing fresh screenshots beside the locked golden page type screenshots.",
       "rationale": "The builder reads intent instead of pixels. An isolated critic sees the screenshots and the golden baseline, so it reports what a person sees. Six named dimensions keep the review on the product look. A failing score produces concrete defect tickets that agents fix before the owner reviews anything. Settled by [decision/0119-audit-the-rendered-page](decision/0119-audit-the-rendered-page).",
       "example": "The critic scores Claimwick\u0027s new mileage claim route against the locked expense form baseline and files \u0022primary and cancel buttons differ in height by 4px.\u0022"
     },
@@ -9923,8 +9923,8 @@
       "layer": "proof",
       "trace": false,
       "strength": "required",
-      "statement": "Every route MUST pass the deterministic geometry and health sensor suite at \u00601440x900\u0060, \u00601280x800\u0060, and \u0060390x844\u0060 in light and dark modes: column edges within 1px, control height with 0 variance and centers within 1px, balanced grids with no orphan cell, form containers within 720px, non-list screens within 2.2 viewport heights, top-level surface count following the \u0060surfaceCount\u0060 policy level, 0 nested surfaces, matching content widths across each archetype, approved outer padding on standalone edge screens, and the baseline health checks.",
-      "rationale": "Alignment, uniform controls, symmetric grids, capped widths, bounded length, flat surfaces, and consistent archetype widths are visible and measurable. Numeric tolerances turn each into a pass or fail, and the health checks ride in the same pass. An overview or report needs its extra flat sections for summary metrics, a grouped table, and a chart fallback; the higher cap stays flat and read-only. The count stands in for the aim that each top-level surface holds one job with its own data, command, or state, which a person judges in review.",
+      "statement": "Every route MUST pass the deterministic geometry and health sensor suite at \u00601440x900\u0060, \u00601280x800\u0060, and \u0060390x844\u0060 in light and dark modes: column edges within 1px, control height with 0 variance and centers within 1px, balanced grids with no orphan cell, form containers within 720px, non-list screens within 2.2 viewport heights, top-level surface count following the \u0060surfaceCount\u0060 policy level, 0 nested surfaces, matching content widths across each page type, approved outer padding on standalone edge screens, and the baseline health checks.",
+      "rationale": "Alignment, uniform controls, symmetric grids, capped widths, bounded length, flat surfaces, and consistent page type widths are visible and measurable. Numeric tolerances turn each into a pass or fail, and the health checks ride in the same pass. An overview or report needs its extra flat sections for summary metrics, a grouped table, and a chart fallback; the higher cap stays flat and read-only. The count stands in for the aim that each top-level surface holds one job with its own data, command, or state, which a person judges in review.",
       "example": "Claimwick\u0027s expense form passes with its \u0060max-w-2xl\u0060 container, uniform 36px controls, and one \u0060h1\u0060 at all three viewports in both modes, while its spending report passes with 5 flat sections and a table fallback for its chart. Every list route keeps the same content width, so none reports width drift. Claimwick\u0027s expense record shows the expense, its receipts, its approval trail, and its payment in four surfaces with four separate jobs; under \u0060b2b-saas\u0060 the fourth surface blocks, so Claimwick sets \u0060surfaceCount: warn\u0060 and a reviewer confirms each surface holds its own job."
     },
     {
@@ -14201,8 +14201,8 @@
       "trace": false,
       "strength": "required",
       "statement": "A \u0060\u002Bpage.svelte\u0060 route entry MUST hold at most 350 lines.",
-      "rationale": "A route fills archetype slots and reads back query state, which review checks at a glance. Decision, filter, and mapping logic inside the route hides rules where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition. The 350-line limit matches \u0060ScreenChecks.cs\u0060; teams keep a smaller practical target where the screen stays readable.",
-      "example": "The Claimwick expense list page holds its archetype slots and query readback in under 250 lines, with status filtering in a pure module beside the route."
+      "rationale": "A route fills page type slots and reads back query state, which review checks at a glance. Decision, filter, and mapping logic inside the route hides rules where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition. The 350-line limit matches \u0060ScreenChecks.cs\u0060; teams keep a smaller practical target where the screen stays readable.",
+      "example": "The Claimwick expense list page holds its page type slots and query readback in under 250 lines, with status filtering in a pure module beside the route."
     },
     {
       "id": "litespec/packs/svelte/structure#keep-visual-files-to-svg-or-canvas-drawings",
@@ -14493,22 +14493,22 @@
       "example": "The Claimwick expense form lays its fields on \u0060FieldGrid\u0060, and its submit row uses \u0060ActionBar\u0060 with primary and cancel in order. Geometry comes from the primitives on both parts."
     },
     {
-      "id": "litespec/packs/svelte/ui-primitives#compose-one-archetype-per-route",
-      "heading": "Compose One Archetype per Route",
+      "id": "litespec/packs/svelte/ui-primitives#compose-one-page-type-per-route",
+      "heading": "Compose One Page Type per Route",
       "page": "docs/packs/svelte/ui-primitives.md",
-      "anchor": "compose-one-archetype-per-route",
+      "anchor": "compose-one-page-type-per-route",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does every route compose one archetype with only declared slots filled? Check each route entry.",
+      "evidence": "Does every route compose one page type with only declared slots filled? Check each route entry.",
       "stack": "svelte",
       "concern": "frontend-ui",
       "artifact": "route",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A route MUST compose exactly one page archetype and fill only its declared slots with primitives and feature components.",
-      "rationale": "One archetype per route gives each address a single job and a fixed shape. A route mixing two archetypes serves two jobs. A slot filled with raw elements bypasses the primitives that keep geometry steady.",
-      "example": "The Claimwick expense list composes the list archetype with header, filter bar, table, and pagination slots. Each slot holds primitives and feature components."
+      "statement": "A route MUST compose exactly one page type and fill only its declared slots with primitives and feature components.",
+      "rationale": "One page type per route gives each address a single job and a fixed shape. A route mixing two page types serves two jobs. A slot filled with raw elements bypasses the primitives that keep geometry steady.",
+      "example": "The Claimwick expense list composes the list page type with header, filter bar, table, and pagination slots. Each slot holds primitives and feature components."
     },
     {
       "id": "litespec/packs/svelte/ui-primitives#declare-one-visual-reference",
@@ -14580,7 +14580,7 @@
       "strength": "required",
       "statement": "Route files MUST NOT use raw layout or spacing utilities directly: \u0060m-*\u0060, \u0060mt-*\u0060, \u0060mb-*\u0060, \u0060mx-*\u0060, \u0060my-*\u0060, \u0060p-*\u0060, \u0060px-*\u0060, \u0060py-*\u0060, \u0060gap-*\u0060, \u0060space-*\u0060, \u0060flex\u0060, \u0060flex-*\u0060, \u0060grid\u0060, \u0060grid-*\u0060, \u0060w-*\u0060, and \u0060h-*\u0060.",
       "rationale": "Raw utilities in routes rebuild geometry per address. Two routes drift apart one class at a time. Primitives and feature components already carry the approved spacing and sizes.",
-      "example": "A Claimwick route lays its filters through the list archetype filter slot, not through \u0060flex\u0060 and \u0060gap-4\u0060 classes in \u0060\u002Bpage.svelte\u0060. Composition replaces styling in the route file."
+      "example": "A Claimwick route lays its filters through the list page type filter slot, not through \u0060flex\u0060 and \u0060gap-4\u0060 classes in \u0060\u002Bpage.svelte\u0060. Composition replaces styling in the route file."
     },
     {
       "id": "litespec/quality/ci#check-documentation-on-every-pull-request",

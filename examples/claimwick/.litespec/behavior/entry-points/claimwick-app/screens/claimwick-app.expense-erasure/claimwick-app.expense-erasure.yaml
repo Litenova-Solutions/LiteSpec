@@ -15,7 +15,7 @@ leadsTo:
 - screen/claimwick-app.expense-list
 - screen/claimwick-app.expense-record
 job: Finance confirms the expense, then erases its personal data.
-archetype: FormPage
+pageType: FormPage
 states:
 - name: Working
   shows: The erase action shows it is working and takes no second press.

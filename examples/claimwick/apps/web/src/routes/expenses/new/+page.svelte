@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { ListPage } from "@claimwick/ui/floorplans";
+  import { ListPage } from "@claimwick/ui/page-types";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { words } from "#lib/app/i18n/en.ts";
   import { createSharedForm } from "#lib/app/ui/forms.svelte.ts";

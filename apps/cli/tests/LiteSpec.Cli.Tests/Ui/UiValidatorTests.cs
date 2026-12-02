@@ -165,14 +165,14 @@ public sealed partial class UiValidatorTests
             ".generated { color: red; }\n"));
     }
 
-    /// <summary>A Route Composing One Floorplan.</summary>
+    /// <summary>A Route Composing One Page Type.</summary>
     /// <proves>litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes</proves>
     [Fact]
-    public void ARouteComposingOneFloorplan()
+    public void ARouteComposingOnePageType()
     {
         using var fixture = UiFixture.Create();
         UiFixture.AssertClean(fixture.AppCaseWith(
-            "<script>import ListPage from \"@fixture/ui/floorplans\";</script>\n<ListPage title=\"Orders\" />\n"));
+            "<script>import ListPage from \"@fixture/ui/page-types\";</script>\n<ListPage title=\"Orders\" />\n"));
     }
 
     // Restricted Tailwind use (litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes).

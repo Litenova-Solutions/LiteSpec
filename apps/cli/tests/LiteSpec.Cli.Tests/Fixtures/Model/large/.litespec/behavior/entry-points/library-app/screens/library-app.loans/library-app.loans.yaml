@@ -22,7 +22,7 @@ serves:
 - step/borrow-and-return.cancel-hold
 - step/borrow-and-return.retire-copy
 job: The reader borrows, extends, lists and returns copies and places holds, and the librarian registers and retires copies.
-archetype: HomePage
+pageType: HomePage
 states:
 - name: Empty
   shows: The screen says no loan is active and points to borrowing.

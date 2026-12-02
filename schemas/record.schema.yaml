@@ -4945,7 +4945,7 @@ $defs:
     - id
     - title
     - job
-    - archetype
+    - pageType
     - states
     properties:
       type:
@@ -4997,8 +4997,8 @@ $defs:
       job:
         description: The single user job the screen serves, in one plain sentence.
         $ref: '#/$defs/nonEmptyString'
-      archetype:
-        description: The locked archetype the screen follows, or a custom archetype ending in Page.
+      pageType:
+        description: The locked page type the screen follows, or a custom page type ending in Page.
         anyOf:
         - enum:
           - HomePage
@@ -5015,7 +5015,7 @@ $defs:
         - type: string
           pattern: '^[A-Z][A-Za-z0-9]*Page$'
       basedOn:
-        description: The decisions stating why an exception archetype fits, required when the archetype is not a standard page kind.
+        description: The decisions stating why an exception page type fits, required when the page type is not a standard page type.
         type: array
         minItems: 1
         uniqueItems: true

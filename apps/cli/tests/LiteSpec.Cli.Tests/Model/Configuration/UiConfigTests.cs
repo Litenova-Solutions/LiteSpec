@@ -5,25 +5,25 @@ using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Tests.Model.Configuration;
 
-/// <summary>Proves the project file readers for the UI archetypes, breadcrumbs, copy and verification settings.</summary>
+/// <summary>Proves the project file readers for the UI page types, breadcrumbs, copy and verification settings.</summary>
 public sealed class UiConfigTests
 {
-    /// <summary>A project without ui.archetypes keeps the baseline set and no custom archetype.</summary>
-    [Fact(DisplayName = "missing ui.archetypes reads the baseline set")]
-    public void MissingUiArchetypesReadsTheBaselineSet()
+    /// <summary>A project without ui.pageTypes keeps the baseline set and no custom page type.</summary>
+    [Fact(DisplayName = "missing ui.pageTypes reads the baseline set")]
+    public void MissingUiPageTypesReadsTheBaselineSet()
     {
-        var config = UiArchetypesConfig.Read(Document("{}"));
+        var config = UiPageTypesConfig.Read(Document("{}"));
 
         Assert.True(config.Baseline);
         Assert.Empty(config.Custom);
     }
 
-    /// <summary>A project stating a custom archetype reads every field of the spec.</summary>
-    [Fact(DisplayName = "custom archetype with nested surfaces reads every field")]
-    public void CustomArchetypeWithNestedSurfacesReadsEveryField()
+    /// <summary>A project stating a custom page type reads every field of the spec.</summary>
+    [Fact(DisplayName = "custom page type with nested surfaces reads every field")]
+    public void CustomPageTypeWithNestedSurfacesReadsEveryField()
     {
-        var config = UiArchetypesConfig.Read(Document(
-            """{"ui": {"archetypes": {"baseline": false, "custom": [{"name": "CanvasPage", "maxWidth": "full", "maxSections": 8, "slots": ["header", "canvas"], "allowNestedSurfaces": true}]}}}"""));
+        var config = UiPageTypesConfig.Read(Document(
+            """{"ui": {"pageTypes": {"baseline": false, "custom": [{"name": "CanvasPage", "maxWidth": "full", "maxSections": 8, "slots": ["header", "canvas"], "allowNestedSurfaces": true}]}}}"""));
 
         Assert.False(config.Baseline);
 
@@ -39,8 +39,8 @@ public sealed class UiConfigTests
     [Fact(DisplayName = "custom entry without a Page name is skipped")]
     public void CustomEntryWithoutAPageNameIsSkipped()
     {
-        var config = UiArchetypesConfig.Read(Document(
-            """{"ui": {"archetypes": {"baseline": "yes", "custom": [{"name": "canvas"}, {"name": "CanvasPage", "maxWidth": "wide", "maxSections": 0}]}}}"""));
+        var config = UiPageTypesConfig.Read(Document(
+            """{"ui": {"pageTypes": {"baseline": "yes", "custom": [{"name": "canvas"}, {"name": "CanvasPage", "maxWidth": "wide", "maxSections": 0}]}}}"""));
 
         Assert.True(config.Baseline);
 
@@ -195,20 +195,20 @@ public sealed class UiConfigTests
     /// <summary>A wizard, landing and custom screen with placement, ownership, tabs and steps passes the record schema.</summary>
     /// <param name="fields">The screen fields as JSON.</param>
     [Theory(DisplayName = "wizard, landing and custom screens pass the record schema")]
-    [InlineData("""{"route": "/expenses/new", "job": "File an expense.", "archetype": "WizardPage", "placement": "wizard", "wizardSteps": ["Receipt", "Review"], "states": [{"name": "Details", "shows": "The form."}]}""")]
-    [InlineData("""{"route": "/welcome", "job": "Welcome the reader.", "archetype": "LandingPage", "placement": "page", "states": [{"name": "Intro", "shows": "The welcome."}]}""")]
-    [InlineData("""{"route": "/board", "job": "Move work on the board.", "archetype": "CanvasPage", "placement": "tab", "parentScreen": "screen/lending.loan-list", "tabs": ["Active", "Done"], "states": [{"name": "Board", "shows": "The board."}]}""")]
+    [InlineData("""{"route": "/expenses/new", "job": "File an expense.", "pageType": "WizardPage", "placement": "wizard", "wizardSteps": ["Receipt", "Review"], "states": [{"name": "Details", "shows": "The form."}]}""")]
+    [InlineData("""{"route": "/welcome", "job": "Welcome the reader.", "pageType": "LandingPage", "placement": "page", "states": [{"name": "Intro", "shows": "The welcome."}]}""")]
+    [InlineData("""{"route": "/board", "job": "Move work on the board.", "pageType": "CanvasPage", "placement": "tab", "parentScreen": "screen/lending.loan-list", "tabs": ["Active", "Done"], "states": [{"name": "Board", "shows": "The board."}]}""")]
     public void ExtendedScreensPassTheRecordSchema(string fields)
     {
         Assert.Empty(SchemaProblems(fields));
     }
 
-    /// <summary>An archetype without the Page suffix fails the record schema.</summary>
-    [Fact(DisplayName = "archetype without the Page suffix fails the record schema")]
-    public void ArchetypeWithoutThePageSuffixFailsTheRecordSchema()
+    /// <summary>A page type without the Page suffix fails the record schema.</summary>
+    [Fact(DisplayName = "page type without the Page suffix fails the record schema")]
+    public void PageTypeWithoutThePageSuffixFailsTheRecordSchema()
     {
         var problems = SchemaProblems(
-            """{"route": "/board", "job": "Move work on the board.", "archetype": "canvas", "states": [{"name": "Board", "shows": "The board."}]}""");
+            """{"route": "/board", "job": "Move work on the board.", "pageType": "canvas", "states": [{"name": "Board", "shows": "The board."}]}""");
 
         Assert.NotEmpty(problems);
     }
@@ -218,7 +218,7 @@ public sealed class UiConfigTests
     public void PlacementOutsideItsSetFailsTheRecordSchema()
     {
         var problems = SchemaProblems(
-            """{"route": "/board", "job": "Move work on the board.", "archetype": "ListPage", "placement": "popup", "states": [{"name": "Board", "shows": "The board."}]}""");
+            """{"route": "/board", "job": "Move work on the board.", "pageType": "ListPage", "placement": "popup", "states": [{"name": "Board", "shows": "The board."}]}""");
 
         Assert.NotEmpty(problems);
     }
@@ -227,6 +227,7 @@ public sealed class UiConfigTests
     [Fact(DisplayName = "field-name constants name the screen fields")]
     public void FieldNameConstantsNameTheScreenFields()
     {
+        Assert.Equal("pageType", RecordFields.PageType);
         Assert.Equal("placement", RecordFields.Placement);
         Assert.Equal("parentScreen", RecordFields.ParentScreen);
         Assert.Equal("tabs", RecordFields.Tabs);

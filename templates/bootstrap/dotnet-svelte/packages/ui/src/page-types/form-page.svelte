@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The form floorplan of the __PROJECT__ shared UI package: the header,
+  // The form page type of the __PROJECT__ shared UI package: the header,
   // the sections, and the footer action bar. The route fills the sections
   // slot with field groups and the footer slot with one primary action.
   import type { Snippet } from "svelte";

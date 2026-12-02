@@ -77,7 +77,7 @@ static class BookLexiconFieldLabels
             ["findings"] = "Findings", ["openQuestions"] = "Open questions", ["note"] = "Note", ["successCriteria"] = "Success criteria",
             ["responsibilities"] = "Responsibilities", ["knowledge"] = "Knowledge", ["context"] = "Context",
             ["edgeCases"] = "Edge cases", ["compatibility"] = "Compatibility", ["session"] = "Session", ["reauthenticateWhen"] = "Reauthenticate when",
-            ["job"] = "Job", ["archetype"] = "Archetype", ["consentRule"] = "Consent rule", ["recentSignInWindow"] = "Recent sign-in window",
+            ["job"] = "Job", ["pageType"] = "Page type", ["consentRule"] = "Consent rule", ["recentSignInWindow"] = "Recent sign-in window",
             ["timeZone"] = "Time zone", ["variesBy"] = "Varies by", ["party"] = "Party", ["observedOn"] = "Observed on", ["occursOn"] = "Occurs on",
             ["ruleTable"] = "Rule tables", ["section"] = "Section", ["mcp"] = "MCP", ["navigation"] = "Navigation", ["sections"] = "Sections", ["properties"] = "Properties", ["concurrency"] = "Concurrency",
             ["constraint.scope"] = "Scope", ["role.scope"] = "Scope", ["screen.states"] = "States", ["research.findings"] = "Research findings",

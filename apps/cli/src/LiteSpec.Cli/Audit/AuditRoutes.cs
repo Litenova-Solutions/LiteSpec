@@ -20,12 +20,12 @@ static class AuditRoutes
             .OrderBy(entry => entry.Route, StringComparer.Ordinal)
             .Select(entry => new AuditRoute(entry.Route!, entry.Id))];
 
-    /// <summary>Collects declared archetypes keyed by static route path from the written screen records.</summary>
+    /// <summary>Collects declared page types keyed by static route path from the written screen records.</summary>
     /// <param name="records">Every written record.</param>
-    /// <returns>A map from static route path to archetype name.</returns>
-    internal static IReadOnlyDictionary<string, string> CollectArchetypes(IReadOnlyList<Record> records)
+    /// <returns>A map from static route path to page type name.</returns>
+    internal static IReadOnlyDictionary<string, string> CollectPageTypes(IReadOnlyList<Record> records)
     {
-        var archetypes = new Dictionary<string, string>(StringComparer.Ordinal);
+        var pageTypes = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var record in records)
         {
@@ -35,15 +35,15 @@ static class AuditRoutes
             }
 
             var route = record.Field(RecordFields.Route);
-            var archetype = record.Field(RecordFields.Archetype);
+            var pageType = record.Field(RecordFields.PageType);
 
-            if (route is { Length: > 0 } && !HasParameters(route) && archetype is { Length: > 0 })
+            if (route is { Length: > 0 } && !HasParameters(route) && pageType is { Length: > 0 })
             {
-                archetypes.TryAdd(route, archetype);
+                pageTypes.TryAdd(route, pageType);
             }
         }
 
-        return archetypes;
+        return pageTypes;
     }
 
     /// <summary>Whether the route holds a parameter the audit cannot fill: braces, brackets, a colon, or a star.</summary>
@@ -101,12 +101,12 @@ static class AuditRoutes
         return (routes, null);
     }
 
-    /// <summary>Reads optional archetype declarations from a routes file, keyed by route path.</summary>
+    /// <summary>Reads optional page type declarations from a routes file, keyed by route path.</summary>
     /// <param name="file">The absolute routes file path.</param>
-    /// <returns>A map from route path to archetype name.</returns>
-    internal static IReadOnlyDictionary<string, string> ReadArchetypes(string file)
+    /// <returns>A map from route path to page type name.</returns>
+    internal static IReadOnlyDictionary<string, string> ReadPageTypes(string file)
     {
-        var archetypes = new Dictionary<string, string>(StringComparer.Ordinal);
+        var pageTypes = new Dictionary<string, string>(StringComparer.Ordinal);
         JsonNode? root;
 
         try
@@ -115,25 +115,25 @@ static class AuditRoutes
         }
         catch (Exception exception) when (exception is JsonTextException or IOException or UnauthorizedAccessException)
         {
-            return archetypes;
+            return pageTypes;
         }
 
         if (root is not JsonArray entries)
         {
-            return archetypes;
+            return pageTypes;
         }
 
         foreach (var entry in entries)
         {
             if (entry is JsonObject route
                 && TextOf(route, "path") is { Length: > 0 } path
-                && TextOf(route, "archetype") is { Length: > 0 } archetype)
+                && TextOf(route, "pageType") is { Length: > 0 } pageType)
             {
-                archetypes.TryAdd(path, archetype);
+                pageTypes.TryAdd(path, pageType);
             }
         }
 
-        return archetypes;
+        return pageTypes;
     }
 
     /// <summary>Reads one optional string member of a routes file entry.</summary>

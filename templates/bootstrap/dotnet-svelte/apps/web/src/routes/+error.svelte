@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { TextLink } from "@__SCOPE__/ui/floorplans";
+  import { TextLink } from "@__SCOPE__/ui/page-types";
 </script>
 
 <h1>Something went wrong</h1>

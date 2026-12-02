@@ -3,7 +3,7 @@ schemaVersion: 2
 package: "@claimwick/ui"
 profile: application-balanced
 tokens: tokens/claimwick.tokens.json
-pageFrames:
+pageTypes:
   list-page: ListPage
   record-page: EntityPage
   form-page: FormPage
@@ -21,11 +21,11 @@ shadcn-svelte 1.7.0, style nova on bits-ui, baseColor neutral, font geist. The m
 
 Values live in tokens/claimwick.tokens.json, in the W3C Design Tokens format, version 2025.10. The file carries the light and dark schemes, and the component stylesheet is generated from it. Change a value there and nowhere else: a color written into a component is a color nobody can theme and nobody can find.
 
-## Page Frames
+## Page Types
 
-The page frames this package provides, each mapped to the floorplan that implements it. A route composes exactly one of them, or names the decision behind a freestyle layout.
+The page types this package provides, each mapped to the page type that implements it. A route composes exactly one of them, or names the decision behind a freestyle layout.
 
-| Page frame | Component | Use it when the user |
+| Page type | Component | Use it when the user |
 |:---|:---|:---|
 | `list-page` | `ListPage` | Finds one record among many. The page shows the result count. |
 | `record-page` | `EntityPage` | Acts on one record: its facts, its state, and the actions that state permits. |

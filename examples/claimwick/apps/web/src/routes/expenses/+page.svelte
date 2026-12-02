@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { DataTable, ListPage } from "@claimwick/ui/floorplans";
+  import { DataTable, ListPage } from "@claimwick/ui/page-types";
   import {
     expenseStates,
     filterExpensesByState,

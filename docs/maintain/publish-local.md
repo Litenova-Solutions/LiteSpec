@@ -2,7 +2,7 @@
 
 ## Name
 
-`litespec-maintain publish-local` packs the checkout's CLI and analyzers into a local feed and moves a consumer onto that build, or pins the consumer to a CI-published build instead.
+`litespec-maintain publish-local` packs the checkout's CLI, analyzers and npm packages into a local feed and moves a consumer onto that build, or pins the consumer to a CI-published build instead.
 
 ## Synopsis
 
@@ -12,13 +12,15 @@ litespec-maintain publish-local --consumer <path> [--feed <dir>] [--from-ci <run
 
 ## Description
 
-A maintainer hands a consumer the current branch's CLI and analyzers without waiting for NuGet: one command packs both packages at one dev version, points the consumer at them, and restores its tool. The dev version is the manifest release with a `-dev.<yyyyMMddHHmmss>` suffix in UTC, so each run names the build it packed.
+A maintainer hands a consumer the current branch's CLI, analyzers and npm packages without waiting for NuGet or npm: one command packs them at one dev version, points the consumer at them, and restores its tool and its npm packages. The dev version is the manifest release with a `-dev.<yyyyMMddHHmmss>` suffix in UTC, so each run names the build it packed.
 
 The command packs `LiteSpec.Cli` as the top-level tool package, the framework-dependent runtime package, and the native package of the machine the command runs on, and `LiteSpec.Analyzers`, into the feed, which defaults to `.agents/local-feed` under the consumer. It adds a `litespec-local` source to the consumer's `nuget.config`, keeping the other sources, and creates the config when the consumer holds none. It sets the `LiteSpec.Cli` version in `.config/dotnet-tools.json`, creating the manifest when the consumer holds none, and sets `LiteSpec.Analyzers` in every `Directory.Packages.props` under the consumer that declares it. A project file that references the analyzers directly keeps its version, and the command names each such file so the maintainer moves it by hand. It then runs `dotnet tool restore` in the consumer.
 
-With `--fast`, the command packs only the framework-dependent tool package and the analyzers, skipping the native package of the machine the command runs on. A fast run pins the consumer exactly as a full run does: the same dev version in the tool manifest and every central package file. The top-level tool package of a fast run lists only the framework-dependent build, so the consumer restore installs that build and needs no native package in the feed.
+The command also packs `@litespec/ui-svelte` and `@litespec/eslint-plugin` with `pnpm pack` at the same dev version into the `npm` folder of the feed, for example `.agents/local-feed/npm/litespec-ui-svelte-7.0.0-dev.20261202113000.tgz`. It stamps the dev version into each package.json for the pack and writes the committed version back afterwards. Each consumer `package.json` that names either package in a dependency section gets a `file:` reference to the tarball, relative to that `package.json`, and the command then runs `pnpm install --no-frozen-lockfile` in the consumer. A consumer that names neither package is left alone, so a frontend adopts the packages by adding them to its `package.json` once, for example `"@litespec/ui-svelte": "7.0.0"` in Claimwick's `apps/web/package.json`, and running the command.
 
-With `--from-ci <run>`, the command packs nothing: it pins the consumer to the build the dev-feed workflow published from that CI run, the manifest release with a `-dev.<run>` suffix, leaving the feed and the `nuget.config` alone. It still sets the tool manifest and every central analyzer version, still names direct analyzer pins, and still runs `dotnet tool restore` in the consumer. A local feed lives on one developer's disk, which the consumer's CI cannot read; a CI build lives on GitHub Packages, so the consumer's CI restores the exact build its developers use.
+With `--fast`, the command packs only the framework-dependent tool package, the analyzers and both npm packages, skipping the native package of the machine the command runs on. A fast run pins the consumer exactly as a full run does: the same dev version in the tool manifest and every central package file. The top-level tool package of a fast run lists only the framework-dependent build, so the consumer restore installs that build and needs no native package in the feed.
+
+With `--from-ci <run>`, the command packs nothing and leaves every `package.json` alone: it pins the consumer to the build the dev-feed workflow published from that CI run, the manifest release with a `-dev.<run>` suffix, leaving the feed and the `nuget.config` alone. It still sets the tool manifest and every central analyzer version, still names direct analyzer pins, and still runs `dotnet tool restore` in the consumer. A local feed lives on one developer's disk, which the consumer's CI cannot read; a CI build lives on GitHub Packages, so the consumer's CI restores the exact build its developers use.
 
 The restore needs the GitHub Packages source. The consumer's CI adds it in a CI-only NuGet config, kept beside the committed `nuget.config` but never merged into it, so a developer's local restore never depends on a token. The config carries the `litespec-ci` source and the token the CI job holds:
 
@@ -62,7 +64,7 @@ None.
 | Code | Meaning |
 |:--|:--|
 | `0` | The consumer was moved onto the packed or pinned build. |
-| `1` | A publish step failed: the feed could not be created, a pack failed, a file could not be written, or the restore failed. |
+| `1` | A publish step failed: the feed could not be created, a pack failed, a file could not be written, or the tool restore or the `pnpm install` failed. |
 | `2` | The usage is invalid, or the consumer, the release, or a consumer file is unreadable. |
 
 ## Examples
@@ -93,4 +95,6 @@ litespec-maintain publish-local --consumer ../consumer --from-ci 42
 
 ## Underneath
 
-The packs reuse the release settings: the `Release` configuration, `-p:Version` at the dev version, the top-level tool package, the framework-dependent runtime package, and the native package of the machine's runtime identifier. A fast run packs the top-level tool package, the framework-dependent runtime package, and the analyzers, skipping the native package. Every run holds the committed lock files aside during the packs and writes them back, because each pack restores at the dev version and rewrites them. A CI build carries the manifest release with a `-dev.<run number>` suffix, packed in `Release` by the dev-feed workflow on a `release/*` branch and pushed to GitHub Packages. The restore runs `dotnet tool restore` in the consumer. Nothing beneath this command is separately runnable.
+The packs reuse the release settings: the `Release` configuration, `-p:Version` at the dev version, the top-level tool package, the framework-dependent runtime package, and the native package of the machine's runtime identifier. A fast run packs the top-level tool package, the framework-dependent runtime package, and the analyzers, skipping the native package. Every run holds the committed lock files aside during the packs and writes them back, because each pack restores at the dev version and rewrites them. The npm packs run `pnpm pack` in each package folder; the `prepack` script of `@litespec/ui-svelte` builds it first, so its tarball always carries a fresh `dist`.
+
+A CI build carries the manifest release with a `-dev.<run number>` suffix, packed in `Release` by the dev-feed workflow on a `release/*` branch and pushed to GitHub Packages. The restore runs `dotnet tool restore` in the consumer. Nothing beneath this command is separately runnable.

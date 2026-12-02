@@ -3,7 +3,7 @@
 **Stack:** svelte
 **Concern:** frontend-ui
 
-A Svelte frontend draws every route from one shared UI package. This page is for developers who compose routes from locked archetypes and typed primitives. A hand-built grid beside the primitives drifts on the next edit, and two visual references split the product into two looks.
+A Svelte frontend draws every route from one shared UI package. This page is for developers who compose routes from locked page types and typed primitives. A hand-built grid beside the primitives drifts on the next edit, and two visual references split the product into two looks.
 
 ## Concepts
 
@@ -13,9 +13,9 @@ Each product declares one visual reference for density, settings navigation, tab
 
 The shared package builds on shadcn-svelte near its upstream defaults. The manifest pins `shadcn-svelte` with its companion libraries, and the registry command builds the same artifacts in every frontend. Under the registry, the package stays on upstream bases: `bits-ui` headless primitives for overlay and control behavior, `@tanstack/table-core` for table state, `tailwind-variants` for typed variant classes, and the single manifest-pinned Lucide set for icons. Near-upstream code merges cleanly, while rebuilt wrappers with drifting padding hide intent from review.
 
-### Locked Primitives and Archetypes
+### Locked Primitives and Page Types
 
-Four typed primitives carry page geometry, each with one job. The table below names each primitive with its job. Routes fill archetype slots with these primitives and feature components, and a slot takes primitives, not raw elements or ad-hoc wrappers.
+Four typed primitives carry page geometry, each with one job. The table below names each primitive with its job. Routes fill page type slots with these primitives and feature components, and a slot takes primitives, not raw elements or ad-hoc wrappers.
 
 | Primitive | One job |
 |:---|:---|
@@ -28,7 +28,7 @@ Each `FieldGrid` row lays `FieldCell` cells with spans of `3`, `4`, `6`, `8`, or
 
 A fifth piece, `Subsection`, is the allowed nested divider. It marks two labeled sub-groups inside one card that truly holds two groups. Anything deeper nests surfaces, and the surface rule below keeps one level per region.
 
-Four optional composites sit beside the four geometry primitives in the product package. A route composes them inside locked archetype slots and writes no raw layout utility, as `litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes` states.
+Four optional composites sit beside the four geometry primitives in the product package. A route composes them inside locked page type slots and writes no raw layout utility, as `litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes` states.
 
 | Composite | One job |
 |:---|:---|
@@ -41,7 +41,7 @@ The Claimwick expense report fills its `ReportPage` body with a `ChartCard` char
 
 `DataTable` renders embedded and flush inside the unified `ListPage` toolbar-plus-table card: `tabs` and `filterBar` sit on the same card surface as the table, with `pagination` closing it, and no secondary tables, charts, or rule boxes stack below. Its sorting, filtering, and pagination state lives in `@tanstack/table-core`, so the Svelte component renders state it never reimplements. The Claimwick expense list filters, pages, and opens expenses from that one card.
 
-| Archetype | Kind | Fixed slots |
+| Page Type | Kind | Fixed slots |
 |:---|:---|:---|
 | `HomePage` | standard | header, metrics row, work list, optional summary chart, optional overview cards, onboarding state |
 | `ListPage` | standard | header, filter bar, table or empty state, pagination |
@@ -54,9 +54,9 @@ The Claimwick expense report fills its `ReportPage` body with a `ChartCard` char
 | `LandingPage` | exception | header, hero, entry points, footer |
 | `AuthPage` | exception | sign-in frame |
 | `OutcomePage` | exception | confirmation frame |
-| Custom `*Page` | exception | the slots its `ui.archetypes.custom` entry declares |
+| Custom `*Page` | exception | the slots its `ui.pageTypes.custom` entry declares |
 
-The table above maps the five standard page kinds to their floorplan slots, then the exception archetypes to theirs. Every exception row needs a decision: a screen using one names at least one decision in `basedOn` stating why no standard kind fits, as `litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise` states.
+The table above maps the five standard page types to their page type slots, then the exception page types to theirs. Every exception row needs a decision: a screen using one names at least one decision in `basedOn` stating why no standard page type fits, as `litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise` states.
 
 The Claimwick `HomePage` shows its onboarding state on first run, then waiting work and the period summary once expenses exist. The Claimwick expense list fills the `ListPage` slots with header, filter bar, table, and pagination. The Claimwick expense form lays its fields on `FieldGrid` with its submit row in `ActionBar`. The Claimwick expense decision fills the `WorkPage` slots with its context pane and decision pane under `decision/0006-focused-expense-decision`, and the expense record fills the `RecordPage` slots with its header, tabs, main, and aside.
 
@@ -76,7 +76,7 @@ Behavior comes from `bits-ui`, table state from `@tanstack/table-core`, and vari
 
 ### Reference UI Block Assembly
 
-A reference UI block is a reviewed composition of one archetype slot filled with primitives and composites, checked against the golden baseline and reused across routes. A route assembles its slots from these blocks instead of inventing new structure per address: the unified toolbar-plus-table card is one block, the record header with state badge and overflow menu is one block, and the full-height wide review drawer is one block. A block that earns a fix earns it once in the product package, and every route that assembles it inherits the fix. Claimwick assembles every list route from the same toolbar-plus-table block, so its expense, approval, and report lists share one filter order, one flush footer, and one pagination shape.
+A reference UI block is a reviewed composition of one page type slot filled with primitives and composites, checked against the golden baseline and reused across routes. A route assembles its slots from these blocks instead of inventing new structure per address: the unified toolbar-plus-table card is one block, the record header with state badge and overflow menu is one block, and the full-height wide review drawer is one block. A block that earns a fix earns it once in the product package, and every route that assembles it inherits the fix. Claimwick assembles every list route from the same toolbar-plus-table block, so its expense, approval, and report lists share one filter order, one flush footer, and one pagination shape.
 
 ### Spacing, Type, and Control Rhythm
 
@@ -160,21 +160,21 @@ Dialogs, side sheets, popovers, and tabs animate on `150ms` to `200ms` transitio
 
 **Reviewed for:** Does every gap and padding value sit on the stated scale? Check the shared primitives and the route sources.
 
-### Compose One Archetype per Route
+### Compose One Page Type per Route
 
-**ID:** `litespec/packs/svelte/ui-primitives#compose-one-archetype-per-route`
+**ID:** `litespec/packs/svelte/ui-primitives#compose-one-page-type-per-route`
 
 **Strength:** required
 
 **Applies to:** artifact: route
 
-**Statement:** A route MUST compose exactly one page archetype and fill only its declared slots with primitives and feature components.
+**Statement:** A route MUST compose exactly one page type and fill only its declared slots with primitives and feature components.
 
-**Rationale:** One archetype per route gives each address a single job and a fixed shape. A route mixing two archetypes serves two jobs. A slot filled with raw elements bypasses the primitives that keep geometry steady.
+**Rationale:** One page type per route gives each address a single job and a fixed shape. A route mixing two page types serves two jobs. A slot filled with raw elements bypasses the primitives that keep geometry steady.
 
-**Example:** The Claimwick expense list composes the list archetype with header, filter bar, table, and pagination slots. Each slot holds primitives and feature components.
+**Example:** The Claimwick expense list composes the list page type with header, filter bar, table, and pagination slots. Each slot holds primitives and feature components.
 
-**Reviewed for:** Does every route compose one archetype with only declared slots filled? Check each route entry.
+**Reviewed for:** Does every route compose one page type with only declared slots filled? Check each route entry.
 
 ### Refuse Raw Layout Utilities in Routes
 
@@ -188,7 +188,7 @@ Dialogs, side sheets, popovers, and tabs animate on `150ms` to `200ms` transitio
 
 **Rationale:** Raw utilities in routes rebuild geometry per address. Two routes drift apart one class at a time. Primitives and feature components already carry the approved spacing and sizes.
 
-**Example:** A Claimwick route lays its filters through the list archetype filter slot, not through `flex` and `gap-4` classes in `+page.svelte`. Composition replaces styling in the route file.
+**Example:** A Claimwick route lays its filters through the list page type filter slot, not through `flex` and `gap-4` classes in `+page.svelte`. Composition replaces styling in the route file.
 
 **Checked by:** The route layout-class ESLint rule fails on any banned utility inside `apps/web/src/routes/**/+page.svelte`.
 

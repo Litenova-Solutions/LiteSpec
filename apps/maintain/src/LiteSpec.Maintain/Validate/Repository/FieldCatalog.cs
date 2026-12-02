@@ -538,8 +538,8 @@ internal static class FieldCatalog
         new("outputGroup", "reads", FieldWordClass.ForwardLink, "array", "What the behavior reads"),
         new("outputGroup", "visibleWhen", FieldWordClass.Condition, "string", "When the output group shows"),
         new("outputGroup", "widenedBy", FieldWordClass.AuthorityLink, "string", "The requirement that widens the output group"),
-        new("pageFrameObject", "option", FieldWordClass.DataType, "string", "The chosen option of the page frame pattern"),
-        new("pageFrameObject", "pattern", FieldWordClass.DataType, "string", "The page frame pattern a screen follows"),
+        new("pageFrameObject", "option", FieldWordClass.DataType, "string", "The chosen option of the page type pattern"),
+        new("pageFrameObject", "pattern", FieldWordClass.DataType, "string", "The page type pattern a screen follows"),
         new("pagingNone", "mode", FieldWordClass.Classification, "string", "Which behavior of the closed set holds"),
         new("pagingNone", "reason", FieldWordClass.Reason, "string", "Why the record states what it states"),
         new("pagingObject", "cursor", FieldWordClass.DataType, "string", "Where the job resumes and how pages continue"),
@@ -799,7 +799,7 @@ internal static class FieldCatalog
         new("scheduleObject", "cron", FieldWordClass.DataType, "string", "The cron expression a job runs on"),
         new("scheduleObject", "every", FieldWordClass.DatesDurations, "string", "How often a scheduled job runs"),
         new("scheduleObject", "timeZone", FieldWordClass.TimeZone, "any", "The IANA time zone the schedule runs in"),
-        new("screenPage", "archetype", FieldWordClass.Classification, "string", "Which of the locked archetypes the screen follows"),
+        new("screenPage", "pageType", FieldWordClass.Classification, "string", "Which of the locked page types the screen follows"),
         new("screenPage", "fieldSources", FieldWordClass.Structure, "array", "The use-case fields a screen shows, each with the offered use case it comes from"),
         new("screenPage", "fulfills", FieldWordClass.ForwardLink, "array", "The requirements the behavior keeps"),
         new("screenPage", "host", FieldWordClass.RoleLink, "string", "The screen this screen opens on"),
@@ -981,7 +981,7 @@ internal static class FieldCatalog
         ["channel"] = "channels",
         ["input"] = "inputs",
         ["output"] = "outputs",
-        ["pageFrame"] = "no field; a screen states archetype, job, and section instead",
+        ["pageFrame"] = "no field; a screen states pageType, job, and section instead",
     };
 
     /// <summary>Gets the record types that may carry a cites field: steps cite the records they apply.</summary>

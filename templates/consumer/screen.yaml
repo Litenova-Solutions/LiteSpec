@@ -11,9 +11,9 @@ serves:
   - step/<flow>.<act>
 fulfills:
   - requirement/<feature>.<name, or remove this line>
-archetype: ListPage
+pageType: ListPage
 basedOn:
-  - decision/<number>-<name, for an exception archetype only; remove this line for a standard kind>
+  - decision/<number>-<name, for an exception page type only; remove this line for a standard page type>
 primaryAction: <use-case id shown as the primary action, or remove this line>
 fieldSources:
   - field: <a field the screen shows, spelled as the use case spells it>

@@ -9,7 +9,7 @@ namespace LiteSpec.Cli.Model.Ui;
 ///     package publishes, against its schema and its required sections.
 /// </summary>
 /// <follows>litespec/packs/svelte/ui-primitives#declare-one-visual-reference</follows>
-/// <follows>litespec/packs/svelte/ui-primitives#compose-one-archetype-per-route</follows>
+/// <follows>litespec/packs/svelte/ui-primitives#compose-one-page-type-per-route</follows>
 sealed class DesignContractChecks
 {
     /// <summary>The state of the run.</summary>
@@ -18,7 +18,7 @@ sealed class DesignContractChecks
     /// <summary>The sections a design contract carries.</summary>
     static readonly string[] DesignSections =
     [
-        "Baseline", "Tokens", "Page Frames", "Vocabulary", "Motion", "Browser Support",
+        "Baseline", "Tokens", "Page Types", "Vocabulary", "Motion", "Browser Support",
     ];
 
     /// <summary>An H2 heading of a Markdown page.</summary>
@@ -40,10 +40,10 @@ sealed class DesignContractChecks
         SectionHeading.Matches(raw).Cast<Match>().Select(match => match.Groups[1].Value.Trim()).ToList();
 
     // The design contract travels with the shared package, so it is read once for the
-    // workspace rather than once per application. A floorplan it names outside the
+    // workspace rather than once per application. A page type it names outside the
     // closed set is a design decision, not a route-level choice.
     // (litespec/packs/svelte/ui-primitives#declare-one-visual-reference,
-    // litespec/packs/svelte/ui-primitives#compose-one-archetype-per-route)
+    // litespec/packs/svelte/ui-primitives#compose-one-page-type-per-route)
     /// <summary>
     ///     Validates the design contract the shared package publishes.
     /// </summary>

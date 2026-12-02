@@ -3,7 +3,7 @@ schemaVersion: 2
 package: "@fixture/ui"
 profile: application-balanced
 tokens: tokens/fixture.tokens.json
-pageFrames:
+pageTypes:
   list-page: ListPage
   record-page: EntityPage
   form-page: FormPage
@@ -21,11 +21,11 @@ State the pinned design baseline and its version: the system, style, base, color
 
 Name the path of the token values file, in the W3C Design Tokens format, version 2025.10, with the schemes it carries. Values live there, and the component stylesheet is generated from it.
 
-## Page Frames
+## Page Types
 
-The page frames this package provides, each mapped to the floorplan that implements it. A route composes exactly one of them, or names the decision behind a freestyle layout.
+The page types this package provides, each mapped to the page type that implements it. A route composes exactly one of them, or names the decision behind a freestyle layout.
 
-| Page frame | Component | Use it when the user |
+| Page type | Component | Use it when the user |
 |:---|:---|:---|
 | `list-page` | `ListPage` | Finds one record among many. The page shows the result count. |
 | `record-page` | `EntityPage` | Acts on one record: its facts, its state, and the actions that state permits. |

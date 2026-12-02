@@ -56,7 +56,7 @@ the recorded probe against the API.
   module, and the WebApi host.
 - `apps/web/` - the SvelteKit web app: the home page, the check-ins list, and
   the check-in record page.
-- `packages/ui/` - the shared UI package: tokens and the locked floorplans.
+- `packages/ui/` - the shared UI package: tokens and the locked page types.
 - `packages/api/` - the typed API client, generated from the OpenAPI document.
 - `deploy/` - how the applications run together: the AppHost for local work
   and the container stack for production.

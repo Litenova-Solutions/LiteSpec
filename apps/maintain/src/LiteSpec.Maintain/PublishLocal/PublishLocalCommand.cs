@@ -8,9 +8,10 @@ using LiteSpec.Standards;
 namespace LiteSpec.Maintain.PublishLocal;
 
 /// <summary>
-///     The <c>litespec-maintain publish-local</c> command: packs the checkout's CLI and analyzers
-///     at one dev version into a local feed, moves a consumer onto that build, and restores its tool,
-///     or pins the consumer to a CI-published dev version instead of packing locally.
+///     The <c>litespec-maintain publish-local</c> command: packs the checkout's CLI, analyzers,
+///     and npm packages at one dev version into a local feed, moves a consumer onto that build,
+///     and restores its tool and its npm packages, or pins the consumer to a CI-published
+///     dev version instead of packing locally.
 /// </summary>
 /// <follows>litespec/core/release#run-one-litespec-build</follows>
 static class PublishLocalCommand
@@ -26,13 +27,18 @@ static class PublishLocalCommand
         package file declaring LiteSpec.Analyzers to that version, and runs
         dotnet tool restore in the consumer. The CLI packs are the top-level tool
         package, the framework-dependent package, and the native package of the
-        machine the command runs on, which is what the restore installs.
+        machine the command runs on, which is what the restore installs. It also packs
+        @litespec/ui-svelte and @litespec/eslint-plugin with pnpm pack at the same dev
+        version into <feed>/npm, rewrites every consumer package.json naming them to
+        file: tarball paths relative to that package, and runs
+        pnpm install --no-frozen-lockfile in the consumer.
 
         With --fast, the command packs the analyzers, the top-level tool package
         pointing at the framework-dependent runtime only, and the framework-dependent
-        tool package, skipping the native package of the machine. A fast run pins
-        the consumer exactly as a full run does, and dotnet tool restore installs
-        the framework-dependent package without needing a native package in the feed.
+        tool package, skipping the native package of the machine. A fast run still packs
+        both npm packages and pins the consumer exactly as a full run does, and dotnet
+        tool restore installs the framework-dependent package without needing a native
+        package in the feed.
 
         With --from-ci <run>, the command packs nothing: it pins the consumer to the
         manifest release with a -dev.<run> suffix, the build the dev-feed workflow
@@ -58,8 +64,14 @@ static class PublishLocalCommand
     /// <summary>The minutes one pack may run before the command stops it.</summary>
     const int PackTimeoutMinutes = 10;
 
+    /// <summary>The minutes one npm pack may run before the command stops it.</summary>
+    const int NpmPackTimeoutMinutes = 10;
+
     /// <summary>The minutes the tool restore may run before the command stops it.</summary>
     const int RestoreTimeoutMinutes = 5;
+
+    /// <summary>The minutes the npm install may run before the command stops it.</summary>
+    const int NpmInstallTimeoutMinutes = 5;
 
     /// <summary>Runs the command and returns its exit code.</summary>
     /// <param name="args">The command arguments.</param>
@@ -298,6 +310,62 @@ static class PublishLocalCommand
             }
         }
 
+        // The npm tarball paths are known before the first pack runs, so a broken
+        // package.json fails fast instead of after minutes of packing.
+        Dictionary<string, string> tarballsByPackage = new(StringComparer.Ordinal);
+        var npmNew = new Dictionary<string, string>(StringComparer.Ordinal);
+        var npmCurrent = new List<string>();
+
+        if (!fromCi)
+        {
+            var npmFeed = PublishNpm.NpmFeedFor(feed);
+
+            foreach (var package in PublishNpm.PackageNames)
+            {
+                tarballsByPackage[package] = PublishNpm.TarballPath(npmFeed, package, version);
+            }
+
+            try
+            {
+                foreach (var file in PublishNpm.NpmPackageFiles(consumer))
+                {
+                    string text;
+
+                    try
+                    {
+                        text = File.ReadAllText(file);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        Console.Error.WriteLine($"Cannot read '{file}': {exception.Message}");
+                        return 2;
+                    }
+
+                    if (!PublishNpm.NamesNpmPackage(text))
+                    {
+                        continue;
+                    }
+
+                    var packageDir = Path.GetDirectoryName(file)!;
+                    var (npmUpdated, npmChanged) = PublishNpm.SetNpmReferences(text, packageDir, tarballsByPackage);
+
+                    if (npmChanged)
+                    {
+                        npmNew[file] = npmUpdated;
+                    }
+                    else
+                    {
+                        npmCurrent.Add(file);
+                    }
+                }
+            }
+            catch (InvalidOperationException exception)
+            {
+                Console.Error.WriteLine(exception.Message);
+                return 2;
+            }
+        }
+
         Console.WriteLine($"Consumer: {consumer}");
 
         // A CI build is already packed and published; the command only pins the consumer to it.
@@ -360,6 +428,79 @@ static class PublishLocalCommand
             {
                 Console.WriteLine($"Packed {package}.");
             }
+
+            // A fast run still packs both npm packages at the same dev version.
+            var npmFeedDir = PublishNpm.NpmFeedFor(feed);
+
+            try
+            {
+                Directory.CreateDirectory(npmFeedDir);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Cannot create the npm feed '{npmFeedDir}': {exception.Message}");
+                return 1;
+            }
+
+            var npmBefore = NpmPackages(npmFeedDir);
+            var npmSnapshots = SnapshotNpmPackageFiles(root);
+
+            try
+            {
+                foreach (var package in PublishNpm.PackageNames)
+                {
+                    var packageDir = PublishNpm.PackageDirectory(root, package);
+                    var packageFile = Path.Combine(packageDir, "package.json");
+                    string packageText;
+
+                    try
+                    {
+                        packageText = File.ReadAllText(packageFile);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        Console.Error.WriteLine($"Cannot read '{packageFile}': {exception.Message}");
+                        return 1;
+                    }
+
+                    string stamped;
+
+                    try
+                    {
+                        (stamped, _) = PublishNpm.SetPackageVersion(packageText, version);
+                    }
+                    catch (InvalidOperationException exception)
+                    {
+                        Console.Error.WriteLine(exception.Message);
+                        return 1;
+                    }
+
+                    try
+                    {
+                        File.WriteAllText(packageFile, stamped);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        Console.Error.WriteLine($"Cannot write '{packageFile}': {exception.Message}");
+                        return 1;
+                    }
+
+                    if (PackNpm(packageDir, npmFeedDir) is { } npmFailure)
+                    {
+                        Console.Error.WriteLine(npmFailure);
+                        return 1;
+                    }
+                }
+            }
+            finally
+            {
+                RestoreNpmPackageFiles(npmSnapshots);
+            }
+
+            foreach (var package in NpmPackages(npmFeedDir).Except(npmBefore, StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal))
+            {
+                Console.WriteLine($"Packed {package}.");
+            }
         }
 
         // A CI build restores from GitHub Packages, so --from-ci leaves the NuGet config alone.
@@ -408,6 +549,34 @@ static class PublishLocalCommand
             Console.WriteLine($"{Relative(consumer, file)} still references LiteSpec.Analyzers {pinned}; move it to {version}.");
         }
 
+        if (!fromCi)
+        {
+            foreach (var (file, updated) in npmNew.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                try
+                {
+                    File.WriteAllText(file, updated);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    Console.Error.WriteLine($"Cannot write '{file}': {exception.Message}");
+                    return 1;
+                }
+
+                Console.WriteLine($"Set LiteSpec npm packages {version} in {Relative(consumer, file)}.");
+            }
+
+            foreach (var file in npmCurrent.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                Console.WriteLine($"{Relative(consumer, file)} already states LiteSpec npm packages {version}.");
+            }
+
+            if (npmNew.Count == 0 && npmCurrent.Count == 0)
+            {
+                Console.WriteLine("No package.json under the consumer names @litespec/ui-svelte or @litespec/eslint-plugin; left alone.");
+            }
+        }
+
         if (fromCi)
         {
             Console.WriteLine($"The consumer restores {version} from GitHub Packages: its CI carries the feed source in a CI-only NuGet config, as docs/maintain/publish-local.md describes.");
@@ -434,6 +603,26 @@ static class PublishLocalCommand
         }
 
         Console.WriteLine($"Restored LiteSpec.Cli {version} in the consumer.");
+
+        if (!fromCi && (npmNew.Count > 0 || npmCurrent.Count > 0))
+        {
+            var install = Run("pnpm", ["install", "--no-frozen-lockfile"], consumer, TimeSpan.FromMinutes(NpmInstallTimeoutMinutes));
+
+            if (install.TimedOut)
+            {
+                Console.Error.WriteLine($"pnpm install did not finish in {NpmInstallTimeoutMinutes} minutes.");
+                return 1;
+            }
+
+            if (install.Status != 0)
+            {
+                Console.Error.WriteLine($"pnpm install failed in '{consumer}':{LastLine(install)}");
+                return 1;
+            }
+
+            Console.WriteLine($"Installed LiteSpec npm packages {version} in the consumer.");
+        }
+
         return 0;
     }
 
@@ -711,6 +900,83 @@ static class PublishLocalCommand
         }
 
         return null;
+    }
+
+    /// <summary>Packs one npm package into the npm feed at the stamped dev version.</summary>
+    /// <param name="packageDir">The absolute npm package folder.</param>
+    /// <param name="npmFeed">The absolute npm feed folder.</param>
+    /// <returns>The failure message, or null when the pack succeeded.</returns>
+    static string? PackNpm(string packageDir, string npmFeed)
+    {
+        var packed = Run("pnpm", ["pack", "--pack-destination", npmFeed], packageDir, TimeSpan.FromMinutes(NpmPackTimeoutMinutes));
+
+        if (packed.TimedOut)
+        {
+            return $"pnpm pack {Path.GetFileName(packageDir)} did not finish in {NpmPackTimeoutMinutes} minutes.";
+        }
+
+        if (packed.Status != 0)
+        {
+            return $"pnpm pack {Path.GetFileName(packageDir)} failed:{LastLine(packed)}";
+        }
+
+        return null;
+    }
+
+    /// <summary>The tarball file names the npm feed holds.</summary>
+    /// <param name="npmFeed">The absolute npm feed folder.</param>
+    /// <returns>The file names of the tarballs in the feed.</returns>
+    static HashSet<string> NpmPackages(string npmFeed)
+    {
+        try
+        {
+            return Directory.GetFiles(npmFeed, "*.tgz").Select(Path.GetFileName).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>Reads the bytes of every npm package.json under the root, so the pack can give them back.</summary>
+    /// <param name="root">The LiteSpec repository root the command packs from.</param>
+    /// <returns>Each package.json with the bytes it held; a file that cannot be read is left out.</returns>
+    static List<(string File, byte[] Bytes)> SnapshotNpmPackageFiles(string root)
+    {
+        var snapshot = new List<(string File, byte[] Bytes)>();
+
+        foreach (var package in PublishNpm.PackageNames)
+        {
+            var file = Path.Combine(PublishNpm.PackageDirectory(root, package), "package.json");
+
+            try
+            {
+                snapshot.Add((file, File.ReadAllBytes(file)));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Cannot read the package file '{file}': {exception.Message}");
+            }
+        }
+
+        return snapshot;
+    }
+
+    /// <summary>Writes the held package.json bytes back.</summary>
+    /// <param name="snapshot">The snapshot the npm pack ran with.</param>
+    static void RestoreNpmPackageFiles(List<(string File, byte[] Bytes)> snapshot)
+    {
+        foreach (var (file, bytes) in snapshot)
+        {
+            try
+            {
+                File.WriteAllBytes(file, bytes);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Cannot restore the package file '{file}': {exception.Message}");
+            }
+        }
     }
 
     /// <summary>The package file names the feed holds.</summary>

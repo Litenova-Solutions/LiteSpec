@@ -305,17 +305,17 @@ properties:
           offers:
             type: integer
             minimum: 1
-      archetypes:
-        description: 'The archetypes the screens may follow: whether the baseline set applies, and the custom archetypes the project adds.'
+      pageTypes:
+        description: 'The page types the screens may follow: whether the baseline set applies, and the custom page types the project adds.'
         type: object
         additionalProperties: false
         properties:
           baseline:
-            description: 'Whether the baseline archetypes apply. Defaults to true.'
+            description: 'Whether the baseline page types apply. Defaults to true.'
             type: boolean
             default: true
           custom:
-            description: The custom archetypes the project adds, each with a name ending in Page.
+            description: The custom page types the project adds, each with a name ending in Page.
             type: array
             items:
               type: object
@@ -324,28 +324,28 @@ properties:
               - name
               properties:
                 name:
-                  description: The archetype name, in PascalCase ending in Page.
+                  description: The page type name, in PascalCase ending in Page.
                   type: string
                   pattern: '^[A-Z][A-Za-z0-9]*Page$'
                 maxWidth:
-                  description: The width the archetype composes at.
+                  description: The width the page type composes at.
                   enum:
                   - narrow
                   - form
                   - page
                   - full
                 maxSections:
-                  description: The most sections a screen of this archetype holds.
+                  description: The most sections a screen of this page type holds.
                   type: integer
                   minimum: 1
                 slots:
-                  description: The slot names the archetype fills.
+                  description: The slot names the page type fills.
                   type: array
                   items:
                     type: string
                     minLength: 1
                 allowNestedSurfaces:
-                  description: Whether screens of this archetype may nest surfaces.
+                  description: Whether screens of this page type may nest surfaces.
                   type: boolean
       breadcrumbs:
         description: How screens show the path back to the start of their entry point.

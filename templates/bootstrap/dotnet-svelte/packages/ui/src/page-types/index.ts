@@ -1,5 +1,5 @@
 // The public entry point of the __PROJECT__ shared UI package: the six
-// locked floorplans with the composites routes compose beside them.
+// locked page types with the composites routes compose beside them.
 export { default as ActionBar } from "../components/layout/action-bar.svelte";
 export { default as Button } from "../components/fields/button.svelte";
 export { default as DataTable } from "../components/data/data-table.svelte";

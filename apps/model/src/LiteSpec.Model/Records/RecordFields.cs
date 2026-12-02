@@ -1177,8 +1177,8 @@ public static class RecordFields
     /// <summary>Gets the name of the `ruleTable` field: the rule tables a screen reads.</summary>
     public const string RuleTable = "ruleTable";
 
-    /// <summary>Gets the name of the `archetype` field: the page archetype of a screen.</summary>
-    public const string Archetype = "archetype";
+    /// <summary>Gets the name of the `pageType` field: the page type of a screen.</summary>
+    public const string PageType = "pageType";
 
     /// <summary>Gets the name of the `section` field: the section of a screen.</summary>
     public const string Section = "section";

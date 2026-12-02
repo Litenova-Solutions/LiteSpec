@@ -4,8 +4,13 @@
   "type": "module",
   "description": "The LiteSpec page types, shell, layout, fields, overlays, values and charts for Svelte 5 frontends, built on the shadcn-svelte baseline.",
   "license": "MIT",
-  "files": ["dist", "ui-source-lock.yaml"],
-  "sideEffects": ["**/*.css"],
+  "files": [
+    "dist",
+    "ui-source-lock.yaml"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
   "svelte": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -23,6 +28,7 @@
   "scripts": {
     "generate": "node ./scripts/generate-page-types.mjs",
     "build": "svelte-package --input src --output dist",
+    "prepack": "svelte-package --input src --output dist",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
   },
   "dependencies": {

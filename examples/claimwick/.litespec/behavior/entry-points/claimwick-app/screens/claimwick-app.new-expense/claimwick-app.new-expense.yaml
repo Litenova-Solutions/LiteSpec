@@ -26,7 +26,7 @@ leadsTo:
 - screen/claimwick-app.expense-list
 - screen/claimwick-app.expense-record
 job: The employee enters the amount and currency, attaches the receipt, and submits. An expense above EUR 25.00 needs its receipt attached before it can be submitted.
-archetype: FormPage
+pageType: FormPage
 states:
 - name: Working
   shows: The submit action shows it is working and takes no second press.

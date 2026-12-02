@@ -1,8 +1,7 @@
 <script lang="ts">
-  // The work floorplan of the __PROJECT__ shared UI package: the header,
-  // the context pane, and the decision pane. The route fills the context
-  // slot with the facts the decision needs and the main slot with the
-  // decision.
+  // The home page type of the __PROJECT__ shared UI package: the header,
+  // the waiting work list, and the metrics row. The route fills the work
+  // slot with what waits and the metrics slot with the period summary.
   import type { Snippet } from "svelte";
   import { cn } from "../utils/cn.ts";
 
@@ -10,8 +9,9 @@
     title: string;
     description?: string;
     actions?: Snippet;
-    context?: Snippet;
-    children: Snippet;
+    work?: Snippet;
+    metrics?: Snippet;
+    children?: Snippet;
     class?: string;
   };
 
@@ -19,7 +19,8 @@
     title,
     description = "",
     actions,
-    context,
+    work,
+    metrics,
     children,
     class: className = "",
   }: Props = $props();
@@ -37,10 +38,13 @@
       <p class="text-sm text-muted-foreground">{description}</p>
     {/if}
   </header>
-  <div class="grid gap-6 lg:grid-cols-2">
-    {#if context}
-      {@render context()}
-    {/if}
+  {#if children}
     {@render children()}
-  </div>
+  {/if}
+  {#if work}
+    {@render work()}
+  {/if}
+  {#if metrics}
+    {@render metrics()}
+  {/if}
 </div>

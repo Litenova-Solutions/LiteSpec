@@ -152,11 +152,11 @@ public sealed class RouteCoverageChecksTests
         TestRecords.Write(
             root.Path,
             ".litespec/behavior/entry-points/library-app/screens/library-app.loan-list/library-app.loan-list.yaml",
-            """{"type":"screen","id":"screen/library-app.loan-list","title":"Loan List","summary":"Lists active loans.","route":"/loans","archetype":"ListPage","job":"Find an active loan.","offers":[],"leadsTo":[]}""");
+            """{"type":"screen","id":"screen/library-app.loan-list","title":"Loan List","summary":"Lists active loans.","route":"/loans","pageType":"ListPage","job":"Find an active loan.","offers":[],"leadsTo":[]}""");
         TestRecords.Write(
             root.Path,
             ".litespec/behavior/entry-points/library-app/screens/library-app.loan-detail/library-app.loan-detail.yaml",
-            """{"type":"screen","id":"screen/library-app.loan-detail","title":"Loan Detail","summary":"Shows one loan.","route":"/loans/{loanId}","archetype":"RecordPage","job":"Inspect one loan.","offers":[],"leadsTo":[]}""");
+            """{"type":"screen","id":"screen/library-app.loan-detail","title":"Loan Detail","summary":"Shows one loan.","route":"/loans/{loanId}","pageType":"RecordPage","job":"Inspect one loan.","offers":[],"leadsTo":[]}""");
         WriteFile(root.Path, "apps/web/src/routes/loans/+page.svelte", "<h1>Loans</h1>\n");
         WriteFile(root.Path, "apps/web/tests/routes/every-route.spec.ts", "import { test } from \"@playwright/test\";\ntest(\"loans\", async () => {});\n");
         return root;

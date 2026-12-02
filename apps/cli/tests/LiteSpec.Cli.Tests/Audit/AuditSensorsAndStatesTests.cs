@@ -5,7 +5,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Audit;
 
-/// <summary>Tests for the geometry sensors, session states, cross-route archetype width drift, locale checks, and interactive overlay checks.</summary>
+/// <summary>Tests for the geometry sensors, session states, cross-route page type width drift, locale checks, and interactive overlay checks.</summary>
 public sealed class AuditSensorsAndStatesTests
 {
     /// <summary>The --states option accepts valid state names and preserves order without duplicates.</summary>
@@ -100,10 +100,10 @@ public sealed class AuditSensorsAndStatesTests
         Assert.Equal("loans--light--390.png", AuditReport.FileName("/loans", "light", 390, null));
     }
 
-    /// <summary>Cross-route archetype width drift flags routes whose rendered main width diverges from peers sharing the same archetype.</summary>
+    /// <summary>Cross-route page type width drift flags routes whose rendered main width diverges from peers sharing the same page type.</summary>
     /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
-    [Fact(DisplayName = "archetype width drift detects divergent main widths across routes sharing an archetype")]
-    public void DetectsArchetypeWidthDrift()
+    [Fact(DisplayName = "page type width drift detects divergent main widths across routes sharing a page type")]
+    public void DetectsPageTypeWidthDrift()
     {
         var measurements = new[]
         {
@@ -113,19 +113,19 @@ public sealed class AuditSensorsAndStatesTests
             new AuditMainWidth("/expenses/new", "FormPage", "light", 1440, null, 672),
         };
 
-        var findings = AuditReport.DetectArchetypeWidthDrift(measurements);
+        var findings = AuditReport.DetectPageTypeWidthDrift(measurements);
 
         var finding = Assert.Single(findings);
-        Assert.Equal("archetype-width-drift", finding.Code);
+        Assert.Equal("page-type-width-drift", finding.Code);
         Assert.Equal("/archive", finding.Route);
         Assert.Contains("960px", finding.Message, StringComparison.Ordinal);
         Assert.Contains("1280px", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Routes sharing an archetype within 2px tolerance do not trigger archetype-width-drift.</summary>
+    /// <summary>Routes sharing a page type within 2px tolerance do not trigger page-type-width-drift.</summary>
     /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
-    [Fact(DisplayName = "matching main widths within tolerance produce no archetype width drift")]
-    public void IgnoresConsistentArchetypeWidths()
+    [Fact(DisplayName = "matching main widths within tolerance produce no page type width drift")]
+    public void IgnoresConsistentPageTypeWidths()
     {
         var measurements = new[]
         {
@@ -133,7 +133,7 @@ public sealed class AuditSensorsAndStatesTests
             new AuditMainWidth("/approvals", "ListPage", "light", 1440, null, 1281),
         };
 
-        Assert.Empty(AuditReport.DetectArchetypeWidthDrift(measurements));
+        Assert.Empty(AuditReport.DetectPageTypeWidthDrift(measurements));
     }
 
     /// <summary>ReadScriptResult parses both metrics-wrapped objects and legacy finding arrays.</summary>
@@ -141,21 +141,21 @@ public sealed class AuditSensorsAndStatesTests
     [Fact(DisplayName = "ReadScriptResult parses both wrapped metrics objects and plain arrays")]
     public void ParsesWrappedAndArrayScriptResults()
     {
-        var wrapped = """{"findings":[{"code":"horizontal-overflow","selector":"html","message":"Overflow."}],"mainWidth":1280,"archetype":"ListPage"}""";
-        var (wrappedFindings, mainWidth, archetype) = AuditBrowser.ReadScriptResult(wrapped, "/loans", "light", 1440, "anonymous");
+        var wrapped = """{"findings":[{"code":"horizontal-overflow","selector":"html","message":"Overflow."}],"mainWidth":1280,"pageType":"ListPage"}""";
+        var (wrappedFindings, mainWidth, pageType) = AuditBrowser.ReadScriptResult(wrapped, "/loans", "light", 1440, "anonymous");
 
         var item = Assert.Single(wrappedFindings);
         Assert.Equal("horizontal-overflow", item.Code);
         Assert.Equal("anonymous", item.State);
         Assert.Equal(1280, mainWidth);
-        Assert.Equal("ListPage", archetype);
+        Assert.Equal("ListPage", pageType);
 
         var plain = """[{"code":"heading-missing","selector":"main","message":"No h1."}]""";
-        var (plainFindings, plainWidth, plainArchetype) = AuditBrowser.ReadScriptResult(plain, "/loans", "dark", 390);
+        var (plainFindings, plainWidth, plainPageType) = AuditBrowser.ReadScriptResult(plain, "/loans", "dark", 390);
 
         Assert.Single(plainFindings);
         Assert.Null(plainWidth);
-        Assert.Null(plainArchetype);
+        Assert.Null(plainPageType);
     }
 
     /// <summary>ConsoleErrorText extracts error messages only for console.error events.</summary>

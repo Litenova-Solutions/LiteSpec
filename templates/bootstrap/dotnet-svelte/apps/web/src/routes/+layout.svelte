@@ -1,6 +1,6 @@
 <script lang="ts">
   import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
-  import { TextLink } from "@__SCOPE__/ui/floorplans";
+  import { TextLink } from "@__SCOPE__/ui/page-types";
   import "../styles.css";
   import type { LayoutProps } from "./$types";
 

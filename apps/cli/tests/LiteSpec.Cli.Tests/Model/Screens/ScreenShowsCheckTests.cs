@@ -195,7 +195,7 @@ public sealed class ScreenShowsCheckTests
                 + ",\"offers\":" + JsonSerializer.Serialize(offers)
                 + ",\"serves\":[],\"leadsTo\":[]"
                 + ",\"job\":\"The reader lists loans and opens one to read it.\""
-                + ",\"archetype\":\"ListPage\""
+                + ",\"pageType\":\"ListPage\""
                 + (showsJson is null ? string.Empty : ",\"fieldSources\":" + showsJson) + "}"),
         };
 

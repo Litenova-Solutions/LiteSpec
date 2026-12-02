@@ -7,7 +7,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { ListPage } from "@claimwick/ui/floorplans";
+  import { ListPage } from "@claimwick/ui/page-types";
   import { words } from "#lib/app/i18n/en.ts";
   import { erasePersonalDataCommand } from "#lib/modules/spending/index.ts";
   import { sentenceFor } from "../refusals.ts";

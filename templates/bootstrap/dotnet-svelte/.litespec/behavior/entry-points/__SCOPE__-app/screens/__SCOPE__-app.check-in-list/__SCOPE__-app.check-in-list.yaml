@@ -26,7 +26,7 @@ leadsTo:
 - screen/__SCOPE__-app.check-in-record
 - screen/__SCOPE__-app.home
 job: Ava scans the recorded check-ins to find one, opens it, or records a new one.
-archetype: ListPage
+pageType: ListPage
 states:
 - name: Loading
   shows: The rows show as placeholders while the check-ins load.

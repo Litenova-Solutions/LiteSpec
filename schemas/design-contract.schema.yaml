@@ -7,7 +7,7 @@ additionalProperties: false
 required:
 - schemaVersion
 - package
-- pageFrames
+- pageTypes
 - tokens
 properties:
   schemaVersion:
@@ -24,9 +24,9 @@ properties:
     - public-light
     - application-balanced
     - admin-dense
-  pageFrames:
-    $comment: The page frames this frontend provides, each mapped to the component that implements it. The screen record names the frame each screen follows, and the Page Frames section states when to use it.
-    description: The component implementing each page-frame pattern, keyed by the pattern slug.
+  pageTypes:
+    $comment: The page types this frontend provides, each mapped to the component that implements it. The screen record names the page type each screen follows, and the Page Types section states when to use it.
+    description: The component implementing each page-type pattern, keyed by the pattern slug.
     type: object
     minProperties: 1
     propertyNames:

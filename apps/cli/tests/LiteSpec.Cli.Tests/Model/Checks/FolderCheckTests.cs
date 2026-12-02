@@ -594,7 +594,7 @@ public sealed class FolderCheckTests
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             TestModel.Record("module", "module/lending", moduleFile, """{"dependsOn": []}"""),
-            TestModel.Record("screen", "screen/library-app.loans", file, """{"route": "/loans", "job": "List the loans.", "archetype": "ListPage", "states": [{"name": "Empty", "shows": "No loans."}]}"""));
+            TestModel.Record("screen", "screen/library-app.loans", file, """{"route": "/loans", "job": "List the loans.", "pageType": "ListPage", "states": [{"name": "Empty", "shows": "No loans."}]}"""));
 
         var finding = Assert.Single(Run(model), found => found.Code == "record-placement-invalid");
         Assert.Equal("G", finding.Tier);
@@ -611,7 +611,7 @@ public sealed class FolderCheckTests
         var file = PathAt(temp.Path, ".litespec", "behavior", "entry-points", "library-app", "screens", "library-app.loans", "library-app.loans.yaml");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
-            TestModel.Record("screen", "screen/library-app.loans", file, """{"route": "/loans", "job": "List the loans.", "archetype": "ListPage", "states": [{"name": "Empty", "shows": "No loans."}]}"""));
+            TestModel.Record("screen", "screen/library-app.loans", file, """{"route": "/loans", "job": "List the loans.", "pageType": "ListPage", "states": [{"name": "Empty", "shows": "No loans."}]}"""));
 
         Assert.DoesNotContain(Run(model), found => found.Code == "record-placement-invalid");
     }

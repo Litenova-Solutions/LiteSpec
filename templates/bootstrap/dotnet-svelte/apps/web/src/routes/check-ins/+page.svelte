@@ -8,7 +8,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { recordCheckIn } from "@__SCOPE__/api";
-  import { Button, DataTable, ListPage, TextLink } from "@__SCOPE__/ui/floorplans";
+  import { Button, DataTable, ListPage, TextLink } from "@__SCOPE__/ui/page-types";
   import { HydrationBoundary, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { checkInsQueryFn, checkInsQueryKey } from "#lib/modules/health/check-ins-query.ts";
   import { formatRecordedAt } from "#lib/modules/health/recorded-at.ts";

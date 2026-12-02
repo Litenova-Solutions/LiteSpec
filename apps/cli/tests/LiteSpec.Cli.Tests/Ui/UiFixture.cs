@@ -69,7 +69,7 @@ sealed class UiFixture : IDisposable
     /// <summary>The copied primitive sources the lock seals.</summary>
     public const string SkeletonSource = "<div>Loading</div>\n";
 
-    /// <summary>The shipped floorplan the shared package provides.</summary>
+    /// <summary>The shipped page type the shared package provides.</summary>
     public const string ListPageSource = "<main class=\"grid gap-6\"><slot /></main>\n";
 
     static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
@@ -90,7 +90,7 @@ sealed class UiFixture : IDisposable
     public string PackageRoot => Join("packages/ui");
 
     /// <summary>Gets the shared composite case file.</summary>
-    public string CaseFile => Join("packages/ui/src/floorplans/fixture-case.svelte");
+    public string CaseFile => Join("packages/ui/src/page-types/fixture-case.svelte");
 
     /// <summary>Gets the copied button source the digest case appends to.</summary>
     public string ButtonFile => Join("packages/ui/src/components/ui/button/button.svelte");
@@ -126,7 +126,7 @@ sealed class UiFixture : IDisposable
     public string HomeDir => home.Path;
 
     /// <summary>Gets the fixture pattern page the fixture-local run reads.</summary>
-    public string FixturePatternPage => Path.Join(HomeDir, "docs", "frontend", "patterns", "page-frames.md");
+    public string FixturePatternPage => Path.Join(HomeDir, "docs", "frontend", "patterns", "page-types.md");
 
     /// <summary>Builds a fresh fixture from the tracked templates.</summary>
     /// <returns>The fresh fixture.</returns>
@@ -388,7 +388,7 @@ sealed class UiFixture : IDisposable
         {
             "packages/ui/src/components/ui/button",
             "packages/ui/src/components/ui/skeleton",
-            "packages/ui/src/floorplans",
+            "packages/ui/src/page-types",
             "packages/ui/src/styles",
             "apps/web/src/routes",
             "apps/web/src/modules",
@@ -415,7 +415,7 @@ sealed class UiFixture : IDisposable
         ResolvePlaceholders(project);
         var uiPackage = (JsonObject)project["ui"]!["package"]!;
         uiPackage["name"] = "@fixture/ui";
-        uiPackage["publicExports"] = new JsonArray("@fixture/ui/floorplans");
+        uiPackage["publicExports"] = new JsonArray("@fixture/ui/page-types");
         WriteJson(ProjectFile, project);
 
         var sourceLock = (JsonObject)ReadJson(Path.Join(TestCli.Repository, "templates/consumer/ui-source-lock.yaml"))!;
@@ -423,7 +423,7 @@ sealed class UiFixture : IDisposable
 
         File.WriteAllText(ButtonFile, ButtonSource);
         File.WriteAllText(SkeletonFile, SkeletonSource);
-        File.WriteAllText(Join("packages/ui/src/floorplans/list-page.svelte"), ListPageSource);
+        File.WriteAllText(Join("packages/ui/src/page-types/list-page.svelte"), ListPageSource);
         File.WriteAllText(TokensCss, CleanCss);
         File.WriteAllText(AppStyles, CleanAppStyles);
         File.WriteAllText(AppCase, DefaultAppCase);
@@ -530,7 +530,7 @@ sealed class UiFixture : IDisposable
     };
 
     const string FixturePatternPageText = """
-        # Page Frame Patterns
+        # Page Type Patterns
 
         ## Intent
 

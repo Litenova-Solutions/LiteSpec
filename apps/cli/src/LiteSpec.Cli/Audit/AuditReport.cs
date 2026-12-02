@@ -11,8 +11,8 @@ static class AuditReport
     /// <summary>The JSON report file name inside the output folder.</summary>
     internal const string ReportFileName = "audit.json";
 
-    /// <summary>Maximum allowed main container width difference in pixels across routes sharing an archetype.</summary>
-    const int ArchetypeWidthTolerancePx = 2;
+    /// <summary>Maximum allowed main container width difference in pixels across routes sharing a page type.</summary>
+    const int PageTypeWidthTolerancePx = 2;
 
     /// <summary>Merges raw findings across widths: one finding per code, route, state, scheme, selector and message.</summary>
     /// <param name="raw">Every script finding, each at its own width.</param>
@@ -48,10 +48,10 @@ static class AuditReport
             .ThenBy(finding => finding.Sensor ?? string.Empty, StringComparer.Ordinal)];
     }
 
-    /// <summary>Detects cross-route <c>archetype-width-drift</c> across routes sharing the same declared archetype at each viewport width, scheme and state.</summary>
+    /// <summary>Detects cross-route <c>page-type-width-drift</c> across routes sharing the same declared page type at each viewport width, scheme and state.</summary>
     /// <param name="measurements">The rendered main container widths collected during the browser run.</param>
-    /// <returns>Raw findings for each route whose rendered main width drifts beyond tolerance from its archetype peers.</returns>
-    internal static List<AuditRawFinding> DetectArchetypeWidthDrift(IReadOnlyList<AuditMainWidth> measurements)
+    /// <returns>Raw findings for each route whose rendered main width drifts beyond tolerance from its page type peers.</returns>
+    internal static List<AuditRawFinding> DetectPageTypeWidthDrift(IReadOnlyList<AuditMainWidth> measurements)
     {
         var findings = new List<AuditRawFinding>();
 
@@ -61,8 +61,8 @@ static class AuditReport
         }
 
         var groups = measurements
-            .Where(item => !string.IsNullOrWhiteSpace(item.Archetype) && item.MainWidth > 0)
-            .GroupBy(item => (item.Archetype, item.State, item.Scheme, item.Width));
+            .Where(item => !string.IsNullOrWhiteSpace(item.PageType) && item.MainWidth > 0)
+            .GroupBy(item => (item.PageType, item.State, item.Scheme, item.Width));
 
         foreach (var group in groups)
         {
@@ -79,7 +79,7 @@ static class AuditReport
             var minWidth = entries.Min(item => item.MainWidth);
             var maxWidth = entries.Max(item => item.MainWidth);
 
-            if (maxWidth - minWidth <= ArchetypeWidthTolerancePx)
+            if (maxWidth - minWidth <= PageTypeWidthTolerancePx)
             {
                 continue;
             }
@@ -93,15 +93,15 @@ static class AuditReport
 
             foreach (var item in entries.OrderBy(entry => entry.Route, StringComparer.Ordinal))
             {
-                if (Math.Abs(item.MainWidth - referenceWidth) <= ArchetypeWidthTolerancePx)
+                if (Math.Abs(item.MainWidth - referenceWidth) <= PageTypeWidthTolerancePx)
                 {
                     continue;
                 }
 
                 findings.Add(new AuditRawFinding(
-                    "archetype-width-drift",
+                    "page-type-width-drift",
                     "main",
-                    $"Route '{item.Route}' renders main width {item.MainWidth}px for archetype '{item.Archetype}', drifting from peer width {referenceWidth}px.",
+                    $"Route '{item.Route}' renders main width {item.MainWidth}px for page type '{item.PageType}', drifting from peer width {referenceWidth}px.",
                     item.Route,
                     item.Scheme,
                     item.Width,

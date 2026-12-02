@@ -22,7 +22,7 @@ LiteSpec compared 3 options. The table sets each against what it gains and what 
 
 A field name reads in the context of its record type. A Claimwick expense record shows the shape: a rule carries `inputs` and `refusals`, while a screen carries `fields` and `states`, and nobody confuses the two.
 
-The v7 set keeps contextual names such as `inputs`, `outputs`, `results`, `scenarios`, `refusals`, `permissions`, `entryPoints`, `fields`, `via`, `basedOn`, `states`, `scope`, `message`, `translations`, `timeZone`, `tracksState`, `direction`, `recentSignInWindow`, `job`, and `archetype`.
+The v7 set keeps contextual names such as `inputs`, `outputs`, `results`, `scenarios`, `refusals`, `permissions`, `entryPoints`, `fields`, `via`, `basedOn`, `states`, `scope`, `message`, `translations`, `timeZone`, `tracksState`, `direction`, `recentSignInWindow`, `job`, and `pageType`.
 
 ## Consequences
 

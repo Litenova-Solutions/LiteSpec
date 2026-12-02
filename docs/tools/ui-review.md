@@ -12,7 +12,7 @@ litespec ui review --since <ref> [--root <folder>]
 
 ## Description
 
-The audit visits rendered pages in a browser, but a reviewer first needs to know which routes changed and what good looks like for each. `ui review` answers both without calling the model or the network: it lists the screen routes whose files changed since the git revision and pairs each with its golden baseline PNGs under `.agents/ui-baseline/`, so the reviewer compares the changed route against the locked archetype.
+The audit visits rendered pages in a browser, but a reviewer first needs to know which routes changed and what good looks like for each. `ui review` answers both without calling the model or the network: it lists the screen routes whose files changed since the git revision and pairs each with its golden baseline PNGs under `.agents/ui-baseline/`, so the reviewer compares the changed route against the locked page type.
 
 The command reads the files changed since the revision: tracked files differing between the revision and the working tree, plus untracked files, minus the review outputs themselves. Every changed file maps to one route entry. A screen record that declares a `route:` line names its route; any other file guesses its route from its file name, lowercased with separators as dashes under the root slash. Each route pairs with the baseline PNGs whose file names start with the route slug (slashes as dashes, `home` for the root route), in file order. A route with no baseline still lists, marked as having no baseline PNG.
 

@@ -52,7 +52,7 @@ public sealed class UiAuditCheckResultTests
         TestRecords.Write(
             consumer.Path,
             ".litespec/behavior/entry-points/library-app/screens/library-app.loan-list/library-app.loan-list.yaml",
-            """{"type":"screen","id":"screen/library-app.loan-list","title":"Loan List","summary":"Lists active loans.","route":"/loans","archetype":"ListPage","job":"Find an active loan.","offers":[],"leadsTo":[]}""");
+            """{"type":"screen","id":"screen/library-app.loan-list","title":"Loan List","summary":"Lists active loans.","route":"/loans","pageType":"ListPage","job":"Find an active loan.","offers":[],"leadsTo":[]}""");
 
         AuditOptions? captured = null;
         AuditBrowser.Runner = (options, _, _, _) =>
@@ -76,7 +76,7 @@ public sealed class UiAuditCheckResultTests
             Assert.NotNull(captured);
             Assert.Equal(["anonymous", "authenticated"], captured!.States);
             Assert.Equal("nl", captured.DefaultLanguage);
-            Assert.Equal("ListPage", captured.ArchetypesByRoute!["/loans"]);
+            Assert.Equal("ListPage", captured.PageTypesByRoute!["/loans"]);
 
             var report = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(outDir, "audit.json")))!;
             Assert.Equal(["anonymous", "authenticated"], report["states"]!.AsArray().Select(node => node!.GetValue<string>()));

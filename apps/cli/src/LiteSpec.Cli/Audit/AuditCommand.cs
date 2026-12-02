@@ -181,7 +181,7 @@ static class AuditCommand
         return blocking > 0 && enrichedOptions.FailOn == "blocking" ? 1 : 0;
     }
 
-    /// <summary>Reads the audited routes and record metadata (archetypes and default languages).</summary>
+    /// <summary>Reads the audited routes and record metadata (page types and default languages).</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <param name="options">The parsed audit options.</param>
     /// <param name="exitCode">The exit code for the caller to return when the routes cannot be read.</param>
@@ -211,18 +211,18 @@ static class AuditCommand
                 return null;
             }
 
-            var archetypes = new Dictionary<string, string>(AuditRoutes.ReadArchetypes(routesPath), StringComparer.Ordinal);
-            var (defaultLang, langsByRoute, recordArchetypes) = TryReadRecordMetadata(config);
+            var pageTypes = new Dictionary<string, string>(AuditRoutes.ReadPageTypes(routesPath), StringComparer.Ordinal);
+            var (defaultLang, langsByRoute, recordPageTypes) = TryReadRecordMetadata(config);
 
-            foreach (var pair in recordArchetypes)
+            foreach (var pair in recordPageTypes)
             {
-                archetypes.TryAdd(pair.Key, pair.Value);
+                pageTypes.TryAdd(pair.Key, pair.Value);
             }
 
             var enriched = options with
             {
                 DefaultLanguage = defaultLang,
-                ArchetypesByRoute = archetypes,
+                PageTypesByRoute = pageTypes,
                 LanguagesByRoute = langsByRoute,
                 Policy = AuditPolicy.Build(config),
             };
@@ -239,21 +239,21 @@ static class AuditCommand
         }
 
         var collectedRoutes = AuditRoutes.Collect(read.Records);
-        var (recordDefaultLang, recordLangsByRoute, collectedArchetypes) = ExtractMetadata(config, read.Records);
+        var (recordDefaultLang, recordLangsByRoute, collectedPageTypes) = ExtractMetadata(config, read.Records);
 
         return (collectedRoutes, options with
         {
             DefaultLanguage = recordDefaultLang,
-            ArchetypesByRoute = collectedArchetypes,
+            PageTypesByRoute = collectedPageTypes,
             LanguagesByRoute = recordLangsByRoute,
             Policy = AuditPolicy.Build(config),
         });
     }
 
-    /// <summary>Attempts to read entry-point languages and screen archetypes from records without failing a routes-file run.</summary>
+    /// <summary>Attempts to read entry-point languages and screen page types from records without failing a routes-file run.</summary>
     /// <param name="config">The consumer configuration.</param>
-    /// <returns>The default language, languages by route, and archetypes by route.</returns>
-    static (string? DefaultLanguage, IReadOnlyDictionary<string, string> LanguagesByRoute, IReadOnlyDictionary<string, string> ArchetypesByRoute) TryReadRecordMetadata(
+    /// <returns>The default language, languages by route, and page types by route.</returns>
+    static (string? DefaultLanguage, IReadOnlyDictionary<string, string> LanguagesByRoute, IReadOnlyDictionary<string, string> PageTypesByRoute) TryReadRecordMetadata(
         ConsumerConfig config)
     {
         var read = RecordReader.Read(config);
@@ -266,15 +266,15 @@ static class AuditCommand
         return ExtractMetadata(config, read.Records);
     }
 
-    /// <summary>Extracts the default entry-point language and per-route archetypes and languages from loaded records.</summary>
+    /// <summary>Extracts the default entry-point language and per-route page types and languages from loaded records.</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <param name="records">The loaded project records.</param>
-    /// <returns>The default language, languages by route, and archetypes by route.</returns>
-    static (string? DefaultLanguage, IReadOnlyDictionary<string, string> LanguagesByRoute, IReadOnlyDictionary<string, string> ArchetypesByRoute) ExtractMetadata(
+    /// <returns>The default language, languages by route, and page types by route.</returns>
+    static (string? DefaultLanguage, IReadOnlyDictionary<string, string> LanguagesByRoute, IReadOnlyDictionary<string, string> PageTypesByRoute) ExtractMetadata(
         ConsumerConfig config,
         IReadOnlyList<Record> records)
     {
-        var archetypes = AuditRoutes.CollectArchetypes(records);
+        var pageTypes = AuditRoutes.CollectPageTypes(records);
         var entryPointDefaultLanguages = new Dictionary<string, string>(StringComparer.Ordinal);
         string? defaultLanguage = null;
 
@@ -332,7 +332,7 @@ static class AuditCommand
             }
         }
 
-        return (defaultLanguage, languagesByRoute, archetypes);
+        return (defaultLanguage, languagesByRoute, pageTypes);
     }
 
     /// <summary>The absolute path of an option value: as written when absolute, else under the working directory.</summary>

@@ -9,8 +9,8 @@ export type ScreenId =
   | "screen/__SCOPE__-app.home";
 export type ProofTargetId =
   | "litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands"
-  | "litespec/core/ui-ia#compose-each-route-from-one-locked-archetype"
-  | "litespec/core/ui-ia#declare-each-screen-job-and-archetype"
+  | "litespec/core/ui-ia#compose-each-route-from-one-page-type"
+  | "litespec/core/ui-ia#declare-each-screen-job-and-page-type"
   | "litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point"
   | "litespec/core/ui-ia#keep-route-files-small"
   | "litespec/core/ui-verification#review-changed-routes-with-an-independent-visual-critic"
@@ -43,7 +43,7 @@ export type ProofTargetId =
   | "litespec/packs/svelte/testing#keep-web-test-mocks-to-the-stack-libraries"
   | "litespec/packs/svelte/testing#refuse-a-test-without-an-assertion"
   | "litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives"
-  | "litespec/packs/svelte/ui-primitives#compose-one-archetype-per-route"
+  | "litespec/packs/svelte/ui-primitives#compose-one-page-type-per-route"
   | "litespec/packs/svelte/ui-primitives#declare-one-visual-reference"
   | "litespec/packs/svelte/ui-primitives#keep-shadcn-svelte-close-to-upstream"
   | "litespec/packs/svelte/ui-primitives#keep-spacing-on-the-4px-and-8px-scale"

@@ -46,7 +46,7 @@ A project that claims only `intent` and `behavior` gets no provisions for a code
 
 For a code target, a `Decided:` group prints first. It lists each decision the file follows with its `choice` and `reopenedWhen`, then each waiver covering a provision in the result with its `reason` and, for a gap, its `expiresOn`.
 
-On a route file, a `Page frame:` block prints after the Decided group. It names the screen record serving the file's route address, prints the page-frame pattern that screen names in full, then the screen's task, primary action and offers. The pattern prints with its Question, its Default with the screen's chosen option, and the wireframe of the chosen option, or of the Default when the screen names none. When no screen record serves the route, one line says so instead.
+On a route file, a `Page type:` block prints after the Decided group. It names the screen record serving the file's route address, prints the page-type pattern that screen names in full, then the screen's task, primary action and offers. The pattern prints with its Question, its Default with the screen's chosen option, and the wireframe of the chosen option, or of the Default when the screen names none. When no screen record serves the route, one line says so instead.
 
 Without `--full`, the provisions print in two parts after the card. First come the provisions that need judgment and match the file kind or its record, as statements grouped in strength order: Required, Defaults, Advisory, then Patterns. Each item shows its identifier, its statement, and its reasons, such as `[path match (artifact endpoint); record use-case/spending.submit-expense]`.
 
@@ -146,6 +146,6 @@ Each `when` condition is evaluated against the marked record file: the use-case 
 
 The contract card reads the use case, reaction or job record file the target states from the consumer's record roots and restates its contract one item per line. The Decided group reads each followed decision's `choice` and `reopenedWhen` from its record file.
 
-The Page frame block derives the file's route address the way the frontend readers do and matches it against each screen record's `route`. It reads the pattern's Question, Default and wireframes from the page-frame pattern page in the carried release.
+The Page type block derives the file's route address the way the frontend readers do and matches it against each screen record's `route`. It reads the pattern's Question, Default and wireframes from the page-type pattern page in the carried release.
 
 Change-set mode runs the git reading `model check --since` uses. Identifier lookup reads every provision from the carried provisions file without selection filtering, so it works offline. Nothing beneath this command is separately runnable.

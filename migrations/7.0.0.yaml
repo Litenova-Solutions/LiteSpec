@@ -5,6 +5,10 @@ summary: LiteSpec 7.0.0 reshapes the record model around explicit records held b
   generated data is written by litespec sync, and the extensions below either move
   into Core or leave the release.
 fieldRenames:
+- from: archetype
+  to: pageType
+  recordTypes: [screen]
+  note: A screen names its page type, defined once in schemas/page-types.yaml.
 - from: records
   to: results
   recordTypes: [use-case]
@@ -183,6 +187,10 @@ fieldRenames:
   to: writes
   recordTypes: [use-case]
   note: One verb for the aggregates a command writes.
+- from: archetype
+  to: pageType
+  recordTypes: [screen]
+  note: One name for the screen layout choice.
 findingCodes:
   renamed:
   - from: generated-drift
@@ -221,6 +229,8 @@ findingCodes:
     to: rule-table-role-missing
   - from: reference-data-value-invalid
     to: rule-table-value-invalid
+  - from: archetype-width-drift
+    to: page-type-width-drift
   removed:
   - decision-decides-duplicate
   - async-settles-missing

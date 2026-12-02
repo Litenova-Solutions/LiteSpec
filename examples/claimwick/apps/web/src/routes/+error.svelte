@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { ListPage } from "@claimwick/ui/floorplans";
+  import { ListPage } from "@claimwick/ui/page-types";
 
   const detail = $derived(page.error?.message ?? "The page could not be shown.");
 </script>

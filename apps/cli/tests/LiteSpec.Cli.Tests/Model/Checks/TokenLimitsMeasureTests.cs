@@ -70,7 +70,7 @@ public sealed class TokenLimitsMeasureTests
             schemaVersion: 2
             package: "@fixture/ui"
             tokens: tokens/fixture.tokens.json
-            pageFrames:
+            pageTypes:
               list-page: ListPage
             ---
 

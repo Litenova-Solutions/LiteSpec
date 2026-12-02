@@ -12,15 +12,15 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 /// <summary>
 ///     The screen blueprint checks: the primary action names an offered use case, every screen
 ///     is led to or starts its entry point, no screen ends with nothing done, each non-hub screen
-///     and WorkPage mode stays within the command limit, every exception archetype names a decision,
+///     and WorkPage mode stays within the command limit, every exception page type names a decision,
 ///     interface text uses glossary terms rather than their aliases, every refusal a screen can
 ///     reach carries its sentence, and every written refusal carries its sentence in each language
 ///     its entry points declare beside the default.
 /// </summary>
-/// <follows>litespec/core/ui-ia#declare-each-screen-job-and-archetype</follows>
+/// <follows>litespec/core/ui-ia#declare-each-screen-job-and-page-type</follows>
 /// <follows>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</follows>
 /// <follows>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</follows>
-/// <follows>litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise</follows>
+/// <follows>litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise</follows>
 /// <follows>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</follows>
 internal static class UiBlueprintChecks
 {
@@ -42,28 +42,28 @@ internal static class UiBlueprintChecks
         CheckUnreachable(model, findings);
         CheckDeadEnd(model, findings);
         CheckCommandBudget(model, findings);
-        CheckArchetypeBasis(model, findings);
+        CheckPageTypeBasis(model, findings);
         CheckWordingAliases(model, findings);
         CheckRefusalSentences(model, findings);
         CheckSentenceLanguages(model, findings);
     }
 
-    /// <summary>The page kinds every product offers without a decision.</summary>
-    private static readonly HashSet<string> StandardArchetypes = new(StringComparer.Ordinal)
+    /// <summary>The page types every product offers without a decision.</summary>
+    private static readonly HashSet<string> StandardPageTypes = new(StringComparer.Ordinal)
     {
         "HomePage", "ListPage", "RecordPage", "FormPage", "SettingsPage",
     };
 
-    /// <summary>Reports each screen whose archetype is not a standard page kind and whose basedOn names no existing decision.</summary>
+    /// <summary>Reports each screen whose page type is not a standard page type and whose basedOn names no existing decision.</summary>
     /// <param name="model">The loaded project model that holds every screen and decision.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckArchetypeBasis(ProjectModel model, List<Finding> findings)
+    private static void CheckPageTypeBasis(ProjectModel model, List<Finding> findings)
     {
         foreach (var screen in ScreenRecords(model).OrderBy(screen => screen.Id, StringComparer.Ordinal))
         {
-            var archetype = screen.Field(RecordFields.Archetype);
+            var pageType = screen.Field(RecordFields.PageType);
 
-            if (archetype is not { Length: > 0 } || StandardArchetypes.Contains(archetype))
+            if (pageType is not { Length: > 0 } || StandardPageTypes.Contains(pageType))
             {
                 continue;
             }
@@ -93,7 +93,7 @@ internal static class UiBlueprintChecks
             {
                 findings.Add(new Finding(
                     "screen-basis-missing",
-                    $"Screen '{screen.Id}' uses exception archetype '{archetype}' with no decision in basedOn.",
+                    $"Screen '{screen.Id}' uses exception page type '{pageType}' with no decision in basedOn.",
                     screen.File, screen.Line, SubjectOf(screen)));
             }
         }
@@ -108,9 +108,9 @@ internal static class UiBlueprintChecks
 
         foreach (var screen in ScreenRecords(model).OrderBy(screen => screen.Id, StringComparer.Ordinal))
         {
-            var archetype = screen.Field(RecordFields.Archetype);
+            var pageType = screen.Field(RecordFields.PageType);
 
-            if (string.Equals(archetype, "HomePage", StringComparison.Ordinal))
+            if (string.Equals(pageType, "HomePage", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -118,14 +118,14 @@ internal static class UiBlueprintChecks
             var modes = ArrayObjects(screen.Raw, RecordFields.Modes);
             // A workbench branches one decision, and a record page offers the commands its
             // state allows; both may name those branches in modes.
-            var allowsModes = string.Equals(archetype, "WorkPage", StringComparison.Ordinal)
-                || string.Equals(archetype, "RecordPage", StringComparison.Ordinal);
+            var allowsModes = string.Equals(pageType, "WorkPage", StringComparison.Ordinal)
+                || string.Equals(pageType, "RecordPage", StringComparison.Ordinal);
 
             if (modes.Count > 0 && !allowsModes)
             {
                 findings.Add(new Finding(
                     "record-invalid",
-                    $"Screen '{screen.Id}' declares modes but its archetype is '{archetype}', not 'WorkPage' or 'RecordPage'.",
+                    $"Screen '{screen.Id}' declares modes but its page type is '{pageType}', not 'WorkPage' or 'RecordPage'.",
                     screen.File, screen.Line, SubjectOf(screen)));
                 continue;
             }

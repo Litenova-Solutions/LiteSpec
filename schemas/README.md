@@ -46,7 +46,7 @@ The command matches each `$id` against the manifest version, validates the manif
 
 ### Design Contract Schema
 
-`design-contract.schema.yaml` (`schemaVersion` 1, `kind` design-contract) owns the metadata block opening the `DESIGN.md` a shared UI package ships: the package name, the density profile, the floorplans it provides, and the floorplan each screen composes. `litespec model check` validates the block through this schema and then checks that the package implements what the block promises.
+`design-contract.schema.yaml` (`schemaVersion` 1, `kind` design-contract) owns the metadata block opening the `DESIGN.md` a shared UI package ships: the package name, the density profile, the page types it provides, and the page type each screen composes. `litespec model check` validates the block through this schema and then checks that the package implements what the block promises.
 
 ### UI Pattern Catalog Schema
 

@@ -235,10 +235,10 @@ public sealed class AuditStabilitySensorsTests
         Assert.Empty(AuditBrowser.DetectHeaderGeometryDrift(measurements, policy: null));
     }
 
-    /// <summary>Cross-route header geometry keeps header variants and shell-exempt archetypes apart.</summary>
+    /// <summary>Cross-route header geometry keeps header variants and shell-exempt page types apart.</summary>
     /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
-    [Fact(DisplayName = "header geometry drift separates variants and skips shell-exempt archetypes")]
-    public void SeparatesVariantsAndSkipsShellExemptArchetypes()
+    [Fact(DisplayName = "header geometry drift separates variants and skips shell-exempt page types")]
+    public void SeparatesVariantsAndSkipsShellExemptPageTypes()
     {
         var variants = new[]
         {
@@ -271,11 +271,11 @@ public sealed class AuditStabilitySensorsTests
     [Fact(DisplayName = "header measurement reader parses metrics and skips headerless pages")]
     public void HeaderMeasurementReaderParsesMetrics()
     {
-        var json = """{"findings":[],"mainWidth":1280,"archetype":"ListPage","headerHeight":64.0,"h1Top":24.0,"headerVariant":"title"}""";
+        var json = """{"findings":[],"mainWidth":1280,"pageType":"ListPage","headerHeight":64.0,"h1Top":24.0,"headerVariant":"title"}""";
         var measurement = AuditBrowser.TryReadHeaderMeasurement(json, "/expenses", "ListPage", "light", 1440);
 
         Assert.NotNull(measurement);
-        Assert.Equal("ListPage", measurement!.Archetype);
+        Assert.Equal("ListPage", measurement!.PageType);
         Assert.Equal("title", measurement.Variant);
         Assert.Equal(64.0, measurement.HeaderHeight);
         Assert.Equal(24.0, measurement.H1Top);

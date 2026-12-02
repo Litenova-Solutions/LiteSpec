@@ -1267,10 +1267,10 @@
     report('page-error-shown', selectorOf(alert), "The page shows an error: '" + excerpt + "'.");
   }
 
-  // Determine declared or DOM archetype and main container width for geometry sensors and drift.
-  const archetypeHost = document.querySelector('[data-archetype]');
-  const detectedArchetype = config.archetype
-    || (archetypeHost ? archetypeHost.getAttribute('data-archetype') : null)
+  // Determine declared or DOM page type and main container width for geometry sensors and drift.
+  const pageTypeHost = document.querySelector('[data-page-type]');
+  const detectedPageType = config.pageType
+    || (pageTypeHost ? pageTypeHost.getAttribute('data-page-type') : null)
     || null;
 
   const mainEl = document.querySelector('main');
@@ -1435,11 +1435,11 @@
   }
 
   // Sensor 4: Form width cap (main form containers on FormPage and SettingsPage stay within 720px).
-  // The cap is a rule of the focused form archetypes; a WorkPage editor whose line table needs
+  // The cap is a rule of the focused form page types; a WorkPage editor whose line table needs
   // the full width, or a list filter, is not a focused form.
-  const isFormArchetype = detectedArchetype === 'FormPage' || detectedArchetype === 'SettingsPage';
+  const isFormPageType = detectedPageType === 'FormPage' || detectedPageType === 'SettingsPage';
 
-  if (window.innerWidth >= 768 && isFormArchetype) {
+  if (window.innerWidth >= 768 && isFormPageType) {
     const formScope = mainEl || document.body;
 
     if (formScope) {
@@ -1450,7 +1450,7 @@
 
         const fields = Array.from(form.querySelectorAll('input:not([type="hidden"]),select,textarea')).filter(visible);
 
-        if (!isFormArchetype && fields.length < 2) {
+        if (!isFormPageType && fields.length < 2) {
           continue;
         }
 
@@ -1470,9 +1470,9 @@
   const hasLargeTable = mainEl
     ? Array.from(mainEl.querySelectorAll('table')).some((table) => visible(table) && table.querySelectorAll('tr').length >= 5)
     : false;
-  const isListOrReport = detectedArchetype === 'ListPage'
-    || detectedArchetype === 'ReportPage'
-    || (!detectedArchetype && hasLargeTable);
+  const isListOrReport = detectedPageType === 'ListPage'
+    || detectedPageType === 'ReportPage'
+    || (!detectedPageType && hasLargeTable);
 
   if (window.innerWidth >= 1280 && !isListOrReport) {
     const scrollHeight = document.documentElement.scrollHeight;
@@ -1537,7 +1537,7 @@
     }
   }
 
-  // Sensor 6: Surface count per viewport/region (<= 3 on standard archetypes, <= 5 on HomePage and ReportPage).
+  // Sensor 6: Surface count per viewport/region (<= 3 on standard page types, <= 5 on HomePage and ReportPage).
   if (scope) {
     const surfaceNodes = [];
 
@@ -1571,7 +1571,7 @@
       }
     }
 
-    const maxSurfaces = detectedArchetype === 'HomePage' || detectedArchetype === 'ReportPage' ? 5 : 3;
+    const maxSurfaces = detectedPageType === 'HomePage' || detectedPageType === 'ReportPage' ? 5 : 3;
 
     if (surfaceNodes.length > maxSurfaces) {
       report(
@@ -1670,9 +1670,9 @@
   }
 
   // Outer viewport padding check on standalone EmptyState / Auth / Outcome screens.
-  const isStandaloneScreen = detectedArchetype === 'AuthPage'
-    || detectedArchetype === 'OutcomePage'
-    || document.querySelector('[data-archetype="AuthPage"],[data-archetype="OutcomePage"],[data-empty-state],[data-auth-page]') !== null;
+  const isStandaloneScreen = detectedPageType === 'AuthPage'
+    || detectedPageType === 'OutcomePage'
+    || document.querySelector('[data-page-type="AuthPage"],[data-page-type="OutcomePage"],[data-empty-state],[data-auth-page]') !== null;
 
   if (isStandaloneScreen) {
     const panels = Array.from(document.querySelectorAll('[data-empty-state],[data-auth-page],main > [data-surface],main > section,main > form'))
@@ -2988,7 +2988,7 @@
     return JSON.stringify({
       findings,
       mainWidth,
-      archetype: detectedArchetype,
+      pageType: detectedPageType,
       headerHeight,
       h1Top,
       headerVariant,

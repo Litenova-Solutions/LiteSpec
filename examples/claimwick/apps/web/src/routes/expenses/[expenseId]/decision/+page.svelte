@@ -7,7 +7,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { ListPage } from "@claimwick/ui/floorplans";
+  import { ListPage } from "@claimwick/ui/page-types";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { words } from "#lib/app/i18n/en.ts";
   import { approveExpenseCommand, refuseExpenseCommand } from "#lib/modules/spending/index.ts";

@@ -48,7 +48,7 @@ internal sealed class FieldValidator
 
     /// <summary>Gets the field names that name a closed set.</summary>
     private static readonly HashSet<string> ClosedSetNouns = new(
-        ["kind", "mode", "trust", "reach", "level", "archetype", "status"],
+        ["kind", "mode", "trust", "reach", "level", "pageType", "status"],
         StringComparer.Ordinal);
 
     /// <summary>Gets the field names that name prose.</summary>

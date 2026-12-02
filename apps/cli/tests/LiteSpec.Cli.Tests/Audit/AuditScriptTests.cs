@@ -118,7 +118,7 @@ public sealed class AuditScriptTests
         Assert.Contains("label.includes(', ')", script, StringComparison.Ordinal);
         Assert.Contains("(!allowedIdentifier && (guid.test(shown)", script, StringComparison.Ordinal);
         Assert.Contains("drawnBox(control).getBoundingClientRect()", script, StringComparison.Ordinal);
-        Assert.Contains("if (window.innerWidth >= 768 && isFormArchetype) {", script, StringComparison.Ordinal);
+        Assert.Contains("if (window.innerWidth >= 768 && isFormPageType) {", script, StringComparison.Ordinal);
         Assert.Contains("if (floating(control)) {", script, StringComparison.Ordinal);
         Assert.Contains("element.getBoundingClientRect().width < 48", script, StringComparison.Ordinal);
         Assert.Contains("img,picture,canvas,iframe,object,embed,video", script, StringComparison.Ordinal);

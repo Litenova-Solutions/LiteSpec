@@ -131,7 +131,7 @@ internal static class ScreenChecks
                     continue;
                 }
 
-                if (screen.Field(RecordFields.Archetype) is "HomePage" or "ReportPage")
+                if (screen.Field(RecordFields.PageType) is "HomePage" or "ReportPage")
                 {
                     sectionLimit = Math.Max(baseSectionLimit, HubScreenSections);
                 }

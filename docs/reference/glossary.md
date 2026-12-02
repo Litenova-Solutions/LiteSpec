@@ -952,13 +952,13 @@ Home: docs/core/edges.md
 
 Source: LiteSpec.
 
-### Page Frame
+### Page Type
 
-One named screen layout from the page-frame pattern catalog. Each screen record names it with the option the product chose.
+One named screen layout from the page type definitions. Each screen record names it with the option the product chose.
 
 Layer: Behavior.
 
-Home: docs/frontend/patterns/page-frames.md
+Home: docs/core/ui-ia.md
 
 Source: LiteSpec.
 

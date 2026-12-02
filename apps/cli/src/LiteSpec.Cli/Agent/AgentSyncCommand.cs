@@ -443,7 +443,7 @@ static partial class AgentSyncCommand
         lines.Add("");
         lines.Add(MarkerLine());
         lines.Add("");
-        lines.Add("Compose every route from one locked archetype, and keep one job per route.");
+        lines.Add("Compose every route from one locked page type, and keep one job per route.");
         lines.Add("Build pages from the locked primitives of the project's frontend stack.");
         lines.Add("");
 

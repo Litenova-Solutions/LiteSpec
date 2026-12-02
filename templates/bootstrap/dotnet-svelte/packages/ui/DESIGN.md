@@ -3,7 +3,7 @@ schemaVersion: 2
 package: "@__SCOPE__/ui"
 profile: application-balanced
 tokens: src/styles/tokens.css
-pageFrames:
+pageTypes:
   home-page: HomePage
   list-page: ListPage
   work-page: WorkPage
@@ -24,11 +24,11 @@ shadcn-svelte 1.7.0, style nova on bits-ui, baseColor neutral, font geist. The m
 
 Values live in src/styles/tokens.css, generated from the shadcn-svelte registry preset, carrying the light and dark schemes. Change a value there and nowhere else: a color written into a component is a color nobody can theme and nobody can find.
 
-## Page Frames
+## Page Types
 
-The page frames this package provides, each mapped to the floorplan that implements it. A route composes exactly one of them, or names the decision behind a freestyle layout.
+The page types this package provides, each mapped to the page type that implements it. A route composes exactly one of them, or names the decision behind a freestyle layout.
 
-| Page frame | Component | Use it when the user |
+| Page type | Component | Use it when the user |
 |:---|:---|:---|
 | `home-page` | `HomePage` | Sees waiting work first and the period summary second. |
 | `list-page` | `ListPage` | Finds one record among many and opens it. |

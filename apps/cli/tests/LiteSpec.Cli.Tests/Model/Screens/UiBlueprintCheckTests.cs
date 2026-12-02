@@ -38,7 +38,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>A primary action naming no offered use case reports screen-primary-action-unknown.</summary>
-    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-archetype</proves>
+    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-page-type</proves>
     [Fact]
     public void PrimaryActionOutsideOffersReportsUnknown()
     {
@@ -56,7 +56,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>A primary action naming an offered use case reports no screen-primary-action-unknown.</summary>
-    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-archetype</proves>
+    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-page-type</proves>
     [Fact]
     public void PrimaryActionInOffersReportsNothing()
     {
@@ -136,7 +136,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>A screen no other screen leads to, that is not its entry point's start, reports screen-unreachable.</summary>
-    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-archetype</proves>
+    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-page-type</proves>
     [Fact]
     public void ScreenLedToByNoOtherScreenReportsUnreachable()
     {
@@ -152,7 +152,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>A screen another screen leads to reports no unreachable finding.</summary>
-    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-archetype</proves>
+    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-page-type</proves>
     [Fact]
     public void ScreenLedToByAnotherScreenReportsNoUnreachable()
     {
@@ -388,16 +388,16 @@ public sealed class UiBlueprintCheckTests
         Assert.Contains("'fr'", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>An exception archetype with no decision in basedOn reports screen-basis-missing.</summary>
-    /// <proves>litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise</proves>
+    /// <summary>An exception page type with no decision in basedOn reports screen-basis-missing.</summary>
+    /// <proves>litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise</proves>
     [Fact]
-    public void ExceptionArchetypeWithoutDecisionReportsBasedOnMissing()
+    public void ExceptionPageTypeWithoutDecisionReportsBasedOnMissing()
     {
         using var temp = TestCli.Temp("ui-blueprint");
         var model = BaseModel(temp.Path);
         model.Records.Add(Screen(
             "screen/app.decision", "/decision", ["use-case/lending.list-loans"], [],
-            archetype: "WorkPage"));
+            pageType: "WorkPage"));
 
         var findings = WithCode(model, "screen-basis-missing");
 
@@ -406,46 +406,46 @@ public sealed class UiBlueprintCheckTests
         Assert.Contains("WorkPage", findings[0].Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A standard page kind with no basedOn reports no screen-basis-missing.</summary>
-    /// <proves>litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise</proves>
+    /// <summary>A standard page type with no basedOn reports no screen-basis-missing.</summary>
+    /// <proves>litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise</proves>
     [Fact]
-    public void StandardArchetypeWithoutDecisionReportsNothing()
+    public void StandardPageTypeWithoutDecisionReportsNothing()
     {
         using var temp = TestCli.Temp("ui-blueprint");
         var model = BaseModel(temp.Path);
         model.Records.Add(Screen(
             "screen/app.record", "/record", ["use-case/lending.list-loans"], [],
-            archetype: "RecordPage"));
+            pageType: "RecordPage"));
 
         Assert.Empty(WithCode(model, "screen-basis-missing"));
     }
 
-    /// <summary>An exception archetype naming an existing decision reports no screen-basis-missing.</summary>
-    /// <proves>litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise</proves>
+    /// <summary>An exception page type naming an existing decision reports no screen-basis-missing.</summary>
+    /// <proves>litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise</proves>
     [Fact]
-    public void ExceptionArchetypeWithDecisionReportsNothing()
+    public void ExceptionPageTypeWithDecisionReportsNothing()
     {
         using var temp = TestCli.Temp("ui-blueprint");
         var model = BaseModel(temp.Path);
         model.Records.Add(Rec("decision", "decision/0001-test-decision", """{"title":"Test decision"}""", temp.Path));
         model.Records.Add(Screen(
             "screen/app.decision", "/decision", ["use-case/lending.list-loans"], [],
-            archetype: "WorkPage", basedOn: ["decision/0001-test-decision"]));
+            pageType: "WorkPage", basedOn: ["decision/0001-test-decision"]));
 
         Assert.Empty(WithCode(model, "screen-basis-missing"));
     }
 
-    /// <summary>An exception archetype naming a record that is not a decision reports record-invalid.</summary>
-    /// <proves>litespec/core/ui-ia#use-a-standard-page-kind-unless-a-decision-says-otherwise</proves>
+    /// <summary>An exception page type naming a record that is not a decision reports record-invalid.</summary>
+    /// <proves>litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise</proves>
     [Fact]
-    public void ExceptionArchetypeWithNonDecisionBasedOnReportsInvalid()
+    public void ExceptionPageTypeWithNonDecisionBasedOnReportsInvalid()
     {
         using var temp = TestCli.Temp("ui-blueprint");
         var model = BaseModel(temp.Path);
         model.Records.Add(Rec("constraint", "constraint/test-case", """{"title":"Test constraint"}""", temp.Path));
         model.Records.Add(Screen(
             "screen/app.decision", "/decision", ["use-case/lending.list-loans"], [],
-            archetype: "WorkPage", basedOn: ["constraint/test-case"]));
+            pageType: "WorkPage", basedOn: ["constraint/test-case"]));
 
         var findings = WithCode(model, "record-invalid");
 
@@ -483,7 +483,7 @@ public sealed class UiBlueprintCheckTests
             schemaVersion: 2
             package: "@fixture/ui"
             tokens: tokens/fixture.tokens.json
-            pageFrames:
+            pageTypes:
               list-page: ListPage
             ---
 
@@ -531,7 +531,7 @@ public sealed class UiBlueprintCheckTests
         return model;
     }
 
-    static Record Screen(string id, string route, IReadOnlyList<string> offers, IReadOnlyList<string> serves, IReadOnlyList<string>? leadsTo = null, string? primaryAction = null, string archetype = "ListPage", IReadOnlyList<string>? basedOn = null) =>
+    static Record Screen(string id, string route, IReadOnlyList<string> offers, IReadOnlyList<string> serves, IReadOnlyList<string>? leadsTo = null, string? primaryAction = null, string pageType = "ListPage", IReadOnlyList<string>? basedOn = null) =>
         new()
         {
             Type = "screen",
@@ -545,7 +545,7 @@ public sealed class UiBlueprintCheckTests
                 + ",\"serves\":" + JsonSerializer.Serialize(serves)
                 + ",\"leadsTo\":" + JsonSerializer.Serialize(leadsTo ?? [])
                 + ",\"job\":\"The reader lists loans and opens one to read it.\""
-                + ",\"archetype\":" + JsonSerializer.Serialize(archetype)
+                + ",\"pageType\":" + JsonSerializer.Serialize(pageType)
                 + BasedOnJson(basedOn)
                 + ",\"states\":[{\"name\":\"Empty\",\"shows\":\"The screen shows its empty state.\"}]"
                 + PrimaryActionJson(primaryAction) + "}"),

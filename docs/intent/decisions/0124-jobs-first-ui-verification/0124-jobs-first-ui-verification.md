@@ -14,15 +14,15 @@ LiteSpec compared 3 options. The table sets each against what it gains and what 
 
 | Option | Gains | Costs |
 |:---|:---|:---|
-| Organize screens around jobs with locked archetypes and rendered-page proof | Each screen serves one job with a known shape. The audit opens every route and reports what the rendered page shows. | Six archetypes to keep, and a browser audit to run per product. |
+| Organize screens around jobs with locked page types and rendered-page proof | Each screen serves one job with a known shape. The audit opens every route and reports what the rendered page shows. | Six page types to keep, and a browser audit to run per product. |
 | Keep the pattern catalog with three options per pattern | Owners keep a choice per pattern, and no new tooling is needed. | Guidance the agent never meets on a route file cannot shape the screen it builds. |
 | Keep ASCII wireframes as the checked blueprint | Wireframes stay cheap text files with a structure check. | Twelve thousand lines of ASCII describe structure no reader can see, and the rendered page still goes unopened. |
 
 ## Decision
 
-Screens organize around jobs with six locked page archetypes: `HomePage`, `ListPage`, `WorkPage`, `RecordPage`, `SettingsPage`, and `FormPage`.
+Screens organize around jobs with six locked page types: `HomePage`, `ListPage`, `WorkPage`, `RecordPage`, `SettingsPage`, and `FormPage`.
 
-Records name the `job` and the `archetype` for each screen. A Claimwick expense list shows the shape: a `ListPage` for the job of scanning reports, with each row opening one `RecordPage`.
+Records name the `job` and the `pageType` for each screen. A Claimwick expense list shows the shape: a `ListPage` for the job of scanning reports, with each row opening one `RecordPage`.
 
 ## Consequences
 

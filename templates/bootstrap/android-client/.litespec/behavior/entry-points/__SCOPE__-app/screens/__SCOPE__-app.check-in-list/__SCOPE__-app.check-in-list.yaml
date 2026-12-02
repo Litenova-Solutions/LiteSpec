@@ -15,7 +15,7 @@ fulfills:
 leadsTo:
 - screen/__SCOPE__-app.check-in-detail
 job: Ava scans the recorded check-ins to find the one from this morning and opens it.
-archetype: ListPage
+pageType: ListPage
 states:
 - name: Loading
   shows: The rows show as placeholders while the check-ins load.

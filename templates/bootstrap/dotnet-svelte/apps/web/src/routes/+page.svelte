@@ -5,7 +5,7 @@
 </script>
 
 <script lang="ts">
-  import { HomePage, TextLink } from "@__SCOPE__/ui/floorplans";
+  import { HomePage, TextLink } from "@__SCOPE__/ui/page-types";
 </script>
 
 <svelte:head>

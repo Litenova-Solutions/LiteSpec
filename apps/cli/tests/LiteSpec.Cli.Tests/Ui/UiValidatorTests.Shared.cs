@@ -120,9 +120,9 @@ public sealed partial class UiValidatorTests
         fixture.MutateProject(project =>
         {
             ((JsonObject)((JsonObject)project["ui"]!)["package"]!)["publicExports"] =
-                new JsonArray("@fixture/ui/floorplans", "@fixture/ui/floorplans");
+                new JsonArray("@fixture/ui/page-types", "@fixture/ui/page-types");
         });
-        UiFixture.AssertProblem(fixture.Run(), "duplicate '@fixture/ui/floorplans'");
+        UiFixture.AssertProblem(fixture.Run(), "duplicate '@fixture/ui/page-types'");
     }
 
     /// <summary>A Source Lock Outside The Package Root.</summary>

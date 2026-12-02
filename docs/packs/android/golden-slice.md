@@ -32,7 +32,7 @@ On the `server` shape the Client project holds the generated API client with the
 
 Core tests run as plain .NET tests with no device: the health rule and its handler tests sit beside the Domain and Application projects they prove. Device checks run on an emulator at the standard phone viewport in light and dark, with fresh screenshots beside the locked golden phone baselines. The slice keeps one probe that opens the list and follows one row to its detail, so a fresh checkout shows the navigation, the resources, and the data path together.
 
-The same jobs run narrower than their desktop archetypes with fewer actions and a tighter layout, outside the shared web UI contract. The [stack page](stack.md) states the platform project and the resource tokens the slice uses. The [information architecture page](../../core/ui-ia.md) states the one-job discipline and the archetypes the phone screens follow.
+The same jobs run narrower than their desktop page types with fewer actions and a tighter layout, outside the shared web UI contract. The [stack page](stack.md) states the platform project and the resource tokens the slice uses. The [information architecture page](../../core/ui-ia.md) states the one-job discipline and the page types the phone screens follow.
 
 ## Standards
 

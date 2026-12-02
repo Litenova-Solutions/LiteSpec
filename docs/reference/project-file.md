@@ -137,7 +137,7 @@ ui:
     sourceLock: packages/ui/ui-source-lock.yaml
     designContract: packages/ui/DESIGN.md
     publicExports:
-    - '@shop/ui/floorplans'
+    - '@shop/ui/page-types'
 selectedExtensions: []
 ```
 

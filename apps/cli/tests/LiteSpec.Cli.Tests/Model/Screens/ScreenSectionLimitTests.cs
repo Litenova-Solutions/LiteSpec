@@ -10,13 +10,13 @@ namespace LiteSpec.Cli.Tests.Model.Screens;
 
 /// <summary>
 ///     Proves the section budget of one route: the project's ui.limits sets the base,
-///     a home or report screen raises it to five, and every other archetype holds the base.
+///     a home or report screen raises it to five, and every other page type holds the base.
 /// </summary>
-/// <proves>litespec/core/ui-ia#compose-each-route-from-one-locked-archetype</proves>
+/// <proves>litespec/core/ui-ia#compose-each-route-from-one-page-type</proves>
 public sealed class ScreenSectionLimitTests
 {
     /// <summary>A home page rendering five flat sections reports no screen-section-limit.</summary>
-    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-locked-archetype</proves>
+    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-page-type</proves>
     [Fact]
     public void HomePageWithFiveSectionsReportsNoSectionLimit()
     {
@@ -29,7 +29,7 @@ public sealed class ScreenSectionLimitTests
     }
 
     /// <summary>A home page rendering six flat sections reports screen-section-limit.</summary>
-    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-locked-archetype</proves>
+    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-page-type</proves>
     [Fact]
     public void HomePageWithSixSectionsReportsSectionLimit()
     {
@@ -42,7 +42,7 @@ public sealed class ScreenSectionLimitTests
     }
 
     /// <summary>A report page rendering five flat sections reports no screen-section-limit.</summary>
-    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-locked-archetype</proves>
+    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-page-type</proves>
     [Fact]
     public void ReportPageWithFiveSectionsReportsNoSectionLimit()
     {
@@ -55,7 +55,7 @@ public sealed class ScreenSectionLimitTests
     }
 
     /// <summary>A report page rendering six flat sections reports screen-section-limit.</summary>
-    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-locked-archetype</proves>
+    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-page-type</proves>
     [Fact]
     public void ReportPageWithSixSectionsReportsSectionLimit()
     {
@@ -68,7 +68,7 @@ public sealed class ScreenSectionLimitTests
     }
 
     /// <summary>A list page rendering four flat sections reports screen-section-limit at the default base of three.</summary>
-    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-locked-archetype</proves>
+    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-page-type</proves>
     [Fact]
     public void ListPageWithFourSectionsReportsSectionLimit()
     {
@@ -81,7 +81,7 @@ public sealed class ScreenSectionLimitTests
     }
 
     /// <summary>A form page rendering four flat sections reports screen-section-limit at the default base of three.</summary>
-    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-locked-archetype</proves>
+    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-page-type</proves>
     [Fact]
     public void FormPageWithFourSectionsReportsSectionLimit()
     {
@@ -94,7 +94,7 @@ public sealed class ScreenSectionLimitTests
     }
 
     /// <summary>A list page rendering three flat sections holds the default base and reports no screen-section-limit.</summary>
-    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-locked-archetype</proves>
+    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-page-type</proves>
     [Fact]
     public void ListPageWithThreeSectionsReportsNoSectionLimit()
     {
@@ -107,7 +107,7 @@ public sealed class ScreenSectionLimitTests
     }
 
     /// <summary>A project base of six lets a list page hold six sections and reports the seventh.</summary>
-    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-locked-archetype</proves>
+    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-page-type</proves>
     [Fact]
     public void ConfiguredBaseLimitRaisesTheBudgetForAListPage()
     {
@@ -124,7 +124,7 @@ public sealed class ScreenSectionLimitTests
     }
 
     /// <summary>A project base below five still lets a home page hold five sections and reports the sixth.</summary>
-    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-locked-archetype</proves>
+    /// <proves>litespec/core/ui-ia#compose-each-route-from-one-page-type</proves>
     [Fact]
     public void ConfiguredBaseBelowTheHubMinimumKeepsFiveSections()
     {
@@ -170,9 +170,9 @@ public sealed class ScreenSectionLimitTests
     static List<Finding> LineFindings(ProjectModel model) =>
         Checker.Check(model).Findings.Where(finding => finding.Code == "route-line-limit").ToList();
 
-    static void AddScreen(ProjectModel model, string id, string route, string archetype, string file)
+    static void AddScreen(ProjectModel model, string id, string route, string pageType, string file)
     {
-        model.Records.Add(Screen(id, route, archetype));
+        model.Records.Add(Screen(id, route, pageType));
         model.Code.Elements.Add(new MarkedElement(
             CodeKind.FrontendRoute, route, null, file, 1,
             [new CodeMark(id, MarkStyle.Xml, MarkVerb.Implements, file, 1)], InTests: false));
@@ -216,7 +216,7 @@ public sealed class ScreenSectionLimitTests
         return model;
     }
 
-    static Record Screen(string id, string route, string archetype) =>
+    static Record Screen(string id, string route, string pageType) =>
         new()
         {
             Type = "screen",
@@ -228,7 +228,7 @@ public sealed class ScreenSectionLimitTests
                 "{\"entryPoint\":\"entry-point/app\",\"route\":" + JsonSerializer.Serialize(route)
                 + ",\"offers\":[],\"serves\":[]"
                 + ",\"job\":\"The reader lists loans and opens one to read it.\""
-                + ",\"archetype\":" + JsonSerializer.Serialize(archetype)
+                + ",\"pageType\":" + JsonSerializer.Serialize(pageType)
                 + "}"),
         };
 

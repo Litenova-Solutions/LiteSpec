@@ -40,7 +40,7 @@ Five screens set the visual baseline: shell with bottom navigation, list, record
 | Settings drill-down | Hub list, facet layout, and the save path |
 | Form | Field rhythm, section breaks, and the footer bar |
 
-The Claimwick team approves the golden expense list on the emulator in both themes before building the remaining screens. A new Claimwick report screen captures beside the golden list screen at 1080 by 2400 in light and dark. Each mobile screen carries the name of the same job its desktop archetype serves, with fewer actions and a narrower layout, and each screen previews on the emulator in light and dark before review.
+The Claimwick team approves the golden expense list on the emulator in both themes before building the remaining screens. A new Claimwick report screen captures beside the golden list screen at 1080 by 2400 in light and dark. Each mobile screen carries the name of the same job its desktop page type serves, with fewer actions and a narrower layout, and each screen previews on the emulator in light and dark before review.
 
 ## Standards
 

@@ -29,7 +29,7 @@ leadsTo:
 - screen/claimwick-app.expense-record
 - screen/claimwick-app.new-expense
 job: The employee scans the list for one expense, opens it to read or act on it, or starts a new one.
-archetype: ListPage
+pageType: ListPage
 states:
 - name: Empty
   shows: The list says it is empty and points to the new expense form.

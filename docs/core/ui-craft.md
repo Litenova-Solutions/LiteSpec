@@ -4,7 +4,7 @@
 
 **Concern:** frontend-ui
 
-People trust a product whose controls, surfaces, and overlays behave the same on every route. This page is for teams that build screens on browser or device frontends. An affordance that appears on one list and vanishes on the next teaches the reader to distrust both, so six permanent contracts fix pointer behavior, surface hierarchy, list footers, detail containment, overlay order, and tab authority with header anatomy. The [information architecture page](ui-ia.md) states the sitemap and the locked archetypes these contracts refine, and the [verification page](ui-verification.md) states the sensors that check them.
+People trust a product whose controls, surfaces, and overlays behave the same on every route. This page is for teams that build screens on browser or device frontends. An affordance that appears on one list and vanishes on the next teaches the reader to distrust both, so six permanent contracts fix pointer behavior, surface hierarchy, list footers, detail containment, overlay order, and tab authority with header anatomy. The [information architecture page](ui-ia.md) states the sitemap and the locked page types these contracts refine, and the [verification page](ui-verification.md) states the sensors that check them.
 
 ## Concepts
 
@@ -46,7 +46,7 @@ Every route reuses the same shared components, and every value those components 
 
 Claimwick's expense screens show the pattern. The expense list and the expense record share one fact list and one card, the amounts and dates render through the locale the frame derives from the reader, the submitted state sits beside the title and never again in a lead, the receipt hint sits beside the receipt field, and the spending report draws each category in its own color with a table beside the chart. A patron's borrow screen follows the same pattern with holds and due dates.
 
-The [locale page](locale.md) owns the locale decision, the catalogs, and the formatters this composition reads, and the [information architecture page](ui-ia.md) owns the archetypes and slots the cards fill. The [verification page](ui-verification.md) owns the sensors and the critic that judge the result. This page states only what each component and route holds.
+The [locale page](locale.md) owns the locale decision, the catalogs, and the formatters this composition reads, and the [information architecture page](ui-ia.md) owns the page types and slots the cards fill. The [verification page](ui-verification.md) owns the sensors and the critic that judge the result. This page states only what each component and route holds.
 
 ## Standards
 

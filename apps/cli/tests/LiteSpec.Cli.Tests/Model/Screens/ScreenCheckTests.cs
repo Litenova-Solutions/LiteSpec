@@ -503,7 +503,7 @@ public sealed class ScreenCheckTests
                 + ",\"offers\":" + JsonSerializer.Serialize(offers)
                 + ",\"serves\":" + JsonSerializer.Serialize(serves)
                 + ",\"job\":\"The reader lists loans and opens one to read it.\""
-                + ",\"archetype\":\"ListPage\"}"),
+                + ",\"pageType\":\"ListPage\"}"),
         };
 
     /// <summary>Route Outside The Routes Root Reports Placement Drift.</summary>

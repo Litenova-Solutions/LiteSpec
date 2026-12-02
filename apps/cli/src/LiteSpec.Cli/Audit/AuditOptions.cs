@@ -17,7 +17,7 @@ namespace LiteSpec.Cli.Audit;
 /// <param name="Root">The --root value, or null for the working directory.</param>
 /// <param name="States">The session states to audit in (anonymous, authenticated, no-workspace), or null when --states was omitted.</param>
 /// <param name="DefaultLanguage">The default BCP 47 language tag declared on the entry point, or null.</param>
-/// <param name="ArchetypesByRoute">Declared screen archetypes keyed by route path, or null.</param>
+/// <param name="PageTypesByRoute">Declared screen page types keyed by route path, or null.</param>
 /// <param name="LanguagesByRoute">Declared default entry-point language tags keyed by route path, or null.</param>
 /// <param name="Policy">The resolved UI policy the browser passes to the audit script, or null for the script defaults.</param>
 sealed record AuditOptions(
@@ -33,7 +33,7 @@ sealed record AuditOptions(
     string? Root,
     IReadOnlyList<string>? States = null,
     string? DefaultLanguage = null,
-    IReadOnlyDictionary<string, string>? ArchetypesByRoute = null,
+    IReadOnlyDictionary<string, string>? PageTypesByRoute = null,
     IReadOnlyDictionary<string, string>? LanguagesByRoute = null,
     JsonObject? Policy = null)
 {

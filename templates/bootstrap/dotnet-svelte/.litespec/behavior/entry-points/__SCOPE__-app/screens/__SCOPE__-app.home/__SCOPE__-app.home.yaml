@@ -9,7 +9,7 @@ fulfills:
 leadsTo:
 - screen/__SCOPE__-app.check-in-list
 job: Ava opens the sample home and follows the link to the check-ins list.
-archetype: HomePage
+pageType: HomePage
 states:
 - name: Ready
   shows: The home shows the sample title and the link to the check-ins list.

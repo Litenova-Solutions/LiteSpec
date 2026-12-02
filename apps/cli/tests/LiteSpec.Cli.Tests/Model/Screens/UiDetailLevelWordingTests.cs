@@ -119,7 +119,7 @@ public sealed class UiDetailLevelWordingTests
             "screen", id,
             "{\"route\":" + JsonSerializer.Serialize(route)
             + ",\"job\":" + JsonSerializer.Serialize(job)
-            + ",\"archetype\":\"ListPage\",\"terms\":[\"term/reimbursement-voucher\"],"
+            + ",\"pageType\":\"ListPage\",\"terms\":[\"term/reimbursement-voucher\"],"
             + "\"states\":[{\"name\":\"Ready\",\"shows\":\"The screen is ready.\"}]"
             + (leadsTo is null ? "}" : ",\"leadsTo\":[" + JsonSerializer.Serialize(leadsTo) + "]}"),
             root);

@@ -98,7 +98,7 @@ A provision is a `###` heading inside one of three sections. The section decides
 
 | Section | Kind | Heading |
 |:---|:---|:---|
-| `## Standards` | rule | Starts with an action verb, such as `Compose Each Route from One Locked Archetype` |
+| `## Standards` | rule | Starts with an action verb, such as `Compose Each Route from One Page Type` |
 | `## Conventions` | convention | Starts with an action verb and names the replaceable default |
 
 A Standard states one testable obligation:
@@ -159,21 +159,21 @@ The heading carries no identifier text, and no two provisions share an ID. Consu
 Every provision has the same parts in the same order:
 
 ```markdown
-### Compose Each Route from One Locked Archetype
+### Compose Each Route from One Page Type
 
-**ID:** `litespec/core/ui-ia#compose-each-route-from-one-locked-archetype`
+**ID:** `litespec/core/ui-ia#compose-each-route-from-one-page-type`
 
 **Strength:** required
 
 **Applies to:** artifact: route
 
-**Statement:** A route MUST compose exactly one of the locked archetypes and MUST fill only its declared slots.
+**Statement:** A route MUST compose exactly one of the locked page types and MUST fill only its declared slots.
 
 **Rationale:** ...
 
 **Example:** ...
 
-**Reviewed for:** Does every route compose exactly one archetype and fill only its declared slots? Check each route against its archetype row.
+**Reviewed for:** Does every route compose exactly one page type and fill only its declared slots? Check each route against its page type row.
 ```
 
 A provision adds `**Applies to:**` only when it is narrower than its page, when its record layer or trace differs from its page, or when it states a `when` condition, for example `artifact: aggregate` or `layer: implementation; trace: yes`.
@@ -511,7 +511,7 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Rationale:** The page segment names the file and the ID line states the slug, so a citation resolves with no lookup table. One grammar keeps each identifier writable by hand and checkable by tool. The ID line is the identity: a reworded heading leaves it unchanged, and no two provisions share one.
 
-**Example:** `litespec/core/ui-ia#compose-each-route-from-one-locked-archetype` is the ID line under its heading on the user interface information architecture page.
+**Example:** `litespec/core/ui-ia#compose-each-route-from-one-page-type` is the ID line under its heading on the user interface information architecture page.
 
 **Checked by:** `litespec-maintain validate` emits no `ID_UNKNOWN_REFERENCE` or `ID_DUPLICATE` diagnostic.
 
@@ -557,7 +557,7 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Rationale:** A reader who cites a provision copies its ID from where the provision stands, instead of deriving a slug by hand or looking it up elsewhere. The ID line is the identity: a heading changes without changing it, so an ID line that reads differently from its heading still holds.
 
-**Example:** `### Compose Each Route from One Locked Archetype` on `docs/core/ui-ia.md` is followed by the ID line `litespec/core/ui-ia#compose-each-route-from-one-locked-archetype`.
+**Example:** `### Compose Each Route from One Page Type` on `docs/core/ui-ia.md` is followed by the ID line `litespec/core/ui-ia#compose-each-route-from-one-page-type`.
 
 **Checked by:** `litespec-maintain validate` emits no `ID_LINE_MISSING` or `ID_LINE_MISMATCH` diagnostic.
 

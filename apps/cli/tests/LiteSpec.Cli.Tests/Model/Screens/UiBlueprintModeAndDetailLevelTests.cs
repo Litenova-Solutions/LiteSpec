@@ -254,7 +254,7 @@ public sealed class UiBlueprintModeAndDetailLevelTests
             Group("Daily work", null, "Loan list")));
         model.Records.Add(Rec(
             "screen", "screen/app.loans",
-            """{"route":"/loans","job":"The reader handles one loan.","archetype":"ListPage","states":[{"name":"Ready","shows":"The loan is ready."},{"name":"Nightly","shows":"The nightly figures.","detailLevel":"nightly"}]}""",
+            """{"route":"/loans","job":"The reader handles one loan.","pageType":"ListPage","states":[{"name":"Ready","shows":"The loan is ready."},{"name":"Nightly","shows":"The nightly figures.","detailLevel":"nightly"}]}""",
             temp.Path));
 
         var finding = Assert.Single(WithCode(model, "detail-level-unknown"));
@@ -352,11 +352,11 @@ public sealed class UiBlueprintModeAndDetailLevelTests
         return model;
     }
 
-    static Record Screen(string id, string archetype, IReadOnlyList<string> offers, string? modes = null)
+    static Record Screen(string id, string pageType, IReadOnlyList<string> offers, string? modes = null)
     {
         var fields = "{\"entryPoint\":\"entry-point/app\",\"route\":\"/loans\",\"offers\":"
             + JsonSerializer.Serialize(offers)
-            + ",\"job\":\"The reader handles one loan.\",\"archetype\":" + JsonSerializer.Serialize(archetype)
+            + ",\"job\":\"The reader handles one loan.\",\"pageType\":" + JsonSerializer.Serialize(pageType)
             + ",\"states\":[{\"name\":\"Ready\",\"shows\":\"The loan is ready.\"}]"
             + (modes is null ? "" : ",\"modes\":" + modes) + "}";
 

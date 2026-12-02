@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "__PROJECT__ shared UI package: locked floorplans and composites on the shadcn-svelte baseline.",
+  "description": "__PROJECT__ shared UI package: locked page types and composites on the shadcn-svelte baseline.",
   "exports": {
-    "./floorplans": "./src/floorplans/index.ts",
+    "./page-types": "./src/page-types/index.ts",
     "./tokens.css": "./src/styles/tokens.css"
   },
   "scripts": {

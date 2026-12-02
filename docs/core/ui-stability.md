@@ -10,15 +10,15 @@ People lose their place when the screen jumps between routes. This page is for a
 
 ### The Persistent Shell and the Outer Column Frame
 
-The persistent shell is the frame that survives navigation: the app navigation, the workspace switcher, and the page container that stay mounted while the route changes. Every floorplan inside the shell keeps one outer column frame, so the main column keeps its left edge and the page heading keeps its position from one screen to the next. Claimwick keeps its app navigation and workspace switcher mounted while the reader moves from the expense list to the expense form to settings, and the main column never shifts sideways.
+The persistent shell is the frame that survives navigation: the app navigation, the workspace switcher, and the page container that stay mounted while the route changes. Every page type inside the shell keeps one outer column frame, so the main column keeps its left edge and the page heading keeps its position from one screen to the next. Claimwick keeps its app navigation and workspace switcher mounted while the reader moves from the expense list to the expense form to settings, and the main column never shifts sideways.
 
-### Floorplan Chrome and Reserved Content Slots
+### Page Type Chrome and Reserved Content Slots
 
-The floorplan chrome is the stable furniture of one screen: the page header, the tabs, the toolbar, and the outer frame that names the job. A reserved content slot is a sized region inside that chrome that stays mounted while its data arrives, holding its size with a geometry-matched skeleton instead of collapsing. Claimwick holds the approvals header, tabs, and toolbar on screen while the flag list arrives, and the table region keeps its size instead of dropping to a spinner.
+The page type chrome is the stable furniture of one screen: the page header, the tabs, the toolbar, and the outer frame that names the job. A reserved content slot is a sized region inside that chrome that stays mounted while its data arrives, holding its size with a geometry-matched skeleton instead of collapsing. Claimwick holds the approvals header, tabs, and toolbar on screen while the flag list arrives, and the table region keeps its size instead of dropping to a spinner.
 
 ### Header Variants and Layout Shift
 
-A header variant names one header shape: the `(archetype, headerVariant)` pair that sibling screens share, with one height and one heading position. Layout shift is the visible movement of rendered content during or after navigation, measured per navigation against the project limit. Sibling screens that share a header variant render the same header height and heading position, so moving between them moves nothing above the content.
+A header variant names one header shape: the `(pageType, headerVariant)` pair that sibling screens share, with one height and one heading position. Layout shift is the visible movement of rendered content during or after navigation, measured per navigation against the project limit. Sibling screens that share a header variant render the same header height and heading position, so moving between them moves nothing above the content.
 
 ## Standards
 
@@ -30,7 +30,7 @@ A header variant names one header shape: the `(archetype, headerVariant)` pair t
 
 **Applies to:** artifact: route, component
 
-**Statement:** The persistent shell MUST stay mounted across navigation, every in-shell floorplan MUST keep one outer column frame so the main column left edge and the page heading do not move, sibling headers of one `(archetype, headerVariant)` MUST share height and heading position within 2px, and the document scroll container MUST reserve a stable scrollbar gutter.
+**Statement:** The persistent shell MUST stay mounted across navigation, every in-shell page type MUST keep one outer column frame so the main column left edge and the page heading do not move, sibling headers of one `(pageType, headerVariant)` MUST share height and heading position within 2px, and the document scroll container MUST reserve a stable scrollbar gutter.
 
 **Rationale:** A shell that remounts flashes the whole page, a second column frame moves the main column sideways, and headers that differ by a few pixels bounce the heading on every move. A gutter that appears late shifts the page at the moment of reading. One mounted shell, one column frame, matched sibling headers, and a reserved gutter keep every move still.
 
@@ -46,7 +46,7 @@ A header variant names one header shape: the `(archetype, headerVariant)` pair t
 
 **Applies to:** artifact: route
 
-**Statement:** Primary navigation MUST keep the floorplan chrome (page header, tabs, toolbar, outer frame) and the reserved content slots mounted while data arrives, MUST never collapse to a generic viewport spinner, MUST paint a recently visited screen from cache with no loading state, and MUST keep inline error recovery in place; total layout shift per navigation MUST stay at or below the project limit (default 0.02).
+**Statement:** Primary navigation MUST keep the page type chrome (page header, tabs, toolbar, outer frame) and the reserved content slots mounted while data arrives, MUST never collapse to a generic viewport spinner, MUST paint a recently visited screen from cache with no loading state, and MUST keep inline error recovery in place; total layout shift per navigation MUST stay at or below the project limit (default 0.02).
 
 **Rationale:** Chrome that unmounts forces the reader to find the page again after every move, and a full-viewport spinner erases the context the reader was using. A cached screen that replays its placeholder wastes a visit the product already paid for, and an error that replaces the page hides the retry beside the work. Mounted chrome, cached repaint, and inline recovery keep the move and the failure in place.
 

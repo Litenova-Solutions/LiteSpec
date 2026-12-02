@@ -118,7 +118,7 @@ offers:
 - use-case/spending.list-expenses
 serves:
 - step/submit-and-reimburse.watch-expenses
-pageFrame:
+pageType:
   pattern: list-page
   option: search-and-a-state-filter-only
 leadsTo:
@@ -130,7 +130,7 @@ The list offers only List expenses. The record at `/expenses/{expenseId}` offers
 
 Export expenses, Change receipt threshold, Change reminder preference, and List reimbursed expenses are reached through the entry point but have no screen yet; the waivers in [The Model and Its Checks](model-and-checks.md) account for them.
 
-The record names its page frame and the chosen option, and the frontend design contract maps each frame to the floorplan component that implements it.
+The record names its page type and the chosen option, and the frontend design contract maps each page type to the component that implements it.
 
 ## The Reaction, Job, Notification and Settings
 

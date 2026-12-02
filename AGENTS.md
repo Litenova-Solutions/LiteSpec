@@ -169,11 +169,11 @@ Read the full provision before you apply any of these:
 
 ## User Interfaces
 
-Each screen record names one job and one archetype, and each browser entry point declares its navigation. A route composes exactly one locked archetype from the project's UI package and fills only its slots, offers at most four commands outside a hub, and stays small. Every route runs the geometry sensors, and changed routes go to an independent visual review against the golden baselines.
+Each screen record names one job and one page type, and each browser entry point declares its navigation. A route composes exactly one page type component from `@litespec/ui-svelte` and fills only its slots, offers at most four commands outside a hub, and stays small. Every route runs the geometry sensors, and changed routes go to an independent visual review against the golden baselines.
 
-If you see how an archetype could be better, finish the task on the locked one and put the proposal in your completion report. Ask nothing mid-task.
+If you see how a page type could be better, finish the task on the current one and put the proposal in your completion report. Ask nothing mid-task.
 
-Sources: `litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point`, `litespec/core/ui-ia#declare-each-screen-job-and-archetype`, `litespec/core/ui-ia#compose-each-route-from-one-locked-archetype`, `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`, `litespec/core/ui-ia#keep-route-files-small`, `litespec/core/ui-verification#run-geometry-sensors-on-every-route`, `litespec/core/ui-verification#review-changed-routes-with-an-independent-visual-critic`.
+Sources: `litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point`, `litespec/core/ui-ia#declare-each-screen-job-and-page-type`, `litespec/core/ui-ia#compose-each-route-from-one-page-type`, `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`, `litespec/core/ui-ia#keep-route-files-small`, `litespec/core/ui-verification#run-geometry-sensors-on-every-route`, `litespec/core/ui-verification#review-changed-routes-with-an-independent-visual-critic`.
 
 ## The Book
 

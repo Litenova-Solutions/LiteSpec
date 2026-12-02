@@ -50,7 +50,7 @@ A module folder holds verb-named use-case API slices beside UI component and pan
 
 ### How Routes Stay Thin
 
-A route entry composes archetype slots and reads back the query state its loader filled. Decision, filter, and mapping logic lives in pure `.ts` modules beside the route or under its use-case slice, where unit tests reach it without rendering. The Claimwick expense list reads back its filled list key in `+page.svelte` and filters rows through a pure module function.
+A route entry composes page type slots and reads back the query state its loader filled. Decision, filter, and mapping logic lives in pure `.ts` modules beside the route or under its use-case slice, where unit tests reach it without rendering. The Claimwick expense list reads back its filled list key in `+page.svelte` and filters rows through a pure module function.
 
 A custom drawing lives in a `*.visual.svelte` file. The file contains an `<svg` or `<canvas` element and holds no form, field, button, link, or page-layout element. ESLint keeps `no-restricted-syntax` enabled for visual files, so the suffix grants a drawing boundary rather than a blanket exemption.
 
@@ -297,9 +297,9 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Statement:** A `+page.svelte` route entry MUST hold at most 350 lines.
 
-**Rationale:** A route fills archetype slots and reads back query state, which review checks at a glance. Decision, filter, and mapping logic inside the route hides rules where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition. The 350-line limit matches `ScreenChecks.cs`; teams keep a smaller practical target where the screen stays readable.
+**Rationale:** A route fills page type slots and reads back query state, which review checks at a glance. Decision, filter, and mapping logic inside the route hides rules where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition. The 350-line limit matches `ScreenChecks.cs`; teams keep a smaller practical target where the screen stays readable.
 
-**Example:** The Claimwick expense list page holds its archetype slots and query readback in under 250 lines, with status filtering in a pure module beside the route.
+**Example:** The Claimwick expense list page holds its page type slots and query readback in under 250 lines, with status filtering in a pure module beside the route.
 
 **Checked by:** `litespec model check` reports `route-line-limit` (level S) for a `+page.svelte` file with more than 350 lines.
 

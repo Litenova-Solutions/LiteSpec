@@ -31,7 +31,7 @@ const pageCodeRefusals = {
   ],
 };
 
-// The route layout ban: page geometry comes from the floorplans and the
+// The route layout ban: page geometry comes from the page types and the
 // shared primitives, so a route file never writes raw layout or spacing
 // utilities. The rule reads the route text because the ban is about the
 // class names the route writes, not about the script it runs.
@@ -95,17 +95,17 @@ const routeLayoutBan = {
     ...[...bannedUtilityHeads].map((head) => ({
       selector: `Literal[value=/(^|[\\s:])${head.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\S/]`,
       message:
-        "Routes compose only @__SCOPE__/ui archetypes, layout primitives, and feature components. Move this layout into a floorplan, FieldGrid, ActionBar, MetricGrid, or a feature component.",
+        "Routes compose only @__SCOPE__/ui page types, layout primitives, and feature components. Move this layout into a page type, FieldGrid, ActionBar, MetricGrid, or a feature component.",
     })),
     {
       selector: "Literal[value=/(^|[\\s:])flex($|\\s)/]",
       message:
-        "Routes compose only @__SCOPE__/ui archetypes, layout primitives, and feature components. Move this layout into a floorplan, FieldGrid, ActionBar, MetricGrid, or a feature component.",
+        "Routes compose only @__SCOPE__/ui page types, layout primitives, and feature components. Move this layout into a page type, FieldGrid, ActionBar, MetricGrid, or a feature component.",
     },
     {
       selector: "Literal[value=/(^|[\\s:])grid($|\\s)/]",
       message:
-        "Routes compose only @__SCOPE__/ui archetypes, layout primitives, and feature components. Move this layout into a floorplan, FieldGrid, ActionBar, MetricGrid, or a feature component.",
+        "Routes compose only @__SCOPE__/ui page types, layout primitives, and feature components. Move this layout into a page type, FieldGrid, ActionBar, MetricGrid, or a feature component.",
     },
   ],
 };
@@ -181,7 +181,7 @@ const routeLayoutPlugin = {
               reportedTokens.add(key);
               context.report({
                 node: _node,
-                message: `Route file uses the banned layout utility "${token}"; compose a floorplan or a shared primitive instead.`,
+                message: `Route file uses the banned layout utility "${token}"; compose a page type or a shared primitive instead.`,
               });
             }
           },

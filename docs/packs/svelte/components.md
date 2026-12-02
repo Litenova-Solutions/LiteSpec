@@ -13,7 +13,7 @@ The registry CLI writes the primitives into one folder that stays untouched by h
 
 | Refused | Use instead |
 |:---|:---|
-| `div`, `span` | `Stack`, `Inline`, `Columns`, `Section`, or a floorplan slot |
+| `div`, `span` | `Stack`, `Inline`, `Columns`, `Section`, or a page type slot |
 | `button` | `Button` from the shared package |
 | `a` | `TextLink` or `ButtonLink` |
 | `input`, `select`, `textarea` | a field from the shared form library |
@@ -21,7 +21,7 @@ The registry CLI writes the primitives into one folder that stays untouched by h
 | `table` | `DataTable` |
 | `img` | the shared image component |
 
-The table above lists every refused element with its replacement. Prose elements stay available for sentences: `p`, `h2`, `h3`, `em`, `strong`, `ul`, `ol`, and `li` carry sentences, not layout or interaction. The floorplan owns the `h1`, and a drawing outside the composites lives in a visual file instead of a new element.
+The table above lists every refused element with its replacement. Prose elements stay available for sentences: `p`, `h2`, `h3`, `em`, `strong`, `ul`, `ol`, and `li` carry sentences, not layout or interaction. The page type owns the `h1`, and a drawing outside the composites lives in a visual file instead of a new element.
 
 ### How Style and Raw Content Stay Reviewable
 

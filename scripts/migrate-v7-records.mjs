@@ -24,7 +24,7 @@
 // entry type fields removed; domain-event carries and integration-event
 // payload become fields; input/output become inputs/outputs; channel becomes
 // channels; coverage becomes scope; screen displayStates becomes states while
-// pageFrame is removed, task becomes job and archetype is inferred from the
+// pageFrame is removed, task becomes job and pageType is inferred from the
 // old pageFrame pattern or the route; idempotency keyScope becomes scope;
 // setting valueType plus default/choices/bounds/range/unit/outOfRange move
 // into a value object; schedule timezone becomes timeZone; many plus rowShape
@@ -49,7 +49,7 @@ import path from "node:path";
 const SCHEMA_VERSION = "7.0.0";
 const SKIP_FILES = new Set(["project.yaml", "glossary.yaml", "ui-source-lock.yaml"]);
 const SKIP_DIRS = new Set(["model", "book", "node_modules", ".git"]);
-const ARCHETYPES = new Set([
+const PAGE_TYPES = new Set([
   "HomePage",
   "ListPage",
   "WorkPage",
@@ -60,7 +60,7 @@ const ARCHETYPES = new Set([
   "OutcomePage",
   "ReportPage",
 ]);
-const PAGE_FRAME_ARCHETYPES = {
+const PAGE_FRAME_PAGE_TYPES = {
   "home-page": "HomePage",
   "list-page": "ListPage",
   "work-page": "WorkPage",
@@ -339,7 +339,7 @@ function migrateRecords(obj, file, stats) {
   return changed;
 }
 
-function archetypeFromRoute(route) {
+function pageTypeFromRoute(route) {
   if (typeof route !== "string" || !route.startsWith("/") || route.includes("<")) return null;
   const lower = route.toLowerCase();
   if (route === "/") return "HomePage";
@@ -352,31 +352,31 @@ function archetypeFromRoute(route) {
   return "ListPage";
 }
 
-function inferArchetype(doc) {
+function inferPageType(doc) {
   const pattern = isPlainMap(doc.pageFrame) && typeof doc.pageFrame.pattern === "string" ? doc.pageFrame.pattern : null;
-  if (pattern !== null && pattern in PAGE_FRAME_ARCHETYPES) {
-    return { value: PAGE_FRAME_ARCHETYPES[pattern], from: "pageFrame" };
+  if (pattern !== null && pattern in PAGE_FRAME_PAGE_TYPES) {
+    return { value: PAGE_FRAME_PAGE_TYPES[pattern], from: "pageFrame" };
   }
   if (pattern !== null) {
     const generic = `${pattern.replace(/-page$/, "").replace(/(^|-)([a-z])/g, (m, dash, ch) => ch.toUpperCase())}Page`;
-    if (ARCHETYPES.has(generic)) return { value: generic, from: "pageFrame" };
+    if (PAGE_TYPES.has(generic)) return { value: generic, from: "pageFrame" };
   }
-  const fromRoute = archetypeFromRoute(doc.route);
+  const fromRoute = pageTypeFromRoute(doc.route);
   if (fromRoute !== null) return { value: fromRoute, from: "route" };
   return { value: "WorkPage", from: "fallback" };
 }
 
-// Screen transforms: drop pageFrame, task becomes job, infer archetype.
+// Screen transforms: drop pageFrame, task becomes job, infer pageType.
 function migrateScreen(doc, file, stats) {
   let changed = false;
   if ("pageFrame" in doc) {
-    if (!("archetype" in doc)) {
-      const inferred = inferArchetype(doc);
+    if (!("pageType" in doc)) {
+      const inferred = inferPageType(doc);
       const out = {};
       for (const key of Object.keys(doc)) {
         if (key === "pageFrame") {
-          out.archetype = inferred.value;
-          count(file, stats, `screen.archetype=${inferred.value}(${inferred.from})`);
+          out.pageType = inferred.value;
+          count(file, stats, `screen.pageType=${inferred.value}(${inferred.from})`);
         } else {
           out[key] = doc[key];
         }
@@ -389,10 +389,10 @@ function migrateScreen(doc, file, stats) {
       changed = true;
     }
     count(file, stats, "pageFrame>removed");
-  } else if (!("archetype" in doc)) {
-    const inferred = inferArchetype(doc);
-    doc.archetype = inferred.value;
-    count(file, stats, `screen.archetype=${inferred.value}(${inferred.from})`);
+  } else if (!("pageType" in doc)) {
+    const inferred = inferPageType(doc);
+    doc.pageType = inferred.value;
+    count(file, stats, `screen.pageType=${inferred.value}(${inferred.from})`);
     changed = true;
   }
   if ("task" in doc) {

@@ -4,7 +4,7 @@ A schema holding modes no field can fill and kinds no record uses teaches author
 
 ## Context
 
-The review behind this release read every value against live records. The `compensated` mode had an undo no field holds. The `manual` job kind duplicated a command with its guard. The `default` rule kind duplicated a setting default or an initial state. The `cross-aggregate` kind duplicated a home with `binds`. The `not-pending` mode had no definition. `builtAsynchronously` duplicated `timing`. Three prose fields on external systems duplicated their typed operations. `writes` on reactions and jobs had exactly the use the automation provision forbids. The `floorplan` link pointed at a contract owned elsewhere. Nothing read two container definitions in the schema.
+The review behind this release read every value against live records. The `compensated` mode had an undo no field holds. The `manual` job kind duplicated a command with its guard. The `default` rule kind duplicated a setting default or an initial state. The `cross-aggregate` kind duplicated a home with `binds`. The `not-pending` mode had no definition. `builtAsynchronously` duplicated `timing`. Three prose fields on external systems duplicated their typed operations. `writes` on reactions and jobs had exactly the use the automation provision forbids. The `page type` link pointed at a contract owned elsewhere. Nothing read two container definitions in the schema.
 
 ## Options
 
@@ -16,7 +16,7 @@ The review behind this release read every value against live records. The `compe
 
 ## Decision
 
-Each shape above is removed. A manual run is a command whose entry point and access name who starts it. A default is a setting's default or an aggregate's initial state. A rule's scope comes from its home, with `binds` naming the aggregates of a module-level rule. The `floorplan` link lives in the frontend design contract where floorplans are defined.
+Each shape above is removed. A manual run is a command whose entry point and access name who starts it. A default is a setting's default or an aggregate's initial state. A rule's scope comes from its home, with `binds` naming the aggregates of a module-level rule. The `page type` link lives in the frontend design contract where page types are defined.
 
 The `compensated` mode stays removed. Its undo had no field. The `compensates` link on the reaction is that field. A reaction that undoes a committed step of a multi-step process names the step's use case in `compensates`.
 
