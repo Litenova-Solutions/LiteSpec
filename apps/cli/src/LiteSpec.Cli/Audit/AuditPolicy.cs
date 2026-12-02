@@ -3,11 +3,11 @@ using LiteSpec.Cli.Model.Configuration;
 
 namespace LiteSpec.Cli.Audit;
 
-/// <summary>The UI settings the browser audit passes to the audit script under <c>policy</c>.</summary>
+/// <summary>The UI settings the browser audit passes to the audit script under <c>policy</c>: sensor levels, copy, breadcrumbs, the control gap and the route shift limit. Drawing vocabulary stays out: the package fixes destructive tone.</summary>
 /// <follows>litespec/core/ui-verification#read-ui-settings-from-the-project-file</follows>
 static class AuditPolicy
 {
-    /// <summary>Builds the policy object from the consumer configuration: sensor levels, copy, actions, breadcrumbs, the control gap and the route shift limit.</summary>
+    /// <summary>Builds the policy object from the consumer configuration: sensor levels, copy, breadcrumbs, the control gap and the route shift limit.</summary>
     /// <param name="config">The consumer configuration holding the UI settings.</param>
     /// <returns>The policy object the audit script reads.</returns>
     internal static JsonObject Build(ConsumerConfig config)
@@ -40,13 +40,6 @@ static class AuditPolicy
             locales[pair.Key] = new JsonObject { ["casing"] = pair.Value };
         }
 
-        var verbs = new JsonArray();
-
-        foreach (var verb in config.UiActions.AllVerbs)
-        {
-            verbs.Add((JsonNode)JsonValue.Create(verb));
-        }
-
         return new JsonObject
         {
             ["levels"] = levels,
@@ -60,11 +53,6 @@ static class AuditPolicy
                 ["acronyms"] = acronyms,
                 ["properNouns"] = properNouns,
                 ["locales"] = locales,
-            },
-            ["actions"] = new JsonObject
-            {
-                ["destructiveVerbs"] = verbs,
-                ["destructiveSelector"] = OrNull(config.UiActions.DestructiveSelector),
             },
             ["breadcrumbs"] = new JsonObject
             {

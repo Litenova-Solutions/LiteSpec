@@ -5,9 +5,9 @@
 </script>
 
 <script>
-  import { goto } from "$app/navigation";
+  import { goto } from "$app/navigation"; import { expensesQueryKey } from "#lib/modules/spending/list-expenses/client.ts";
 
-  const dynamicTarget = "/auth/login";
+  const dynamicTarget = "/auth/login"; const cacheKey = expensesQueryKey;
 
   function startLogin(next: string) {
     window.location.href = "/auth/login?next=/home";

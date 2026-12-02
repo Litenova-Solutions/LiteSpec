@@ -4,9 +4,11 @@
   "value": "every route passes the geometry assertions",
   "ranOn": "2026-11-29",
   "routes": [
-    "/"
+    "/",
+    "/loans/{loan}"
   ],
   "screens": [
-    "screen/library-app.loans"
+    "screen/library-app.loans",
+    "screen/library-app.loan"
   ]
 }

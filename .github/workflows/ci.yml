@@ -148,7 +148,7 @@ jobs:
   # web-assets.
   web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,6 +180,37 @@ jobs:
       # The same build the release deploys: Astro, then the Pagefind search index.
       - name: Build the site
         run: pnpm --dir apps/site build
+
+      # The starter a consumer copies must be green out of the box, so this
+      # step builds the CLI, initializes a fresh starter, and proves the copy
+      # passes the model check, svelte-check, the build and the lint with the
+      # local packages linked.
+      - name: Set up the .NET SDK
+        uses: ./.github/actions/setup-sdk
+
+      - name: Build the frontend reader
+        run: pnpm --dir apps/cli/fe-reader build
+
+      - name: Build the book client
+        run: pnpm --dir apps/cli/book build
+
+      - name: Prove the fresh starter is green
+        env:
+          LITESPEC_HOME: ${{ github.workspace }}
+        run: |
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} -- init --preset dotnet-svelte --size small --root "$RUNNER_TEMP/starter-green" --name "Team Expenses" --bootstrap
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --root "$RUNNER_TEMP/starter-green"
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --check --root "$RUNNER_TEMP/starter-green"
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- model check --root "$RUNNER_TEMP/starter-green"
+          cat >> "$RUNNER_TEMP/starter-green/pnpm-workspace.yaml" <<EOF
+          overrides:
+            "@litespec/ui-svelte": "link:${{ github.workspace }}/apps/ui-svelte"
+            "@litespec/eslint-plugin": "link:${{ github.workspace }}/apps/eslint-plugin"
+          EOF
+          pnpm --dir "$RUNNER_TEMP/starter-green" install --no-frozen-lockfile
+          pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" check
+          pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" build
+          pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" lint
 
   # Renders every page type and component with Claimwick data and runs the
   # sensor set the package cannot make true by construction. The gallery lands

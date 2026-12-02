@@ -33,6 +33,7 @@ export type {
   ImplKind,
   IntentGrouping,
   LayerKey,
+  PageRegion,
   ParkedChild,
   ProductArea,
   ProductAreas,

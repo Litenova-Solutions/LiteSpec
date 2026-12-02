@@ -17,7 +17,7 @@ public sealed class UseCaseFolderCheckTests
     {
         using var temp = TestCli.Temp("proof");
         WriteProject(temp.Path);
-        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Loans", "BorrowCopy"));
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy"));
         var model = FolderModel(temp.Path);
 
         Assert.Empty(Run(model));
@@ -34,7 +34,7 @@ public sealed class UseCaseFolderCheckTests
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("use-case-unimplemented", finding.Code);
-        Assert.Equal("Use case 'use-case/lending.borrow-copy' has scenarios but no 'Application/Loans/BorrowCopy/' folder.", finding.Message);
+        Assert.Equal("Use case 'use-case/lending.borrow-copy' has scenarios but no 'Application/UseCases/Loans/BorrowCopy/' folder.", finding.Message);
         Assert.Equal("use-case/lending.borrow-copy", finding.Subject);
     }
 

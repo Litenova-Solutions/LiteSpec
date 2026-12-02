@@ -1,0 +1,10 @@
+{
+  "name": "@claimwick/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Claimwick shared UI package: the brand tokens. Page types, layout and fields come from @litespec/ui-svelte; a custom page type would live beside the tokens.",
+  "exports": {
+    "./tokens.css": "./src/styles/tokens.css"
+  }
+}

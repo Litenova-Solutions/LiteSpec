@@ -59,7 +59,7 @@ The schema states the .NET projects the model builder reads, with their defaults
 
 ### The `ui.package` Object
 
-The schema states the files of the workspace's one shared UI package. `litespec model check` reports a missing `ui.package` when a controlled frontend is declared without one, and validates every listed file.
+The schema states the files of the workspace's one shared UI package. The package holds only the design tokens file, the design contract, and any custom page types. The page types and primitives come from the shared package. `litespec model check` reports a missing `ui.package` when a controlled frontend is declared without one, and validates every listed file.
 
 ### A `frontends` Entry
 
@@ -87,7 +87,7 @@ The template names the project as `__PROJECT__` in paths and package names. `lit
 .litespec/project.yaml: template placeholder '__PROJECT__' is not filled [litespec/core/scope#select-a-size-a-shape-and-stacks]
 ```
 
-A preset with no controlled web frontend, such as `android-client`, carries no shared package, so `litespec init` removes `ui` and `paths.uiPatterns` from the written file in that case.
+A preset with no controlled web frontend, such as `android-client`, carries no shared package, so `litespec init` removes `ui` from the written file in that case.
 
 ### A Complete Example
 
@@ -131,13 +131,10 @@ ui:
   package:
     name: '@shop/ui'
     path: packages/ui
-    componentsJson: packages/ui/components.json
-    primitives: packages/ui/src/components
     tokens: packages/ui/src/styles/tokens.css
-    sourceLock: packages/ui/ui-source-lock.yaml
     designContract: packages/ui/DESIGN.md
     publicExports:
-    - '@shop/ui/page-types'
+    - '@shop/ui/tokens.css'
 selectedExtensions: []
 ```
 

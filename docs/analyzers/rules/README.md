@@ -1,10 +1,10 @@
 # Overview
 
-When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 70 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
+When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 95 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
 
 ## Domain Rules
 
-Rules `LS1001` to `LS1019` check Domain modeling. `LS1014` runs in every production layer; the rest run in Domain only.
+Rules `LS1001` to `LS1021` check Domain modeling. `LS1014` runs in every production layer, `LS1020` runs in Domain and Application, and the rest run in Domain only.
 
 - [LS1001: Domain References an Outer-Layer Concern](ls1001.md): reports a Domain use of an outer-layer namespace.
 - [LS1002: Domain Declares an Enum](ls1002.md): reports any enum declared in Domain.
@@ -25,10 +25,12 @@ Rules `LS1001` to `LS1019` check Domain modeling. `LS1014` runs in every product
 - [LS1017: Validated Value Type Offers No Non-Throwing Parse](ls1017.md): reports a throwing constructor with no `TryParse` beside it.
 - [LS1018: Static Helper Class in Domain](ls1018.md): reports a procedural static class in Domain that is not an extension-method class.
 - [LS1019: Asynchronous Method in Domain](ls1019.md): reports a Domain method returning a task, outside a repository interface.
+- [LS1020: Stateless Class Instantiated to Call a Procedure](ls1020.md): reports a `new` expression creating a stateless class only to call a procedure on it.
+- [LS1021: Static Pass-Through Method on an Aggregate Root](ls1021.md): reports a public static method on an aggregate root that returns or throws a Domain exception or uses a Domain service.
 
 ## Outer-Layer Rules
 
-Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2042` run across layers, as each page states.
+Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2059` run across layers, as each page states.
 
 - [LS2001: Implementation Type Is Not Internal Sealed](ls2001.md): reports an implementation type visible outside its assembly or open to extension.
 - [LS2003: WebApi Uses an MVC Controller](ls2003.md): reports a class derived from `ControllerBase` or carrying `ApiController`.
@@ -36,7 +38,7 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2042` run across layers
 - [LS2005: Handler Name Lacks Its Command or Query Suffix](ls2005.md): reports a handler name missing its `CommandHandler` or `QueryHandler` suffix.
 - [LS2006: Endpoint Name Lacks Its Suffix](ls2006.md): reports an endpoint name missing its `Endpoint` suffix.
 - [LS2007: Reaction or Job Name Hides Its Kind](ls2007.md): reports a reaction or job name that hides its kind.
-- [LS2009: Result Part Not Named After Its Result](ls2009.md): reports a result part whose name does not start with its result.
+- [LS2009: Message Part Not Named After Its Owner](ls2009.md): reports a message, event, read-model, or transport part whose name does not start with its owner.
 - [LS2010: Repository Variable Not Named After Its Interface](ls2010.md): reports a repository variable whose name does not follow its interface.
 - [LS2011: Query Handler Takes a Repository](ls2011.md): reports a query handler taking a repository in its constructor.
 - [LS2012: Handler Authorizes Itself](ls2012.md): reports a handler that authorizes itself or takes the authorization guard.
@@ -44,7 +46,7 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2042` run across layers
 - [LS2014: Command Handler Finds or Creates](ls2014.md): reports a handler that creates only where its find came back empty.
 - [LS2015: Command Handler Changes Records in a Loop](ls2015.md): reports a handler writing through a repository inside a loop.
 - [LS2016: Handler Takes a Pipeline-Owned Collaborator](ls2016.md): reports a handler taking the unit of work, the outbox, or another listed collaborator.
-- [LS2018: File Names a Type Outside Its Layer](ls2018.md): reports an Application, Ports, or WebApi file naming a type its layer may not use.
+- [LS2018: File Names a Type Outside Its Layer](ls2018.md): reports an Application, Ports, ReadModels, WebApi, or Mcp file naming a type its layer may not use, a Rulebooks type from WebApi or Mcp, or a database context or Entity Framework Core type from Ports.
 - [LS2019: Use Case Names a Type of Another Use Case](ls2019.md): reports a use case folder naming a type from another use case folder.
 - [LS2020: Module Names a Type Outside Another Module's Contracts](ls2020.md): reports a module naming another module past its `Contracts/` folder.
 - [LS2021: Message Sent Outside an Entry Point](ls2021.md): reports a command mediator held outside a reaction or a job, a query mediator held outside a handler, reaction, or job, and an event mediator held outside the platform.
@@ -69,16 +71,36 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2042` run across layers
 - [LS2040: Rulebook Key Built from a String Literal](ls2040.md): reports a rulebook key built from a string literal outside a variant set.
 - [LS2041: Closed-Set Code or Refusal Compared or Written as a String Literal](ls2041.md): reports a closed-set `Code` compared to a string literal or a refusal exception returning a raw string literal instead of a synced constant.
 - [LS2042: Result Not Named After Its Use Case and Message Kind](ls2042.md): reports a command or query result not named {UseCase}CommandResult or {UseCase}QueryResult.
+- [LS2043: Handler Exceeds Constructor Dependency Budget](ls2043.md): reports a command or query handler injecting more than six business dependencies.
+- [LS2044: Ambient Execution Context Read Directly](ls2044.md): reports a read of `AmbientExecutionContext.Current`.
+- [LS2045: Procedural Static Class in Application](ls2045.md): reports a static helper class in Application that is not an extension-method class.
+- [LS2046: Asynchronous Read Inside a Loop](ls2046.md): reports a loop performing an asynchronous read on each pass.
+- [LS2047: Batch Sweep, Polling Loop, or Broad Catch in Command Handler](ls2047.md): reports a command handler sweeping a table, polling with a delay, or catching `System.Exception`.
+- [LS2048: Direct Instantiation of a Domain Service](ls2048.md): reports a command or query handler constructing a Domain service with `new`.
+- [LS2049: Application Mapper Performs I/O or Business Decisions](ls2049.md): reports an Application mappings class reaching past translation.
+- [LS2050: Inbound Message Parser Performs I/O or Domain Lookups](ls2050.md): reports an inbound message parser holding a store, context, mediator, rulebook, or port dependency.
+- [LS2051: Read-Model Type Performs I/O](ls2051.md): reports a read-model type that performs input or output.
+- [LS2052: Repository Crosses Its Aggregate Root Boundary](ls2052.md): reports a repository querying another aggregate's root or calling a Domain service.
+- [LS2053: Unfiltered Full-Table Load](ls2053.md): reports a bulk list load with no `Where` predicate.
+- [LS2054: Event Handler Writes a Read Model by Hand](ls2054.md): reports an event handler in Application that adds, updates, removes, or saves a read-model set by hand.
+- [LS2055: Platform Names a Module](ls2055.md): reports a Platform file naming a module type or hard-coding a module name.
+- [LS2056: MCP Tool Adapter in WebApi](ls2056.md): reports an MCP tool adapter or `*Mcp*` transport type under WebApi.
+- [LS2057: Endpoint Binds a Raw Guid Identifier](ls2057.md): reports an endpoint handler method binding a route or query identifier as a raw `Guid`.
+- [LS2058: Endpoint Reads the Session by Hand](ls2058.md): reports an endpoint reading the session or claims by hand.
+- [LS2059: Endpoint Returns an Untyped Result](ls2059.md): reports an endpoint handler returning an untyped result.
 
 ## Naming and Style Rules
 
-Rules `LS3001` to `LS3005` run in every production layer.
+Rules `LS3001` to `LS3008` run in every production layer.
 
 - [LS3001: Asynchronous Method Name Lacks Async](ls3001.md): reports an async method whose name does not end in `Async`.
 - [LS3002: CancellationToken Is Not the Last Parameter](ls3002.md): reports a cancellation token that is misplaced or misnamed.
 - [LS3003: File Does Not Match Its Primary Type](ls3003.md): reports a C# file whose name differs from its primary type.
 - [LS3004: Concrete Class Is Not Sealed](ls3004.md): reports an unsealed class nothing derives from.
 - [LS3005: Class or Struct Declares a Primary Constructor](ls3005.md): reports a class or struct primary constructor.
+- [LS3006: Member or Record Exceeds Parameter Budget](ls3006.md): reports a method or record past its parameter budget.
+- [LS3007: Member Exceeds Nullable Parameter Budget](ls3007.md): reports a member past its nullable parameter budget.
+- [LS3008: Member Declares Boolean Trap Parameters](ls3008.md): reports a member declaring more than one boolean parameter.
 
 ## Test Rules
 

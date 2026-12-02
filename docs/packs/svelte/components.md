@@ -9,7 +9,7 @@ Every Svelte screen draws with composites from one shared UI package. This page 
 
 ### How Page Code Meets the Shared Package
 
-The registry CLI writes the primitives into one folder that stays untouched by hand. The composites sit beside the primitives in the same shared package and import them. Page code declares layout and interaction through the composites, and each refusal in the table below names the composite to use.
+The primitives come from `@litespec/ui-svelte`, the LiteSpec-owned package holding the vendored registry output. The composites sit beside the primitives in that package and import them. Page code declares layout and interaction through the composites, and each refusal in the table below names the composite to use.
 
 | Refused | Use instead |
 |:---|:---|
@@ -21,7 +21,7 @@ The registry CLI writes the primitives into one folder that stays untouched by h
 | `table` | `DataTable` |
 | `img` | the shared image component |
 
-The table above lists every refused element with its replacement. Prose elements stay available for sentences: `p`, `h2`, `h3`, `em`, `strong`, `ul`, `ol`, and `li` carry sentences, not layout or interaction. The page type owns the `h1`, and a drawing outside the composites lives in a visual file instead of a new element.
+The table above lists every refused element with its replacement. The lint plugin the [UI package](ui-package.md) page states refuses each left column, and each refusal message names the right column to use. Prose elements stay available for sentences: `p`, `h2`, `h3`, `em`, `strong`, `ul`, `ol`, and `li` carry sentences, not layout or interaction. The page type owns the `h1`, and a drawing outside the composites lives in a visual file instead of a new element.
 
 ### How Style and Raw Content Stay Reviewable
 
@@ -36,22 +36,6 @@ The route suite checks keyboard reach, visible focus, target size, and status an
 Decision, filter, and mapping logic lives in pure `.ts` modules beside the component or under its use-case slice. The component renders through those modules with typed props, derived values, and the four fixed class and style bindings. The Claimwick expense status chip renders a tone computed in a pure module from the expense state, keeping the component to markup and bindings.
 
 ## Standards
-
-### Refuse Page Code Violations with ESLint
-
-**ID:** `litespec/packs/svelte/components#refuse-page-code-violations-with-eslint`
-
-**Strength:** required
-
-**Applies to:** artifact: component
-
-**Statement:** Route, module, and `*.visual.svelte` code MUST pass the ESLint `no-restricted-syntax` rules, with each refusal naming the composite to use.
-
-**Rationale:** A refusal without a replacement leaves the author searching the shared package. A refusal that names the composite tells the author the replacement inside the error itself. A visual file keeps the drawing boundary, but its suffix disables no restricted-syntax rule: the file draws through `<svg` or `<canvas` and holds no form or layout element.
-
-**Example:** The Claimwick expense form uses `Button` from the shared package instead of `button`, so the page-code rule passes with no refusal.
-
-**Reviewed for:** Does any refused element, binding, or layout utility show in the consumer's lint output in route, module, or visual-file code? Check the lint output the consumer's configuration produces in CI.
 
 ### Keep Component Boundaries Typed
 

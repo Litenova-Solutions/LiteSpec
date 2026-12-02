@@ -1,4 +1,6 @@
+using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Readers.Suppressions;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
 using Record = LiteSpec.Cli.Model.Records.Record;
@@ -229,7 +231,7 @@ public sealed class AnalyzerSuppressionCheckTests
         Assert.Contains("keep-domain-free-of-outer-layer-concerns", finding.Message);
     }
 
-    /// <summary>Every suppression of a known rule in the analyzer-lowering-unrecorded fixture reports, one per rule and place, while the fixture's LS5001 suppression reports nothing because the carried release ships no LS5001 rule.</summary>
+    /// <summary>Every suppression in the analyzer-lowering-unrecorded fixture reports, one per rule and place, including the fixture's LS5001 suppression, which fails closed because the carried release ships no LS5001 rule.</summary>
     /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
     [Fact]
     public void FixtureSuppressionsReportEachRule()
@@ -239,14 +241,85 @@ public sealed class AnalyzerSuppressionCheckTests
 
         var findings = Lowerings(TestModel.Model(TestModel.Config(temp.Path)));
 
-        Assert.Equal(5, findings.Count);
+        Assert.Equal(6, findings.Count);
 
-        foreach (var rule in new[] { "LS1001", "LS2004", "LS3001", "LS1002", "LS2012" })
+        foreach (var rule in new[] { "LS1001", "LS2004", "LS3001", "LS1002", "LS2012", "LS5001" })
         {
             Assert.Contains(findings, finding => finding.Message.Contains(rule, StringComparison.Ordinal));
         }
+    }
 
-        Assert.DoesNotContain(findings, finding => finding.Message.Contains("LS5001", StringComparison.Ordinal));
+    /// <summary>Every diagnostic the analyzers and the generator report resolves to the provision its rule page states, so no rule stays unnamed.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void EveryDescriptorResolvesInRuleProvisions()
+    {
+        var descriptors = DescriptorIds(
+            Path.Combine(RepositoryRoot.Root, "apps", "analyzers", "src", "LiteSpec.Analyzers", "Rules", "Descriptors.cs"));
+        descriptors.UnionWith(DescriptorIds(
+            Path.Combine(RepositoryRoot.Root, "apps", "analyzers", "src", "LiteSpec.Analyzers", "Generation", "GeneratorDiagnostics.cs")));
+
+        var provisions = AnalyzerRuleProvisions.Read();
+
+        Assert.NotEmpty(descriptors);
+
+        foreach (var rule in descriptors.OrderBy(id => id, StringComparer.Ordinal))
+        {
+            Assert.True(provisions.ContainsKey(rule), $"The carried release names no provision for '{rule}'.");
+        }
+    }
+
+    /// <summary>A lowered LiteSpec rule the carried release ships no page for still reports analyzer-lowering-unrecorded.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void UnknownLiteSpecLoweringReports()
+    {
+        using var temp = TestCli.Temp("checks");
+        Write(temp.Path, ".editorconfig", "[*.cs]\ndotnet_diagnostic.LS9999.severity = none\n");
+
+        var finding = Assert.Single(Lowerings(TestModel.Model(TestModel.Config(temp.Path))));
+
+        Assert.Contains("LS9999", finding.Message);
+        Assert.Contains("no live waiver covering the provision it enforces", finding.Message);
+    }
+
+    /// <summary>A lowered LiteBus rule this finding code watches reports analyzer-lowering-unrecorded.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void RequiredLiteBusLoweringReports()
+    {
+        using var temp = TestCli.Temp("checks");
+        Write(temp.Path, ".editorconfig", "[*.cs]\ndotnet_diagnostic.LB1029.severity = warning\n");
+
+        var finding = Assert.Single(Lowerings(TestModel.Model(TestModel.Config(temp.Path))));
+
+        Assert.Contains("LB1029", finding.Message);
+        Assert.Contains("no live waiver covering", finding.Message);
+    }
+
+    /// <summary>A live waiver covering this finding code passes a lowered LiteBus rule, which names no provision of its own.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void WaivedLiteBusLoweringPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        Write(temp.Path, ".editorconfig", "[*.cs]\ndotnet_diagnostic.LB1029.severity = warning\n");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("waiver", "waiver/lower-analyzer-rule", Path.Combine(temp.Path, "lower-analyzer-rule.yaml"), """{"kind": "gap", "waives": ["analyzer-lowering-unrecorded"], "appliesTo": ["use-case/lending.list-loans"], "reason": "The LiteBus lowering is recorded as a waiver.", "closedBy": ["waiver/lower-analyzer-rule"], "exitWhen": "The LiteBus lowering is removed.", "expiresOn": "2999-01-01"}"""));
+
+        Assert.Empty(Lowerings(model));
+    }
+
+    /// <summary>A lowered LiteBus rule outside the required four reports no analyzer-lowering-unrecorded.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void LiteBusRuleOutsideRequiredSetPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        Write(temp.Path, ".editorconfig", "[*.cs]\ndotnet_diagnostic.LB1005.severity = none\n");
+
+        Assert.Empty(Lowerings(TestModel.Model(TestModel.Config(temp.Path))));
     }
 
     /// <summary>A model check over a project lowering LS1001 with no waiver reports analyzer-lowering-unrecorded as a blocking S finding.</summary>
@@ -268,6 +341,18 @@ public sealed class AnalyzerSuppressionCheckTests
 
     static List<Finding> Lowerings(ProjectModel model) =>
         Checker.Check(model).Findings.Where(finding => finding.Code == "analyzer-lowering-unrecorded").ToList();
+
+    static HashSet<string> DescriptorIds(string source)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (Match match in Regex.Matches(File.ReadAllText(source), "\"(LS\\d{4})\""))
+        {
+            ids.Add(match.Groups[1].Value);
+        }
+
+        return ids;
+    }
 
     static Record LoweringWaiver(string root, string coversJson, string expiresOn) =>
         TestModel.Record(

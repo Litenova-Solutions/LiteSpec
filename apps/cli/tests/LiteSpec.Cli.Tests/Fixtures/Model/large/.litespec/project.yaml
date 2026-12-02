@@ -34,11 +34,8 @@ ui:
   package:
     name: '@fixture/ui'
     path: packages/ui
-    componentsJson: packages/ui/components.json
-    primitives: packages/ui/src/components
     tokens: packages/ui/src/styles/tokens.css
-    sourceLock: packages/ui/ui-source-lock.yaml
     designContract: packages/ui/DESIGN.md
     publicExports:
-    - '@fixture/ui/floorplans'
+    - '@fixture/ui/tokens.css'
 selectedExtensions: []

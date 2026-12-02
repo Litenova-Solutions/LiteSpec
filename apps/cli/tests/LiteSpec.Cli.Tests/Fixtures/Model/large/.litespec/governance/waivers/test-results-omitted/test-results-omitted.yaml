@@ -10,6 +10,7 @@ appliesTo:
 - use-case/lending.extend-loan
 - use-case/lending.list-loans
 - use-case/lending.place-hold
+- use-case/lending.read-loan
 - use-case/lending.register-copy
 - use-case/lending.retire-copy
 - use-case/lending.return-copy

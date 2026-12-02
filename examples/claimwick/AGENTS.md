@@ -39,12 +39,12 @@ This example holds no solution file, C# project file or package manifest, so its
 
 Run metadata and model checks for each changed record, source, or test. Run `dotnet litespec model check` and query the model again after the change, and report what stays red. (litespec/core/system#update-records-with-behavior, litespec/core/model#hold-every-record-file-and-frontmatter-block-to-the-schema)
 
-Compose each route from one page type in the frontend `packages/ui/DESIGN.md`, or name the decision behind a freestyle route. (litespec/core/ui-ia#compose-each-route-from-one-page-type, litespec/core/ui-ia#declare-each-screen-job-and-page-type)
+Compose each route from one page type in the frontend `packages/ui/DESIGN.md`, or name the decision behind a freestyle route. (litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type, litespec/core/ui-ia#declare-each-screen-job-and-page-type)
 
 Reach each declared refusal in an evidence specification and assert it by its result's code. (litespec/frontend/testing#assert-each-declared-refusal-by-its-code)
 
 Run `dotnet litespec model check` after changing UI configuration, the design contract, source locks, CSS, or primitives. Run the route suite after changing a route. (litespec/core/ui-verification#review-changed-routes-with-an-independent-visual-critic, litespec/core/ui-verification#run-geometry-sensors-on-every-route)
 
-Record a waiver before selecting another visual system or component base. (litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives)
+Record a waiver before selecting another visual system or component base. (litespec/packs/svelte/ui-package#build-pages-from-locked-primitives)
 
 Report every skipped check with its reason, and name the provisions `rules` returned and how each was judged. (litespec/core/release#report-verification-exactly)

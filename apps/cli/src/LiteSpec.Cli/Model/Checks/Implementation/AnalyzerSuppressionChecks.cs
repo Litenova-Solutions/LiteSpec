@@ -10,14 +10,21 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 /// <follows>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</follows>
 internal static class AnalyzerSuppressionChecks
 {
+    /// <summary>The LiteBus rules this check watches: a lowering of any other rule is outside this finding code.</summary>
+    private static readonly HashSet<string> RequiredLiteBusRules = new(StringComparer.Ordinal)
+    {
+        "LB1017", "LB1023", "LB1024", "LB1029",
+    };
+
     /// <summary>
-    ///     Runs analyzer-lowering-unrecorded: every LiteSpec analyzer rule lowered or
-    ///     suppressed in an .editorconfig, a .globalconfig, a NoWarn element, a
-    ///     #pragma warning disable or a SuppressMessage, while no live waiver
-    ///     covers the provision the rule enforces. A waiver covers the provision
-    ///     when it is live and its waives names the provision, its page, or this finding
-    ///     code. A rule the carried release names no provision for reports only when
-    ///     no release map could be read at all.
+    ///     Runs analyzer-lowering-unrecorded: every LiteSpec analyzer rule and the
+    ///     required LiteBus rules lowered or suppressed in an .editorconfig, a
+    ///     .globalconfig, a NoWarn element, a #pragma warning disable or a
+    ///     SuppressMessage, while no live waiver covers the provision the rule
+    ///     enforces. A waiver covers the provision when it is live and its waives
+    ///     names the provision, its page, or this finding code. A rule the carried
+    ///     release names no provision for still reports: only a live waiver naming
+    ///     this finding code covers it.
     /// </summary>
     /// <param name="model">The loaded project model that holds every record and the project configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -35,12 +42,12 @@ internal static class AnalyzerSuppressionChecks
 
         foreach (var suppression in suppressions)
         {
-            var known = provisions.TryGetValue(suppression.Rule, out var provision);
-
-            if (provisions.Count > 0 && !known)
+            if (!IsWatched(suppression.Rule))
             {
                 continue;
             }
+
+            var known = provisions.TryGetValue(suppression.Rule, out var provision);
 
             if (codeCovered || (known && (covered.Contains(provision!) || covered.Contains(provision!.Split('#')[0]))))
             {
@@ -59,6 +66,12 @@ internal static class AnalyzerSuppressionChecks
             });
         }
     }
+
+    /// <summary>Whether this finding code watches the rule: every LiteSpec rule, and the required LiteBus rules.</summary>
+    /// <param name="rule">The analyzer rule identifier the suppression names.</param>
+    /// <returns>True when a lowering of the rule reports analyzer-lowering-unrecorded; otherwise false.</returns>
+    private static bool IsWatched(string rule) =>
+        rule.StartsWith("LS", StringComparison.Ordinal) || RequiredLiteBusRules.Contains(rule);
 
     /// <summary>
     ///     Every provision a live waiver covers, and whether a live waiver covers

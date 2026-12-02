@@ -4,48 +4,76 @@
 
 **Concern:** frontend-ui
 
-People find work through pages, while modules bound writes. This page is for teams that build screens, on browser or device frontends. A page that mixes jobs sends each reader to the wrong place, so every route carries one job, one of the locked page types, and a reviewed place in navigation. The sitemap follows the person's work cadence, not the shape of the stored records. The [verification page](ui-verification.md) states how each route is approved and checked.
+People find work through pages, while modules bound writes.
+This page is for teams that build screens, on browser or device frontends.
+A page that mixes jobs sends each reader to the wrong place, so every route carries one job, one page type, and a reviewed place in navigation.
+The [page types page](ui-page-types.md) states the page types and the slots each route fills.
+The sitemap follows the person's work cadence, not the shape of the stored records.
+The [verification page](ui-verification.md) states how each route is approved and checked.
 
 ## Concepts
 
 ### One Job per Screen
 
-Each screen serves one user job stated in one plain sentence in its `job` field. A screen that serves two jobs splits into two screens. The [Edges and Screens page](edges.md) states the screen record with its route or host, its offers, and the flow steps it serves; this page adds the structure that carries those fields.
+Each screen serves one user job stated in one plain sentence in its `job` field.
+A screen that serves two jobs splits into two screens.
+The [Edges and Screens page](edges.md) states the screen record with its route or host, its offers, and the flow steps it serves; this page adds the structure that carries those fields.
 
-A sitemap starts from user jobs and work cadences. A daily job, a periodic closing job, and a setup facet sit where the person looks for them, not where a backend module happens to own a write. An aggregate or module name is no reason for a route.
+A sitemap starts from user jobs and work cadences.
+A daily job, a periodic closing job, and a setup facet sit where the person looks for them, not where a backend module happens to own a write.
+An aggregate or module name is no reason for a route.
 
 Claimwick's expense list serves "Find one expense among many and open it." Its expense form serves "Submit one expense with its receipt." The list leaves workspace settings alone, and the form leaves reports alone. A patron's borrow screen serves "Borrow one book with a hold," and the holds screen serves "Find a waiting hold and collect it."
 
-On a phone the same discipline holds with tighter limits. Each Android screen serves one job with 2 to 3 actions. The desktop left sidebar becomes bottom navigation with 3 to 5 primary destinations, and a settings hub list opens one focused drill-down screen per configuration facet.
+On a phone the same discipline holds with tighter limits.
+Each Android screen serves one job with 2 to 3 actions.
+The desktop left sidebar becomes bottom navigation with 3 to 5 primary destinations, and a settings hub list opens one focused drill-down screen per configuration facet.
 
 ### The Sitemap and Jobs Table
 
-The project records one sitemap and jobs table from its flows and use cases before frontend code is written or refactored. The owner approves the table, and every route review checks the route against its row. The rows come from jobs and work cadences; a backend module or aggregate list is not a second sitemap.
+The project records one sitemap and jobs table from its flows and use cases before frontend code is written or refactored.
+The owner approves the table, and every route review checks the route against its row.
+The rows come from jobs and work cadences; a backend module or aggregate list is not a second sitemap.
 
 | Column | Meaning |
 |:---|:---|
 | `route` | The address the screen serves, such as `/expenses` or `/settings/policies`. |
 | `navGroup` | The primary navigation group: daily work, periodic work, or settings. |
 | `section` | The optional sub-nav parent for multi-facet areas, such as `settings`. |
-| `pageType` | One of the locked page types below. |
+| `pageType` | The page type of the screen, from the [page types page](ui-page-types.md). |
 | `job` | One plain sentence naming the single user job. |
 | `commands` | The offered commands, 4 per screen at most. |
 
-A browser entry point declares its `navigation`: named groups for daily work, periodic work, and settings, with `sections` for multi-facet areas such as settings with its ordered sub-nav items. The primary sidebar holds 3 groups and 10 items at the default level at most.
+A browser entry point declares its `navigation`: named groups for daily work, periodic work, and settings, with `sections` for multi-facet areas such as settings with its ordered sub-nav items.
+The primary sidebar holds 3 groups and 10 items at the default level at most.
 
 ### Detail Levels
 
-A browser entry point that serves everyday users and specialists declares ordered `detailLevels`, the first being the default level every audience sees. Each level carries an `id`, a `label`, and optional `audiences` listing the `actor/` identifiers it serves.
+One entry point serves everyday readers and specialists from one navigation with ordered `detailLevels`.
+The first level is the default every audience sees.
+Each level carries an `id`, a `label`, and optional `audiences` listing the `actor/` identifiers it serves.
 
-Navigation groups and items name the level that first shows them in `detailLevel`; a group or item without one shows at the default level. A higher level adds navigation and opens detail in place, and never hides default content. The entry point keeps the choice in `detailLevelStorage`: `person` follows the reader across devices, `browser` stays on one device.
+Navigation groups and items name the level that first shows them in `detailLevel`.
+A group or item without one shows at the default level, and shows from that level up.
+A higher level adds navigation and opens detail in place, and never hides default content.
+A screen reached above the default level stays a full screen record with its own route and a direct deep link.
+Turning the higher level off hides the group from the sidebar and does not break a saved link.
 
-Claimwick shows employees the everyday level and finance staff the finance level with its posting detail and ledger navigation. A library shows patrons the catalogue level and librarians the circulation level with its hold detail.
+The entry point keeps the choice in `detailLevelStorage`: `person` follows the reader across devices, `browser` stays on one device.
+The stored choice changes what the reader sees, never what the product stores.
 
-The schema allows 4 navigation groups in total: 3 groups at the default level and at most 1 group added by higher levels. A screen reached above the default level stays a full screen record with its own route and a direct deep link. Turning the higher level off hides the group from the sidebar and does not break a saved link.
+The model check reads the text the records state: screen titles, jobs, and the shown states at the default level.
+Rendered component copy, tooltips, and dynamic strings sit outside the records, so a person judges them in review against the same plain-label rule.
+
+Claimwick shows employees the everyday level and finance staff the finance level with its posting detail and ledger navigation.
+A library shows patrons the catalogue level and librarians the circulation level with its hold detail.
+
+The schema allows 4 navigation groups in total: 3 groups at the default level and at most 1 group added by higher levels.
 
 ### The Decomposition Table
 
-Each job shape maps to exactly one page structure. The agent assigns use cases to screens by this table, and a route that uses another structure for the same shape carries an information architecture defect.
+Each job shape maps to exactly one page structure.
+The agent assigns use cases to screens by this table, and a route that uses another structure for the same shape carries an information architecture defect.
 
 | User Job Shape | Structure | Example |
 |:---|:---|:---|
@@ -56,15 +84,20 @@ Each job shape maps to exactly one page structure. The agent assigns use cases t
 | Quick 1 to 3 field edit or irreversible confirmation on the current item | Modal dialog or right side sheet | Set or lift a retention hold, invite a member, confirm a destructive action |
 | Complex creation or editing workflow with 4 or more inputs or multi-line items | Dedicated `FormPage` with capped form column width (`max-w-2xl` or `max-w-3xl`) | New expense report, mileage claim, reimbursement |
 
-A `WorkPage` that resolves one high-complexity decision with mutually exclusive branches states each branch in `modes` with `name`, `label`, and `offers`. Each mode holds at most the `ui.limits.offers` commands, default 4, and renders in an isolated sub-component under 250 lines, so a cohesive workbench stays on one screen instead of splitting into artificial sub-routes. A `RecordPage` whose record offers different commands in different states names each state in `modes` the same way: the record stays one ordinary detail page, and the header shows only the commands its current state allows.
+A `WorkPage` that resolves one high-complexity decision with mutually exclusive branches states each branch in `modes` with `name`, `label`, and `offers`.
+Each mode holds at most the `ui.limits.offers` commands, default 4, and renders in an isolated sub-component under 250 lines, so a cohesive workbench stays on one screen instead of splitting into artificial sub-routes.
+A `RecordPage` whose record offers different commands in different states names each state in `modes` the same way: the record stays one ordinary detail page, and the header shows only the commands its current state allows.
 
-Operational work stays out of Settings. A settings area with facets that change on different cadences splits into bounded areas, not a growing flat list of 8 to 15 sub-routes.
+Operational work stays out of Settings.
+A settings area with facets that change on different cadences splits into bounded areas, not a growing flat list of 8 to 15 sub-routes.
 
 A shape the table misses is a gap in this page, with no free choice behind it.
 
 ### The Six-Step Page Existence Gate
 
-A job earns the smallest surface that can carry it. The team runs these six steps from smallest to largest and stops at the first match. A job that fits an earlier step never becomes a later surface.
+A job earns the smallest surface that can carry it.
+The team runs these six steps from smallest to largest and stops at the first match.
+A job that fits an earlier step never becomes a later surface.
 
 1. Inline control or row action, or a `RulePopover` (`?`) beside the governed value. One governed figure, threshold, or derived total earns a `?` trigger that opens its rule text where the reader already stands. Claimwick shows the per-diem arithmetic beside the governed total.
 2. Modal (`Dialog`). A command with 1 to 3 inputs, or an irreversible confirmation on the current item, earns a modal. Claimwick invites a member and confirms a destructive retention hold here.
@@ -75,7 +108,8 @@ A job earns the smallest surface that can carry it. The team runs these six step
 
 ### Behavior-to-UI Record Mapping
 
-Each behavior record maps to exactly one surface from the gate above. The agent reads the record type first and assigns the surface from this table.
+Each behavior record maps to exactly one surface from the gate above.
+The agent reads the record type first and assigns the surface from this table.
 
 | Behavior Record | UI Surface | Example |
 |:---|:---|:---|
@@ -89,49 +123,23 @@ Each behavior record maps to exactly one surface from the gate above. The agent 
 | `refusal` | Inline refusal notice on the originating surface, naming the violated rule | Claimwick refuses an over-limit expense where it was submitted, citing the policy rule |
 | `setting` | One `SettingsPage` facet in the bounded sub-navigation | Claimwick edits notification preferences under settings |
 
-### The Locked Page Types
+### Page Types and Their Slots
 
-A route composes exactly one page type and fills its declared slots. The product package owns the page type components, and routes compose page types, layout primitives, and feature components.
+Each route fills the slots of its page type.
+The [page types page](ui-page-types.md) states the page types, their regions, the screen slots, `why`, and custom page types.
 
-Five standard page types are the default. Each answers one question, and a screen that answers one of these questions uses the matching kind with no decision. Peer sub-views of a list are tabs under the header, and each row opens that item's detail page. A form with repeated lines, such as an invoice with lines, is still a form. The header of a detail page holds the title, one state badge, and the commands the item's current state allows; cards hold facts and fields, never their own commands; facets of the item are tabs under the header.
+### Breadcrumb Configuration
 
-| Page Type | Single Job | Max Content Width | Fixed Slots | Strict Guardrails |
-|:---|:---|:---|:---|:---|
-| `HomePage` | What needs my attention, and how are things going: guided first-run setup, or waiting work and a key period summary, one per entry point | `max-w-7xl` | `header`, `metricsRow`, `workList`, optional `summaryChart`, optional `overviewCards`; first-run onboarding shows a guided setup banner or checklist when the workspace holds no operational records | 5 flat top-level sections at most with 0 nested surfaces; no embedded settings or multi-field forms |
-| `ListPage` | Which items are there, and which one do I open: search, filter, and open one item among many | `max-w-7xl` | `header` (1 primary CTA), optional `tabs` (URL-backed peer views), `filterBar`, one unified toolbar-plus-table card with a flush `DataTable` (or `emptyState`), `pagination` | One unified card; no secondary tables, charts, or rule boxes stacked below the table |
-| `RecordPage` | What is this item, and what can I do with it now: one record summary, state, primary action, and peer views | `max-w-6xl` | `header` (title, state badge, 1 primary CTA, overflow menu), optional `tabs` (URL-backed), `main` (2 sections at most), optional `aside` (1 summary or history panel) | Peer facets move to `tabs` or sub-routes; no stacked drawers |
-| `FormPage` | Create or change one item through one multi-field command, including forms with repeated lines | `max-w-3xl` (or `max-w-5xl` with context aside) | `header`, `sections` (`FormSection` groups of 6 fields at most on a 12-column `FieldGrid` of `FieldCell` spans), `footer` (`ActionBar` with primary plus cancel) | Typed value controls such as `MoneyField` with a visible currency prefix; form inputs stay clear of full desktop width; uniform 36px control height; submit buttons keep auto width on desktop and never stretch full-width |
-| `SettingsPage` | How does this product or workspace behave: configure one domain or workspace area without vertical clutter | `max-w-5xl` | `sectionHeader`, `subNav` (sticky left nav on desktop, select or horizontal nav on mobile), `panel` (single focused `max-w-2xl` form or list plus optional preview `aside`) | One grouped facet per sub-route, typically 5 to 7 facets in one bounded area; consistent inline-save or single-list interaction across all siblings |
-
-Every other page type is an exception. A screen using one names at least one decision in `basedOn` stating why no standard page type fits, as `litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise` states. Each exception serves one case:
-
-| Page Type | Case It Serves |
-|:---|:---|
-| `WorkPage` | One high-complexity decision with mutually exclusive branches, such as a flagged-expense review with isolated mode views |
-| `WizardPage` | One sequential high-stakes or irreversible multi-step workflow in linear order |
-| `ReportPage` | Period summaries with tabular breakdowns, charts, and exports |
-| `AuthPage` | Sign-in, carrying no other job |
-| `OutcomePage` | A plain confirmation, carrying no other job |
-| `LandingPage` | Orienting a new or anonymous reader and sending them to one next job |
-| Custom `*Page` | A domain case registered under `ui.pageTypes.custom` that no locked page type covers |
-
-`WorkPage` keeps its `header`, `contextPane` (document preview or compact summary), and `decisionPane` (focused mode tabs or single decision form, with optional `modes`), with a 2-column split on desktop, isolated per-mode sub-components under 250 lines, and 1 active form at most at a time. `WizardPage` keeps its `header`, numbered horizontal `stepper`, one-step-at-a-time `stepBody` with a non-editable review summary on the final step, and `footer` (`ActionBar`) on a centered `max-w-3xl` form surface, with linear steps and no skipped order.
-
-`ReportPage` keeps its `header` (period selector and export action), optional `tabs`, optional `metricsRow`, and `reportBody` (grouped table and optional chart with table fallback), with 5 flat top-level sections at most, 0 nested surfaces, and read-only or export-only content. `LandingPage` keeps its `header`, `hero`, `entryPoints`, and `footer`, read-only with one primary call to action per entry and no tables or multi-field forms.
-
-Layout primitives stay strictly typed: `FieldGrid` aligns rows in 12 columns, `ActionBar` orders primary, secondary, and danger actions with matching sizes, `PropertyList` aligns key-value columns with tabular numerals, and `MetricGrid` keeps symmetric desktop columns with no orphan trailing tile. Spacing follows a 4px and 8px scale, and text inputs, selects, date pickers, money inputs, and standard buttons keep a uniform 36px height, with 32px for compact table and inline actions.
-
-Peer facets share one editing mechanism across siblings: inline section forms, dedicated sub-routes, modal dialogs, or drawers throughout. Screens hold 3 flat top-level sections at most with no nested surfaces, except `HomePage` and `ReportPage`, which hold 5 at most. Backend-mirrored folders hold API clients and data-fetching adapters alone.
-
-### Consumer Configuration
-
-A consumer registers extra domain page types under `ui.pageTypes.custom` instead of bending a locked page type. Each entry names `maxWidth`, `maxSections`, `slots`, and `allowNestedSurfaces`, and the model check reads the entry the same way it reads the locked table. A consumer registers a `CanvasPage` for canvas work, a `CatalogPage` for catalog browsing, a `CalendarPage` for calendar scheduling, or a `SplitIDEPage` for side-by-side editing; each entry states its own width, section cap, slots, and whether nested surfaces are allowed. Every custom page type is an exception: a screen using one names a decision in `basedOn`.
-
-Breadcrumbs stay configurable under `ui.breadcrumbs`. The `mode` takes `rooted-at-home`, `section-only`, `back-link`, or `off`, and `includeActiveTab` takes `true` or `false`. URL-backed tabs sync the active tab into the breadcrumb when `includeActiveTab` is `true`. Claimwick uses `rooted-at-home` with the active tab included, so the expense detail reads Home, Expenses, then the active tab.
+Breadcrumbs stay configurable under `ui.breadcrumbs`.
+The `mode` takes `rooted-at-home`, `section-only`, `back-link`, or `off`, and `includeActiveTab` takes `true` or `false`.
+URL-backed tabs sync the active tab into the breadcrumb when `includeActiveTab` is `true`.
+Claimwick uses `rooted-at-home` with the active tab included, so the expense detail reads Home, Expenses, then the active tab.
 
 ### The Command Palette
 
-An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K`. It searches screens and records from one input and starts the primary actions the person already has permission to run. The palette keeps quick navigation and live record search off the top bar and out of the sidebar, and it adds no command to a screen's `offers`.
+An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K`.
+It searches screens and records from one input and starts the primary actions the person already has permission to run.
+The palette keeps quick navigation and live record search off the top bar and out of the sidebar, and it adds no command to a screen's `offers`.
 
 ## Standards
 
@@ -143,7 +151,7 @@ An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K
 
 **Applies to:** artifact: record:entry-point
 
-**Statement:** Each browser entry point MUST declare its `navigation` groups for daily work, periodic work, and settings, with `sections` for multi-facet areas carrying their ordered sub-nav items, at most 3 groups and 10 items shown at the default level, and at most 1 group added by higher levels. An entry point with more than one detail level MUST declare the levels in order in `detailLevels` with `detailLevelStorage` of `person` or `browser`.
+**Statement:** Each browser entry point MUST declare its `navigation` groups for daily work, periodic work, and settings, with `sections` for multi-facet areas carrying their ordered sub-nav items, at most 3 groups and 10 items shown at the default level, at most 1 group added by higher levels, and, when the entry point has more than one detail level, the levels in order in `detailLevels` with `detailLevelStorage` of `person` or `browser`.
 
 **Rationale:** One reviewed list replaces one invented sidebar per route. Named groups keep daily and periodic work apart, and `sections` give multi-facet areas one ordered sub-nav. The schema allows 4 groups in total, so one specialist group sits beside the 3 default groups without pushing everyday work out of view. A screen reached above the default level stays a full screen record, and its route opens by direct link before the level is on.
 
@@ -167,6 +175,54 @@ An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K
 
 **Reviewed for:** Does every navigation group, route, and screen title name a user job rather than an internal module or aggregate? Compare the entry-point navigation beside the module and aggregate list.
 
+### Keep Required Steps on the Default Level
+
+**ID:** `litespec/core/ui-ia#keep-required-steps-on-the-default-level`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** Every flow step MUST be served by a screen its actor reaches at the actor's default detail level: the first level whose `audiences` lists the actor, or the first level when none lists the actor.
+
+**Rationale:** A step served only above its actor's default level hides everyday work behind specialist detail. Judging each step at its own actor's default level keeps everyday work on the everyday level: an administrator flow behind a higher level does not fail for the employee audience.
+
+**Example:** Claimwick's employee watches each expense in the expense list at the everyday level, and the manager clears each flagged expense from the expense record the list leads to. A patron finds a held book from the catalogue at the patron default, while the librarian's circulation review stays at the librarian level.
+
+**Checked by:** `litespec model check` reports `step-default-screen-missing` for a flow step whose actor cannot reach any serving screen at the actor's default detail level.
+
+### Add Detail Without Removing Default Content
+
+**ID:** `litespec/core/ui-ia#add-detail-without-removing-default-content`
+
+**Strength:** required
+
+**Applies to:** artifact: record:entry-point
+
+**Statement:** A higher detail level MUST only add navigation and open detail in place, leaving default-level content visible and stored data unchanged.
+
+**Rationale:** Detail that removes everyday content punishes the reader for looking closer: the sidebar loses the list the reader came from. A higher level that only adds keeps the default level a safe subset for every audience. Read-only detail at every level keeps the stored record identical whatever the reader turns on.
+
+**Example:** Claimwick's finance level adds the Finance audit group and opens posting detail beneath the expense figures; the everyday list, approvals, and stored expenses stay identical. The library's circulation level adds hold detail beneath the loan summary without moving the catalogue.
+
+**Reviewed for:** Does every higher level only add: default groups and items still shown, stored values identical? Open each level beside the default and compare.
+
+### Use Plain Labels on Default-Level Screens
+
+**ID:** `litespec/core/ui-ia#use-plain-labels-on-default-level-screens`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** At the default level of a non-specialist audience, a glossary term declaring `plainLabels` MUST appear by its plain label, with codes, proper names, and opened disclosures exempt and a term without plain labels used there reported as a glossary gap.
+
+**Rationale:** A specialist term on the default level stops a non-specialist reader at the first unknown word. The plain label keeps one concept with two wordings tied to one glossary term: records, types, and contracts keep the exact term while default screens show the readable one. A term with no plain label used at the default level names a wording nobody wrote, so the check reports the gap against the term instead of the screen.
+
+**Example:** Claimwick shows `Travel claim` on the employee screen while the record keeps the canonical term; the finance audit screen above the default keeps the specialist wording. The library shows `Borrowed books` to patrons while its records keep the catalogue term.
+
+**Checked by:** `litespec model check` reports `term-specialist-shown` for a default-level screen naming a glossary term by its specialist wording when the term declares `plainLabels`, and `term-plain-label-missing` for a glossary term without `plainLabels` used at the default level of a non-specialist audience.
+
 ### Declare Each Screen Job and Page Type
 
 **ID:** `litespec/core/ui-ia#declare-each-screen-job-and-page-type`
@@ -175,13 +231,13 @@ An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K
 
 **Applies to:** artifact: record:screen
 
-**Statement:** Each screen MUST declare `route`, its optional sub-nav parent in `section`, its `pageType` from the locked page types, its `job` as one plain sentence naming the single user job, its `offers`, its `primaryAction`, its `states`, and its `leadsTo`.
+**Statement:** Each screen MUST declare its `job` as one plain sentence naming the single user job, its `pageType` from the page types, the regions of that page type it fills in `slots`, and its `states`; a screen reached by address also declares its `route` and its optional sub-nav parent in `section`.
 
-**Rationale:** A screen without a stated job and page type is reviewed by feel. One sentence forces the one-job decision up front, and the page type fixes which slots and guardrails the review checks. `primaryAction`, `states`, and `leadsTo` state what the person starts, what the page shows while busy or empty, and where each path continues. Organized jobs-first with locked page types and rendered-page proof by [decision/0124-jobs-first-ui-verification](../intent/decisions/0124-jobs-first-ui-verification/0124-jobs-first-ui-verification.md).
+**Rationale:** A screen without a stated job and page type is reviewed by feel. One sentence forces the one-job decision up front, and the page type fixes which slots and guardrails the review checks. `slots`, `states`, and `leadsTo` state what each region holds, what the page shows while busy or empty, and where each path continues. Page types defined as data with screen slots by [decision/0133-page-types-and-screen-slots](../intent/decisions/0133-page-types-and-screen-slots/0133-page-types-and-screen-slots.md).
 
-**Example:** Claimwick's expense list declares `route: /expenses`, `pageType: ListPage`, `job: "Find one expense among many and open it."`, `offers` with the list query and the new-expense command, `primaryAction: new-expense`, `states` for empty and loading, and `leadsTo` with the expense detail route.
+**Example:** Claimwick's expense list declares `route: /expenses`, `pageType: ListPage`, a `job` naming the scan for one expense, `slots` that fill `query` with the list-expenses use case, `primary` with the submit-expense command, `columns` with the submitted date, amount and state, and `rowOpens` with the expense record screen, and `states` for empty, loading and failed.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a screen without `route`, `pageType`, `job`, `offers`, `primaryAction`, `states`, or `leadsTo`, and for a `pageType` outside the locked page types.
+**Checked by:** `litespec model check` reports `record-invalid` for a screen without `job`, `pageType`, or `states`, and for a `pageType` outside the page types, and `screen-slot-missing` for a required region of the page type with no value in `slots`.
 
 ### Limit Each Non-Hub Screen to Four Offered Commands
 
@@ -247,38 +303,6 @@ An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K
 
 **Reviewed for:** Does every HomePage and ReportPage read bounded summary queries from its owning modules, with zero client-side pagination loops computing metrics? Check overview screen data loaders beside the queries they call.
 
-### Compose Each Route from One Page Type
-
-**ID:** `litespec/core/ui-ia#compose-each-route-from-one-page-type`
-
-**Strength:** required
-
-**Applies to:** artifact: route
-
-**Statement:** A route MUST compose exactly one of the locked page types using only its declared slots.
-
-**Rationale:** Open composition drifts: a list page grows a second form, a record page stacks drawers, a settings page buries a table. One page type per route fixes the slots up front, and the declared slots keep each job in its approved shape.
-
-**Example:** Claimwick's expense list composes `ListPage` and fills `header`, `filterBar`, `table`, and `pagination`.
-
-**Reviewed for:** Does every route compose exactly one page type and fill only its declared slots? Check each route against its page type row.
-
-### Use a Standard Page Type Unless a Decision Says Otherwise
-
-**ID:** `litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise`
-
-**Strength:** required
-
-**Applies to:** artifact: record:screen
-
-**Statement:** Each screen MUST use one of the five standard page types (`HomePage`, `ListPage`, `RecordPage`, `FormPage`, `SettingsPage`), unless its `basedOn` names at least one decision stating why no standard page type fits.
-
-**Rationale:** Twelve page types offered as equal choices invite workbench pages for single records and queue navigation on detail pages. Five standard page types cover the recurring jobs, and a decision keeps each remaining page type tied to the case that needs it.
-
-**Example:** Claimwick's expense decision keeps `WorkPage` with `basedOn` naming `decision/0006-focused-expense-decision`, which states that approval and refusal are mutually exclusive branches with their own commands; every other Claimwick screen uses a standard page type with no decision.
-
-**Checked by:** `litespec model check` reports `screen-basis-missing` (level G) for a screen whose page type is not a standard page type and whose `basedOn` names no existing decision, and `record-invalid` for a `basedOn` naming a record that is not a decision.
-
 ### Follow Overview Section List Detail Navigation
 
 **ID:** `litespec/core/ui-ia#follow-overview-section-list-detail-navigation`
@@ -329,10 +353,46 @@ An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K
 
 ## Conventions
 
-None.
+### Store the Detail Level with the Person
+
+**ID:** `litespec/core/ui-ia#store-the-detail-level-with-the-person`
+
+**Strength:** default
+
+**Applies to:** artifact: record:entry-point
+
+**Default:** Store the detail-level choice with the person (`detailLevelStorage: person`), so the choice follows the reader to every device.
+
+**Replacement:** A product that must keep detail choices on one device stores them in the browser (`detailLevelStorage: browser`) and states the device boundary in its entry-point explanation.
+
+**Rationale:** A reader who turns on finance detail on a desktop and opens the phone expects the same sidebar. Person storage keeps one choice across devices; browser storage restarts the choice on each device, which suits a shared workstation better than a personal phone.
+
+**Example:** Claimwick stores the finance choice with the person, so an auditor who turns on finance detail on a desktop keeps it on a phone.
+
+**Reviewed for:** Does the entry point keep the choice where the audience works: with the person, or in the browser with the device boundary stated? Check the storage beside the audience's devices.
+
+### Offer Detail in Place
+
+**ID:** `litespec/core/ui-ia#offer-detail-in-place`
+
+**Strength:** default
+
+**Applies to:** artifact: record:screen, route
+
+**Default:** Offer the reason behind a figure and the detail beneath it in place on the summary screen at every level, opening that detail by default at higher levels.
+
+**Replacement:** A product that proves in-place detail confuses its readers links the detail to its own route and states the link in the screen's `leadsTo`.
+
+**Rationale:** A figure without its reason sends the reader hunting across routes to trust one number. In-place detail keeps evidence beside the claim; opening it by default at higher levels spends the specialist's attention where it was asked for, while the default level stays calm.
+
+**Example:** Claimwick's expense record carries the per-diem arithmetic beside the governed total at the everyday level, and opens the posting lines beneath it at the finance level. A patron's loan summary shows the due date with the reason beside it, and the librarian level opens the circulation notes beneath.
+
+**Reviewed for:** Does each summary figure carry its reason and detail in place, opened by default above the default level? Open each summary at both levels and compare.
 
 ## Reference Example
 
-This informative example demonstrates `litespec/core/ui-ia#declare-each-screen-job-and-page-type` and `litespec/core/ui-ia#compose-each-route-from-one-page-type`.
+This informative example demonstrates `litespec/core/ui-ia#declare-each-screen-job-and-page-type`, `litespec/core/ui-ia#follow-overview-section-list-detail-navigation`, `litespec/core/ui-ia#keep-required-steps-on-the-default-level`, `litespec/core/ui-ia#add-detail-without-removing-default-content`, and `litespec/core/ui-ia#use-plain-labels-on-default-level-screens`.
 
-Claimwick serves employees who submit expenses and managers who approve them. Its sitemap holds a `HomePage` at `/` showing the waiting approvals queue and one symmetric KPI strip, a `ListPage` at `/expenses` for finding one expense among many, a `RecordPage` at `/expenses/{id}` with URL-backed tabs for Overview, Payments and Reimbursements, and History, a `FormPage` at `/expenses/new` capped at `max-w-2xl` for submitting one expense with its receipt, a `ReportPage` at `/reports/spend` with a period selector and grouped table under its decision stating why a list does not fit, and a `SettingsPage` at `/settings/*` with one bounded sub-navigation across its grouped facets. Each route composes one page type, offers 4 commands at most, and renders 5 flat sections at most on HomePage and ReportPage and 3 on every other route.
+Claimwick serves employees who submit expenses and managers who approve them. Its sitemap holds a `HomePage` at `/` showing the waiting approvals queue, a `ListPage` at `/expenses` for finding one expense among many, a `RecordPage` at `/expenses/{id}` with URL-backed tabs for Overview, Payments and Reimbursements, and History, and a `SettingsPage` at `/settings/*` with one bounded sub-navigation across its grouped facets. Each list row opens its detail page with no previous, next, or queue navigation, and leaving the record returns to `/expenses`.
+
+Claimwick declares the everyday level for employees and the finance level for finance staff, stored with the person. The expense list serves the employee's watch step at the everyday level and shows `Travel claim`; the finance level adds the Finance audit group and opens the posting lines beneath the expense figures without moving the everyday list. A patron finds a held book from the catalogue at the patron default with `Borrowed books`, while the librarian level opens circulation notes beneath the same summary.

@@ -4,23 +4,7 @@ The expense list is the page where an employee watches their own expenses, newes
 
 ## Task
 
-The employee scans the list for one expense, opens it to read or act on it, or starts a new one. The query behind the page runs when the page loads, so the drawing holds links and no action.
-
-```wireframe
-page
-  breadcrumb "Home" "Expenses"
-  header
-    heading "Expenses"
-    text "Your expenses, newest first."
-    link "New expense"
-  toolbar
-    field "Expense number or name" search
-    field "State" select = "Any state"
-  region "Expenses"
-    table 6 "Expense" "Filed" "State" "Paid"
-      item: link "EXP-1042" · text muted "18 Nov 2026, 09:32" · status "Submitted" neutral · text "EUR 48.90"
-    text muted "1 to 6 of 6"
-```
+The employee scans the list for one expense, opens it to read or act on it, or starts a new one. The ListPage fills its query region with use-case/spending.list-expenses and its primary region with use-case/spending.submit-expense. The filters region holds the state filter, the columns region holds the filed date, the amount, the state and the receipt mark, the row opens the expense record, and the empty sentence shows when the employee holds no expenses yet.
 
 ## States
 

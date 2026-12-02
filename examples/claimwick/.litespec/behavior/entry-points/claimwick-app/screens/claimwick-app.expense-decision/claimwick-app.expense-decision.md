@@ -1,34 +1,17 @@
 # Expense Decision
 
-The expense decision screen is where a manager clears one submitted expense. The page keeps the expense facts in a pinned summary and shows one decision branch at a time.
+The expense decision screen is where a manager clears one submitted expense. The page shows one decision branch at a time: approval returns the manager to the expense record, and refusal records the refusal sentence beside the decision.
 
 ## Task
 
-The manager clears one submitted expense by choosing one decision branch.
+The manager clears one submitted expense by choosing one decision branch. The WorkPage fills its query region with use-case/spending.read-expense and its decision region with the approve and refuse branches. The approve branch runs use-case/spending.approve-expense and returns the manager to the expense record. The refuse branch takes the refusal reason, runs use-case/spending.refuse-expense, and shows the refusal sentence beside the branch.
 
-```wireframe
-page
-  header
-    heading "Decide EXP-1042"
-    text "Submitted by Ava for the client visit."
-    text "Receipt attached."
-  tabs
-    tab "Approve" -> spending.approve-expense
-    tab "Refuse" -> spending.refuse-expense
-  region "Decision"
-    action primary "Confirm approval" -> spending.approve-expense
-    action "Confirm refusal" -> spending.refuse-expense
-  link "Back to the expense record"
-```
-
-The approve branch confirms the expense and returns the manager to the expense record. The refuse branch records the refusal sentence beside the decision. Both branches use the same expense facts, so the manager never opens a second page to decide.
-
-## Modes
+## Branches
 
 - Approve: The manager approves the submitted expense through `use-case/spending.approve-expense`.
 - Refuse: The manager refuses the submitted expense through `use-case/spending.refuse-expense`.
 
-Each mode renders on its own and holds one command. The screen offers both use cases, and the locked WorkPage page type shows one branch at a time. Decision `decision/0006-focused-expense-decision` states why this choice is a WorkPage rather than a second RecordPage.
+Each branch renders on its own and holds one command. The screen offers the expense read that fills the page and both decision use cases, and the WorkPage page type shows one branch at a time. The `why` field of the record states why no standard page type fits.
 
 ## States
 
@@ -38,4 +21,4 @@ Each mode renders on its own and holds one command. The screen offers both use c
 
 ## Example
 
-Ben opens the decision for EXP-1042, reads the client visit and the attached receipt, then approves the expense so Cara can reimburse it on Friday.
+Ben opens the decision for EXP-1042 from the expense record and approves the expense, so Cara can reimburse it on Friday.

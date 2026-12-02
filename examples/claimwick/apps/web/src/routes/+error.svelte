@@ -1,16 +1,11 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { ListPage } from "@claimwick/ui/page-types";
-
-  const detail = $derived(page.error?.message ?? "The page could not be shown.");
+  import { TextLink } from "@litespec/ui-svelte";
 </script>
 
-<svelte:head>
-  <title>Something went wrong</title>
-  <meta name="robots" content="noindex" />
-</svelte:head>
-
-<ListPage title="Something went wrong">
-  <p role="alert">{detail} Try again in a moment.</p>
-  <p><a href="/expenses">Back to expenses.</a></p>
-</ListPage>
+<h1>Something went wrong</h1>
+<p role="alert">
+  The page could not be shown (status {page.status}). {page.error?.message ??
+    "Try again in a moment."}
+</p>
+<p><TextLink label="Back to expenses" href="/expenses" /></p>

@@ -4,14 +4,18 @@ using LiteSpec.Cli.Model.Checks;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Screens;
+using LiteSpec.Cli.Model.Ui;
+using LiteSpec.Cli.Sync.Screens;
 using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     The files <c>litespec sync</c> writes: the C# data files every configured .NET target
-///     renders in memory from the built model, and the TypeScript files every frontend with
-///     a client receives beside its client. The command and the sync-drift check share this
+///     renders in memory from the built model, the TypeScript files every frontend with
+///     a client receives beside its client, and the generated routes, navigation and tokens
+///     of every Svelte frontend. The command and the sync-drift check share this
 ///     plan, so the check reports exactly what the command would write.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -58,6 +62,7 @@ static class SyncPlan
         }
 
         files.AddRange(RenderFrontends(model));
+        files.AddRange(RenderBrowserFrontends(model));
 
         return new Plan(files, DeletionsOf(files), errors);
     }
@@ -151,6 +156,350 @@ static class SyncPlan
 
         return files;
     }
+
+    /// <summary>Renders the generated files of every Svelte frontend: the standard routes, the navigation and the tokens.</summary>
+    /// <param name="model">The built project model holding the screens and entry points.</param>
+    /// <returns>The rendered files in frontend then route order.</returns>
+    private static List<SyncedFile> RenderBrowserFrontends(ProjectModel model)
+    {
+        var files = new List<SyncedFile>();
+
+        foreach (var frontend in model.Config.Frontends)
+        {
+            if (frontend.Platform is not "svelte")
+            {
+                continue;
+            }
+
+            files.AddRange(RenderRoutes(model, frontend));
+            files.Add(new SyncedFile(
+                Path.Combine(frontend.FrameRoot, "navigation.generated.ts"),
+                RenderNavigation(model, frontend)));
+            files.Add(new SyncedFile(
+                Path.Combine(frontend.FrameRoot, "tokens.generated.css"),
+                RenderTokens(model)));
+        }
+
+        return files;
+    }
+
+    /// <summary>Renders one route file pair per generated screen of a frontend.</summary>
+    /// <param name="model">The built project model holding the screen records.</param>
+    /// <param name="frontend">The frontend the routes belong to.</param>
+    /// <returns>The rendered files in route then screen order.</returns>
+    private static List<SyncedFile> RenderRoutes(ProjectModel model, FrontendConfig frontend)
+    {
+        var files = new List<SyncedFile>();
+        var types = PageTypeCatalog.ForProject(model.Config);
+        var entryPoints = new HashSet<string>(FrontendRecords.EntryPointsOf(model, frontend), StringComparer.Ordinal);
+        var seen = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var screen in model.Records
+            .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
+            .OrderBy(record => record.Field(RecordFields.Route) ?? "", StringComparer.Ordinal)
+            .ThenBy(record => record.Id, StringComparer.Ordinal))
+        {
+            if (screen.Field(RecordFields.Route) is not { Length: > 0 } route)
+            {
+                continue;
+            }
+
+            if (FrontendRecords.EntryPointOf(screen) is not { } point || !entryPoints.Contains(point))
+            {
+                continue;
+            }
+
+            if (screen.Field(RecordFields.PageType) is not { Length: > 0 } pageType)
+            {
+                continue;
+            }
+
+            if (!types.TryGetValue(pageType, out var definition) || !definition.Generated)
+            {
+                continue;
+            }
+
+            if (ScreenRouteRenderers.For(pageType) is not { } renderer)
+            {
+                throw new InvalidOperationException(
+                    $"Screen '{screen.Id}' fills generated page type '{pageType}' with no route renderer.");
+            }
+
+            if (seen.TryGetValue(route, out var first))
+            {
+                throw new InvalidOperationException(
+                    $"Screens '{first}' and '{screen.Id}' share route '{route}'; each generated screen needs its own route.");
+            }
+
+            seen[route] = screen.Id;
+
+            var rendered = renderer.Render(screen, model, definition, FrontendInfo.From(frontend));
+
+            files.Add(new SyncedFile(rendered.SvelteAbsolutePath(frontend.Path), rendered.Svelte));
+            files.Add(new SyncedFile(rendered.TypeScriptAbsolutePath(frontend.Path), rendered.TypeScript));
+        }
+
+        return files;
+    }
+
+    /// <summary>Renders the navigation of one frontend: the groups, levels, storage and density of its entry points.</summary>
+    /// <param name="model">The built project model holding the entry point and screen records.</param>
+    /// <param name="frontend">The frontend the navigation belongs to.</param>
+    /// <returns>The navigation file text with LF line endings.</returns>
+    private static string RenderNavigation(ProjectModel model, FrontendConfig frontend)
+    {
+        var groups = new List<NavigationRenderer.NavigationGroup>();
+        var levels = new List<NavigationRenderer.DetailLevel>();
+        var seenLevels = new HashSet<string>(StringComparer.Ordinal);
+        string? storage = null;
+        string? density = null;
+
+        foreach (var point in FrontendRecords.EntryPointsOf(model, frontend))
+        {
+            if (!model.ById.TryGetValue(point, out var entry)
+                || entry.Raw.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            groups.AddRange(NavigationGroupsOf(entry.Raw, model));
+
+            if (entry.Raw.TryGetProperty("detailLevels", out var declared)
+                && declared.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var level in declared.EnumerateArray())
+                {
+                    if (level.ValueKind == JsonValueKind.Object
+                        && level.TryGetProperty("id", out var id)
+                        && id.ValueKind == JsonValueKind.String
+                        && id.GetString() is { Length: > 0 } levelId
+                        && level.TryGetProperty("label", out var label)
+                        && label.ValueKind == JsonValueKind.String
+                        && label.GetString() is { Length: > 0 } levelLabel
+                        && seenLevels.Add(levelId))
+                    {
+                        levels.Add(new NavigationRenderer.DetailLevel(levelId, levelLabel));
+                    }
+                }
+            }
+
+            storage ??= JsonString(entry.Raw, "detailLevelStorage");
+            density ??= JsonString(entry.Raw, "density");
+        }
+
+        return NavigationRenderer.RenderTypeScript(groups, levels, storage, density);
+    }
+
+    /// <summary>The navigation groups one entry point declares, with each item href resolved from its screen route.</summary>
+    /// <param name="entry">The entry point record node.</param>
+    /// <param name="model">The built project model holding the screen records.</param>
+    /// <returns>The groups in declaration order, skipping items with no label or no address.</returns>
+    private static List<NavigationRenderer.NavigationGroup> NavigationGroupsOf(JsonElement entry, ProjectModel model)
+    {
+        var groups = new List<NavigationRenderer.NavigationGroup>();
+
+        if (!entry.TryGetProperty("navigation", out var navigation)
+            || navigation.ValueKind != JsonValueKind.Array)
+        {
+            return groups;
+        }
+
+        foreach (var group in navigation.EnumerateArray())
+        {
+            if (group.ValueKind != JsonValueKind.Object
+                || JsonString(group, "name") is not { Length: > 0 } name)
+            {
+                continue;
+            }
+
+            var items = new List<NavigationRenderer.NavigationItem>();
+
+            if (group.TryGetProperty("items", out var declared)
+                && declared.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in declared.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.Object
+                        && JsonString(item, "label") is { Length: > 0 } label
+                        && ItemHrefOf(item, model) is { Length: > 0 } href)
+                    {
+                        items.Add(new NavigationRenderer.NavigationItem(
+                            label, href, JsonString(item, "detailLevel")));
+                    }
+                }
+            }
+
+            groups.Add(new NavigationRenderer.NavigationGroup(
+                name, items, JsonString(group, "detailLevel")));
+        }
+
+        return groups;
+    }
+
+    /// <summary>The address one navigation item opens: its screen's route, or the item's own route.</summary>
+    /// <param name="item">The navigation item node.</param>
+    /// <param name="model">The built project model holding the screen records.</param>
+    /// <returns>The route, or null when neither the screen nor the item names one.</returns>
+    private static string? ItemHrefOf(JsonElement item, ProjectModel model)
+    {
+        if (JsonString(item, "screen") is { Length: > 0 } screenId
+            && model.ById.TryGetValue(screenId, out var screen)
+            && screen.Field(RecordFields.Route) is { Length: > 0 } route)
+        {
+            return route;
+        }
+
+        return JsonString(item, "route");
+    }
+
+    /// <summary>Renders the tokens of one project: the resolved roles of the DTCG file the design contract names.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <returns>The tokens file text with LF line endings; the header alone when no tokens file resolves.</returns>
+    private static string RenderTokens(ProjectModel model)
+    {
+        if (TokensFileOf(model) is not { } file)
+        {
+            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
+        }
+
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
+        }
+
+        JsonText root;
+
+        try
+        {
+            root = JsonText.Parse(text);
+        }
+        catch (JsonTextException)
+        {
+            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
+        }
+
+        if (root.Kind != JsonKind.Object)
+        {
+            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
+        }
+
+        return TokensCssRenderer.RenderCss(TokensCssRenderer.ReadSchemes(root));
+    }
+
+    /// <summary>The token file the design contract names, or null when no contract names one that exists.</summary>
+    /// <param name="model">The loaded project model that holds the consumer root.</param>
+    /// <returns>The absolute token file path, or null.</returns>
+    private static string? TokensFileOf(ProjectModel model)
+    {
+        try
+        {
+            var projectFile = ConsumerRoot.ProjectFile(model.Config.Root);
+
+            if (!File.Exists(projectFile))
+            {
+                return null;
+            }
+
+            var project = YamlText.Parse(File.ReadAllText(projectFile));
+            var contract = ChildOf(ChildOf(ChildOf(project, "ui"), "package"), "designContract")?.GetString();
+
+            if (contract is not { Length: > 0 })
+            {
+                return null;
+            }
+
+            var contractFile = Combine(model.Config.Root, contract);
+
+            if (!File.Exists(contractFile) || MetadataOf(contractFile) is not { } metadata)
+            {
+                return null;
+            }
+
+            var tokens = ChildOf(metadata, "tokens")?.GetString();
+
+            if (tokens is not { Length: > 0 })
+            {
+                return null;
+            }
+
+            var file = Combine(model.Config.Root, tokens);
+
+            if (File.Exists(file))
+            {
+                return file;
+            }
+
+            var beside = Combine(Path.GetDirectoryName(contractFile) ?? model.Config.Root, tokens);
+
+            return File.Exists(beside) ? beside : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonTextException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The metadata block opening a design contract, or null when it carries none.</summary>
+    /// <param name="contractFile">The absolute design contract path.</param>
+    /// <returns>The parsed metadata, or null.</returns>
+    private static JsonText? MetadataOf(string contractFile)
+    {
+        string raw;
+
+        try
+        {
+            raw = File.ReadAllText(contractFile);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        if (!raw.StartsWith("---", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var end = raw.IndexOf("\n---", 3, StringComparison.Ordinal);
+
+        if (end < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return YamlText.Parse(raw.Substring(3, end - 3).Trim('\r', '\n'));
+        }
+        catch (JsonTextException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The named child of a JSON object, or null when the value is no object or holds no such child.</summary>
+    /// <param name="value">The value whose child is read, or null.</param>
+    /// <param name="name">The child name.</param>
+    /// <returns>The child, or null.</returns>
+    private static JsonText? ChildOf(JsonText? value, string name) =>
+        value is { Kind: JsonKind.Object } && value.TryGetProperty(name, out var child) ? child : null;
+
+    /// <summary>The string a JSON object holds under a key, or null.</summary>
+    /// <param name="node">The object holding the key.</param>
+    /// <param name="key">The key.</param>
+    /// <returns>The string, or null.</returns>
+    private static string? JsonString(JsonElement node, string key) =>
+        node.ValueKind == JsonValueKind.Object
+        && node.TryGetProperty(key, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     /// <summary>Every screen route with the permissions the use cases the screen offers need.</summary>
     /// <param name="model">The built project model holding the screen and use case records.</param>

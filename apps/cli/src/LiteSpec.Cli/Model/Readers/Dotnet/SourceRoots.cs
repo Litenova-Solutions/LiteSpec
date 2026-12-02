@@ -14,10 +14,10 @@ static class SourceRoots
         "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi",
     };
 
-    /// <summary>Module-level folders that state no layer: the public surface and the record homes they mirror. A notification, external system or read model folder keeps its child, which names the record.</summary>
+    /// <summary>Module-level folders that state no layer: the public surface and the record homes they mirror. A read model, use case, reaction or job folder keeps its child, which names the record or the use case.</summary>
     static readonly HashSet<string> UnlayeredFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Contracts", "Notifications", "ExternalSystems", "ReadModels",
+        "Contracts", "ReadModels", "UseCases", "Reactions", "Jobs",
     };
 
     /// <summary>The short project name holding the file, or null when it sits under no backend root.</summary>

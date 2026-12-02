@@ -1,6 +1,6 @@
 using Claimwick.Platform.Http;
-using Claimwick.Spending.Application.Expenses.ExportExpenses;
-using Claimwick.Spending.WebApi.Expenses.ExportExpenses.Models;
+using Claimwick.Spending.Application.UseCases.Expenses.ExportExpenses;
+using Claimwick.Spending.WebApi.Expenses.ExportExpenses.Responses;
 using LiteBus.Queries.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,19 +17,19 @@ internal sealed class ExportExpensesEndpoint : IEndpoint
         endpoints.MapPost("/api/expenses:export", HandleAsync)
             .WithName("ExportExpenses")
             .WithSummary("Export the approved expenses of the period as one file.")
-            .Produces<ExportExpensesResponseModel>(StatusCodes.Status200OK)
+            .Produces<ExportExpensesResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
-    private static async Task<Ok<ExportExpensesResponseModel>> HandleAsync(
+    private static async Task<Ok<ExportExpensesResponse>> HandleAsync(
         IQueryMediator mediator,
         CancellationToken cancellationToken)
     {
         var result = await mediator.QueryAsync(new ExportExpensesQuery(), cancellationToken);
 
-        return TypedResults.Ok(new ExportExpensesResponseModel(
+        return TypedResults.Ok(new ExportExpensesResponse(
             result.Rows
-                .Select(row => new ExportedExpenseResponseItemModel(
+                .Select(row => new ExportExpensesResponseItem(
                     row.ExpenseId.Value,
                     row.Amount,
                     row.Currency,

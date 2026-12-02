@@ -395,6 +395,7 @@ public sealed partial class StandardsValidatorTests
             MaintainerDiagnostics.Codes.PageTitleCase,
             MaintainerDiagnostics.Codes.PageTitleCount,
             MaintainerDiagnostics.Codes.PageUnknownSection,
+            MaintainerDiagnostics.Codes.PageTypeRegion,
             MaintainerDiagnostics.Codes.ProseBannedPhrase,
             MaintainerDiagnostics.Codes.ProseNonAscii,
             MaintainerDiagnostics.Codes.ProseNormativeLocation,

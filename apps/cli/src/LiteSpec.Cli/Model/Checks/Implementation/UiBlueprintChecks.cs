@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
+using LiteSpec.Cli.Model.Ui;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 using static LiteSpec.Cli.Model.Checks.FindingText;
@@ -10,9 +11,10 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
 /// <summary>
-///     The screen blueprint checks: the primary action names an offered use case, every screen
+///     The screen blueprint checks: every screen states why it uses no standard page type,
+///     every shared page type is declared in the project file, every screen
 ///     is led to or starts its entry point, no screen ends with nothing done, each non-hub screen
-///     and WorkPage mode stays within the command limit, every exception page type names a decision,
+///     and WorkPage decision stays within the command limit,
 ///     interface text uses glossary terms rather than their aliases, every refusal a screen can
 ///     reach carries its sentence, and every written refusal carries its sentence in each language
 ///     its entry points declare beside the default.
@@ -20,7 +22,9 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 /// <follows>litespec/core/ui-ia#declare-each-screen-job-and-page-type</follows>
 /// <follows>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</follows>
 /// <follows>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</follows>
-/// <follows>litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise</follows>
+/// <follows>litespec/core/ui-page-types#state-why-for-each-non-standard-page-type</follows>
+/// <follows>litespec/core/ui-page-types#keep-why-off-each-standard-page-type</follows>
+/// <follows>litespec/core/ui-page-types#declare-each-custom-layout-where-it-belongs</follows>
 /// <follows>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</follows>
 internal static class UiBlueprintChecks
 {
@@ -30,76 +34,105 @@ internal static class UiBlueprintChecks
     /// <summary>The field carrying the other spellings of a glossary term.</summary>
     private const string AliasesField = "aliases";
 
-    /// <summary>The field holding the name of a WorkPage mode.</summary>
+    /// <summary>The field holding the name of one decision branch.</summary>
     private const string ModeNameField = "name";
 
-    /// <summary>Reports screen-primary-action-unknown, screen-unreachable, screen-dead-end, screen-command-limit, screen-basis-missing, record-invalid, wording-alias, refusal-sentence-missing and sentence-language-missing.</summary>
+    /// <summary>Reports screen-reason-missing, screen-reason-written, screen-custom-invalid, screen-unreachable, screen-dead-end, screen-command-limit, record-invalid, wording-alias, refusal-sentence-missing and sentence-language-missing.</summary>
     /// <param name="model">The loaded project model that holds every screen, result and glossary term.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
-        CheckPrimaryActions(model, findings);
+        CheckPageTypeReason(model, findings);
+        CheckCustomPageType(model, findings);
         CheckUnreachable(model, findings);
         CheckDeadEnd(model, findings);
         CheckCommandBudget(model, findings);
-        CheckPageTypeBasis(model, findings);
         CheckWordingAliases(model, findings);
         CheckRefusalSentences(model, findings);
         CheckSentenceLanguages(model, findings);
     }
 
-    /// <summary>The page types every product offers without a decision.</summary>
-    private static readonly HashSet<string> StandardPageTypes = new(StringComparer.Ordinal)
-    {
-        "HomePage", "ListPage", "RecordPage", "FormPage", "SettingsPage",
-    };
-
-    /// <summary>Reports each screen whose page type is not a standard page type and whose basedOn names no existing decision.</summary>
-    /// <param name="model">The loaded project model that holds every screen and decision.</param>
+    /// <summary>Reports each screen on a non-standard page type with no reason in why, and each screen on a standard page type carrying a why.</summary>
+    /// <param name="model">The loaded project model that holds every screen.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckPageTypeBasis(ProjectModel model, List<Finding> findings)
+    private static void CheckPageTypeReason(ProjectModel model, List<Finding> findings)
     {
         foreach (var screen in ScreenRecords(model).OrderBy(screen => screen.Id, StringComparer.Ordinal))
         {
-            var pageType = screen.Field(RecordFields.PageType);
-
-            if (pageType is not { Length: > 0 } || StandardPageTypes.Contains(pageType))
+            if (screen.Field(RecordFields.PageType) is not { Length: > 0 } pageType)
             {
                 continue;
             }
 
-            var basedOn = screen.Ids(RecordFields.BasedOn);
-            var namesDecision = false;
+            var hasWhy = screen.Field(RecordFields.Why) is { Length: > 0 } why && why.Trim().Length > 0;
+            var standard = PageTypeCatalog.StandardNames.Contains(pageType);
 
-            foreach (var target in basedOn)
-            {
-                if (model.ById.TryGetValue(Identifiers.BaseId(target), out var resolved))
-                {
-                    if (string.Equals(resolved.Type, RecordTypes.Decision, StringComparison.Ordinal))
-                    {
-                        namesDecision = true;
-                    }
-                    else
-                    {
-                        findings.Add(new Finding(
-                            "record-invalid",
-                            $"Screen '{screen.Id}' links basedOn to '{target}', which is a {resolved.Type}, not a decision.",
-                            screen.File, screen.Line, SubjectOf(screen)));
-                    }
-                }
-            }
-
-            if (!namesDecision)
+            if (standard && hasWhy)
             {
                 findings.Add(new Finding(
-                    "screen-basis-missing",
-                    $"Screen '{screen.Id}' uses exception page type '{pageType}' with no decision in basedOn.",
+                    "screen-reason-written",
+                    $"Screen '{screen.Id}' uses standard page type '{pageType}' and states a reason in why; remove why from the screen of the standard page type.",
+                    screen.File, screen.Line, SubjectOf(screen)));
+            }
+            else if (!standard && !hasWhy)
+            {
+                findings.Add(new Finding(
+                    "screen-reason-missing",
+                    $"Screen '{screen.Id}' uses non-standard page type '{pageType}' with no reason in why; state in why why no standard page type fits.",
                     screen.File, screen.Line, SubjectOf(screen)));
             }
         }
     }
 
-    /// <summary>Reports each non-hub screen whose commands, or whose WorkPage mode's commands, exceed the declared offer limit.</summary>
+    /// <summary>Reports each screen naming custom without its own regions, and each screen reusing a page type the project file does not declare.</summary>
+    /// <param name="model">The loaded project model that holds every screen and the project page types.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckCustomPageType(ProjectModel model, List<Finding> findings)
+    {
+        var catalog = PageTypeCatalog.ForProject(model.Config);
+
+        foreach (var screen in ScreenRecords(model).OrderBy(screen => screen.Id, StringComparer.Ordinal))
+        {
+            if (screen.Field(RecordFields.PageType) is not { Length: > 0 } pageType)
+            {
+                continue;
+            }
+
+            if (!string.Equals(pageType, "custom", StringComparison.Ordinal))
+            {
+                if (!catalog.ContainsKey(pageType))
+                {
+                    findings.Add(new Finding(
+                        "screen-custom-invalid",
+                        $"Screen '{screen.Id}' reuses page type '{pageType}', which the project file does not declare under ui.pageTypes.custom.",
+                        screen.File, screen.Line, SubjectOf(screen)));
+                }
+
+                continue;
+            }
+
+            if (!HasCustomRegions(screen))
+            {
+                findings.Add(new Finding(
+                    "screen-custom-invalid",
+                    $"Screen '{screen.Id}' names page type 'custom' without regions in custom; declare the local layout in custom.regions.",
+                    screen.File, screen.Line, SubjectOf(screen)));
+            }
+        }
+    }
+
+    /// <summary>Whether the screen declares its own local layout: a custom object holding at least one region.</summary>
+    /// <param name="screen">The screen record whose custom entry is read.</param>
+    /// <returns>True when custom holds a regions array with at least one entry; otherwise false.</returns>
+    private static bool HasCustomRegions(Record screen) =>
+        screen.Raw.ValueKind == JsonValueKind.Object
+        && screen.Raw.TryGetProperty(RecordFields.Custom, out var custom)
+        && custom.ValueKind == JsonValueKind.Object
+        && custom.TryGetProperty("regions", out var regions)
+        && regions.ValueKind == JsonValueKind.Array
+        && regions.EnumerateArray().Any();
+
+    /// <summary>Reports each non-hub screen whose commands, or whose decision branch commands, exceed the declared offer limit.</summary>
     /// <param name="model">The loaded project model that holds every screen, use case and configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckCommandBudget(ProjectModel model, List<Finding> findings)
@@ -115,21 +148,10 @@ internal static class UiBlueprintChecks
                 continue;
             }
 
-            var modes = ArrayObjects(screen.Raw, RecordFields.Modes);
-            // A workbench branches one decision, and a record page offers the commands its
-            // state allows; both may name those branches in modes.
-            var allowsModes = string.Equals(pageType, "WorkPage", StringComparison.Ordinal)
-                || string.Equals(pageType, "RecordPage", StringComparison.Ordinal);
-
-            if (modes.Count > 0 && !allowsModes)
-            {
-                findings.Add(new Finding(
-                    "record-invalid",
-                    $"Screen '{screen.Id}' declares modes but its page type is '{pageType}', not 'WorkPage' or 'RecordPage'.",
-                    screen.File, screen.Line, SubjectOf(screen)));
-                continue;
-            }
-
+            // A decision branches one choice, and a record page offers the commands its
+            // state allows; both name those branches in their modes slots. A modes slot
+            // on a page type without one is an unknown slot key, reported beside this check.
+            var modes = SlotModes(model, screen);
             var offers = screen.Ids(RecordFields.Offers);
 
             if (modes.Count > 0)
@@ -147,10 +169,95 @@ internal static class UiBlueprintChecks
         }
     }
 
-    /// <summary>Reports a WorkPage whose modes name unoffered use cases or hold more commands than the declared offer limit.</summary>
+    /// <summary>The decision branch entries a screen fills in the slots whose region holds modes.</summary>
+    /// <param name="model">The loaded project model that holds the project page types.</param>
+    /// <param name="screen">The screen record whose slots are read.</param>
+    /// <returns>Each branch object of the modes slots, in slot order.</returns>
+    private static List<JsonElement> SlotModes(ProjectModel model, Record screen)
+    {
+        var found = new List<JsonElement>();
+
+        foreach (var name in ModeSlotNames(model, screen))
+        {
+            if (screen.Raw.ValueKind == JsonValueKind.Object
+                && screen.Raw.TryGetProperty(RecordFields.Slots, out var slots)
+                && slots.ValueKind == JsonValueKind.Object
+                && slots.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.Array)
+            {
+                found.AddRange(value.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object));
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The slot names holding decision branches: the regions of the screen's page type whose holds is modes.</summary>
+    /// <param name="model">The loaded project model that holds the project page types.</param>
+    /// <param name="screen">The screen record whose page type decides the slot names.</param>
+    /// <returns>The modes slot names in region order.</returns>
+    private static List<string> ModeSlotNames(ProjectModel model, Record screen)
+    {
+        if (screen.Field(RecordFields.PageType) is not { Length: > 0 } pageType)
+        {
+            return [];
+        }
+
+        if (string.Equals(pageType, "custom", StringComparison.Ordinal))
+        {
+            return CustomModeSlotNames(screen);
+        }
+
+        if (!PageTypeCatalog.ForProject(model.Config).TryGetValue(pageType, out var definition))
+        {
+            return [];
+        }
+
+        return
+        [
+            .. definition.Regions
+                .Where(region => string.Equals(region.Holds, "modes", StringComparison.Ordinal))
+                .Select(region => region.Name),
+        ];
+    }
+
+    /// <summary>The slot names a custom screen fills with decision branches: its own regions whose holds is modes.</summary>
+    /// <param name="screen">The screen record whose custom regions are read.</param>
+    /// <returns>The modes region names in declaration order.</returns>
+    private static List<string> CustomModeSlotNames(Record screen)
+    {
+        if (screen.Raw.ValueKind != JsonValueKind.Object
+            || !screen.Raw.TryGetProperty(RecordFields.Custom, out var custom)
+            || custom.ValueKind != JsonValueKind.Object
+            || !custom.TryGetProperty("regions", out var regions)
+            || regions.ValueKind != JsonValueKind.Array)
+        {
+            return ["modes", "decision"];
+        }
+
+        var names = new List<string>();
+
+        foreach (var entry in regions.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.Object
+                && entry.TryGetProperty(ModeNameField, out var name)
+                && name.ValueKind == JsonValueKind.String
+                && name.GetString() is { Length: > 0 } region
+                && entry.TryGetProperty(RecordFields.Holds, out var holds)
+                && holds.ValueKind == JsonValueKind.String
+                && string.Equals(holds.GetString(), "modes", StringComparison.Ordinal))
+            {
+                names.Add(region);
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>Reports a decision whose branches hold more commands than the declared offer limit. A branch naming a use case the screen does not offer is the slot checker's finding, not this check's.</summary>
     /// <param name="model">The loaded project model that holds every use case.</param>
-    /// <param name="screen">The WorkPage record whose modes are read.</param>
-    /// <param name="modes">The mode objects the screen declares.</param>
+    /// <param name="screen">The screen record whose branch entries are read.</param>
+    /// <param name="modes">The branch objects the screen fills in its modes slots.</param>
     /// <param name="offers">The use cases the screen offers.</param>
     /// <param name="limit">The declared offer limit.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -173,14 +280,6 @@ internal static class UiBlueprintChecks
             foreach (var offerId in modeOffers)
             {
                 namedInModes.Add(offerId);
-
-                if (!offers.Contains(offerId, StringComparer.Ordinal))
-                {
-                    findings.Add(new Finding(
-                        "record-invalid",
-                        $"Screen '{screen.Id}' mode '{name}' names '{offerId}', which the screen does not offer.",
-                        screen.File, screen.Line, SubjectOf(screen)));
-                }
             }
 
             var commands = CommandCount(model, modeOffers);
@@ -213,7 +312,7 @@ internal static class UiBlueprintChecks
     private static void AddCommandLimitFinding(Record screen, string part, int limit, List<Finding> findings) =>
         findings.Add(new Finding(
             "screen-command-limit",
-            $"Screen '{screen.Id}' {part}; split it so each non-hub screen or WorkPage mode offers at most {limit} commands.",
+            $"Screen '{screen.Id}' {part}; split it so each non-hub screen or decision branch offers at most {limit} commands.",
             screen.File, screen.Line, SubjectOf(screen)));
 
     /// <summary>The number of offers that name command use cases: a typed query is a read, not a command.</summary>
@@ -225,22 +324,6 @@ internal static class UiBlueprintChecks
             !model.ById.TryGetValue(offerId, out var useCase)
             || useCase.Type != RecordTypes.UseCase
             || !string.Equals(useCase.Field(RecordFields.Kind), "query", StringComparison.Ordinal));
-
-    /// <summary>The object entries of one array field, skipping entries of another shape.</summary>
-    /// <param name="parent">The object holding the field.</param>
-    /// <param name="field">The field name to read.</param>
-    /// <returns>The object entries of the array field, or an empty list.</returns>
-    private static List<JsonElement> ArrayObjects(JsonElement parent, string field)
-    {
-        if (parent.ValueKind != JsonValueKind.Object
-            || !parent.TryGetProperty(field, out var value)
-            || value.ValueKind != JsonValueKind.Array)
-        {
-            return [];
-        }
-
-        return [.. value.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object)];
-    }
 
     /// <summary>The string entries of one array field, skipping entries of another shape.</summary>
     /// <param name="parent">The object holding the field.</param>
@@ -335,28 +418,6 @@ internal static class UiBlueprintChecks
                 findings.Add(new Finding(
                     "screen-dead-end",
                     $"Screen '{screen.Id}' leads nowhere and offers no use case.",
-                    screen.File, screen.Line, SubjectOf(screen)));
-            }
-        }
-    }
-
-    /// <summary>Reports each screen whose primary action names no use case the screen offers.</summary>
-    /// <param name="model">The loaded project model that holds every screen.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckPrimaryActions(ProjectModel model, List<Finding> findings)
-    {
-        foreach (var screen in ScreenRecords(model).OrderBy(screen => screen.Id, StringComparer.Ordinal))
-        {
-            if (screen.Field(RecordFields.PrimaryAction) is not { Length: > 0 } primary)
-            {
-                continue;
-            }
-
-            if (!screen.Ids(RecordFields.Offers).Contains(primary, StringComparer.Ordinal))
-            {
-                findings.Add(new Finding(
-                    "screen-primary-action-unknown",
-                    $"Screen '{screen.Id}' names '{primary}' as its primary action, which matches no use case it offers.",
                     screen.File, screen.Line, SubjectOf(screen)));
             }
         }

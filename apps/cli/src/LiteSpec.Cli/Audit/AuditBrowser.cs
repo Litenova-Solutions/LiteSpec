@@ -78,6 +78,12 @@ static class AuditBrowser
         var shots = new List<string>();
         var measurements = new List<AuditMainWidth>();
         var headerMeasurements = new List<AuditHeaderMeasurement>();
+
+        // The axe-core script comes from the consumer's own node_modules: when the sensor runs
+        // and the consumer has no axe-core, the audit fails naming the package to install.
+        string? axeScript = SensorEnabled(options.Policy, AxeSensor, options.Sensors)
+            ? RequireAxeSource(FindAxeSource(options.Root))
+            : null;
         IReadOnlyList<string?> statesToRun = options.States is { Count: > 0 } declaredStates
             ? [.. declaredStates.Select(state => (string?)state)]
             : [null];
@@ -96,7 +102,7 @@ static class AuditBrowser
                     foreach (var scheme in options.Schemes)
                     {
                         var (pageFindings, measurement, headerMeasurement) = await AuditPageAsync(
-                            cdp, options, effectiveStorage, seeded, route, width, scheme, stateTag, isAnonymous, script, outDir).ConfigureAwait(false);
+                            cdp, options, effectiveStorage, seeded, route, width, scheme, stateTag, isAnonymous, script, outDir, axeScript).ConfigureAwait(false);
                         raw.AddRange(pageFindings);
 
                         if (measurement is not null)
@@ -116,7 +122,7 @@ static class AuditBrowser
         }
 
         raw.AddRange(AuditReport.DetectPageTypeWidthDrift(measurements));
-        raw.AddRange(DetectHeaderGeometryDrift(headerMeasurements, options.Policy));
+        raw.AddRange(DetectHeaderGeometryDrift(headerMeasurements, options.Policy, options.Sensors));
 
         return new Run(raw, shots);
     }
@@ -173,6 +179,7 @@ static class AuditBrowser
     /// <param name="isAnonymous">Whether this load is a fresh anonymous page load.</param>
     /// <param name="script">The audit script text.</param>
     /// <param name="outDir">The folder receiving the screenshot.</param>
+    /// <param name="axeScript">The axe-core script text, or null when the sensor does not run.</param>
     /// <returns>The script findings at this width, the measured main width when present, and the header geometry when present.</returns>
     static async Task<(List<AuditRawFinding> Findings, AuditMainWidth? MainWidth, AuditHeaderMeasurement? Header)> AuditPageAsync(
         AuditCdp cdp,
@@ -185,7 +192,8 @@ static class AuditBrowser
         string? stateTag,
         bool isAnonymous,
         string script,
-        string outDir)
+        string outDir,
+        string? axeScript)
     {
         var url = options.BaseUrl + (route.Path.StartsWith('/') ? route.Path : "/" + route.Path);
         string? targetId = null;
@@ -316,6 +324,7 @@ static class AuditBrowser
                     ["isAnonymous"] = isAnonymous,
                     ["includeMetrics"] = true,
                     ["policy"] = options.Policy?.DeepClone(),
+                    ["sensors"] = options.Sensors,
                 };
 
                 var json = await EvaluateScriptAsync(cdp, sessionId, script, scriptInput).ConfigureAwait(false);
@@ -336,6 +345,8 @@ static class AuditBrowser
                 {
                     await AuditNavigationSensorsAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, options, findings).ConfigureAwait(false);
                 }
+
+                await AuditAxeAsync(cdp, sessionId, route.Path, scheme, width, stateTag, axeScript, options, findings).ConfigureAwait(false);
 
                 lock (thrown)
                 {
@@ -445,7 +456,7 @@ static class AuditBrowser
         AuditOptions options,
         List<AuditRawFinding> findings)
     {
-        var countJson = await EvaluateScriptAsync(cdp, sessionId, script, new JsonObject { ["mode"] = "overlay-count", ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
+        var countJson = await EvaluateScriptAsync(cdp, sessionId, script, new JsonObject { ["mode"] = "overlay-count", ["policy"] = options.Policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
 
         if (JsonNode.Parse(countJson) is not JsonObject countObj
             || countObj["count"] is not JsonValue countValue
@@ -463,7 +474,7 @@ static class AuditBrowser
                 cdp,
                 sessionId,
                 script,
-                new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index, ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
+                new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index, ["policy"] = options.Policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
 
             if (JsonNode.Parse(clickJson) is not JsonObject clickObj
                 || clickObj["clicked"] is not JsonValue clickedValue
@@ -483,7 +494,7 @@ static class AuditBrowser
                 cdp,
                 sessionId,
                 script,
-                new JsonObject { ["mode"] = "overlay-open-check", ["triggerSelector"] = triggerSelector, ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
+                new JsonObject { ["mode"] = "overlay-open-check", ["triggerSelector"] = triggerSelector, ["policy"] = options.Policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
             findings.AddRange(ReadScriptFindings(openJson, route, scheme, width, stateTag));
 
             await DispatchEscapeKeyAsync(cdp, sessionId).ConfigureAwait(false);
@@ -493,7 +504,7 @@ static class AuditBrowser
                 cdp,
                 sessionId,
                 script,
-                new JsonObject { ["mode"] = "overlay-close-check", ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
+                new JsonObject { ["mode"] = "overlay-close-check", ["policy"] = options.Policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
             findings.AddRange(ReadScriptFindings(closeJson, route, scheme, width, stateTag));
         }
     }
@@ -520,11 +531,7 @@ static class AuditBrowser
         AuditOptions options,
         List<AuditRawFinding> findings)
     {
-        if (options.Policy is JsonObject policy
-            && policy["levels"] is JsonObject levels
-            && levels["tabLayoutJump"] is JsonValue level
-            && level.TryGetValue<string>(out var name)
-            && name == "off")
+        if (!SensorEnabled(options.Policy, "tabLayoutJump", options.Sensors))
         {
             return;
         }
@@ -533,7 +540,7 @@ static class AuditBrowser
             cdp,
             sessionId,
             script,
-            new JsonObject { ["mode"] = "tab-layout", ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
+            new JsonObject { ["mode"] = "tab-layout", ["policy"] = options.Policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
 
         if (JsonNode.Parse(countJson) is not JsonObject countObj
             || countObj["count"] is not JsonValue countValue
@@ -549,7 +556,7 @@ static class AuditBrowser
                 cdp,
                 sessionId,
                 script,
-                new JsonObject { ["mode"] = "tab-layout", ["tabIndex"] = index, ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
+                new JsonObject { ["mode"] = "tab-layout", ["tabIndex"] = index, ["policy"] = options.Policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
 
             if (JsonNode.Parse(clickJson) is not JsonObject clickObj
                 || clickObj["clicked"] is not JsonValue clickedValue
@@ -565,7 +572,7 @@ static class AuditBrowser
                 cdp,
                 sessionId,
                 script,
-                new JsonObject { ["mode"] = "tab-layout-check", ["policy"] = options.Policy?.DeepClone() }).ConfigureAwait(false);
+                new JsonObject { ["mode"] = "tab-layout-check", ["policy"] = options.Policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
             findings.AddRange(ReadScriptFindings(checkJson, route, scheme, width, stateTag));
         }
     }
@@ -593,9 +600,9 @@ static class AuditBrowser
         List<AuditRawFinding> findings)
     {
         var policy = options.Policy;
-        var runStability = SensorEnabled(policy, "routeStability");
-        var runLoading = SensorEnabled(policy, "loadingFrameStability");
-        var runFocus = SensorEnabled(policy, "navigationFocusContinuity");
+        var runStability = SensorEnabled(policy, "routeStability", options.Sensors);
+        var runLoading = SensorEnabled(policy, "loadingFrameStability", options.Sensors);
+        var runFocus = SensorEnabled(policy, "navigationFocusContinuity", options.Sensors);
 
         if (!runStability && !runLoading && !runFocus)
         {
@@ -606,7 +613,7 @@ static class AuditBrowser
             cdp,
             sessionId,
             script,
-            new JsonObject { ["mode"] = "route-nav-targets", ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+            new JsonObject { ["mode"] = "route-nav-targets", ["policy"] = policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
 
         if (JsonNode.Parse(targetsJson) is not JsonObject targets
             || targets["primary"] is not JsonArray primary
@@ -630,13 +637,13 @@ static class AuditBrowser
                 cdp,
                 sessionId,
                 script,
-                new JsonObject { ["mode"] = "route-shift-start", ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+                new JsonObject { ["mode"] = "route-shift-start", ["policy"] = policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
 
             var clickJson = await EvaluateScriptAsync(
                 cdp,
                 sessionId,
                 script,
-                new JsonObject { ["mode"] = "route-nav-click", ["group"] = navigation.Group, ["index"] = navigation.Index, ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+                new JsonObject { ["mode"] = "route-nav-click", ["group"] = navigation.Group, ["index"] = navigation.Index, ["policy"] = policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
 
             if (JsonNode.Parse(clickJson) is not JsonObject click
                 || click["clicked"] is not JsonValue clickedValue
@@ -654,7 +661,7 @@ static class AuditBrowser
                     cdp,
                     sessionId,
                     script,
-                    new JsonObject { ["mode"] = "route-shift-read", ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+                    new JsonObject { ["mode"] = "route-shift-read", ["policy"] = policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
                 findings.AddRange(ReadScriptFindings(shiftJson, route, scheme, width, stateTag));
             }
 
@@ -664,7 +671,7 @@ static class AuditBrowser
                     cdp,
                     sessionId,
                     script,
-                    new JsonObject { ["mode"] = "loading-frame-read", ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+                    new JsonObject { ["mode"] = "loading-frame-read", ["policy"] = policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
                 findings.AddRange(ReadScriptFindings(loadingJson, route, scheme, width, stateTag));
             }
 
@@ -674,7 +681,7 @@ static class AuditBrowser
                     cdp,
                     sessionId,
                     script,
-                    new JsonObject { ["mode"] = "navigation-focus-read", ["policy"] = policy?.DeepClone() }).ConfigureAwait(false);
+                    new JsonObject { ["mode"] = "navigation-focus-read", ["policy"] = policy?.DeepClone(), ["sensors"] = options.Sensors }).ConfigureAwait(false);
                 findings.AddRange(ReadScriptFindings(focusJson, route, scheme, width, stateTag));
             }
 
@@ -702,16 +709,191 @@ static class AuditBrowser
         }
     }
 
-    /// <summary>Whether a sensor runs: the policy states any level but off, or the policy is absent.</summary>
+    /// <summary>The approved accessibility package carrying the axe-core script in a consumer.</summary>
+    internal const string AxePackageId = "@axe-core/playwright";
+
+    /// <summary>The sensor id the axe-core findings carry.</summary>
+    internal const string AxeSensor = "axeCore";
+
+    /// <summary>Finds the axe-core script in the consumer's own node_modules, walking up from the start folder.</summary>
+    /// <param name="startDir">The folder to start from, or null for the working directory.</param>
+    /// <returns>The axe script path, or null when the consumer has no axe-core.</returns>
+    internal static string? FindAxeSource(string? startDir)
+    {
+        var current = startDir is { Length: > 0 }
+            ? new DirectoryInfo(Path.GetFullPath(startDir))
+            : new DirectoryInfo(CliHost.WorkingDirectory);
+
+        for (var node = current; node is not null; node = node.Parent)
+        {
+            var minified = Path.Combine(node.FullName, "node_modules", "axe-core", "axe.min.js");
+
+            if (File.Exists(minified))
+            {
+                return minified;
+            }
+
+            var plain = Path.Combine(node.FullName, "node_modules", "axe-core", "axe.js");
+
+            if (File.Exists(plain))
+            {
+                return plain;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The axe-core script text, or a failure naming the package to install when the consumer has none.</summary>
+    /// <param name="source">The axe script path, or null when the consumer has no axe-core.</param>
+    /// <returns>The axe script text.</returns>
+    internal static string RequireAxeSource(string? source) =>
+        source is { Length: > 0 } path && File.Exists(path)
+            ? File.ReadAllText(path)
+            : throw new InvalidOperationException(
+                $"Cannot run the axe-core sensor: the audited consumer has no axe-core. Install '{AxePackageId}' in the consumer and run the audit again.");
+
+    /// <summary>Runs the axe-core ruleset against the settled page and reports critical and serious violations.</summary>
+    /// <param name="cdp">The connected protocol client.</param>
+    /// <param name="sessionId">The target session.</param>
+    /// <param name="route">The route path being audited.</param>
+    /// <param name="scheme">The emulated color scheme.</param>
+    /// <param name="width">The viewport width.</param>
+    /// <param name="stateTag">The session state tag, or null.</param>
+    /// <param name="axeScript">The axe-core script text, or null when the sensor does not run.</param>
+    /// <param name="options">The parsed audit options carrying the UI policy.</param>
+    /// <param name="findings">The findings list appended in place.</param>
+    /// <returns>A task that completes when the axe-core check finishes.</returns>
+    static async Task AuditAxeAsync(
+        AuditCdp cdp,
+        string sessionId,
+        string route,
+        string scheme,
+        int width,
+        string? stateTag,
+        string? axeScript,
+        AuditOptions options,
+        List<AuditRawFinding> findings)
+    {
+        if (axeScript is not { Length: > 0 } || !SensorEnabled(options.Policy, AxeSensor, options.Sensors))
+        {
+            return;
+        }
+
+        await cdp.SendAsync(
+            "Runtime.evaluate",
+            new JsonObject { ["expression"] = axeScript, ["returnByValue"] = true },
+            sessionId,
+            CommandTimeout,
+            CancellationToken.None).ConfigureAwait(false);
+
+        var evaluated = await cdp.SendAsync(
+            "Runtime.evaluate",
+            new JsonObject
+            {
+                ["expression"] = "(async () => { const outcome = await axe.run({ resultTypes: ['violations'] }); return JSON.stringify((outcome && outcome.violations) || []); })()",
+                ["awaitPromise"] = true,
+                ["returnByValue"] = true,
+            },
+            sessionId,
+            CommandTimeout,
+            CancellationToken.None).ConfigureAwait(false);
+
+        if (evaluated["result"] is JsonObject result
+            && result["value"] is JsonValue value
+            && value.TryGetValue<string>(out var text)
+            && text is { Length: > 0 })
+        {
+            findings.AddRange(AxeFindingsFromJson(text, route, scheme, width, stateTag));
+        }
+    }
+
+    /// <summary>Maps axe-core violations to raw findings, keeping only critical and serious impacts.</summary>
+    /// <param name="json">The axe violations JSON array text.</param>
+    /// <param name="route">The route path the violations were read on.</param>
+    /// <param name="scheme">The color scheme the violations were read in.</param>
+    /// <param name="width">The viewport width the violations were read at.</param>
+    /// <param name="state">The session state tag, or null.</param>
+    /// <returns>The raw findings for critical and serious violations.</returns>
+    internal static List<AuditRawFinding> AxeFindingsFromJson(string json, string route, string scheme, int width, string? state)
+    {
+        var findings = new List<AuditRawFinding>();
+
+        JsonNode? root;
+
+        try
+        {
+            root = JsonNode.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return findings;
+        }
+
+        if (root is not JsonArray violations)
+        {
+            return findings;
+        }
+
+        foreach (var violation in violations.OfType<JsonObject>())
+        {
+            var impact = violation["impact"] is JsonValue impactValue && impactValue.TryGetValue<string>(out var impactText)
+                ? impactText
+                : null;
+
+            if (!string.Equals(impact, "critical", StringComparison.Ordinal)
+                && !string.Equals(impact, "serious", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var id = violation["id"] is JsonValue idValue && idValue.TryGetValue<string>(out var idText) && idText.Length > 0
+                ? idText
+                : "unknown-rule";
+            var help = violation["help"] is JsonValue helpValue && helpValue.TryGetValue<string>(out var helpText) && helpText.Length > 0
+                ? helpText
+                : "axe-core reports a violation.";
+            var message = $"axe-core rule '{id}' reports a {impact} violation: {help}";
+
+            if (violation["nodes"] is not JsonArray nodes || nodes.Count == 0)
+            {
+                findings.Add(new AuditRawFinding("page-accessibility-failed", "page", message, route, scheme, width, state, AxeSensor));
+                continue;
+            }
+
+            foreach (var node in nodes.OfType<JsonObject>())
+            {
+                var selector = node["target"] is JsonArray target && target.Count > 0
+                    ? string.Join(" ", target.OfType<JsonValue>().Select(part => part.TryGetValue<string>(out var text) ? text : null).Where(part => part is { Length: > 0 }))
+                    : "page";
+
+                findings.Add(new AuditRawFinding(
+                    "page-accessibility-failed",
+                    selector.Length > 0 ? selector : "page",
+                    message,
+                    route,
+                    scheme,
+                    width,
+                    state,
+                    AxeSensor));
+            }
+        }
+
+        return findings;
+    }
+
+    /// <summary>Whether a sensor runs: its set runs it and the policy states any level but off, or the policy is absent.</summary>
     /// <param name="policy">The resolved UI policy, or null for the script defaults.</param>
     /// <param name="sensor">The sensor name.</param>
-    /// <returns>True when the sensor reads any level but off.</returns>
-    static bool SensorEnabled(JsonObject? policy, string sensor) =>
-        policy is not JsonObject
-        || policy["levels"] is not JsonObject levels
-        || levels[sensor] is not JsonValue level
-        || !level.TryGetValue<string>(out var name)
-        || name != "off";
+    /// <param name="sensors">The sensor set, or null for the default consumer set.</param>
+    /// <returns>True when the set runs the sensor at any level but off.</returns>
+    internal static bool SensorEnabled(JsonObject? policy, string sensor, string? sensors = null) =>
+        AuditOptions.SensorRunsInSet(sensor, sensors)
+        && (policy is not JsonObject
+            || policy["levels"] is not JsonObject levels
+            || levels[sensor] is not JsonValue level
+            || !level.TryGetValue<string>(out var name)
+            || name != "off");
 
     /// <summary>Whether a navigation address stays in the audited application.</summary>
     /// <param name="href">The absolute link address.</param>
@@ -768,12 +950,13 @@ static class AuditBrowser
     /// <summary>Detects cross-route <c>page-header-height-invalid</c> across routes sharing the same page type and header variant.</summary>
     /// <param name="measurements">The header geometry collected during the browser run.</param>
     /// <param name="policy">The resolved UI policy, or null for the script defaults.</param>
+    /// <param name="sensors">The sensor set, or null for the default consumer set.</param>
     /// <returns>Raw findings for each route whose header drifts beyond tolerance from its group median.</returns>
-    internal static List<AuditRawFinding> DetectHeaderGeometryDrift(IReadOnlyList<AuditHeaderMeasurement> measurements, JsonObject? policy)
+    internal static List<AuditRawFinding> DetectHeaderGeometryDrift(IReadOnlyList<AuditHeaderMeasurement> measurements, JsonObject? policy, string? sensors = null)
     {
         var findings = new List<AuditRawFinding>();
 
-        if (!SensorEnabled(policy, "headerGeometry") || measurements.Count < 2)
+        if (!SensorEnabled(policy, "headerGeometry", sensors) || measurements.Count < 2)
         {
             return findings;
         }

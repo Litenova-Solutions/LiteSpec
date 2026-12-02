@@ -96,12 +96,12 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(app))
         {
-            if (string.Equals(Path.GetFileName(file), "litespec-records.ts", StringComparison.OrdinalIgnoreCase))
+            if (GeneratedFrameFiles.Contains(Path.GetFileName(file)))
             {
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in the shared app folder, which holds only 'litespec-records.ts' and its area folders; move it into session/, i18n/, api/ or ui/.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in the shared app folder, which holds only the generated 'litespec-records.ts', 'navigation.generated.ts' and 'tokens.generated.css' beside its area folders; move it into session/, i18n/, api/ or ui/.", file, 1, null));
         }
     }
 
@@ -160,7 +160,7 @@ internal static partial class ClosedFolderChecks
         return found;
     }
 
-    /// <summary>Reports every folder under the shared UI package components folder outside its role groupings, and the folder past 20 files with none of them. The top keeps the package index.</summary>
+    /// <summary>Reports every folder under the shared UI package components folder outside its role groupings, and the folder past 12 files with none of them. The top keeps the package index.</summary>
     /// <param name="config">The project configuration that holds the consumer root and the shared package root.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckSharedComponents(ConsumerConfig config, List<Finding> findings)
@@ -192,7 +192,7 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no shared component role; components/ holds fields/, overlays/, layout/, data/, values/ and feedback/.", child, 1, null));
         }
 
-        CheckUngrouped(config, components, children, child => UiComponentGroups.Contains(Path.GetFileName(child)), "group them into fields/, overlays/, layout/, data/, values/ or feedback/", findings);
+        CheckUngrouped(config, components, children, "group them into fields/, overlays/, layout/, data/, values/ or feedback/", findings);
     }
 
     /// <summary>Reports every folder under the frame <c>i18n/</c> folder that names no locale, and every subfolder of a locale folder: the dictionaries sit in one folder per locale, files only.</summary>

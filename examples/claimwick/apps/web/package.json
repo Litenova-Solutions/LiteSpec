@@ -19,12 +19,14 @@
   "dependencies": {
     "@claimwick/api": "workspace:*",
     "@claimwick/ui": "workspace:*",
+    "@litespec/ui-svelte": "7.x",
     "@tanstack/svelte-query": "6.x",
     "svelte": "5.x",
     "zod": "4.x"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.x",
+    "@litespec/eslint-plugin": "7.x",
     "@playwright/test": "1.x",
     "@sveltejs/adapter-static": "4.x",
     "@sveltejs/kit": "3.x",

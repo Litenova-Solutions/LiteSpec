@@ -34,18 +34,18 @@ public sealed class DomainServiceInstantiationAnalyzerTests
                 """),
         ]);
 
-    /// <summary>LS2048 reports a query handler constructing a Domain policy.</summary>
+    /// <summary>LS2048 reports a query handler constructing a Domain service.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#build-collaborators-through-the-container</proves>
-    [Fact(DisplayName = "LS2048 reports a query handler constructing a Domain policy")]
-    public Task ReportsAQueryHandlerConstructingADomainPolicy() =>
+    [Fact(DisplayName = "LS2048 reports a query handler constructing a Domain service")]
+    public Task ReportsAQueryHandlerConstructingADomainService() =>
         Verify.AnalyzerAsync<DomainServiceInstantiationAnalyzer>([
-            ("Claimwick.Spending/Domain/Expenses/Policies/SpendingLimitPolicy.cs", """
+            ("Claimwick.Spending/Domain/Services/ReceiptMatching.cs", """
                 namespace Claimwick.Spending;
 
-                public sealed class SpendingLimitPolicy
+                public sealed class ReceiptMatching
                 {
-                    public bool Allows(int amount) => amount > 0;
+                    public bool Matches(decimal claimed, decimal receipt) => claimed == receipt;
                 }
                 """),
             ("Claimwick.Spending/Application/ListExpenses/ListExpensesQueryHandler.cs", """
@@ -53,10 +53,10 @@ public sealed class DomainServiceInstantiationAnalyzerTests
 
                 internal sealed class ListExpensesQueryHandler
                 {
-                    public bool Handle(int amount)
+                    public bool Handle(decimal claimed, decimal receipt)
                     {
-                        var policy = new {|LS2048:SpendingLimitPolicy|}();
-                        return policy.Allows(amount);
+                        var matching = new {|LS2048:ReceiptMatching|}();
+                        return matching.Matches(claimed, receipt);
                     }
                 }
                 """),
@@ -68,12 +68,12 @@ public sealed class DomainServiceInstantiationAnalyzerTests
     [Fact(DisplayName = "LS2048 reports a handler detected through its command handler contract")]
     public Task ReportsAHandlerDetectedThroughItsContract() =>
         Verify.AnalyzerAsync<DomainServiceInstantiationAnalyzer>([
-            ("Claimwick.Spending/Domain/Expenses/Policies/SpendingLimitPolicy.cs", """
+            ("Claimwick.Spending/Domain/Services/ReceiptMatching.cs", """
                 namespace Claimwick.Spending;
 
-                public sealed class SpendingLimitPolicy
+                public sealed class ReceiptMatching
                 {
-                    public bool Allows(int amount) => amount > 0;
+                    public bool Matches(decimal claimed, decimal receipt) => claimed == receipt;
                 }
                 """),
             ("Claimwick.Spending/Application/SubmitExpense/SubmitExpenseUseCase.cs", """
@@ -89,8 +89,40 @@ public sealed class DomainServiceInstantiationAnalyzerTests
                 {
                     public int Handle(SubmitExpenseCommand command)
                     {
-                        var policy = new {|LS2048:SpendingLimitPolicy|}();
-                        return policy.Allows(command.ExpenseId) ? 1 : 0;
+                        var matching = new {|LS2048:ReceiptMatching|}();
+                        return matching.Matches(command.ExpenseId, command.ExpenseId) ? 1 : 0;
+                    }
+                }
+                """),
+        ]);
+
+    /// <summary>LS2048 reports a construction inside a local function of a handler.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#build-collaborators-through-the-container</proves>
+    [Fact(DisplayName = "LS2048 reports a construction inside a local function of a handler")]
+    public Task ReportsAConstructionInsideALocalFunctionOfAHandler() =>
+        Verify.AnalyzerAsync<DomainServiceInstantiationAnalyzer>([
+            ("Claimwick.Spending/Domain/Services/ReceiptMatching.cs", """
+                namespace Claimwick.Spending;
+
+                public sealed class ReceiptMatching
+                {
+                    public bool Matches(decimal claimed, decimal receipt) => claimed == receipt;
+                }
+                """),
+            ("Claimwick.Spending/Application/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                namespace Claimwick.Spending;
+
+                internal sealed class SubmitExpenseCommandHandler
+                {
+                    public bool Handle(decimal claimed, decimal receipt)
+                    {
+                        bool Check()
+                        {
+                            return new {|LS2048:ReceiptMatching|}().Matches(claimed, receipt);
+                        }
+
+                        return Check();
                     }
                 }
                 """),
@@ -127,10 +159,92 @@ public sealed class DomainServiceInstantiationAnalyzerTests
                 """),
         ]);
 
-    /// <summary>LS2048 accepts a handler constructing a Domain entity outside Services and Policies.</summary>
+    /// <summary>LS2048 accepts a handler constructing a Domain policy outside Services.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#build-collaborators-through-the-container</proves>
-    [Fact(DisplayName = "LS2048 accepts a handler constructing a Domain entity outside Services and Policies")]
+    [Fact(DisplayName = "LS2048 accepts a handler constructing a Domain policy outside Services")]
+    public Task AcceptsAHandlerConstructingADomainPolicyOutsideServices() =>
+        Verify.AnalyzerAsync<DomainServiceInstantiationAnalyzer>([
+            ("Claimwick.Spending/Domain/Expenses/Policies/SpendingLimitPolicy.cs", """
+                namespace Claimwick.Spending;
+
+                public sealed class SpendingLimitPolicy
+                {
+                    public bool Allows(int amount) => amount > 0;
+                }
+                """),
+            ("Claimwick.Spending/Application/ListExpenses/ListExpensesQueryHandler.cs", """
+                namespace Claimwick.Spending;
+
+                internal sealed class ListExpensesQueryHandler
+                {
+                    public bool Handle(int amount)
+                    {
+                        var policy = new SpendingLimitPolicy();
+                        return policy.Allows(amount);
+                    }
+                }
+                """),
+        ]);
+
+    /// <summary>LS2048 accepts a record declared in Domain Services.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#build-collaborators-through-the-container</proves>
+    [Fact(DisplayName = "LS2048 accepts a record declared in Domain Services")]
+    public Task AcceptsARecordDeclaredInDomainServices() =>
+        Verify.AnalyzerAsync<DomainServiceInstantiationAnalyzer>([
+            ("Claimwick.Spending/Domain/Services/ReceiptMatch.cs", """
+                namespace Claimwick.Spending;
+
+                public sealed record ReceiptMatch(decimal Claimed, decimal Receipt);
+                """),
+            ("Claimwick.Spending/Application/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                namespace Claimwick.Spending;
+
+                internal sealed class SubmitExpenseCommandHandler
+                {
+                    public decimal Handle(decimal claimed, decimal receipt)
+                    {
+                        var match = new ReceiptMatch(claimed, receipt);
+                        return match.Claimed;
+                    }
+                }
+                """),
+        ]);
+
+    /// <summary>LS2048 accepts a domain event record constructed in a handler.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#build-collaborators-through-the-container</proves>
+    [Fact(DisplayName = "LS2048 accepts a domain event record constructed in a handler")]
+    public Task AcceptsADomainEventRecordConstructedInAHandler() =>
+        Verify.AnalyzerAsync<DomainServiceInstantiationAnalyzer>([
+            ("Claimwick.Spending/Domain/Expenses/Events/ExpenseSubmittedDomainEvent.cs", """
+                namespace Claimwick.Spending;
+
+                public sealed record ExpenseSubmittedDomainEvent(ExpenseId Id);
+                """),
+            ("Claimwick.Spending/Domain/Expenses/ExpenseId.cs", """
+                namespace Claimwick.Spending;
+
+                public readonly record struct ExpenseId(System.Guid Value);
+                """),
+            ("Claimwick.Spending/Application/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                namespace Claimwick.Spending;
+
+                internal sealed class SubmitExpenseCommandHandler
+                {
+                    public ExpenseSubmittedDomainEvent Handle(ExpenseId id)
+                    {
+                        return new ExpenseSubmittedDomainEvent(id);
+                    }
+                }
+                """),
+        ]);
+
+    /// <summary>LS2048 accepts a handler constructing a Domain entity outside Services.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#build-collaborators-through-the-container</proves>
+    [Fact(DisplayName = "LS2048 accepts a handler constructing a Domain entity outside Services")]
     public Task AcceptsAHandlerConstructingADomainEntity() =>
         Verify.AnalyzerAsync<DomainServiceInstantiationAnalyzer>([
             ("Claimwick.Spending/Domain/Expenses/Expense.cs", """

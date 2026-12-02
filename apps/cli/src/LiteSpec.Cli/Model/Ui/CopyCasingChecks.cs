@@ -12,7 +12,7 @@ namespace LiteSpec.Cli.Model.Ui;
 ///     The copy casing checks of the UI validator: every locale dictionary entry whose dotted key
 ///     names a label role fits the role casing, skipping sentences and non-label entries.
 /// </summary>
-/// <follows>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</follows>
+/// <follows>litespec/core/ui-content#use-consistent-copy-casing</follows>
 sealed class CopyCasingChecks
 {
     /// <summary>The state of the run.</summary>
@@ -87,7 +87,7 @@ sealed class CopyCasingChecks
             {
                 session.Add(
                     "copy-casing-locale-invalid",
-                    $"[litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing] {label}: locale '{language}' cannot use title-case; configure sentence-case globally or under ui.copy.locales.{language}.casing.",
+                    $"[litespec/core/ui-content#use-consistent-copy-casing] {label}: locale '{language}' cannot use title-case; configure sentence-case globally or under ui.copy.locales.{language}.casing.",
                     projectFile,
                     1);
             }
@@ -134,7 +134,7 @@ sealed class CopyCasingChecks
                     {
                         session.Add(
                             "copy-casing-invalid",
-                            $"[litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing] {label}: copy key '{entry.Key}' breaks {casing} with '{offending}'",
+                            $"[litespec/core/ui-content#use-consistent-copy-casing] {label}: copy key '{entry.Key}' breaks {casing} with '{offending}'",
                             file,
                             entry.Line);
                     }

@@ -1554,16 +1554,6 @@ Home: docs/core/waivers.md
 
 Source: LiteSpec.
 
-### Wireframe
-
-One text drawing of a screen's structure in the wireframe language. It sits in the screen's explanation file.
-
-Layer: Behavior.
-
-Home: docs/frontend/patterns.md
-
-Source: LiteSpec.
-
 ### Workaround
 
 What a problem's sufferer does instead today, with the burden that work carries. It states the time the work takes, what the sufferer repeats or has to remember, and what it still misses.
@@ -1953,14 +1943,6 @@ Home: docs/core/authoring.md
 Source: LiteSpec.
 
 Rejected: page class, which reads as a code type.
-
-### Pattern
-
-One named answer to a recurring interface question. It carries its options and wireframes.
-
-Home: docs/frontend/patterns.md
-
-Source: LiteSpec.
 
 ### Preset
 

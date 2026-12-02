@@ -117,6 +117,7 @@ $defs:
     - lines
     - screen
     - screens
+    - entryPoints
     - sentence
     - modes
     - tabs

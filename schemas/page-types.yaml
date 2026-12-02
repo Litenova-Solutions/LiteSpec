@@ -133,4 +133,4 @@ pageTypes:
     maxSections: 3
     job: Where do I start?
     regions:
-      entryPoints: { holds: screens, required: true }
+      entryPoints: { holds: entryPoints, required: true }

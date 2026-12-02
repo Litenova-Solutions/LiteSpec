@@ -1,6 +1,6 @@
 using Claimwick.Platform.Http;
-using Claimwick.Spending.Application.Expenses.ListExpenses;
-using Claimwick.Spending.WebApi.Expenses.ListExpenses.Models;
+using Claimwick.Spending.Application.UseCases.Expenses.ListExpenses;
+using Claimwick.Spending.WebApi.Expenses.ListExpenses.Responses;
 using LiteBus.Queries.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,26 +17,28 @@ internal sealed class ListExpensesEndpoint : IEndpoint
         endpoints.MapGet("/api/expenses", HandleAsync)
             .WithName("ListExpenses")
             .WithSummary("List the signed-in employee's expenses, newest first.")
-            .Produces<ListExpensesResponseModel>(StatusCodes.Status200OK);
+            .Produces<ListExpensesResponse>(StatusCodes.Status200OK);
     }
 
-    private static async Task<Ok<ListExpensesResponseModel>> HandleAsync(
+    private static async Task<Ok<ListExpensesResponse>> HandleAsync(
         VerifiedSession session,
+        string? state,
         IQueryMediator mediator,
         CancellationToken cancellationToken)
     {
         // The reader is the signed-in employee, read from the verified session, never from the query string.
         var employeeId = session.EmployeeId;
-        var result = await mediator.QueryAsync(new ListExpensesQuery(employeeId), cancellationToken);
+        var result = await mediator.QueryAsync(new ListExpensesQuery(employeeId, state), cancellationToken);
 
-        return TypedResults.Ok(new ListExpensesResponseModel(
+        return TypedResults.Ok(new ListExpensesResponse(
             result.Expenses
-                .Select(expense => new ExpenseResponseItemModel(
+                .Select(expense => new ListExpensesResponseItem(
                     expense.ExpenseId.Value,
                     expense.Amount,
                     expense.Currency,
                     expense.State,
-                    expense.SubmittedAt))
+                    expense.SubmittedAt,
+                    expense.HasReceipt))
                 .ToList()));
     }
 }

@@ -14,7 +14,7 @@ public sealed class SemanticAuditTests
     const string UseCaseId = "use-case/lending.register-copy";
 
     /// <summary>The handler path as git names it, with forward slashes.</summary>
-    const string HandlerRelative = "apps/api/src/Modules/Library.Lending/Application/Copies/RegisterCopy/RegisterCopyCommandHandler.cs";
+    const string HandlerRelative = "apps/api/src/Modules/Library.Lending/Application/UseCases/Copies/RegisterCopy/RegisterCopyCommandHandler.cs";
 
     /// <summary>A changed handler holding a TODO reports code-unimplemented and writes the use-case packet and report.</summary>
     [Fact(DisplayName = "a changed handler holding a TODO reports code-unimplemented and writes the use-case packet and report")]

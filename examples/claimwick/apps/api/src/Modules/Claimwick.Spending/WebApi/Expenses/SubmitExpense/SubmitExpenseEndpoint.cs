@@ -1,8 +1,7 @@
 using Claimwick.Platform.Http;
-using Claimwick.Spending.Application.Expenses.SubmitExpense;
+using Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense;
 using Claimwick.Spending.Contracts.Expenses;
 using Claimwick.Spending.Domain.Receipts.Values;
-using Claimwick.Spending.WebApi.Expenses.SubmitExpense.Models;
 using LiteBus.Commands.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -19,12 +18,12 @@ internal sealed class SubmitExpenseEndpoint : IEndpoint
         endpoints.MapPost("/api/expenses", HandleAsync)
             .WithName("SubmitExpense")
             .WithSummary("Submit a work expense.")
-            .Produces<SubmitExpenseResponseModel>(StatusCodes.Status201Created)
+            .Produces<SubmitExpenseResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
-    private static async Task<Results<Created<SubmitExpenseResponseModel>, ProblemHttpResult>> HandleAsync(
-        SubmitExpenseRequestModel request,
+    private static async Task<Results<Created<SubmitExpenseResponse>, ProblemHttpResult>> HandleAsync(
+        SubmitExpenseRequest request,
         VerifiedSession session,
         ICommandMediator mediator,
         CancellationToken cancellationToken)
@@ -37,7 +36,7 @@ internal sealed class SubmitExpenseEndpoint : IEndpoint
 
         return TypedResults.Created(
             $"/api/expenses/{result.ExpenseId}",
-            new SubmitExpenseResponseModel(result.ExpenseId.Value));
+            new SubmitExpenseResponse(result.ExpenseId.Value));
     }
 
     private static ReceiptId? ToReceiptId(Guid? receiptId) =>

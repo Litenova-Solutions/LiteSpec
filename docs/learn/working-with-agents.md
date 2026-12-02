@@ -112,7 +112,7 @@ An agent makes the decisions the standard has already made: where a type goes, h
 
 The agent protects proofs. It does not delete, skip, or weaken a test that proves a scenario, and it does not change expected values unless the scenario changed in the same change. When a proving test fails or looks wrong, the agent stops and reports the mismatch instead of fitting the test to the code.
 
-The agent treats UI decisions the same way. For each recurring interface question, LiteSpec offers options, each drawn as a wireframe, and a Default. An agent builds the Default with your project's own components and style and records it with `source: recommended`. It waits for the owner only when the route departs from the Default or no Default exists; in that case it shows the options on the pattern's page on the LiteSpec site and recommends one. If it sees a better option while working, it finishes on the recorded option and proposes the idea in its report instead of changing the decision.
+The agent treats UI decisions the same way. Each screen names one page type from the page type definitions and fills that page type's regions in `slots`, and the agent builds the route from the shared package component for that page type. It waits for the owner only when no standard page type fits; in that case it states in `why` the reason and names the custom layout it recommends. If it sees a better page type while working, it finishes on the recorded page type and proposes the idea in its report instead of changing the decision.
 
 ## Next Steps
 

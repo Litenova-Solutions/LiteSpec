@@ -200,8 +200,6 @@ Implementation content that is not a record, and Proof content left by a run, si
 
 | Content | Folder |
 |:--|:--|
-| UI catalog, captures and patterns per entry point | `implementation/entry-points/<entry-point>/` |
-| Shared pattern catalog | `implementation/patterns/` |
 | Product copy rules | `implementation/writing/` |
 | API contract | `implementation/api/` |
 | Guides | `implementation/guides/` |
@@ -230,7 +228,7 @@ A consumer keeps its documentation in one folder per record layer, so the folder
 |:---|:---|:---|
 | `.litespec/intent/` | Intent | Goals, directions, problems with their features and requirements, product-level requirements, constraints, decisions, roles, flows, actors, research, and the product documents the business publishes, such as legal texts |
 | `.litespec/behavior/` | Behavior | Modules with their aggregates, use cases, rules, domain events, reactions, jobs, read models, notifications, settings, module events, integration events, permissions and refusal sets; rulebooks with their rule tables; entry points with their screens; external systems |
-| `.litespec/implementation/` | Implementation | Technical decisions under `decisions/` at product or module level; runbooks and operating procedures; the UI catalog, captures and patterns per entry point; the shared pattern catalog under `patterns/`; product copy rules under `writing/`; the API contract under `api/`; and guides for people working in the code. The guides describe code and hold no records |
+| `.litespec/implementation/` | Implementation | Technical decisions under `decisions/` at product or module level; runbooks and operating procedures; product copy rules under `writing/`; the API contract under `api/`; and guides for people working in the code. The guides describe code and hold no records |
 | `.litespec/proof/` | Proof | Evidence the tools compute or a run leaves behind: generated registers, gate files, test runs, and operating logs. No person writes a fact here that a tool can compute |
 | `.litespec/governance/` | Governance | Waivers at product level or under modules, and project conventions under `conventions/` |
 
@@ -502,12 +500,33 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `detailLevels.audiences` | entry point | actor | is used by | uses |
 | `host` | screen | screen | opens on | hosts |
 | `offers` | screen | use case | offers | is offered by |
-| `primaryAction` | screen | use case | runs as its primary action | is the primary action of |
-| `fieldSources.from` | screen | use case | shows fields from | provides fields to |
 | `leadsTo` | screen | screen | leads to | is reached from |
-| `basedOn` | screen | decision | is based on | is a basis for |
+| `custom.regions.from` | screen | use case | reads | is read by |
+| `slots.cancelTo` | screen | screen | cancels to | is cancelled to from |
+| `slots.chart.query` | screen | use case | reads | is read by |
+| `slots.command` | screen | use case | runs | is run by |
+| `slots.commands` | screen | use case | runs | is run by |
+| `slots.context.query` | screen | use case | reads | is read by |
+| `slots.decision.offers` | screen | use case | offers | is offered by |
+| `slots.drill` | screen | screen | drills to | is drilled to from |
+| `slots.entryPoints` | screen | entry point | opens | is opened by |
+| `slots.export` | screen | use case | runs | is run by |
+| `slots.groups.query` | screen | use case | reads | is read by |
+| `slots.groups.command` | screen | use case | runs | is run by |
+| `slots.groups.rowOpens` | screen | screen | opens | is opened by |
+| `slots.load` | screen | use case | reads | is read by |
+| `slots.metrics.query` | screen | use case | reads | is read by |
+| `slots.modes.offers` | screen | use case | offers | is offered by |
+| `slots.next` | screen | screen | moves to | is moved to from |
+| `slots.onboarding.steps` | screen | screen | guides through | is an onboarding step of |
+| `slots.primary` | screen | use case | runs as its primary action | is the primary action of |
+| `slots.query` | screen | use case | reads | is read by |
+| `slots.rowOpens` | screen | screen | opens | is opened by |
+| `slots.summaryChart.query` | screen | use case | reads | is read by |
+| `slots.variants.command` | screen | use case | runs | is run by |
+| `slots.workLists.query` | screen | use case | reads | is read by |
+| `slots.workLists.rowOpens` | screen | screen | opens | is opened by |
 | `ruleTable` | screen | rule table | reads values from | provides values to |
-| `modes.offers` | screen | use case | offers | is offered by |
 | `parentScreen` | screen | screen | belongs to | owns |
 | `governs` | rule | aggregate, use case | governs | is governed by |
 | `basedOn` | rule | constraint, research, decision, requirement | is based on | is a basis for |
@@ -1236,6 +1255,22 @@ The field states `held: opaque` to record the carrying, and it still states how 
 **Rationale:** A decision that no settled record names governs nothing. Every link points from the lower or later record to the higher or earlier one, so the settled record names its decision in `basedOn` instead of the decision naming the record. A technical decision governs the code that follows it instead.
 
 **Checked by:** `litespec model check` reports `decision-decides-missing` for a product decision that no settled record names in `basedOn`.
+
+### Keep One Record's Own Reason on That Record
+
+**ID:** `litespec/core/model#keep-one-records-own-reason-on-that-record`
+
+**Strength:** required
+
+**Applies to:** artifact: record:decision
+
+**Statement:** A reason that concerns one record's own shape MUST live as a field on that record, and a product decision records only a choice that settles more than one record or rejects a real alternative the product could have taken.
+
+**Rationale:** A decision that states one record's own shape governs nothing beyond it: the record already states the choice, and the decision adds a second home with its own options and revisit date. The settled records name the decision in `basedOn`, so a decision no settled record needs governs nothing. Where one screen's own shape is at stake, the screen states it in its own field: the Claimwick expense decision screen states why it uses `WorkPage` in `why`, while the choice to keep approval and refusal as one workbench across the record and the decision screens stays a decision only while both screens settle it.
+
+**Example:** The Claimwick expense decision screen carries `why` stating that approval and refusal are mutually exclusive branches with their own commands, so no decision record states the page type choice. The workbench choice stays a decision only while the record screen and the decision screen both name it in `basedOn`.
+
+**Checked by:** `litespec model check` reports `screen-reason-missing` for a non-standard page type with no `why`, and `screen-reason-written` for a `why` on a standard page type.
 
 ### Record Each Technical Choice as a Decision
 

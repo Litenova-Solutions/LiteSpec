@@ -22,7 +22,7 @@ internal static class FolderChecks
     /// <summary>Folders directly under <c>implementation/</c>.</summary>
     private static readonly HashSet<string> ImplementationRootFolders = new(StringComparer.Ordinal)
     {
-        "decisions", "modules", "entry-points", "api", "guides", "patterns", "writing", "operations", "runbooks",
+        "decisions", "modules", "api", "guides", "writing", "operations", "runbooks",
     };
 
     /// <summary>Folders under <c>implementation/modules/&lt;m&gt;/</c>.</summary>
@@ -34,7 +34,7 @@ internal static class FolderChecks
     /// <summary>Folders under <c>implementation/</c> whose documents nest freely: no record type lives there.</summary>
     private static readonly HashSet<string> ImplementationDocumentFolders = new(StringComparer.Ordinal)
     {
-        "api", "guides", "patterns", "writing", "operations",
+        "api", "guides", "writing", "operations",
     };
 
     /// <summary>Record layers with folders the check walks, beside the generated folders the check skips.</summary>
@@ -254,12 +254,6 @@ internal static class FolderChecks
             return true;
         }
 
-        // The UI catalog, captures and patterns per entry point nest freely: no record type lives there.
-        if (full[0] == "implementation" && full is [_, "entry-points", _, ..] && full.Length >= 4)
-        {
-            return true;
-        }
-
         // Project conventions are provision-shaped Markdown that rules reads; no record type lives there.
         if (full is ["governance", "conventions", ..])
         {
@@ -406,11 +400,6 @@ internal static class FolderChecks
             }
 
             return full.Length == 4 && ImplementationModuleFolders.Contains(full[3]);
-        }
-
-        if (full[1] == "entry-points")
-        {
-            return full.Length <= 3;
         }
 
         return full.Length == 2 && ImplementationRootFolders.Contains(full[1]);

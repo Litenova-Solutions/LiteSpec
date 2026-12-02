@@ -116,21 +116,37 @@ summary: An employee sees their own expenses, newest first, with the amount and 
 route: /expenses
 offers:
 - use-case/spending.list-expenses
+- use-case/spending.submit-expense
 serves:
 - step/submit-and-reimburse.watch-expenses
-pageType:
-  pattern: list-page
-  option: search-and-a-state-filter-only
+job: The employee scans the list for one expense, opens it to read or act on it, or starts a new one.
+pageType: ListPage
+slots:
+  query: use-case/spending.list-expenses
+  primary: use-case/spending.submit-expense
+  filters: [state]
+  columns:
+    - field: submittedAt
+      as: date
+    - field: amount
+      as: money
+    - field: state
+      as: stateBadge
+  rowOpens: screen/claimwick-app.expense-record
+  empty: The list is empty. Start a new expense to submit your first receipt.
+states:
+- name: Loading
+  shows: The rows show as placeholders while the list loads.
 leadsTo:
 - screen/claimwick-app.expense-record
 - screen/claimwick-app.new-expense
 ```
 
-The list offers only List expenses. The record at `/expenses/{expenseId}` offers Approve, Attach receipt, Erase personal data, Refuse, and Reimburse expense, and the new-expense form at `/expenses/new` offers Submit expense.
+The list offers List expenses and Submit expense: the `query` slot reads the rows from the list query, and the `primary` slot starts the submit command. The record at `/expenses/{expenseId}` is a `RecordPage` offering Approve, Attach receipt, List expenses, Refuse, and Reimburse expense, and the new-expense form at `/expenses/new` is a `FormPage` offering Submit expense.
 
 Export expenses, Change receipt threshold, Change reminder preference, and List reimbursed expenses are reached through the entry point but have no screen yet; the waivers in [The Model and Its Checks](model-and-checks.md) account for them.
 
-The record names its page type and the chosen option, and the frontend design contract maps each page type to the component that implements it.
+The record names its page type in `pageType` and fills that page type's regions in `slots`, and every use case a slot names appears in `offers`. The expense list is a standard page type, so it carries no `why`; a screen on a non-standard page type states in `why` why no standard page type fits, as [The Claimwick Screen](the-screen.md) shows.
 
 ## The Reaction, Job, Notification and Settings
 

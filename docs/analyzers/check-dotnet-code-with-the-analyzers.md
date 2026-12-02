@@ -55,7 +55,7 @@ An absent property reads as `litespec`. An empty property means the layer is not
 Build the solution:
 
 ```sh
-dotnet build apps/api/Shop.slnx
+dotnet build apps/api/Claimwick.slnx
 ```
 
 Each finding is an error by default and fails the build, except `LS3005`, which reports at info severity because the primary-constructor advice is advisory. Each finding points at the provision it enforces. A typical first line looks like this:
@@ -156,7 +156,7 @@ public string LegacyLabel { get; }
 Or scope an `.editorconfig` entry to the single file:
 
 ```ini
-[Shop/Legacy/LegacyLabels.cs]
+[Claimwick/Legacy/LegacyLabels.cs]
 dotnet_diagnostic.LS1011.severity = suggestion
 ```
 
@@ -166,7 +166,7 @@ That entry quiets `litespec/core/backend-domain#document-every-public-domain-con
 
 Confirm the setup with these checks:
 
-- `dotnet build apps/api/Shop.slnx` lists no `LS` errors, or only ones a waiver covers.
+- `dotnet build apps/api/Claimwick.slnx` lists no `LS` errors, or only ones a waiver covers.
 - Add a temporary enum to a Domain folder and rebuild: the build reports `LS1002` naming the enum.
 - Remove the enum and rebuild: the error is gone.
 - Set `layers` in `.litespec/project.yaml` to `intent` and `behavior` only and rebuild: the build lists no `LS` diagnostics.

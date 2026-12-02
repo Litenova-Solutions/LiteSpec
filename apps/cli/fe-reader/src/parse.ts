@@ -27,6 +27,11 @@ export interface NavigationSite {
   line: number;
 }
 
+export interface LinkSite {
+  pattern: string;
+  line: number;
+}
+
 export interface FileFacts {
   marks: MarkSite[];
   calls: CallSite[];
@@ -36,8 +41,12 @@ export interface FileFacts {
   // For an entry file that only re-exports: each exported name and the specifier it comes from. Empty otherwise.
   reexports: Record<string, string>;
   functions: string[];
+  // The exported constants whose value runs no code: a query key, a fixed list. Importing only
+  // these reaches no call of the file.
+  callFreeConstants: string[];
   route: string | null;
   navigations: NavigationSite[];
+  links: LinkSite[];
 }
 
 export type FileKind = "ts" | "svelte";
@@ -239,6 +248,28 @@ function isFunctionValue(node: ts.Expression): boolean {
   return ts.isArrowFunction(unwrapped) || ts.isFunctionExpression(unwrapped);
 }
 
+// Every exported constant whose value holds no call and no function: an import of
+// only such names reads data, so the walk does not reach the file's calls.
+export function collectCallFreeConstants(sourceFile: ts.SourceFile): string[] {
+  const names: string[] = [];
+  for (const statement of sourceFile.statements) {
+    if (!ts.isVariableStatement(statement) || !hasExportModifier(statement)) continue;
+    if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(declaration.name) || declaration.initializer === undefined) continue;
+      let runsCode = false;
+      walk(declaration.initializer, node => {
+        if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)
+          || ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isClassExpression(node)) {
+          runsCode = true;
+        }
+      });
+      if (!runsCode) names.push(declaration.name.text);
+    }
+  }
+  return names.sort();
+}
+
 // Every named export of a file that is a function: exported function
 // declarations and exported variables holding an arrow or function expression,
 // including names carried through a local export list. Default exports and
@@ -291,6 +322,27 @@ function navigationPath(node: ts.Expression): string | null {
 
 // Whether the target is a navigation path: a literal path from the root.
 function isNavigationPath(value: string | null): value is string {
+  return value !== null && value.startsWith("/");
+}
+
+// The full pattern a link target holds: a string literal as written, or a
+// template literal with each substitution replaced by `*`. Anything else is
+// dynamic and never a link.
+function linkPattern(node: ts.Expression): string | null {
+  const unwrapped = unwrapExpression(node);
+  if (ts.isStringLiteral(unwrapped) || ts.isNoSubstitutionTemplateLiteral(unwrapped)) return unwrapped.text;
+  if (ts.isTemplateExpression(unwrapped)) {
+    let pattern = unwrapped.head.text;
+    for (const span of unwrapped.templateSpans) {
+      pattern += `*${span.literal.text}`;
+    }
+    return pattern;
+  }
+  return null;
+}
+
+// Whether the target is a link pattern: a full path from the root.
+function isLinkPattern(value: string | null): value is string {
   return value !== null && value.startsWith("/");
 }
 
@@ -358,6 +410,44 @@ export function collectNavigations(sourceFile: ts.SourceFile, lineOffset: number
     }
   });
   return navigations;
+}
+
+// Every screen link of a source in source order: the same sites the
+// navigation reader finds, with each template substitution replaced by `*`
+// so a parameterised target still names its screen.
+export function collectLinks(sourceFile: ts.SourceFile, lineOffset: number, gotoNames: Set<string>): LinkSite[] {
+  const links: LinkSite[] = [];
+  const push = (target: ts.Expression | null, node: ts.Node): void => {
+    if (target === null) return;
+    const pattern = linkPattern(target);
+    if (isLinkPattern(pattern)) links.push({ pattern, line: lineOf(sourceFile, node) + lineOffset });
+  };
+  walk(sourceFile, node => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const left = unwrapExpression(node.left);
+      if (isLocationTarget(left)
+        || (ts.isPropertyAccessExpression(left) && left.name.text === "href" && isLocationTarget(left.expression))) {
+        push(node.right, node);
+      }
+      return;
+    }
+    if (ts.isCallExpression(node)) {
+      const target = unwrapExpression(node.expression);
+      if (ts.isPropertyAccessExpression(target)
+        && (target.name.text === "assign" || target.name.text === "replace")
+        && isLocationTarget(target.expression)) {
+        const first = node.arguments[0];
+        push(first ?? null, node);
+        return;
+      }
+      if (ts.isIdentifier(target) && gotoNames.has(target.text)) {
+        const first = node.arguments[0];
+        push(first ?? null, node);
+      }
+      return;
+    }
+  });
+  return links;
 }
 
 export function parseTypeScript(fileName: string, text: string): ts.SourceFile | null {
@@ -450,6 +540,98 @@ function svelteAttributePath(value: unknown): string | null {
   return null;
 }
 
+// The full pattern a Svelte expression holds: a string literal as written,
+// or a template literal with each substitution replaced by `*`. Anything
+// else is dynamic and never a link.
+function svelteExpressionPattern(expression: unknown): string | null {
+  if (!isRecord(expression)) return null;
+  if (expression["type"] === "Literal" && typeof expression["value"] === "string") {
+    return expression["value"];
+  }
+  const quasis = expression["quasis"];
+  if (expression["type"] === "TemplateLiteral" && Array.isArray(quasis)) {
+    const parts: string[] = [];
+    for (const quasi of quasis) {
+      if (isRecord(quasi) && isRecord(quasi["value"])) {
+        const cooked = quasi["value"]["cooked"];
+        if (typeof cooked === "string") {
+          parts.push(cooked);
+          continue;
+        }
+        const raw = quasi["value"]["raw"];
+        if (typeof raw === "string") {
+          parts.push(raw);
+          continue;
+        }
+      }
+      parts.push("");
+    }
+    return parts.join("*");
+  }
+  return null;
+}
+
+// The full pattern a Svelte attribute value holds: Text parts as written
+// with each expression replaced by `*`, or the literal a lone expression
+// holds. A lone dynamic expression is never a link.
+function svelteAttributeLinkPattern(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    let pattern = "";
+    let hasContent = false;
+    for (const entry of value) {
+      if (!isRecord(entry)) continue;
+      if (entry["type"] === "Text" && typeof entry["data"] === "string") {
+        pattern += entry["data"];
+        hasContent = true;
+      } else if (entry["type"] === "ExpressionTag") {
+        const held = svelteExpressionPattern(entry["expression"]);
+        pattern += held !== null ? held : "*";
+        hasContent = true;
+      }
+    }
+    return hasContent ? pattern : null;
+  }
+  if (!isRecord(value)) return null;
+  if (value["type"] === "ExpressionTag") return svelteExpressionPattern(value["expression"]);
+  return null;
+}
+
+// Every `href` property of an object literal inside a Svelte expression:
+// each `{ href: "/path" }` or `{ href: `/path/${value}` }` at any depth,
+// such as a page type `primary` or `commands` entry. Only literal patterns
+// from the root count.
+function collectSvelteObjectHrefPatterns(expression: unknown, found: { pattern: string; start: number }[]): void {
+  if (Array.isArray(expression)) {
+    for (const entry of expression) collectSvelteObjectHrefPatterns(entry, found);
+    return;
+  }
+  if (!isRecord(expression)) return;
+  if (expression["type"] === "Property") {
+    const key = expression["key"];
+    const keyName = isRecord(key)
+      ? key["type"] === "Identifier" && typeof key["name"] === "string"
+        ? key["name"]
+        : key["type"] === "Literal" && typeof key["value"] === "string"
+          ? key["value"]
+          : null
+      : null;
+    const value = expression["value"];
+    if (keyName === "href") {
+      const pattern = svelteExpressionPattern(value);
+      if (typeof pattern === "string" && pattern.startsWith("/")) {
+        const start = expression["start"];
+        found.push({ pattern, start: typeof start === "number" ? start : 0 });
+      }
+    }
+    collectSvelteObjectHrefPatterns(value, found);
+    return;
+  }
+  for (const key of Object.keys(expression)) {
+    if (key === "parent" || key === "metadata" || key === "loc" || key === "start" || key === "end") continue;
+    collectSvelteObjectHrefPatterns(expression[key], found);
+  }
+}
+
 // Every markup navigation of a Svelte fragment in document order: a literal
 // `href` on an anchor or a `Button` component, or `action` on a form. Only
 // literal paths or template literals with a literal path prefix count;
@@ -490,9 +672,72 @@ export function collectSvelteMarkupNavigations(fragment: unknown, text: string):
   return navigations;
 }
 
+// Every screen link of a Svelte fragment in document order: each markup
+// navigation above with its full pattern, plus every `href` property of an
+// object literal inside a component attribute expression.
+export function collectSvelteMarkupLinks(fragment: unknown, text: string): LinkSite[] {
+  const links: LinkSite[] = [];
+  const seen = new Set<object>();
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const entry of node) visit(entry);
+      return;
+    }
+    if (!isRecord(node) || seen.has(node)) return;
+    seen.add(node);
+    const isLink = node["type"] === "RegularElement" && (node["name"] === "a" || node["name"] === "form");
+    const isButton = node["type"] === "Component" && node["name"] === "Button";
+    if (isLink || isButton) {
+      const wanted = node["name"] === "form" ? "action" : "href";
+      const attributes = node["attributes"];
+      if (Array.isArray(attributes)) {
+        for (const attribute of attributes) {
+          if (!isRecord(attribute) || attribute["type"] !== "Attribute" || attribute["name"] !== wanted) continue;
+          const pattern = svelteAttributeLinkPattern(attribute["value"]);
+          if (isLinkPattern(pattern)) {
+            const start = attribute["start"];
+            links.push({ pattern, line: typeof start === "number" ? lineOfOffset(text, start) : 1 });
+          }
+        }
+      }
+    }
+    if (node["type"] === "Component") {
+      const attributes = node["attributes"];
+      if (Array.isArray(attributes)) {
+        for (const attribute of attributes) {
+          if (!isRecord(attribute) || attribute["type"] !== "Attribute") continue;
+          const value = attribute["value"];
+          const expressions: unknown[] = [];
+          if (Array.isArray(value)) {
+            for (const entry of value) {
+              if (isRecord(entry) && entry["type"] === "ExpressionTag") expressions.push(entry["expression"]);
+            }
+          } else if (isRecord(value) && value["type"] === "ExpressionTag") {
+            expressions.push(value["expression"]);
+          }
+          for (const expression of expressions) {
+            const found: { pattern: string; start: number }[] = [];
+            collectSvelteObjectHrefPatterns(expression, found);
+            for (const site of found) {
+              links.push({ pattern: site.pattern, line: lineOfOffset(text, site.start) });
+            }
+          }
+        }
+      }
+    }
+    for (const key of Object.keys(node)) {
+      if (key === "parent" || key === "metadata") continue;
+      visit(node[key]);
+    }
+  };
+  visit(fragment);
+  return links;
+}
+
 function extractTypeScript(text: string, fileName: string): FileFacts | null {
   const sourceFile = parseTypeScript(fileName, text);
   if (sourceFile === null) return null;
+  const gotoNames = collectGotoNames(sourceFile);
   return {
     marks: collectMarks(sourceFile),
     calls: collectCalls(sourceFile, 0),
@@ -500,8 +745,10 @@ function extractTypeScript(text: string, fileName: string): FileFacts | null {
     namedImports: collectNamedImports(sourceFile),
     reexports: collectReexports(sourceFile),
     functions: collectExportedFunctions(sourceFile),
+    callFreeConstants: collectCallFreeConstants(sourceFile),
     route: null,
-    navigations: collectNavigations(sourceFile, 0, collectGotoNames(sourceFile)),
+    navigations: collectNavigations(sourceFile, 0, gotoNames),
+    links: collectLinks(sourceFile, 0, gotoNames),
   };
 }
 
@@ -511,6 +758,7 @@ function extractSvelte(text: string): FileFacts | null {
   const marks: MarkSite[] = [];
   const calls: CallSite[] = [];
   const navigations: NavigationSite[] = [];
+  const links: LinkSite[] = [];
   const imports = new Set<string>();
   const namedImports: Record<string, string[]> = {};
   const sources: { sourceFile: ts.SourceFile; script: SvelteScript }[] = [];
@@ -531,15 +779,18 @@ function extractSvelte(text: string): FileFacts | null {
     }
     for (const site of collectCalls(sourceFile, script.startLine - 1)) calls.push(site);
     for (const site of collectNavigations(sourceFile, script.startLine - 1, gotoNames)) navigations.push(site);
+    for (const site of collectLinks(sourceFile, script.startLine - 1, gotoNames)) links.push(site);
     for (const specifier of collectImports(sourceFile)) imports.add(specifier);
     for (const [specifier, names] of Object.entries(collectNamedImports(sourceFile))) {
       namedImports[specifier] = [...(namedImports[specifier] ?? []), ...names];
     }
   }
   for (const site of collectSvelteMarkupNavigations(parsed.fragment, text)) navigations.push(site);
+  for (const site of collectSvelteMarkupLinks(parsed.fragment, text)) links.push(site);
   calls.sort((a, b) => a.line - b.line);
   navigations.sort((a, b) => a.line - b.line);
-  return { marks, calls, imports: [...imports].sort(), namedImports, reexports: {}, functions: [], route: null, navigations };
+  links.sort((a, b) => a.line - b.line);
+  return { marks, calls, imports: [...imports].sort(), namedImports, reexports: {}, functions: [], callFreeConstants: [], route: null, navigations, links };
 }
 
 // The line of the first mark site of a file, or 1 when the file carries none.

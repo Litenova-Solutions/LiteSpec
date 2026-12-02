@@ -349,26 +349,407 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       label:
         $ref: '#/$defs/nonEmptyString'
+      when:
+        description: The states of the read record that show this branch instead of the others.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/nonEmptyString'
       offers:
         $ref: '#/$defs/useCaseIdArray'
         x-reads-as: offers
         x-read-back-as: is offered by
-  screenShowsEntry:
-    description: One use-case field a screen shows, naming the offered use case that outputs or accepts it.
+  slotOutputColumn:
+    description: One output field a list, record or report slot shows, with how the page renders it.
     type: object
     additionalProperties: false
     required:
     - field
+    properties:
+      field:
+        description: The field as the use case spells it in its outputs.
+        $ref: '#/$defs/nonEmptyString'
+      as:
+        description: How the page renders the field.
+        anyOf:
+        - enum:
+          - text
+          - money
+          - date
+          - stateBadge
+          - link
+        - type: string
+          pattern: '^cell:[A-Z][A-Za-z0-9]*$'
+      label:
+        description: The label the page shows for the field, when it differs from the use case spelling.
+        $ref: '#/$defs/nonEmptyString'
+  slotFilterRange:
+    description: One date range a list slot filters by, naming the two inputs that bound it.
+    type: object
+    additionalProperties: false
+    required:
     - from
+    - to
+    properties:
+      from:
+        description: The input naming the start of the range.
+        $ref: '#/$defs/nonEmptyString'
+      to:
+        description: The input naming the end of the range.
+        $ref: '#/$defs/nonEmptyString'
+  slotFieldGroupField:
+    description: One field of a field group, with the grid columns it spans and how the page renders it.
+    type: object
+    additionalProperties: false
+    required:
+    - field
     properties:
       field:
         description: The field as the use case spells it in its inputs or outputs.
         $ref: '#/$defs/nonEmptyString'
-      from:
-        description: The offered use case that outputs or accepts the field.
+      span:
+        description: 'The grid columns the field spans: 3, 4, 6, 8 or 12.'
+        enum:
+        - 3
+        - 4
+        - 6
+        - 8
+        - 12
+      as:
+        description: How the page renders the field.
+        anyOf:
+        - enum:
+          - text
+          - money
+          - date
+          - stateBadge
+          - link
+        - type: string
+          pattern: '^cell:[A-Z][A-Za-z0-9]*$'
+  slotFieldGroup:
+    description: One titled group of fields a slot shows together.
+    type: object
+    additionalProperties: false
+    required:
+    - title
+    - fields
+    properties:
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      fields:
+        description: The fields of the group, as the use case spells them.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroupField'
+  slotLine:
+    description: One collection field a record or form slot shows with the columns of its items.
+    type: object
+    additionalProperties: false
+    required:
+    - field
+    - columns
+    properties:
+      field:
+        description: The collection field as the use case spells it.
+        $ref: '#/$defs/nonEmptyString'
+      columns:
+        description: The item fields the slot shows.
+        type: array
+        minItems: 1
+        items:
+          anyOf:
+          - $ref: '#/$defs/nonEmptyString'
+          - $ref: '#/$defs/slotOutputColumn'
+  slotWorkList:
+    description: One titled list a home slot shows, with the query that fills it.
+    type: object
+    additionalProperties: false
+    required:
+    - title
+    - query
+    - columns
+    properties:
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      query:
+        description: The offered use case that lists the rows.
         $ref: '#/$defs/useCaseId'
-        x-reads-as: shows fields from
-        x-read-back-as: provides fields to
+        x-reads-as: reads
+        x-read-back-as: is read by
+      columns:
+        description: The output fields the slot shows per row.
+        type: array
+        minItems: 1
+        items:
+          anyOf:
+          - $ref: '#/$defs/nonEmptyString'
+          - $ref: '#/$defs/slotOutputColumn'
+      rowOpens:
+        description: The screen a row opens.
+        $ref: '#/$defs/screenId'
+        x-reads-as: opens
+        x-read-back-as: is opened by
+  slotVariant:
+    description: One named alternative of a form slot, with the command it runs and its sections.
+    type: object
+    additionalProperties: false
+    required:
+    - label
+    - command
+    - sections
+    properties:
+      label:
+        description: The label a person reads for the alternative.
+        $ref: '#/$defs/nonEmptyString'
+      command:
+        description: The offered use case the alternative runs.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: runs
+        x-read-back-as: is run by
+      sections:
+        description: The field groups of the command the alternative shows.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroup'
+  slotSettingGroup:
+    description: One titled group of a settings slot, reading its fields from a query or showing its own columns.
+    type: object
+    additionalProperties: false
+    required:
+    - title
+    properties:
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      query:
+        description: The offered use case that reads the group.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      command:
+        description: The offered use case that writes the group.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: runs
+        x-read-back-as: is run by
+      fields:
+        description: The field groups of the query the slot shows.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroup'
+      columns:
+        description: The output fields of the query the slot shows.
+        type: array
+        minItems: 1
+        items:
+          anyOf:
+          - $ref: '#/$defs/nonEmptyString'
+          - $ref: '#/$defs/slotOutputColumn'
+      rowOpens:
+        description: The screen a row opens.
+        $ref: '#/$defs/screenId'
+        x-reads-as: opens
+        x-read-back-as: is opened by
+  slotStep:
+    description: One named step of a wizard slot, with the command fields it shows.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The label a person reads for the step.
+        $ref: '#/$defs/nonEmptyString'
+      sections:
+        description: The field groups of the command the step shows.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroup'
+  slotTab:
+    description: One named tab of a record slot, with the query fields it shows.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The label a person reads for the tab.
+        $ref: '#/$defs/nonEmptyString'
+      sections:
+        description: The field groups of the query the tab shows.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroup'
+  slotView:
+    description: One named saved view of a list slot.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The label a person reads for the view.
+        $ref: '#/$defs/nonEmptyString'
+  slotMetric:
+    description: One value a metric slot shows, read from a query field.
+    type: object
+    additionalProperties: false
+    required:
+    - query
+    - field
+    properties:
+      query:
+        description: The offered use case that answers the value.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      field:
+        description: The output field holding the value.
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The label the page shows for the value.
+        $ref: '#/$defs/nonEmptyString'
+  slotChartSeries:
+    description: One series a chart slot draws.
+    type: object
+    additionalProperties: false
+    required:
+    - field
+    properties:
+      field:
+        description: The output field holding the series values.
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The label the page shows for the series.
+        $ref: '#/$defs/nonEmptyString'
+  slotChart:
+    description: One chart a slot shows, read from a query.
+    type: object
+    additionalProperties: false
+    required:
+    - query
+    properties:
+      query:
+        description: The offered use case that answers the chart rows.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      series:
+        description: The series the chart draws, at most five so each takes its own theme chart color.
+        type: array
+        minItems: 1
+        maxItems: 5
+        items:
+          $ref: '#/$defs/slotChartSeries'
+  slotContext:
+    description: The surrounding facts a decision slot shows beside its branches.
+    type: object
+    additionalProperties: false
+    minProperties: 1
+    properties:
+      query:
+        description: The offered use case that reads the surrounding facts.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      fields:
+        description: The field groups of the query the slot shows.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroup'
+  slotOnboarding:
+    description: The first-run guidance a home slot shows.
+    type: object
+    additionalProperties: false
+    required:
+    - message
+    - steps
+    properties:
+      message:
+        description: What the guidance says in one sentence.
+        $ref: '#/$defs/nonEmptyString'
+      steps:
+        description: The ordered onboarding steps, each a screen the guidance opens.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/screenId'
+        x-reads-as: guides through
+        x-read-back-as: is an onboarding step of
+  slotDrawing:
+    description: The drawing a slot shows, rendered by a package component.
+    type: object
+    additionalProperties: false
+    required:
+    - component
+    properties:
+      component:
+        description: The package component that renders the drawing.
+        $ref: '#/$defs/nonEmptyString'
+  slotCustomRegion:
+    description: One region of a local layout, naming what it holds and where its fields come from.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - holds
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      holds:
+        description: What the screen writes in the region.
+        enum:
+        - listQuery
+        - detailQuery
+        - query
+        - command
+        - commands
+        - field
+        - inputField
+        - outputFields
+        - inputFields
+        - fieldGroups
+        - lines
+        - screen
+        - screens
+        - sentence
+        - modes
+        - tabs
+        - steps
+        - views
+        - facet
+        - context
+        - drawing
+        - metrics
+        - workLists
+        - variants
+        - settingGroups
+        - chart
+        - onboarding
+      component:
+        description: The package component that renders the region, for a drawing or a composed region.
+        $ref: '#/$defs/nonEmptyString'
+      from:
+        description: The offered use case the region reads, for a region with fields.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      fields:
+        description: The fields the region shows, as the use case spells them.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/nonEmptyString'
   sessionPolicy:
     description: How long a session on this entry point lasts.
     type: object
@@ -4970,16 +5351,6 @@ $defs:
         $ref: '#/$defs/useCaseIdArray'
         x-reads-as: offers
         x-read-back-as: is offered by
-      primaryAction:
-        description: The one use case the view's primary action runs, which offers holds.
-        $ref: '#/$defs/useCaseId'
-        x-reads-as: runs as its primary action
-        x-read-back-as: is the primary action of
-      fieldSources:
-        description: The use-case fields the screen shows, each naming the offered use case that outputs or accepts it.
-        type: array
-        items:
-          $ref: '#/$defs/screenShowsEntry'
       serves:
         $ref: '#/$defs/flowStepIdArray'
         x-reads-as: serves
@@ -4998,7 +5369,7 @@ $defs:
         description: The single user job the screen serves, in one plain sentence.
         $ref: '#/$defs/nonEmptyString'
       pageType:
-        description: The locked page type the screen follows, or a custom page type ending in Page.
+        description: "The page type the screen follows: a LiteSpec page type, custom for a local layout, or a project page type ending in Page."
         anyOf:
         - enum:
           - HomePage
@@ -5012,17 +5383,273 @@ $defs:
           - ReportPage
           - WizardPage
           - LandingPage
+        - enum:
+          - custom
         - type: string
           pattern: '^[A-Z][A-Za-z0-9]*Page$'
-      basedOn:
-        description: The decisions stating why an exception page type fits, required when the page type is not a standard page type.
-        type: array
-        minItems: 1
-        uniqueItems: true
-        items:
-          $ref: '#/$defs/decisionId'
-        x-reads-as: is based on
-        x-read-back-as: is a basis for
+      why:
+        description: Why the screen uses no standard page type, in one or two sentences. Required when the page type is not standard, forbidden otherwise.
+        $ref: '#/$defs/nonEmptyString'
+      custom:
+        description: The local layout the screen composes when pageType is custom.
+        type: object
+        additionalProperties: false
+        required:
+        - width
+        - regions
+        properties:
+          width:
+            description: The content width of the local layout.
+            enum:
+            - form
+            - narrow
+            - medium
+            - wide
+          regions:
+            description: The regions of the local layout, in display order.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotCustomRegion'
+            x-reads-as: reads
+            x-read-back-as: is read by
+      slots:
+        description: The regions of the page type the screen fills, by region name. Further properties hold the regions of a custom page type and are not validated here; the model check reports a key no page type defines.
+        type: object
+        additionalProperties: true
+        properties:
+          aside:
+            description: The side group of a record slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotFieldGroup'
+          body:
+            description: The rows of a report slot.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotOutputColumn'
+          cancelTo:
+            description: The screen a form returns to without saving.
+            $ref: '#/$defs/screenId'
+            x-reads-as: cancels to
+            x-read-back-as: is cancelled to from
+          chart:
+            description: The chart of a report slot.
+            $ref: '#/$defs/slotChart'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          columns:
+            description: The output fields of a list slot.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotOutputColumn'
+          command:
+            description: The command a form or wizard slot runs.
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: runs
+            x-read-back-as: is run by
+          commands:
+            description: The commands a record or authorization slot offers.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/useCaseId'
+            x-reads-as: runs
+            x-read-back-as: is run by
+          context:
+            description: The surrounding facts a decision slot shows.
+            $ref: '#/$defs/slotContext'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          decision:
+            description: The branches a decision slot offers.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/screenMode'
+            x-reads-as: offers
+            x-read-back-as: is offered by
+          details:
+            description: The output fields an authorization slot shows.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotOutputColumn'
+          document:
+            description: The document field of a record slot.
+            $ref: '#/$defs/nonEmptyString'
+          drill:
+            description: The screen a report opens for one row.
+            $ref: '#/$defs/screenId'
+            x-reads-as: drills to
+            x-read-back-as: is drilled to from
+          empty:
+            description: What a list slot says when it holds nothing.
+            $ref: '#/$defs/nonEmptyString'
+          entryPoints:
+            description: The entry points a landing slot opens.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/entryPointId'
+            x-reads-as: opens
+            x-read-back-as: is opened by
+          export:
+            description: The command a report slot runs to export its rows.
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: runs
+            x-read-back-as: is run by
+          facet:
+            description: The area of the product a settings slot configures.
+            $ref: '#/$defs/nonEmptyString'
+          filters:
+            description: The inputs a list slot filters by, where a date range counts as one filter.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotFilterRange'
+          groups:
+            description: The titled groups of a settings slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotSettingGroup'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          lines:
+            description: The collection fields a record or form slot shows with their columns.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotLine'
+          load:
+            description: The query a form slot reads before editing.
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          metrics:
+            description: The values a home slot shows.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotMetric'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          modes:
+            description: The branches of a record slot decision.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/screenMode'
+            x-reads-as: offers
+            x-read-back-as: is offered by
+          moreFilters:
+            description: The further inputs a list slot filters by behind its filter control.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotFilterRange'
+          next:
+            description: The screen an outcome slot moves to.
+            $ref: '#/$defs/screenId'
+            x-reads-as: moves to
+            x-read-back-as: is moved to from
+          onboarding:
+            description: The first-run guidance of a home slot.
+            $ref: '#/$defs/slotOnboarding'
+          period:
+            description: The inputs a report slot bounds its period by.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotFilterRange'
+          primary:
+            description: The command a list slot runs as its primary action.
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: runs as its primary action
+            x-read-back-as: is the primary action of
+          query:
+            description: The query a slot reads.
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          review:
+            description: What a wizard slot says on its review step.
+            $ref: '#/$defs/nonEmptyString'
+          rowOpens:
+            description: The screen a list row opens.
+            $ref: '#/$defs/screenId'
+            x-reads-as: opens
+            x-read-back-as: is opened by
+          sections:
+            description: The field groups of a record or form slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotFieldGroup'
+          sentence:
+            description: What an outcome slot says.
+            $ref: '#/$defs/nonEmptyString'
+          state:
+            description: The field of a record slot holding the state it shows.
+            $ref: '#/$defs/nonEmptyString'
+          steps:
+            description: The named steps of a wizard slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotStep'
+          summaryChart:
+            description: The chart of a home slot.
+            $ref: '#/$defs/slotChart'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          tabs:
+            description: The named tabs of a record slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotTab'
+          title:
+            description: The field of a record slot holding its title.
+            $ref: '#/$defs/nonEmptyString'
+          variants:
+            description: The named alternatives of a form slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotVariant'
+            x-reads-as: runs
+            x-read-back-as: is run by
+          views:
+            description: The named saved views of a list slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotView'
+          workLists:
+            description: The titled lists of a home slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotWorkList'
+            x-reads-as: reads
+            x-read-back-as: is read by
       section:
         description: The sub-nav parent the screen sits under, for a screen inside a sectioned entry point.
         $ref: '#/$defs/nonEmptyString'
@@ -5036,12 +5663,6 @@ $defs:
         $ref: '#/$defs/ruleTableIdArray'
         x-reads-as: reads values from
         x-read-back-as: provides values to
-      modes:
-        description: The mutually exclusive branches of a WorkPage decision, each offering at most the command limit.
-        type: array
-        minItems: 1
-        items:
-          $ref: '#/$defs/screenMode'
       placement:
         description: 'Where the screen renders: a full page, a tab, a sheet, a modal dialog or one step of a wizard.'
         enum:
@@ -5055,22 +5676,6 @@ $defs:
         $ref: '#/$defs/screenId'
         x-reads-as: belongs to
         x-read-back-as: owns
-      tabs:
-        description: The tab names the screen shows, for a screen that renders its content in tabs.
-        type: array
-        minItems: 1
-        uniqueItems: true
-        items:
-          type: string
-          minLength: 1
-      wizardSteps:
-        description: The step names of the wizard, for a screen that guides the person through steps.
-        type: array
-        minItems: 1
-        uniqueItems: true
-        items:
-          type: string
-          minLength: 1
     oneOf:
     - required:
       - route

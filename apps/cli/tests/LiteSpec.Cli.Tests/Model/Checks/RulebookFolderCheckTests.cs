@@ -111,7 +111,7 @@ public sealed class RulebookFolderCheckTests
     {
         using var temp = TestCli.Temp("rulebooks");
         var model = PlacementModel(temp.Path);
-        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Loans", "ReadLoan");
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "ReadLoan");
         Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, "ReadLoanHandler.cs");
         File.WriteAllText(file, "namespace Library.Travel.PerDiem;\n\ninternal sealed class ReadLoanHandler;\n");

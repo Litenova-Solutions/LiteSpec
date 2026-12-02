@@ -19,7 +19,7 @@ public sealed class StackReaderTests
     /// <proves>litespec/core/model#compute-proof-statuses-in-the-builder</proves>
     [Theory]
     [InlineData("small", 86, 7, 0, 0)]
-    [InlineData("large", 125, 7, 1, 8)]
+    [InlineData("large", 133, 8, 3, 8)]
     public void BuildReadsFixtureCounts(string fixture, int records, int handlers, int screens, int scenarios)
     {
         using var temp = ModelFixture.Prepare(fixture);

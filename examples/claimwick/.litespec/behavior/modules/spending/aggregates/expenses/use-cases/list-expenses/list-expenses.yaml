@@ -27,6 +27,18 @@ inputs:
   origin: verified-claim
   verifiedBy: entry-point/claimwick-app
   classification: personal
+- name: state
+  meaning: The lifecycle state the listed expenses are in, which the expense list filter sets.
+  type: choice
+  choices:
+  - Submitted
+  - Approved
+  - Refused
+  - Reimbursed
+  - Erased
+  required: false
+  origin: caller
+  classification: internal
 outputs:
   include:
     rows:
@@ -56,6 +68,10 @@ outputs:
           - name: submittedAt
             meaning: The time the expense was submitted.
             type: date-time
+            required: true
+          - name: hasReceipt
+            meaning: Whether the expense carries a receipt.
+            type: boolean
             required: true
           unique:
           - expenseId

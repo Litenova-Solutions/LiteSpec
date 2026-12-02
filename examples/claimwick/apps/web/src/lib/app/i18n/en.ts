@@ -21,6 +21,101 @@ export const words = {
     recordFailed: "The expense could not be loaded. Try again in a moment.",
     recordMissing: "This expense does not exist.",
   },
+  screens: {
+    "expense-list": {
+      title: "Expenses",
+      primary: "New expense",
+      columns: {
+        submittedAt: "Submitted",
+        amount: "Amount",
+        state: "State",
+        hasReceipt: "Receipt",
+      },
+      cells: {
+        receipt: {
+          present: "Receipt attached",
+          missing: "No receipt",
+        },
+      },
+      filters: {
+        state: {
+          label: "State",
+          options: {
+            Submitted: "Submitted",
+            Approved: "Approved",
+            Refused: "Refused",
+            Reimbursed: "Reimbursed",
+            Erased: "Erased",
+          },
+        },
+      },
+      empty: "The list is empty. Start a new expense to submit your first receipt.",
+      failed: "The expenses could not be loaded. Try again in a moment.",
+    },
+    "expense-record": {
+      title: "Expense",
+      missing: "This expense does not exist.",
+      failed: "The expense could not be loaded. Try again in a moment.",
+      commands: {
+        approveExpense: "Approve",
+        refuseExpense: "Refuse",
+        reimburseExpense: "Reimburse",
+      },
+      sections: {
+        expense: {
+          title: "Expense",
+          expenseId: "Expense",
+          state: "State",
+        },
+      },
+    },
+    "new-expense": {
+      title: "New expense",
+      command: "Submit expense",
+      cancelTo: "Back to expenses",
+      sections: {
+        expense: {
+          title: "Expense",
+          amount: "Amount",
+          currency: "Currency",
+          receipt: "Receipt",
+        },
+      },
+      failed: "The expense could not be submitted. Try again.",
+    },
+    "expense-erasure": {
+      title: "Erase personal data",
+      command: "Erase personal data",
+      cancelTo: "Back to the expense",
+      sections: {
+        expense: {
+          title: "Expense",
+          expense: "Expense",
+        },
+      },
+      failed: "The personal data could not be erased. Try again in a moment.",
+    },
+    "expense-decision": {
+      title: "Expense decision",
+      failed: "The expense could not be loaded. Try again in a moment.",
+      missing: "This expense does not exist.",
+      backToRecord: "Back to the expense record",
+      decision: {
+        approve: {
+          label: "Approve",
+          approveExpense: "Approve expense",
+          failed: "The expense could not be approved. Try again in a moment.",
+        },
+        refuse: {
+          label: "Refuse",
+          refuseExpense: "Refuse expense",
+          reason: "Reason",
+          refused: "The expense was refused.",
+          failed: "The expense could not be refused. Try again in a moment.",
+        },
+      },
+    },
+  },
 } as const;
 
 // The refusal sentence for each recorded refusal code, keyed first by the

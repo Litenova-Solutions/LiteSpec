@@ -26,9 +26,8 @@ public sealed partial class ConsumerValidatorTests
         "project-invalid", "project-path-invalid", "release-drift", "stack-invalid", "extension-invalid",
         "stage-deferral-invalid", "page-invalid", "page-section-missing", "page-heading-invalid",
         "page-example-invalid", "glossary-invalid", "frontend-invalid", "record-invalid",
-        "ui-package-invalid", "ui-baseline-missing", "ui-frontend-invalid",
-        "ui-components-invalid", "ui-sourcelock-invalid", "ui-design-contract-invalid",
-        "ui-stylesheet-invalid", "ui-class-invalid", "ui-import-invalid", "ui-dependency-invalid",
+        "ui-package-invalid", "ui-frontend-invalid", "ui-design-contract-invalid",
+        "ui-stylesheet-invalid", "ui-import-invalid", "ui-dependency-invalid",
         "ui-catalog-invalid", "ui-route-suite-missing",
     };
 

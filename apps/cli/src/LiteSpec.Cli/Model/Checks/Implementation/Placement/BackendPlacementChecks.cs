@@ -237,8 +237,8 @@ internal static class BackendPlacementChecks
 
     /// <summary>
     ///     Reports the folder a handler or endpoint misses for its use case: a use case whose record sits under an
-    ///     aggregate lives in its plural aggregate folder under Application or WebApi, and a module-level
-    ///     use case lives in its own folder directly under one of those layers. The finding names the expected folder.
+    ///     aggregate lives in its plural aggregate folder under Application UseCases, WebApi or Mcp, and a module-level
+    ///     use case lives in its own folder directly under Application UseCases, WebApi or Mcp. The finding names the expected folder.
     ///     A use case folder naming another use case, and a module folder naming another module, stay with
     ///     <c>mark-folder-drift</c>, so they are left out here, and a use case folder flat in its module stays with the
     ///     closed folder check, which names the missing layer level.
@@ -263,8 +263,8 @@ internal static class BackendPlacementChecks
             return false;
         }
 
-        // A use case's handler, message and steps sit in its Application folder, and its endpoint
-        // in its WebApi folder. Under an aggregate the use case folder sits in the plural
+        // A use case's handler, message and steps sit in its Application folder under UseCases,
+        // and its endpoint in its WebApi folder. Under an aggregate the use case folder sits in the plural
         // aggregate folder under the layer folder.
         var folders = raw[1..^1];
 
@@ -288,12 +288,50 @@ internal static class BackendPlacementChecks
             return false;
         }
 
+        if (string.Equals(folders[0], "Application", StringComparison.OrdinalIgnoreCase))
+        {
+            return CheckApplicationUseCaseFolder(model, element, mark, path, raw[0], folders, findings);
+        }
+
         if (path.Aggregate is null)
         {
             return CheckModuleLevelUseCaseFolder(element, mark, folders, findings);
         }
 
         return CheckAggregateUseCaseFolder(model, element, mark, path, raw[0], folders, findings);
+    }
+
+    /// <summary>
+    ///     Reports the folder a handler of an Application use case misses: its use case folder under
+    ///     Application UseCases, in the plural aggregate folder when the use case sits under an aggregate.
+    ///     The finding names the expected folder.
+    /// </summary>
+    /// <param name="model">The loaded project model that resolves the plural aggregate folder.</param>
+    /// <param name="element">The marked handler whose folder is checked.</param>
+    /// <param name="mark">The mark naming the use case the folder should hold.</param>
+    /// <param name="path">The module, aggregate and name the record's folder path states.</param>
+    /// <param name="module">The module folder as written on disk.</param>
+    /// <param name="folders">The folders under the module with the file name dropped, the use case folder last.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <returns>True when the folder was reported, so the namespace stays silent for the same mark.</returns>
+    private static bool CheckApplicationUseCaseFolder(ProjectModel model, MarkedElement element, CodeMark mark, PlacementPath path, string module, string[] folders, List<Finding> findings)
+    {
+        var useCase = Naming.Pascal(path.Name!);
+        var expected = path.Aggregate is null
+            ? $"Application/UseCases/{useCase}"
+            : $"Application/UseCases/{ExpectedAggregateFolder(model, path.Module!, path.Aggregate!)}/{useCase}";
+
+        if (folders.Length >= 3
+            && string.Equals(folders[1], "UseCases", StringComparison.OrdinalIgnoreCase)
+            && (path.Aggregate is null
+                ? folders.Length == 3
+                : folders.Length == 4 && SameAggregate(folders[2], path.Aggregate!)))
+        {
+            return false;
+        }
+
+        findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{module}/{expected}/'.", mark.File, mark.Line, mark.RecordId));
+        return true;
     }
 
     /// <summary>
@@ -347,7 +385,8 @@ internal static class BackendPlacementChecks
 
         if (UseCaseLayerFolders.Contains(above))
         {
-            findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{module}/{above}/{expected}/{useCase}/'.", mark.File, mark.Line, mark.RecordId));
+            var aboveHome = string.Equals(above, "Application", StringComparison.OrdinalIgnoreCase) ? "Application/UseCases" : above;
+            findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{module}/{aboveHome}/{expected}/{useCase}/'.", mark.File, mark.Line, mark.RecordId));
             return true;
         }
 
@@ -369,7 +408,7 @@ internal static class BackendPlacementChecks
 
         var home = layer is not null && UseCaseLayerFolders.Contains(layer)
             ? layer
-            : element.Kind == CodeKind.Endpoint ? "WebApi" : "Application";
+            : element.Kind == CodeKind.Endpoint ? "WebApi" : "Application/UseCases";
 
         findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{above}', but marks '{mark.RecordId}', so it belongs in '{module}/{home}/{expected}/{useCase}/'.", mark.File, mark.Line, mark.RecordId));
         return true;
@@ -427,13 +466,11 @@ internal static class BackendPlacementChecks
     }
 
     /// <summary>
-    ///     Reports the folder a reaction or job trigger misses, read from its record's effects: the use case
-    ///     folder under Application for the use case it runs, inside its aggregate folder when the use case sits
-    ///     under one, else the Notifications folder under Application for the notification it sends, else the
-    ///     ExternalSystems folder under Application for the external system it calls. A trigger in another module
+    ///     Reports the folder a reaction or job trigger misses: its On fact folder under Application Reactions
+    ///     for a reaction, or its own folder under Application Jobs for a job. A trigger in another module
     ///     folder stays with <c>mark-folder-drift</c>.
     /// </summary>
-    /// <param name="model">The loaded project model that resolves the use case the trigger runs.</param>
+    /// <param name="model">The loaded project model that resolves the trigger home.</param>
     /// <param name="element">The marked event handler or job host whose folder is checked.</param>
     /// <param name="mark">The mark naming the reaction or job the folder should hold.</param>
     /// <param name="record">The marked reaction or job record.</param>
@@ -452,30 +489,17 @@ internal static class BackendPlacementChecks
         }
 
         var folders = raw[..^1];
-        var placed = home.Container == "Application" && home.Aggregate is not null
-            ? folders.Length >= 4
-                && string.Equals(folders[^3], "Application", StringComparison.OrdinalIgnoreCase)
-                && SameName(folders[^2], home.Aggregate)
-                && SameName(folders[^1], home.Name)
-            : home.Container == "Application"
-                ? folders.Length >= 3
-                    && string.Equals(folders[^2], "Application", StringComparison.OrdinalIgnoreCase)
-                    && SameName(folders[^1], home.Name)
-                : folders.Length >= 4
-                    && string.Equals(folders[^3], "Application", StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(folders[^2], home.Container, StringComparison.OrdinalIgnoreCase)
-                    && SameName(folders[^1], home.Name);
+        var placed = folders.Length >= 4
+            && string.Equals(folders[^3], "Application", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(folders[^2], home.Container, StringComparison.OrdinalIgnoreCase)
+            && SameName(folders[^1], home.Name);
 
         if (placed)
         {
             return false;
         }
 
-        var expected = home.Container == "Application" && home.Aggregate is not null
-            ? $"{raw[0]}/Application/{home.Aggregate}/{home.Name}"
-            : home.Container == "Application"
-                ? $"{raw[0]}/Application/{home.Name}"
-                : $"{raw[0]}/Application/{home.Container}/{home.Name}";
+        var expected = $"{raw[0]}/Application/{home.Container}/{home.Name}";
 
         findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but its trigger '{mark.RecordId}' belongs in '{expected}'.", mark.File, mark.Line, mark.RecordId));
         return true;
@@ -566,7 +590,8 @@ internal static class BackendPlacementChecks
 
     /// <summary>
     ///     Reports the folder a read model projection or reader misses: the module ReadModels folder named for the read model's plural,
-    ///     <c>ReadModels/&lt;ReadModelPlural&gt;/</c> at the module root beside Ports, which holds files only.
+    ///     <c>ReadModels/&lt;ReadModelPlural&gt;/</c> at the module root beside Ports, which holds files only, or the
+    ///     <c>Infrastructure/Persistence/ReadModels/&lt;ReadModelPlural&gt;/</c> folder for the reader implementation the folder-sets table names.
     ///     A read model in another module folder is reported too.
     /// </summary>
     /// <param name="model">The loaded project model whose configuration names the module roots.</param>
@@ -597,14 +622,27 @@ internal static class BackendPlacementChecks
         var folders = raw[..^1];
         var plural = ReadModelFolderOf(path.Name);
 
-        if (folders.Length == 3
+        if (folders.Length >= 3
             && string.Equals(folders[1], "ReadModels", StringComparison.OrdinalIgnoreCase)
-            && SameName(folders[2], plural))
+            && SameName(folders[2], plural)
+            && (folders.Length == 3
+                || (folders.Length == 4
+                    && (string.Equals(folders[3], "Models", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(folders[3], "Projections", StringComparison.OrdinalIgnoreCase)))))
         {
             return false;
         }
 
-        findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{raw[0]}/ReadModels/{plural}/'.", mark.File, mark.Line, mark.RecordId));
+        if (folders.Length == 5
+            && string.Equals(folders[1], "Infrastructure", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(folders[2], "Persistence", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(folders[3], "ReadModels", StringComparison.OrdinalIgnoreCase)
+            && SameName(folders[4], plural))
+        {
+            return false;
+        }
+
+        findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{raw[0]}/ReadModels/{plural}/' or '{raw[0]}/Infrastructure/Persistence/ReadModels/{plural}/'.", mark.File, mark.Line, mark.RecordId));
         return true;
     }
 
@@ -698,7 +736,7 @@ internal static class BackendPlacementChecks
     /// <summary>The layer folders a namespace states after its module: the top folder of the file in its module.</summary>
     static readonly HashSet<string> NamespaceLayers = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi",
+        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi", "Mcp",
     };
 
     /// <summary>Reports the backend namespace that names another path than the marked record's folder path, or that names another layer than the file's top folder.</summary>

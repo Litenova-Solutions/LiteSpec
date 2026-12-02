@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
-/// <summary>LS2018: an Application, Ports, ReadModels, WebApi or Mcp file names no type outside its layer, and a Domain file names no ReadModels type. A transport Mcp file reads as WebApi.</summary>
+/// <summary>LS2018: an Application, Ports, ReadModels, WebApi or Mcp file names no type outside its layer, and a Domain file names no ReadModels type. A WebApi file names no Rulebooks type, and a Ports file names no read database context, database context or Entity Framework Core type. A transport Mcp file reads as WebApi.</summary>
 /// <follows>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class LayerDirectionAnalyzer : LayerAnalyzer
@@ -132,6 +132,21 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
                 return null;
             }
 
+            if (type.Name.Equals("IReadDbContext", StringComparison.Ordinal))
+            {
+                return "which is a read database context";
+            }
+
+            if (IsDbContext(type))
+            {
+                return "which is a database context";
+            }
+
+            if (IsEntityFrameworkCore(type.ContainingNamespace))
+            {
+                return "which is an Entity Framework Core type";
+            }
+
             var portLayer = map.ReferencedLayer(type, compilation);
             if (portLayer == ArchitectureLayer.Application || portLayer == ArchitectureLayer.Infrastructure || portLayer == ArchitectureLayer.WebApi)
             {
@@ -160,6 +175,11 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
         if (type.Name.EndsWith("Repository", StringComparison.Ordinal))
         {
             return "which is a repository";
+        }
+
+        if (CodeMap.SourceFileOf(type, compilation) is string file && IsRulebooksFile(file))
+        {
+            return "which lives in the Rulebooks layer";
         }
 
         var target = map.ReferencedLayer(type, compilation);
@@ -327,6 +347,45 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
             || assemblyName.EndsWith(".Kernel", StringComparison.Ordinal)
             || assemblyName.Equals("Kernel", StringComparison.Ordinal)
             || assemblyName.EndsWith(".Kernel", StringComparison.Ordinal));
+
+    /// <summary>Returns true when the type is a database context; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is named DbContext or derives from it.</returns>
+    private static bool IsDbContext(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.Name.Equals("DbContext", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the file declares a rulebook model or variant set; otherwise false.</summary>
+    /// <param name="file">The source file path as the host reports it.</param>
+    /// <returns>True when a Rulebooks model or set project holds the file.</returns>
+    private static bool IsRulebooksFile(string file) =>
+        global::LiteSpec.Analyzers.LayerMap.Rulebooks.IsModelFile(file)
+        || global::LiteSpec.Analyzers.LayerMap.Rulebooks.IsSetFile(file);
+
+    /// <summary>Returns true when the namespace is an Entity Framework Core namespace; otherwise false.</summary>
+    /// <param name="containing">The containing namespace, or null when the compilation does not provide it.</param>
+    /// <returns>True when the namespace is Entity Framework Core.</returns>
+    private static bool IsEntityFrameworkCore(INamespaceSymbol? containing)
+    {
+        if (containing is null || containing.IsGlobalNamespace)
+        {
+            return false;
+        }
+
+        const string prefix = "Microsoft.EntityFrameworkCore";
+        var name = containing.ToDisplayString();
+        return name.StartsWith(prefix, StringComparison.Ordinal)
+            && (name.Length == prefix.Length || name[prefix.Length] == '.');
+    }
 
     /// <summary>Returns true when the namespace is an ASP.NET Core namespace; otherwise false.</summary>
     /// <param name="containing">The containing namespace, or null when the compilation does not provide it.</param>

@@ -5,17 +5,7 @@ summary: An employee sees their own expenses, newest first, with the amount and 
 route: /expenses
 offers:
 - use-case/spending.list-expenses
-fieldSources:
-- field: expenseId
-  from: use-case/spending.list-expenses
-- field: amount
-  from: use-case/spending.list-expenses
-- field: currency
-  from: use-case/spending.list-expenses
-- field: state
-  from: use-case/spending.list-expenses
-- field: submittedAt
-  from: use-case/spending.list-expenses
+- use-case/spending.submit-expense
 serves:
 - step/submit-and-reimburse.watch-expenses
 fulfills:
@@ -30,6 +20,22 @@ leadsTo:
 - screen/claimwick-app.new-expense
 job: The employee scans the list for one expense, opens it to read or act on it, or starts a new one.
 pageType: ListPage
+slots:
+  query: use-case/spending.list-expenses
+  primary: use-case/spending.submit-expense
+  filters:
+  - state
+  columns:
+  - field: submittedAt
+    as: date
+  - field: amount
+    as: money
+  - field: state
+    as: stateBadge
+  - field: hasReceipt
+    as: cell:ReceiptMark
+  rowOpens: screen/claimwick-app.expense-record
+  empty: The list is empty. Start a new expense to submit your first receipt.
 states:
 - name: Empty
   shows: The list says it is empty and points to the new expense form.

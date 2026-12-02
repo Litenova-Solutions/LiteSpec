@@ -29,6 +29,14 @@ sealed record CodeScreen(
     /// </summary>
     public IReadOnlyList<string> LayoutOnlyUseCases { get; init; } = [];
 
+    /// <summary>
+    ///     Gets the screen link patterns the route and its layouts make: each
+    ///     pattern names another screen by path. A link to a screen reaches the
+    ///     use cases that screen offers, satisfying an offer without ever
+    ///     requiring one. Empty when the route links to no screen.
+    /// </summary>
+    public IReadOnlyList<string> LinkedPatterns { get; init; } = [];
+
     /// <summary>Every use case the route's own files reach: the reached use cases without the ones only a layout reaches.</summary>
     /// <returns>The reached use cases without the layout-only ones, in reached order.</returns>
     public IReadOnlyList<string> OwnUseCases() =>

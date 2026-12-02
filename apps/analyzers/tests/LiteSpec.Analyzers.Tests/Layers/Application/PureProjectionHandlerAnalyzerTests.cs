@@ -223,11 +223,11 @@ public sealed class PureProjectionHandlerAnalyzerTests
             }
             """, path: "Shop.Spending/ReadModels/ExpenseSummaries/Source.cs");
 
-    /// <summary>LS2051 accepts a session held outside a projection.</summary>
+    /// <summary>LS2051 reports a session held by a plain read model type.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
-    [Fact(DisplayName = "LS2051 accepts a session held outside a projection")]
-    public Task AcceptsASessionHeldOutsideAProjection() =>
+    [Fact(DisplayName = "LS2051 reports a session held by a plain read model type")]
+    public Task ReportsASessionHeldByAPlainReadModelType() =>
         Verify.AnalyzerAsync<PureProjectionHandlerAnalyzer>("""
             namespace Shop.Loans;
 
@@ -235,11 +235,120 @@ public sealed class PureProjectionHandlerAnalyzerTests
             {
             }
 
-            internal sealed class ExpenseSummaryReader(IDocumentSession session)
+            internal sealed class ExpenseSummaryReader({|LS2051:IDocumentSession|} session)
             {
                 public void Read()
                 {
                 }
+            }
+            """, path: "Shop.Spending/ReadModels/ExpenseSummaries/Source.cs");
+
+    /// <summary>LS2051 reports an event handler contract on a plain read model type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2051 reports an event handler contract on a plain read model type")]
+    public Task ReportsAnEventHandlerContractOnAPlainReadModelType() =>
+        Verify.AnalyzerAsync<PureProjectionHandlerAnalyzer>("""
+            namespace Shop.Loans;
+
+            public interface IEventHandler<TEvent>
+            {
+            }
+
+            public sealed class ExpenseSubmitted
+            {
+            }
+
+            internal sealed class {|LS2051:ExpenseSummaryCatcher|} : IEventHandler<ExpenseSubmitted>
+            {
+            }
+            """, path: "Shop.Spending/ReadModels/ExpenseSummaries/Source.cs");
+
+    /// <summary>LS2051 reports a read context held by a plain read model type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2051 reports a read context held by a plain read model type")]
+    public Task ReportsAReadContextHeldByAPlainReadModelType() =>
+        Verify.AnalyzerAsync<PureProjectionHandlerAnalyzer>("""
+            namespace Shop.Loans;
+
+            public interface IReadDbContext
+            {
+            }
+
+            internal sealed class ExpenseSummaryReader({|LS2051:IReadDbContext|} context)
+            {
+            }
+            """, path: "Shop.Spending/ReadModels/ExpenseSummaries/Source.cs");
+
+    /// <summary>LS2051 reports an entity framework reference held by a plain read model type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2051 reports an entity framework reference held by a plain read model type")]
+    public Task ReportsAnEntityFrameworkReferenceHeldByAPlainReadModelType() =>
+        Verify.AnalyzerAsync<PureProjectionHandlerAnalyzer>("""
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public abstract class DbContext
+                {
+                }
+            }
+
+            namespace Shop.Loans
+            {
+                using Microsoft.EntityFrameworkCore;
+
+                internal sealed class ExpenseSummaryReader({|LS2051:DbContext|} context)
+                {
+                }
+            }
+            """, path: "Shop.Spending/ReadModels/ExpenseSummaries/Source.cs");
+
+    /// <summary>LS2051 reports a repository held by a plain read model type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2051 reports a repository held by a plain read model type")]
+    public Task ReportsARepositoryHeldByAPlainReadModelType() =>
+        Verify.AnalyzerAsync<PureProjectionHandlerAnalyzer>("""
+            using System;
+
+            namespace Shop.Loans;
+
+            public interface IExpenseRepository
+            {
+                int Count();
+            }
+
+            internal sealed class ExpenseSummaryReader({|LS2051:IExpenseRepository|} expenseRepository)
+            {
+            }
+            """, path: "Shop.Spending/ReadModels/ExpenseSummaries/Source.cs");
+
+    /// <summary>LS2051 reports a static writer class under read models.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2051 reports a static writer class under read models")]
+    public Task ReportsAStaticWriterClassUnderReadModels() =>
+        Verify.AnalyzerAsync<PureProjectionHandlerAnalyzer>("""
+            namespace Shop.Loans;
+
+            internal static class {|LS2051:ExpenseSummaryWriter|}
+            {
+                public static int Count() => 0;
+            }
+            """, path: "Shop.Spending/ReadModels/ExpenseSummaries/Source.cs");
+
+    /// <summary>LS2051 accepts a plain read model type with no dependencies.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2051 accepts a plain read model type with no dependencies")]
+    public Task AcceptsAPlainReadModelTypeWithNoDependencies() =>
+        Verify.AnalyzerAsync<PureProjectionHandlerAnalyzer>("""
+            namespace Shop.Loans;
+
+            internal sealed class ExpenseSummaryReader
+            {
+                public int Count() => 0;
             }
             """, path: "Shop.Spending/ReadModels/ExpenseSummaries/Source.cs");
 

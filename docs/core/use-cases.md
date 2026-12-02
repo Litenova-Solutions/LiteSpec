@@ -141,6 +141,8 @@ Each command declares its idempotency mode with what the mode needs. Key mode ca
 
 Each command with `idempotency` states what a recognized repeat brings: `returns-first-result`, `refuses`, or `acts-again`. A keyed command recognizes the repeat by the key the caller sends. A state command names the state it checks in `recognizedBy`, such as the posted entry the second booking meets, and recognizes the repeat there, with no stored key outliving an undone state. In Claimwick, the reimburse-expense command replays with `returns-first-result`, returning the first reimbursement on a retried payout.
 
+A generated route creates the key input once per command run when no route parameter and no field supplies it.
+
 Each command declares its audit position: an `audit` object with its level and target kind, or an exemption with its justification in `exemptBecause`. The `target` names one input, a list of inputs forming one composite target, or the `outputs` field carrying the target where the handler determines it. A refusal carrying `recorded: true` stores the attempt with its reason: the self-checkout scan records unknown, retired, and already-lent barcodes with their reasons. A validating refusal stores nothing.
 
 ### Queries and Their Output

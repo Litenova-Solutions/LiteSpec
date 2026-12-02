@@ -27,7 +27,7 @@ Proof           Acceptance tests, the waivers that cover the gaps, the model che
 - [The Claimwick Product](the-product.md): the product brief, module, goal, problem, features, research, decision, constraint and flow records.
 - [Modules and Records](modules-and-records.md): the Spending aggregates, rules, use cases, entry point and screen, the reaction, job, notification and setting around them, and the Reporting read model and query.
 - [A Use Case in Code](a-use-case-in-code.md): Submit expense, from its record into the .NET code and the acceptance tests that prove it.
-- [The Claimwick Screen](the-screen.md): the expenses screen, the generated client it reads, the shared UI package it composes, and the pattern catalog, with the model check over the screen.
+- [The Claimwick Screen](the-screen.md): the expenses screen, the generated client it reads, the shared UI package it composes, and the page type regions its record fills, with the model check over the screen.
 - [The Model and Its Checks](model-and-checks.md): the full model check, the findings that waivers cover, a waiver record, and a query of one record.
 
 The cast of people, dates and amounts that the examples share is in `examples/claimwick/.litespec/cast.yaml`, with its explanation in `cast.md` beside it.

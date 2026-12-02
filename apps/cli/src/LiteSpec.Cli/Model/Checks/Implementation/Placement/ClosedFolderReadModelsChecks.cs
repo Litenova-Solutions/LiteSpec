@@ -1,13 +1,21 @@
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Model;
 using LiteSpec.Standards;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
-/// <summary>The closed-folder check for the module read models: the top-level ReadModels folder at the module root with one folder per declared read model.</summary>
+/// <summary>The closed-folder check for the module read models: the top-level ReadModels folder at the module root with one folder per declared read model, each holding its root files with its models and projections.</summary>
 internal static partial class ClosedFolderChecks
 {
+    /// <summary>Allowed subfolders of one read model folder: its read-model sub-types and its projections.</summary>
+    static readonly HashSet<string> ReadModelParts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Models", "Projections",
+    };
+
     /// <summary>
     ///     Reports the module ReadModels folder when the module declares no read model, and every plural folder under
     ///     it that names no declared read model of the module. A ReadModels folder sits at the module root beside
@@ -27,6 +35,119 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, readModels)}' names no read model of the module; only a module declaring a read model keeps a ReadModels/ folder.", readModels, 1, null));
         }
 
-        CheckHomeLevel(config, readModels, moduleName, "ReadModels", homes, findings);
+        foreach (var child in ChildFolders(readModels))
+        {
+            var name = Path.GetFileName(child);
+
+            if (homes.Any(home => SameName(moduleName, home.Module) && string.Equals(home.Container, "ReadModels", StringComparison.OrdinalIgnoreCase) && SameName(name, home.Folder)))
+            {
+                CheckReadModelLevel(config, child, findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no read model of the module.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(readModels))
+        {
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in ReadModels/, which holds only one folder per read model.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports the layout of one read model folder: any subfolder outside Models and Projections, each root file outside the read model, its key and its reader, and each nested record inside its files. Models and Projections are the only allowed homes for sub-types and projections, and each exists only when it holds a part.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="readModel">The absolute plural folder of one read model under ReadModels.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</follows>
+    private static void CheckReadModelLevel(ConsumerConfig config, string readModel, List<Finding> findings)
+    {
+        var plural = Path.GetFileName(readModel);
+        var singular = SingularOf(plural);
+
+        foreach (var child in ChildFolders(readModel))
+        {
+            var part = Path.GetFileName(child);
+
+            if (!ReadModelParts.Contains(part))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in read model '{plural}', which holds only 'Models/' and 'Projections/'.", child, 1, null));
+                continue;
+            }
+
+            CheckUseCaseFilesOnly(config, child, "read model subfolder", findings);
+
+            foreach (var file in ChildFiles(child))
+            {
+                foreach (var nested in ReadModelNestedTypesOf(file))
+                {
+                    findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Models/' under its read model name.", file, 1, null));
+                }
+            }
+        }
+
+        var modelFile = singular + ".cs";
+        var key = singular + "Key.cs";
+        var reader = "I" + singular + "Reader.cs";
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in ChildFiles(readModel))
+        {
+            var fileName = Path.GetFileName(file);
+            seen.Add(fileName);
+
+            if (!string.Equals(fileName, modelFile, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(fileName, key, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(fileName, reader, StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in read model '{plural}', which holds only '{modelFile}', '{key}' and '{reader}'.", file, 1, null));
+                continue;
+            }
+
+            foreach (var nested in ReadModelNestedTypesOf(file))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Models/' under its read model name.", file, 1, null));
+            }
+        }
+
+        if (!seen.Contains(modelFile))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, readModel)}' holds no '{modelFile}' file for its read model.", readModel, 1, null));
+        }
+    }
+
+    /// <summary>The nested type names one C# file declares inside another type: each record a read model file nests instead of placing in its Models folder.</summary>
+    /// <param name="file">The absolute C# file to read.</param>
+    /// <returns>Each nested type name in file order; a file that cannot be read reads as empty.</returns>
+    private static List<string> ReadModelNestedTypesOf(string file)
+    {
+        var nested = new List<string>();
+
+        if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
+        {
+            return nested;
+        }
+
+        Microsoft.CodeAnalysis.SyntaxTree tree;
+
+        try
+        {
+            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return nested;
+        }
+
+        foreach (var declared in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declared.Parent is TypeDeclarationSyntax
+                && !declared.Identifier.IsMissing
+                && declared.Identifier.Span.Length > 0)
+            {
+                nested.Add(declared.Identifier.ValueText);
+            }
+        }
+
+        return nested;
     }
 }

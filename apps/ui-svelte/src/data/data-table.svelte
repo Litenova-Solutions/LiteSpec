@@ -2,17 +2,21 @@
   // The data table of the LiteSpec shared UI package: one table on
   // @tanstack/table-core, rendering rows, cells, and the flush footer. The
   // table orders rows through the core row model; the route passes the rows
-  // and labels, and a column with as "link" opens the row.
+  // and labels, a column with as "link" opens the row, and a money, date or
+  // state column draws its value through Money, DateTime or StateBadge.
   import { constructTable, tableFeatures, type ColumnDef, type RowData } from "@tanstack/table-core";
   import { storeReactivityBindings } from "@tanstack/table-core/store-reactivity-bindings";
-  import type { Column, Href, Label } from "../types";
+  import type { Column, Href, Label, MoneyValue, StateValue } from "../types";
+  import DateTime from "../values/date-time.svelte";
+  import Money from "../values/money.svelte";
+  import StateBadge from "../values/state-badge.svelte";
 
   type Props<Row> = {
     caption: Label;
     columns: Column<Row>[];
     rows: Row[];
     rowKey: (row: Row) => string;
-    rowHref: (row: Row) => Href;
+    rowHref?: ((row: Row) => Href) | undefined;
   };
 
   let { caption, columns, rows, rowKey, rowHref }: Props<Row> = $props();
@@ -21,10 +25,37 @@
   // bindings are enough; Svelte runes carry the reactivity.
   const features = tableFeatures({ coreReactivityFeature: storeReactivityBindings() });
 
-  function columnAlign(column: Column<Row> | undefined): string {
+  // A link column keeps a readable width on a narrow screen; the table
+  // region scrolls instead of wrapping the title word by word.
+  function cellClass(column: Column<Row> | undefined): string {
+    if (column?.as === "link") return "min-w-40 text-left";
     if (column?.align === "end") return "text-right";
     if (column?.as === "money" || column?.as === "date") return "text-right tabular-nums whitespace-nowrap";
     return "text-left";
+  }
+
+  // The column types hold a money, date or state value to its kind; these
+  // guards keep a row that breaks the type drawing as plain text.
+  function moneyOf(value: unknown): MoneyValue | null {
+    if (typeof value !== "object" || value === null) return null;
+    if (!("amount" in value) || !("currency" in value)) return null;
+    const { amount, currency } = value;
+    return typeof amount === "string" && typeof currency === "string" ? { amount, currency } : null;
+  }
+
+  function stateOf(value: unknown): StateValue | null {
+    if (typeof value !== "object" || value === null) return null;
+    if (!("label" in value) || !("tone" in value)) return null;
+    const { label, tone } = value;
+    if (typeof label !== "string") return null;
+    if (tone === "info" || tone === "positive" || tone === "caution" || tone === "destructive") return { label, tone };
+    return null;
+  }
+
+  function textOf(value: unknown): string {
+    if (typeof value === "string") return value;
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    return "";
   }
 
   const defs = $derived<ColumnDef<typeof features, Row>[]>(
@@ -49,7 +80,28 @@
   function columnFor(id: string): Column<Row> | undefined {
     return columns.find((column) => column.key === id);
   }
+
+  // A table with a row address opens each row from one cell: the column
+  // marked as a link, or the first column when none is, so every row a
+  // reader can open shows a link whatever its columns hold.
+  const linkColumn = $derived(
+    rowHref === undefined ? undefined : (columns.find((column) => column.as === "link") ?? columns[0])?.key,
+  );
 </script>
+
+{#snippet value(column: Column<Row> | undefined, cellValue: unknown)}
+  {#if column?.as === "money" && moneyOf(cellValue) !== null}
+    {@const money = moneyOf(cellValue)}
+    {#if money !== null}<Money amount={money.amount} currency={money.currency} />{/if}
+  {:else if column?.as === "date" && typeof cellValue === "string"}
+    <DateTime value={cellValue} />
+  {:else if column?.as === "stateBadge" && stateOf(cellValue) !== null}
+    {@const badge = stateOf(cellValue)}
+    {#if badge !== null}<StateBadge label={badge.label} tone={badge.tone} />{/if}
+  {:else}
+    {textOf(cellValue)}
+  {/if}
+{/snippet}
 
 <!-- A narrow screen scrolls the table inside its own region, never the page. -->
 <div
@@ -63,7 +115,7 @@
       <tr class="border-b">
         {#each table.getAllLeafColumns() as leaf (leaf.id)}
           {@const column = columnFor(leaf.id)}
-          <th scope="col" class="h-8 px-2 align-middle font-medium whitespace-nowrap text-muted-foreground {columnAlign(column)}">
+          <th scope="col" class="h-8 px-2 align-middle font-medium whitespace-nowrap text-muted-foreground {cellClass(column)}">
             {String(leaf.columnDef.header ?? "")}
           </th>
         {/each}
@@ -74,15 +126,15 @@
         <tr class="border-b transition-colors hover:bg-muted/50">
           {#each row.getAllCells() as cell (cell.id)}
             {@const column = columnFor(cell.column.id)}
-            <td class="h-9 p-2 align-middle {columnAlign(column)}">
+            <td class="h-9 p-2 align-middle {cellClass(column)}">
               {#if column?.cell}
                 {@render column.cell(row.original)}
-              {:else if column?.as === "link"}
+              {:else if rowHref !== undefined && cell.column.id === linkColumn}
                 <a href={rowHref(row.original)} class="underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  {String(cell.getValue() ?? "")}
+                  {@render value(column, cell.getValue())}
                 </a>
               {:else}
-                {String(cell.getValue() ?? "")}
+                {@render value(column, cell.getValue())}
               {/if}
             </td>
           {/each}

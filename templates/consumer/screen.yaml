@@ -12,13 +12,25 @@ serves:
 fulfills:
   - requirement/<feature>.<name, or remove this line>
 pageType: ListPage
-basedOn:
-  - decision/<number>-<name, for an exception page type only; remove this line for a standard page type>
-primaryAction: <use-case id shown as the primary action, or remove this line>
-fieldSources:
-  - field: <a field the screen shows, spelled as the use case spells it>
-    from: <use-case id the screen offers that outputs or accepts the field>
 job: <the job the person does here, in one to three sentences>
+slots:
+  query: use-case/<module>.<query name>
+  primary: use-case/<module>.<command name, or remove this line>
+  filters:
+    - <input field the list filters by, or remove this line>
+  columns:
+    - field: <output field the list shows>
+      as: text
+  rowOpens: screen/<home>.<name the row opens, or remove this line>
+  empty: <what the list says when it holds nothing>
+why: <why no standard page type fits, for a non-standard page type only; remove this line for a standard page type>
+# Remove the custom block for a standard page type.
+custom:
+  width: wide
+  regions:
+    - name: <region name>
+      holds: drawing
+      component: <package component, or remove this line>
 states:
   - name: <State, such as Empty or Loading>
     shows: <what the screen shows in this state, in one sentence>

@@ -1,23 +1,30 @@
 using LiteSpec.Cli.Model.Checks.Implementation.Handlers;
+using LiteSpec.Cli.Model.Checks.Review;
+using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using LiteSpec.Standards;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
-/// <summary>The reasonless-name check: no folder or type is named for the absence of a reason, such as Common, Shared or Helpers.</summary>
+/// <summary>The reasonless-name check: no folder, project or type is named for the absence of a reason, such as Common, Shared or Helpers.</summary>
 /// <follows>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</follows>
 internal static class ReasonlessNameChecks
 {
-    /// <summary>Folder and type names that name the absence of a reason.</summary>
-    private static readonly HashSet<string> ReasonlessNames = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>Folder names that name the absence of a reason, including the project-only Providers name.</summary>
+    private static readonly HashSet<string> ReasonlessFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Shared", "Common", "Util", "Utils", "Helpers", "Misc",
+        "Shared", "Common", "Util", "Utils", "Helpers", "Misc", "Manager", "Providers",
     };
 
-    /// <summary>Type suffixes that name the absence of a reason.</summary>
-    private static readonly string[] ReasonlessSuffixes = ["Helper", "Manager", "Util", "Utils"];
+    /// <summary>Type names that name the absence of a reason.</summary>
+    private static readonly HashSet<string> ReasonlessTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Shared", "Common", "Util", "Utils", "Helpers", "Misc", "Manager",
+    };
 
-    /// <summary>Reports each folder or type outside the Kernel whose name states no reason.</summary>
+    /// <summary>Reports each folder, project or type outside the Kernel whose name states no reason.</summary>
     /// <param name="model">The loaded project model that holds the scanned code and the Kernel path.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
@@ -26,6 +33,11 @@ internal static class ReasonlessNameChecks
         var reportedFolders = new HashSet<string>(StringComparer.Ordinal);
         var reportedTypes = new HashSet<string>(StringComparer.Ordinal);
         var files = new List<string>();
+
+        foreach (var source in ReviewSources.Trees(model.Config))
+        {
+            files.Add(source.File);
+        }
 
         foreach (var handler in model.Code.Handlers)
         {
@@ -65,13 +77,19 @@ internal static class ReasonlessNameChecks
             }
 
             var relative = PathText.Relative(model.Config.Root, file);
+
+            if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+            {
+                continue;
+            }
+
             var parts = relative.Split('/');
 
             for (var index = 0; index < parts.Length - 1; index++)
             {
                 var folder = string.Join('/', parts[..(index + 1)]);
 
-                if (ReasonlessNames.Contains(parts[index]) && reportedFolders.Add(folder))
+                if (ReasonlessFolders.Contains(parts[index]) && reportedFolders.Add(folder))
                 {
                     findings.Add(new Finding(
                         "name-reason-missing",
@@ -83,9 +101,11 @@ internal static class ReasonlessNameChecks
             }
         }
 
+        ReportProjectNames(model, reportedFolders, findings);
+
         foreach (var (type, file, line) in ReasonlessTypeSites(model))
         {
-            if (UnderKernel(kernel, file) || !reportedTypes.Add(type))
+            if (UnderKernel(kernel, file) || !reportedTypes.Add(type + "\n" + file + "\n" + line))
             {
                 continue;
             }
@@ -96,6 +116,67 @@ internal static class ReasonlessNameChecks
                 file,
                 line,
                 null));
+        }
+    }
+
+    /// <summary>Reports each configured project folder whose own name states no reason.</summary>
+    /// <param name="model">The loaded project model that holds the configured roots.</param>
+    /// <param name="reportedFolders">The folders already reported, so each project reports once.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void ReportProjectNames(ProjectModel model, HashSet<string> reportedFolders, List<Finding> findings)
+    {
+        var roots = new List<string>();
+        roots.AddRange(model.Config.ModulesRoots);
+        roots.AddRange(model.Config.WebApiRoots);
+        roots.AddRange(model.Config.WorkerRoots);
+
+        if (model.Config.KernelRoot.Length > 0)
+        {
+            roots.Add(model.Config.KernelRoot);
+        }
+
+        if (model.Config.PlatformRoot.Length > 0)
+        {
+            roots.Add(model.Config.PlatformRoot);
+        }
+
+        var rulebooks = SourceRoots.RulebookRoot(model.Config);
+
+        if (rulebooks.Length > 0)
+        {
+            roots.Add(rulebooks);
+        }
+
+        foreach (var root in roots.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
+        {
+            if (UnderKernel(model.Config.KernelRoot, root))
+            {
+                continue;
+            }
+
+            var name = SourceRoots.FolderName(root);
+
+            if (!ReasonlessFolders.Contains(name))
+            {
+                continue;
+            }
+
+            var relative = PathText.Relative(model.Config.Root, root);
+
+            if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+            {
+                continue;
+            }
+
+            if (reportedFolders.Add(relative))
+            {
+                findings.Add(new Finding(
+                    "name-reason-missing",
+                    $"Folder '{relative}' carries the reasonless name '{name}'.",
+                    root,
+                    1,
+                    null));
+            }
         }
     }
 
@@ -115,8 +196,24 @@ internal static class ReasonlessNameChecks
         return !relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative);
     }
 
+    /// <summary>Whether the file sits in a Domain folder under the consumer root.</summary>
+    /// <param name="root">The consumer root the file is relative to.</param>
+    /// <param name="file">The full path of the file under test.</param>
+    /// <returns>True when a Domain segment holds the file; otherwise false.</returns>
+    private static bool IsUnderDomain(string root, string file)
+    {
+        var relative = PathText.Relative(root, file);
+
+        if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+        {
+            return false;
+        }
+
+        return relative.Split('/').Contains("Domain", StringComparer.Ordinal);
+    }
+
     /// <summary>Every reasonless type name with its first site, in file and line order.</summary>
-    /// <param name="model">The loaded project model that holds each scanned handler, host, event and literal.</param>
+    /// <param name="model">The loaded project model that holds each scanned source tree and code fact.</param>
     /// <returns>Each reasonless type name with its first site, in file and line order.</returns>
     private static List<(string Type, string File, int Line)> ReasonlessTypeSites(ProjectModel model)
     {
@@ -124,16 +221,50 @@ internal static class ReasonlessNameChecks
 
         void Add(string? type, string file, int line)
         {
-            if (type is not { Length: > 0 } || sites.ContainsKey(type))
+            if (type is not { Length: > 0 } || sites.ContainsKey(type + "\n" + file + "\n" + line))
             {
                 return;
             }
 
-            if (ReasonlessNames.Contains(type)
-                || ReasonlessSuffixes.Any(suffix =>
-                    type.EndsWith(suffix, StringComparison.Ordinal) && type.Length > suffix.Length))
+            var key = type + "\n" + file + "\n" + line;
+
+            if (ReasonlessTypes.Contains(type))
             {
-                sites[type] = (file, line);
+                sites[key] = (file, line);
+
+                return;
+            }
+
+            if (type.EndsWith("Queries", StringComparison.Ordinal) && IsUnderDomain(model.Config.Root, file))
+            {
+                sites[key] = (file, line);
+            }
+        }
+
+        foreach (var source in ReviewSources.Trees(model.Config))
+        {
+            if (UnderKernel(model.Config.KernelRoot, source.File))
+            {
+                continue;
+            }
+
+            foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+            {
+                if (declared is TypeDeclarationSyntax typed
+                    && (GeneratedCode.HasGeneratedCodeAttribute(typed) || GeneratedCode.IsMigration(typed)))
+                {
+                    continue;
+                }
+
+                var name = declared.Identifier.ValueText;
+
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                var line = source.Tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1;
+                Add(name, source.File, line);
             }
         }
 
@@ -160,6 +291,12 @@ internal static class ReasonlessNameChecks
         return [.. sites
             .OrderBy(entry => entry.Value.File, StringComparer.Ordinal)
             .ThenBy(entry => entry.Value.Line)
-            .Select(entry => (entry.Key, entry.Value.File, entry.Value.Line))];
+            .Select(entry =>
+            {
+                var separator = entry.Key.LastIndexOf('\n');
+                var second = entry.Key.LastIndexOf('\n', separator - 1);
+                var type = entry.Key.Substring(0, second);
+                return (type, entry.Value.File, entry.Value.Line);
+            })];
     }
 }

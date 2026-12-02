@@ -4,6 +4,7 @@ using LiteSpec.Cli.Book.Details;
 using LiteSpec.Cli.Book.Lexicon;
 using LiteSpec.Cli.Book.Outline;
 using LiteSpec.Cli.Model.CompletionStages;
+using LiteSpec.Cli.Model.Ui;
 using LiteSpec.Cli.Book.Output;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -28,6 +29,7 @@ static class BookSiteBuilder
     /// <param name="links">The source link template with {root}, {commit}, {path} and {line} already named, or null for no source links.</param>
     /// <param name="claims">The record layers the project claims.</param>
     /// <param name="generatedOn">The build time in UTC, in ISO 8601 form.</param>
+    /// <param name="pageTypes">The page types by name, with the project's custom page types added, or null for the LiteSpec set.</param>
     /// <returns>The built book.</returns>
     internal static BookSiteBuild Build(
         JsonObject store,
@@ -35,14 +37,15 @@ static class BookSiteBuilder
         BookLexicon lexicon,
         string? links,
         LayerClaims claims,
-        string generatedOn)
+        string generatedOn,
+        IReadOnlyDictionary<string, PageTypeDefinition>? pageTypes = null)
     {
         // One pass over the one index: the outline and the details are each built once,
         // then packed into shards. Nothing is recomputed per record.
         var coverage = BookIntentCoverage.Of(store);
         var index = BookIndexBuilder.BuildIndex(store);
         var outline = BookOutline.Build(store, claims);
-        var details = BookRecordDetails.Build(store, outline, claims);
+        var details = BookRecordDetails.Build(store, outline, claims, pageTypes);
         var areas = BookProductAreas.Build(store);
         var files = new List<BookFile>();
 

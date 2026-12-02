@@ -269,7 +269,7 @@ These checks report scope defects belonging to no single provision. They are lis
 
 **Rationale:** Without the record, a reader cannot tell a deliberate choice from a provision nobody read. A default holds until the project says otherwise in writing. The provision names the recording place in its Replacement, so each choice sits where its provision points. An advisory provision asks for no record, which sets the two strengths apart.
 
-**Example:** A project keeps its pattern catalog outside the default path, and records the path in `paths.uiPatterns`, as the provision's Replacement names.
+**Example:** Claimwick keeps its check results outside the default folder, and records the path in `paths.checkResults`, as the provision's Replacement names.
 
 **Reviewed for:** Is every choice against a default recorded where its provision's Replacement names? Check each replaced default's recording place.
 

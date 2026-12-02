@@ -10,10 +10,10 @@
 // the +layout.ts and +layout.server.ts files above it, with every file those
 // layouts reach through the frame and the use-case modules.
 
-import { collectLayoutCalls, collectLayoutNavigations, collectRouteCalls, collectRouteNavigations, CallScope, RouteEntry } from "./calls";
+import { collectLayoutCalls, collectLayoutLinks, collectLayoutNavigations, collectRouteCalls, collectRouteLinks, collectRouteNavigations, CallScope, RouteEntry } from "./calls";
 import { baseName, canonical, isFile, isWithin, joinPath, listDirsRecursive, listFilesRecursive, parentDir, relativeTo, toPosix } from "./files";
 import { firstMarkLine, markValues, readFacts } from "./parse";
-import { CallFacts, ModuleFacts, NavigationFacts, ReaderContext, RouteFacts } from "./protocol";
+import { CallFacts, LinkFacts, ModuleFacts, NavigationFacts, ReaderContext, RouteFacts } from "./protocol";
 
 export interface ModuleScan {
   modules: ModuleFacts[];
@@ -91,10 +91,10 @@ function byFileLine(a: { file: string; line: number }, b: { file: string; line: 
 
 // Every Svelte route entry: each folder below the routes root holding a
 // +page.svelte. Entries come out sorted by file. Each route counts its own
-// calls and navigations plus every ancestor layout's, with every file the
-// layouts reach through the frame and the use-case modules. Layout entries
-// carry the layout flag, so the CLI counts them for reach without requiring
-// the screen to offer them.
+// calls, navigations and links plus every ancestor layout's, with every file
+// the layouts reach through the frame and the use-case modules. Layout
+// entries carry the layout flag, so the CLI counts them for reach without
+// requiring the screen to offer them.
 export function readSvelteRoutes(
   routesAbs: string,
   modulesAbs: string,
@@ -132,6 +132,10 @@ export function readSvelteRoutes(
       ...collectRouteNavigations(entries, { ...scope, routeDirAbs: dirAbs, modulesAbs, frameAbs }, context),
       ...collectLayoutNavigations(layouts, layoutScope, context),
     ].sort(byFileLine);
+    const links: LinkFacts[] = [
+      ...collectRouteLinks(entries, { ...scope, routeDirAbs: dirAbs, modulesAbs, frameAbs }, context),
+      ...collectLayoutLinks(layouts, layoutScope, context),
+    ].sort(byFileLine);
     routes.push({
       file,
       line,
@@ -139,6 +143,7 @@ export function readSvelteRoutes(
       marks,
       calls,
       navigations,
+      links,
     });
   }
   routes.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));

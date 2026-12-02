@@ -69,6 +69,8 @@ const visualFilesOnlyDraw = {
     messages: {
       componentInVisualFile:
         "Move {{name}} out of this *.visual.svelte file. A visual file holds only custom drawing; {{name}} belongs in the page type region that owns it.",
+      missingDrawing:
+        "Add an <svg> or <canvas> drawing element to this *.visual.svelte file. A visual file holds only custom drawing.",
     },
     schema: [],
   },
@@ -76,6 +78,7 @@ const visualFilesOnlyDraw = {
     if (!isVisualFile(fileNameOf(context))) {
       return {};
     }
+    let seenDrawing = false;
     return {
       /**
        * @param {object} node the Svelte element node.
@@ -83,6 +86,10 @@ const visualFilesOnlyDraw = {
       SvelteElement(node) {
         if (node.kind === "html") {
           const name = node.name && node.name.name ? node.name.name : "";
+          if (name.toLowerCase() === "svg" || name.toLowerCase() === "canvas") {
+            seenDrawing = true;
+            return;
+          }
           if (refusedElements.has(name)) {
             context.report({ node, messageId: "componentInVisualFile", data: { name } });
           }
@@ -91,6 +98,14 @@ const visualFilesOnlyDraw = {
         const name = componentNameOf(node);
         if (isRefusedComponent(name)) {
           context.report({ node, messageId: "componentInVisualFile", data: { name } });
+        }
+      },
+      /**
+       * @param {object} node the program node at the end of the file.
+       */
+      "Program:exit"(node) {
+        if (!seenDrawing) {
+          context.report({ node, messageId: "missingDrawing" });
         }
       },
     };

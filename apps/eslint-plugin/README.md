@@ -18,8 +18,8 @@ export default [...litespec.configs.recommended];
 | `@litespec/no-layout-utilities` | Tailwind layout and spacing utilities (`m-*`, `p-*`, `gap-*`, `space-*`, `flex*`, `grid*`, `w-*`, `h-*`, `size-*`, `min-*`, `max-*`, `col-*`, `row-*`, `items-*`, `justify-*`, `self-*`, `place-*`, `inset-*`, `top-*`, `left-*`, `right-*`, `bottom-*`) in any class attribute, `class={...}` expression, template string or `cn(...)`/`tv(...)` argument | every `src/**/*.svelte` and `src/**/*.ts` of the app; not `*.visual.svelte` |
 | `@litespec/no-arbitrary-values` | any `-[...]` arbitrary value or arbitrary property | every app file including `*.visual.svelte` |
 | `@litespec/no-raw-styles` | class directives, style directives, `style=` attributes | every app file except `*.visual.svelte` |
-| `@litespec/route-imports` | a route file importing anything other than `@litespec/ui-svelte`, the app's `#lib/modules/**` entry points, `$app/*`, the generated navigation and i18n | `src/routes/**` |
-| `@litespec/visual-files-only-draw` | a form, input, button or page type component inside a `*.visual.svelte` file | `**/*.visual.svelte` |
+| `@litespec/route-imports` | a route file importing anything other than `@litespec/ui-svelte`, the app's `#lib/modules/<module>/index.ts` entry points, `@tanstack/svelte-query`, `$app/*`, `./$types`, the generated navigation and records files, i18n and stylesheets | `src/routes/**` |
+| `@litespec/visual-files-only-draw` | a form, input, button or page type component inside a `*.visual.svelte` file, or a file with no `<svg` or `<canvas` element | `**/*.visual.svelte` |
 
 Each message names the replacement: `Stack`, `Inline`, a token, or a page
 type region.

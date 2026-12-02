@@ -174,6 +174,22 @@ A candidate lets a consumer test the packages a release publishes before the rel
 
 **Reviewed for:** Does each reported spec gap have a LiteSpec model change that cites the gap before the consumer writes more code around it? Check the gap report beside the record type, field, or provision that answers it.
 
+### Propose a Repeated Custom Layout for Promotion
+
+**ID:** `litespec/core/maintaining#propose-a-repeated-custom-layout-for-promotion`
+
+**Strength:** advisory
+
+**Statement:** A custom layout that two unlike products declare with the same regions SHOULD enter `schemas/page-types.yaml` with its package component, its gallery page, its Claimwick or library instance, and its docs row in one change.
+
+**Deviation:** A layout that only one product declares, or that two products declare with regions of different meaning, stays a custom layout in each product.
+
+**Rationale:** Two unlike products declaring the same regions with the same meaning show a recurring job the standard set misses. One change keeps the type, its component, its instances, and its docs row consistent from the start.
+
+**Example:** A reading room booking layout shared by the library and one unlike product with the same regions prompts one definitions entry with its component, gallery page, instance, and docs row.
+
+**Reviewed for:** Does a custom layout declared by two unlike products with the same regions enter the definitions file with its component, gallery page, instance, and docs row in one change? Check the repeated layouts beside the definitions file.
+
 ## Conventions
 
 None.

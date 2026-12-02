@@ -8,7 +8,7 @@ static class UiCommand
 {
     /// <summary>The usage text for the ui command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--primary-selector <css>] [--browser <path>] [--help]
+        Usage: litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--primary-selector <css>] [--sensors consumer|gallery] [--browser <path>] [--help]
                litespec ui review --since <base> [--root <folder>]
                litespec ui --help
 
@@ -27,6 +27,8 @@ static class UiCommand
           --out               The folder receiving the screenshots and audit.json. Defaults to ui-audit in the working directory.
           --fail-on           One of blocking or none. Defaults to blocking: exit 1 on any finding.
           --primary-selector  The CSS selector marking the primary action. Defaults to [data-variant=primary].
+          --sensors           The sensor set: consumer, the checks on a product's own pages, or gallery,
+                              which adds the drawing checks for the shared package gallery. Defaults to consumer.
           --browser           The browser to audit with. Defaults to the installed Chrome, Edge, or Chromium, in that order.
           --help              Print this text and exit.
 

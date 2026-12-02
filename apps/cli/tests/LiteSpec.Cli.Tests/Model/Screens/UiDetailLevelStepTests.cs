@@ -11,11 +11,11 @@ namespace LiteSpec.Cli.Tests.Model.Screens;
 ///     The required-steps check: a flow step reports step-default-screen-missing only when no screen
 ///     serving it stays reachable at its actor's own default level, scoped per audience.
 /// </summary>
-/// <proves>litespec/core/ui-detail-levels#keep-required-steps-on-the-default-level</proves>
+/// <proves>litespec/core/ui-ia#keep-required-steps-on-the-default-level</proves>
 public sealed class UiDetailLevelStepTests
 {
     /// <summary>A manager step served only above the default level reports step-default-screen-missing.</summary>
-    /// <proves>litespec/core/ui-detail-levels#keep-required-steps-on-the-default-level</proves>
+    /// <proves>litespec/core/ui-ia#keep-required-steps-on-the-default-level</proves>
     [Fact]
     public void ManagerStepServedOnlyAboveDefaultReportsStepDefaultScreenMissing()
     {
@@ -30,7 +30,7 @@ public sealed class UiDetailLevelStepTests
     }
 
     /// <summary>A finance step served at its own finance default level reports no step-default-screen-missing.</summary>
-    /// <proves>litespec/core/ui-detail-levels#keep-required-steps-on-the-default-level</proves>
+    /// <proves>litespec/core/ui-ia#keep-required-steps-on-the-default-level</proves>
     [Fact]
     public void FinanceStepServedAtItsOwnDefaultLevelReportsNothing()
     {
@@ -41,7 +41,7 @@ public sealed class UiDetailLevelStepTests
     }
 
     /// <summary>A manager step served through a led-to screen reports no step-default-screen-missing.</summary>
-    /// <proves>litespec/core/ui-detail-levels#keep-required-steps-on-the-default-level</proves>
+    /// <proves>litespec/core/ui-ia#keep-required-steps-on-the-default-level</proves>
     [Fact]
     public void ManagerStepReachedThroughLedToReportsNothing()
     {
@@ -55,7 +55,7 @@ public sealed class UiDetailLevelStepTests
     ///     A navigation item naming a route opens the screen holding that route, so a manager step on a
     ///     screen led to from a route-named default item reports no step-default-screen-missing.
     /// </summary>
-    /// <proves>litespec/core/ui-detail-levels#keep-required-steps-on-the-default-level</proves>
+    /// <proves>litespec/core/ui-ia#keep-required-steps-on-the-default-level</proves>
     [Fact]
     public void RouteNamedNavigationItemOpensItsScreen()
     {
@@ -66,7 +66,7 @@ public sealed class UiDetailLevelStepTests
     }
 
     /// <summary>A route-named item at the finance level still keeps a manager step above the manager's default level.</summary>
-    /// <proves>litespec/core/ui-detail-levels#keep-required-steps-on-the-default-level</proves>
+    /// <proves>litespec/core/ui-ia#keep-required-steps-on-the-default-level</proves>
     [Fact]
     public void RouteNamedFinanceItemKeepsManagerStepAboveDefault()
     {

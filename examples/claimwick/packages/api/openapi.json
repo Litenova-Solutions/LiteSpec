@@ -10,6 +10,18 @@
         "summary": "List the expenses the actor may read.",
         "operationId": "listExpenses",
         "x-litespec-use-case": "use-case/spending.list-expenses",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "The lifecycle state the listed expenses are in.",
+            "schema": {
+              "type": "string",
+              "enum": ["Submitted", "Approved", "Refused", "Reimbursed", "Erased"]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The expenses the actor may read.",
@@ -221,7 +233,8 @@
           "amount",
           "currency",
           "state",
-          "submittedAt"
+          "submittedAt",
+          "hasReceipt"
         ],
         "properties": {
           "expenseId": {
@@ -238,6 +251,9 @@
           },
           "submittedAt": {
             "type": "string"
+          },
+          "hasReceipt": {
+            "type": "boolean"
           }
         }
       },

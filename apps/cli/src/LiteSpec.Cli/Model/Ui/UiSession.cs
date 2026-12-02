@@ -10,10 +10,9 @@ using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Model.Ui;
 
-/// <summary>One in-process validation run: the errors, digests, and manifest it collects.</summary>
-/// <follows>litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives</follows>
-/// <follows>litespec/packs/svelte/ui-primitives#keep-spacing-on-the-4px-and-8px-scale</follows>
-/// <follows>litespec/packs/svelte/ui-primitives#keep-shadcn-svelte-close-to-upstream</follows>
+/// <summary>One in-process validation run: the errors it collects.</summary>
+/// <follows>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</follows>
+/// <follows>litespec/packs/svelte/ui-package#keep-spacing-on-the-4px-and-8px-scale</follows>
 sealed class UiSession
 {
     /// <summary>
@@ -31,10 +30,7 @@ sealed class UiSession
     /// <summary>Gets the findings the checks reported.</summary>
     public List<Finding> Errors { get; } = [];
 
-    /// <summary>Gets the source digests computed so far, by file.</summary>
-    public Dictionary<string, string> Digests { get; } = new(StringComparer.Ordinal);
-
-    /// <summary>Gets the parsed LiteSpec manifest.</summary>
+    /// <summary>Gets the parsed LiteSpec manifest, which names the pinned npm packages the stylesheet check reads.</summary>
     public JsonNode? Manifest { get; private set; }
 
     /// <summary>Gets the UI waivers read for this run.</summary>
@@ -52,7 +48,7 @@ sealed class UiSession
     /// <summary>The LiteSpec pages the UI checks own waivers against.</summary>
     static readonly HashSet<string> UiWaiverPages = new(StringComparer.Ordinal)
     {
-        "core/ui-ia", "core/ui-verification", "core/ui-craft", "packs/svelte/ui-primitives", "packs/android/ui-primitives",
+        "core/ui-ia", "core/ui-page-types", "core/ui-content", "core/ui-verification", "packs/svelte/ui-package", "packs/android/ui-primitives",
     };
 
     /// <summary>An ISO calendar date.</summary>
@@ -94,7 +90,7 @@ sealed class UiSession
         var project = ReadData(projectFile, "project-invalid");
         // The manifest comes from the release the tool carries, the way every other command finds it.
         var manifestFile = LiteSpecHome.Root is { } home ? Path.Combine(home, LiteSpecHome.ManifestFile) : null;
-        Manifest = manifestFile is not null && File.Exists(manifestFile) ? ReadData(manifestFile, "ui-baseline-missing") : null;
+        Manifest = manifestFile is not null && File.Exists(manifestFile) ? ReadData(manifestFile, "reader-missing") : null;
 
         var frontends = JsonRead.Chain(project, "frontends").Node is JsonArray array
             ? array.ToList()
@@ -104,10 +100,6 @@ sealed class UiSession
         var checkedCount = 0;
 
         const string packagePlatform = "svelte";
-        const string baselineKey = "uiBaseline";
-        var baseline = JsonRead.Child(Manifest, baselineKey);
-        var baselineNode = baseline.Found ? baseline.Node : null;
-        var hasBaseline = baselineNode is not null && JsonValues.IsTruthy(baselineNode);
 
         var uiWaivers = ReadUiWaivers();
         Waivers = uiWaivers;
@@ -138,11 +130,7 @@ sealed class UiSession
 
         // A controlled frontend composes the shared package, so the workspace declares
         // it once. A frontend that composes no shared component carries no UI block.
-        // (litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives)
-        // An additional registry passes both registry gates under a waiver against
-        // the pinned baseline provision. The expiry date on that record is checked
-        // above; the gates below check its presence.
-        var baselineOverride = uiWaivers.Any(waiver => waiver.Covers.Contains("litespec/packs/svelte/ui-primitives#keep-shadcn-svelte-close-to-upstream"));
+        // (litespec/packs/svelte/ui-package#build-pages-from-locked-primitives)
         var pkgValue = JsonRead.Chain(project, "ui", "package");
         var pkg = pkgValue.Found ? pkgValue.Node : null;
         var hasPkg = pkg is not null && JsonValues.IsTruthy(pkg);
@@ -155,10 +143,6 @@ sealed class UiSession
         {
             var package = pkg!;
             var label = $"shared package '{JsonRead.ShowOr(JsonRead.Child(package, "name"), "(unnamed)")}'";
-            if (!hasBaseline)
-            {
-                Add("ui-baseline-missing", $"{label}: the LiteSpec manifest has no {baselineKey}", projectFile);
-            }
 
             var exports = ReadArray(package, "publicExports", label, "ui-package-invalid", projectFile);
 
@@ -173,7 +157,7 @@ sealed class UiSession
                 Add("ui-package-invalid", $"{label}: path does not exist '{JsonRead.Show(pathValue)}'", projectFile);
             }
 
-            foreach (var key in new[] { "componentsJson", "sourceLock", "designContract" })
+            foreach (var key in new[] { "designContract" })
             {
                 var value = JsonRead.Child(package, key);
                 if (!JsonRead.Truthy(value))
@@ -199,7 +183,7 @@ sealed class UiSession
 
             if (packageRoot is not null)
             {
-                foreach (var key in new[] { "primitives", "tokens" })
+                foreach (var key in new[] { "tokens" })
                 {
                     var value = JsonRead.Child(package, key);
                     if (!JsonRead.Truthy(value))
@@ -223,38 +207,20 @@ sealed class UiSession
                     }
                 }
 
-                if (hasBaseline)
+                if (JsonRead.Truthy(JsonRead.Child(package, "designContract")))
                 {
-                    var componentsJson = JsonRead.Child(package, "componentsJson");
-                    if (componentsJson.Node is JsonValue componentsValue && componentsValue.TryGetValue<string>(out var componentsRelative) && FileWalk.Exists(FilePath(componentsRelative)))
-                    {
-                        new PackageChecks(this).ValidateComponentsJson(FilePath(componentsRelative), baselineNode, baselineOverride, packagePlatform);
-                    }
+                    new DesignContractChecks(this).ValidateDesignContract(package, packagePlatform, projectFile);
+                }
 
-                    var sourceLock = JsonRead.Child(package, "sourceLock");
-                    if (sourceLock.Node is JsonValue lockValue && lockValue.TryGetValue<string>(out var lockRelative) && FileWalk.Exists(FilePath(lockRelative)))
-                    {
-                        new SourceLockChecks(this).ValidateSourceLock(FilePath(lockRelative), baselineNode, packageRoot, Manifest, baselineOverride, packagePlatform);
-                    }
+                var tokens = JsonRead.Child(package, "tokens");
+                if (tokens.Node is JsonValue tokensValue && tokensValue.TryGetValue<string>(out var tokensRelative) && FileWalk.Exists(FilePath(tokensRelative)))
+                {
+                    new StylesheetChecks(this).ValidateGlobalCss(FilePath(tokensRelative), packagePlatform);
+                }
 
-                    if (JsonRead.Truthy(JsonRead.Child(package, "designContract")))
-                    {
-                        new DesignContractChecks(this).ValidateDesignContract(package, packagePlatform, projectFile);
-                    }
-
-                    var tokens = JsonRead.Child(package, "tokens");
-                    if (tokens.Node is JsonValue tokensValue && tokensValue.TryGetValue<string>(out var tokensRelative) && FileWalk.Exists(FilePath(tokensRelative)))
-                    {
-                        new StylesheetChecks(this).ValidateGlobalCss(FilePath(tokensRelative), packagePlatform);
-                    }
-
-                    if (tokens.Node is JsonValue sheetValue && sheetValue.TryGetValue<string>(out var sheetRelative) && sheetRelative.Length > 0)
-                    {
-                        new StylesheetChecks(this).ValidateSharedStylesheets(packageRoot, FilePath(sheetRelative), packagePlatform);
-                    }
-
-                    var primitives = JsonRead.Child(package, "primitives");
-                    new SourceScanChecks(this).ValidateSourceScan(packageRoot, primitives.Node is JsonValue primitivesValue && primitivesValue.TryGetValue<string>(out var primitivesRelative) && primitivesRelative.Length > 0 ? Path.GetFullPath(FilePath(primitivesRelative)) : null, packagePlatform);
+                if (tokens.Node is JsonValue sheetValue && sheetValue.TryGetValue<string>(out var sheetRelative) && sheetRelative.Length > 0)
+                {
+                    new StylesheetChecks(this).ValidateSharedStylesheets(packageRoot, FilePath(sheetRelative), packagePlatform);
                 }
 
                 var name = JsonRead.Child(package, "name");
@@ -300,70 +266,6 @@ sealed class UiSession
             {
                 var platform = PlatformOf(frontend)!;
                 new ApplicationImportChecks(this).ValidateApplicationImports(frontendRoot, pkg is null ? "(undeclared)" : JsonRead.Show(JsonRead.Child(pkg, "name")), platform);
-                var sources = FileWalk.Walk(frontendRoot, file => SourceFiles.SourceFile.IsMatch(file));
-                foreach (var source in sources)
-                {
-                    if (SourceFiles.TestFile.IsMatch(source))
-                    {
-                        continue;
-                    }
-
-                    if (SourceFiles.TestDir.IsMatch(source))
-                    {
-                        continue;
-                    }
-
-                    if (!SourceFiles.VisualFile.IsMatch(source))
-                    {
-                        continue;
-                    }
-
-                    // A visual file draws an SVG or canvas graphic outside layout primitives.
-                    // Enforce visual drawing constraints and forbid layout/form smuggling alongside token rules.
-                    var text = File.ReadAllText(source);
-                    ClassStringChecks.InspectVisualFile(source, text, (code, message, line) => Add(code, message, source, line));
-                    var seen = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var value in ClassStringChecks.ClassStrings(text))
-                    {
-                        ClassStringChecks.InspectClassString(value, (kind, token) =>
-                        {
-                            if (!seen.Add(kind + ":" + token))
-                            {
-                                return;
-                            }
-
-                            Add("ui-class-invalid", $"[litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes] {ClassStringChecks.UtilityMessages[kind]} '{token}'", source);
-                        });
-                    }
-                }
-
-                foreach (var source in sources)
-                {
-                    if (SourceFiles.TestFile.IsMatch(source))
-                    {
-                        continue;
-                    }
-
-                    if (SourceFiles.TestDir.IsMatch(source))
-                    {
-                        continue;
-                    }
-
-                    // A visual file lays itself out. Its class names are read above.
-                    if (SourceFiles.VisualFile.IsMatch(source))
-                    {
-                        continue;
-                    }
-
-                    // React writes an inline style as an object, Svelte as an attribute, an
-                    // expression, or a style directive. A `<style>` block opening tag carries
-                    // none of those after its name, so element styles never match this test.
-                    var inline = source.EndsWith(".svelte", StringComparison.Ordinal) ? SourceFiles.SvelteInlineStyle : SourceFiles.ReactInlineStyle;
-                    if (inline.IsMatch(File.ReadAllText(source)))
-                    {
-                        Add("ui-stylesheet-invalid", "[litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes] an inline style belongs in a shared component", source);
-                    }
-                }
 
                 var entryPointId = JsonRead.Child(frontend, "entryPoint").Node is JsonValue entryPointValue && entryPointValue.TryGetValue<string>(out var entryPointText) && entryPointText.Length > 0
                     ? entryPointText
@@ -375,6 +277,7 @@ sealed class UiSession
                 new I18nDictionaryChecks(this).ValidateDictionaries(label, frontendRoot, entryPointId);
                 new CopyCasingChecks(this).ValidateCasing(label, frontendRoot, entryPointId);
                 new RouteCoverageChecks(this).ValidateRouteSuites(label, frontendRoot, platform, entryPointId, routeSuitePath);
+                new RoutePageTypeChecks(this).ValidatePageTypes(label, frontendRoot, platform, entryPointId);
             }
         }
 
@@ -394,43 +297,6 @@ sealed class UiSession
             skipped.Select(Describe).ToList(),
             hasPkg,
             frontends.Select(Describe).ToList());
-    }
-
-    // The source lock declares which CLI installed the package, so the flavor is
-    // read from the lock rather than inferred from the frontends. A workspace
-    // mid-migration holds frontends on both platforms beside one lock, and the
-    // package is validated against the baseline its own lock names. An unreadable
-    // lock reports in its own gate; this read stays silent and assumes React.
-    /// <summary>
-    ///     The platform the source lock names, or React when it cannot be read.
-    /// </summary>
-    /// <param name="project">The parsed project record.</param>
-    /// <returns>The platform name.</returns>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "LockPlatform reads an optional source lock and assumes React on any read or parse failure, so an unreadable lock selects the React baseline instead of crashing validation.")]
-    string LockPlatform(JsonNode? project)
-    {
-        var sourceLock = JsonRead.Chain(project, "ui", "package", "sourceLock");
-        if (!JsonRead.Truthy(sourceLock))
-        {
-            return "react";
-        }
-
-        try
-        {
-            if (sourceLock.Node is not JsonValue value || !value.TryGetValue<string>(out var relative))
-            {
-                return "react";
-            }
-
-            var lockNode = RecordText.Read(FilePath(relative));
-            return JsonRead.Child(lockNode, "generator") is { Node: JsonValue generator } && generator.TryGetValue<string>(out var name) && name == "shadcn-svelte"
-                ? "svelte"
-                : "react";
-        }
-        catch
-        {
-            return "react";
-        }
     }
 
     /// <summary>Whether a covers item names a UI page: a provision on it, or the page itself.</summary>
@@ -662,32 +528,6 @@ sealed class UiSession
     /// <param name="relative">The recorded relative path.</param>
     /// <returns>The full path.</returns>
     public string FilePath(string relative) => Path.GetFullPath(Path.Combine(Root, relative));
-
-    // A source lock names one file in several component entries, and the walk that
-    // collects source files reads each one again. Hashing is the expensive step, so
-    // the digest is computed once per absolute path.
-    /// <summary>
-    ///     The recorded digest of one source file, or null when it cannot be read.
-    /// </summary>
-    /// <param name="file">The source file.</param>
-    /// <returns>The digest, or null.</returns>
-    public string? Digest(string file)
-    {
-        var key = Path.GetFullPath(file);
-        if (Digests.TryGetValue(key, out var cached))
-        {
-            return cached;
-        }
-
-        var value = SourceDigest.Of(key);
-        if (value is null)
-        {
-            return null;
-        }
-
-        Digests[key] = value;
-        return value;
-    }
 
     // A value read against one of the shipped schemas. The keyword gate runs first,
     // so a schema carrying a keyword outside the draft 2020-12 vocabulary fails

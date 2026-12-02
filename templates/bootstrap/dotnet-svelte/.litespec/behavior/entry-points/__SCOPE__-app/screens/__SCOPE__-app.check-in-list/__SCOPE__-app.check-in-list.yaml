@@ -1,23 +1,12 @@
 type: screen
 id: screen/__SCOPE__-app.check-in-list
 title: Check-in List
-summary: Ava scans the recorded check-ins to find one, opens it, or records a new one.
+summary: Ava scans the recorded check-ins to find one and opens it.
 route: /check-ins
 offers:
 - use-case/health.list-check-ins
-- use-case/health.record-check-in
-fieldSources:
-- field: checkInId
-  from: use-case/health.list-check-ins
-- field: recordedAt
-  from: use-case/health.list-check-ins
-- field: note
-  from: use-case/health.list-check-ins
-- field: state
-  from: use-case/health.list-check-ins
 serves:
 - step/look-over-check-ins.watch-check-ins
-- step/look-over-check-ins.record-check-in
 fulfills:
 - requirement/ui-reflow
 - requirement/ui-target-size
@@ -25,12 +14,23 @@ fulfills:
 leadsTo:
 - screen/__SCOPE__-app.check-in-record
 - screen/__SCOPE__-app.home
-job: Ava scans the recorded check-ins to find one, opens it, or records a new one.
+job: Ava scans the recorded check-ins to find one and opens it.
 pageType: ListPage
+slots:
+  query: use-case/health.list-check-ins
+  columns:
+  - field: recordedAt
+    as: date
+  - field: note
+    as: text
+  - field: state
+    as: stateBadge
+  rowOpens: screen/__SCOPE__-app.check-in-record
+  empty: The list says no check-in is recorded yet.
 states:
 - name: Loading
   shows: The rows show as placeholders while the check-ins load.
 - name: Empty
-  shows: The list says no check-in is recorded yet and offers to record one.
+  shows: The list says no check-in is recorded yet.
 - name: Failed
   shows: The list says the check-ins are unavailable and offers to try again.

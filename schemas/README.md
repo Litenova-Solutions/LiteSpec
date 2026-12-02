@@ -1,6 +1,6 @@
 # Schemas
 
-`schemas/` holds the seven JSON Schema contracts of the release. Each file validates one artifact: the release manifest, the consumer project file, the record files, the glossary, the design contract, the pattern catalog, or the source lock. A command reads each schema through a shared evaluator.
+`schemas/` holds the seven JSON Schema contracts of the release. Each file validates one artifact: the release manifest, the consumer project file, the record files, the glossary, the design contract, the page type definitions, or the source lock. A command reads each schema through a shared evaluator.
 
 ## What It Is
 
@@ -25,8 +25,8 @@ The command matches each `$id` against the manifest version, validates the manif
 | `record.schema.yaml` | Record file of every consumer record page | `litespec model check` |
 | `glossary.schema.yaml` | `docs/glossary.yaml` | `litespec model check` |
 | `design-contract.schema.yaml` | Metadata block of `DESIGN.md` | `litespec model check` |
-| `ui-pattern-catalog.schema.yaml` | `docs/ui/pattern-catalog.json` | `litespec model check` |
-| `ui-source-lock.schema.yaml` | `packages/ui/ui-source-lock.yaml` | `litespec model check` |
+| `page-types.schema.yaml` | `schemas/page-types.yaml` | `litespec-maintain validate` |
+| `ui-source-lock.schema.yaml` | `apps/ui-svelte/ui-source-lock.yaml` | the LiteSpec maintainer, when updating the vendored source |
 
 ### Litespec Manifest Schema
 
@@ -48,19 +48,19 @@ The command matches each `$id` against the manifest version, validates the manif
 
 `design-contract.schema.yaml` (`schemaVersion` 1, `kind` design-contract) owns the metadata block opening the `DESIGN.md` a shared UI package ships: the package name, the density profile, the page types it provides, and the page type each screen composes. `litespec model check` validates the block through this schema and then checks that the package implements what the block promises.
 
-### UI Pattern Catalog Schema
+### Page Types Schema
 
-`ui-pattern-catalog.schema.yaml` (`schemaVersion` 1, `kind` ui-pattern-catalog) owns the shape of the consumer pattern catalog: the breakpoints, the groups, and one decision per recurring interface question with its options, its choice, its compact behavior, and its implementations per platform. `litespec model check` validates the catalog through this schema and then checks the cross-property references the schema cannot see.
+`page-types.schema.yaml` owns the shape of `page-types.yaml`, the one file defining every LiteSpec page type: its standard and generated flags, its width, its section limit, its job, and its ordered regions with what each region holds. `litespec-maintain validate` validates the definitions through this schema, then checks that each region name keeps one meaning and one screen `slots` property, and that the generated package types and the docs tables repeat the definitions.
 
 ### UI Source Lock Schema
 
-`ui-source-lock.schema.yaml` (`schemaVersion` 1) owns the shape of the lock beside the single copy of the registry source: the generator (`shadcn/ui` or `shadcn-svelte`), the CLI version, the decoded preset, the registry, and the digest of every installed primitive. `litespec model check` validates the lock through this schema, so a hand edit to copied source is reported instead of passing unreviewed.
+`ui-source-lock.schema.yaml` (`schemaVersion` 1) owns the shape of the lock beside the vendored registry output in the shared package: the generator (`shadcn/ui` or `shadcn-svelte`), the CLI version, the decoded preset, the registry, and the digest of every vendored primitive. The LiteSpec maintainer reads the lock when updating the vendored source, so a changed primitive is reviewed against the recorded source instead of passing unreviewed. No consumer keeps a lock, and no consumer check reads one.
 
 ## How It Works
 
 All seven schemas validate through one shared path. The evaluator lives in `apps/model/src/LiteSpec.Standards/Schemas/`: `JsonSchema.cs` is the entry each reader calls, `SchemaGate.cs` rejects any keyword the evaluator does not implement, and `SchemaEvaluator.cs` validates.
 
-Each reader loads its schema file and hands values to the shared evaluator, which validates each value against JSON Schema draft 2020-12 and reports every mismatch with its location. The readers then run the checks JSON Schema cannot express: the manifest `$id` published home and version, the project selection rules, the explanation and document sections, the glossary prose check, the design contract implementation check, the catalog cross-property references, and the lock digest check.
+Each reader loads its schema file and hands values to the shared evaluator, which validates each value against JSON Schema draft 2020-12 and reports every mismatch with its location. The readers then run the checks JSON Schema cannot express: the manifest `$id` published home and version, the project selection rules, the explanation and document sections, the glossary prose check, the design contract implementation check, the page type region check, and the lock digest check.
 
 ## How to Change One Safely
 

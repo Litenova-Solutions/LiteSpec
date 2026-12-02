@@ -228,16 +228,17 @@ public sealed class FolderCheckTests
         Assert.DoesNotContain(Run(model), found => found.Code == "record-placement-invalid");
     }
 
-    /// <summary>Implementation Entry Point Nesting Passes.</summary>
+    /// <summary>Implementation Entry Point Folder Reports.</summary>
     /// <proves>litespec/core/model#give-every-record-one-parent</proves>
     [Fact]
-    public void ImplementationEntryPointNestingPasses()
+    public void ImplementationEntryPointFolderReports()
     {
         using var temp = TestCli.Temp("checks");
-        DirAt(temp.Path, ".litespec", "implementation", "entry-points", "library-app", "catalog");
+        DirAt(temp.Path, ".litespec", "implementation", "entry-points", "library-app");
         var model = TestModel.Model(TestModel.Config(temp.Path));
 
-        Assert.DoesNotContain(Run(model), found => found.Code == "record-placement-invalid");
+        var finding = Assert.Single(Run(model), found => found.Code == "record-placement-invalid");
+        Assert.Equal("Folder '.litespec/implementation/entry-points' sits outside the closed folder set of its layer and level.", finding.Message);
     }
 
     /// <summary>Implementation Module Unknown Folder Reports.</summary>

@@ -25,10 +25,11 @@ internal sealed class CodeMap
         "Mcp",
         "Contracts",
         "Composition",
-        "Notifications",
-        "ExternalSystems",
+        "Reactions",
+        "Jobs",
         "ReadModels",
         "Settings",
+        "Startup",
         "Events",
         "Exceptions",
         "Persistence",
@@ -182,13 +183,25 @@ internal sealed class CodeMap
         }
 
         var rest = folder.Substring(module.Length + 1).Split('/');
+        var path = module + "/" + rest[0];
+
+        // Application holds its use cases under one UseCases folder; the key leaves it out so
+        // the Application, WebApi and Mcp files of one use case share one key.
+        if (rest.Length > 2 && rest[0].Equals("Application", StringComparison.Ordinal) && rest[1].Equals("UseCases", StringComparison.Ordinal))
+        {
+            path += "/" + rest[1];
+            var tail = new string[rest.Length - 1];
+            tail[0] = rest[0];
+            Array.Copy(rest, 2, tail, 1, rest.Length - 2);
+            rest = tail;
+        }
+
         if (rest.Length < 2 || !IsUseCaseLayer(rest[0], rest[1]))
         {
             return null;
         }
 
         var key = module;
-        var path = module + "/" + rest[0];
         for (var index = 1; index < rest.Length; index++)
         {
             path += "/" + rest[index];

@@ -44,9 +44,9 @@ For a code target, provisions matched only through a marked record collapse to o
 
 A project that claims only `intent` and `behavior` gets no provisions for a code path, and the command prints why: `No provisions apply to a code path: the project claims neither the Implementation nor the Proof layer, so provisions about code do not apply. Query a record id for the provisions about records.` A record identifier, and a record file, still return the provisions about records. When the project claims Implementation with `own`, the provisions about code marks return; with `litespec`, every provision about code returns.
 
-For a code target, a `Decided:` group prints first. It lists each decision the file follows with its `choice` and `reopenedWhen`, then each waiver covering a provision in the result with its `reason` and, for a gap, its `expiresOn`.
+For a code target, a `Decided:` group prints before the provisions. It lists each decision the file follows with its `choice` and `reopenedWhen`, then each waiver covering a provision in the result with its `reason` and, for a gap, its `expiresOn`.
 
-On a route file, a `Page type:` block prints after the Decided group. It names the screen record serving the file's route address, prints the page-type pattern that screen names in full, then the screen's task, primary action and offers. The pattern prints with its Question, its Default with the screen's chosen option, and the wireframe of the chosen option, or of the Default when the screen names none. When no screen record serves the route, one line says so instead.
+When the target names a screen, a `Screen:` card prints before the Decided group. It names the screen record, its file, its job and its route, then the page type definition that screen names with its width, section limit and the question it answers, then one line per region with the slot value the screen fills, or `(empty)` for an unfilled region. A custom page type prints its local regions from the record instead, and a page type nothing defines prints the filled slots by name. The card also prints the screen's `why`, or the project reason behind a project page type.
 
 Without `--full`, the provisions print in two parts after the card. First come the provisions that need judgment and match the file kind or its record, as statements grouped in strength order: Required, Defaults, Advisory, then Patterns. Each item shows its identifier, its statement, and its reasons, such as `[path match (artifact endpoint); record use-case/spending.submit-expense]`.
 
@@ -146,6 +146,6 @@ Each `when` condition is evaluated against the marked record file: the use-case 
 
 The contract card reads the use case, reaction or job record file the target states from the consumer's record roots and restates its contract one item per line. The Decided group reads each followed decision's `choice` and `reopenedWhen` from its record file.
 
-The Page type block derives the file's route address the way the frontend readers do and matches it against each screen record's `route`. It reads the pattern's Question, Default and wireframes from the page-type pattern page in the carried release.
+The Screen card resolves its target the way the task packet does: a record id reads the screen record, a route file reads the screen its address serves, and a marked route reads the marked screen. It reads each page type's regions from the page type catalog, so a project page type prints its definition and its reason.
 
 Change-set mode runs the git reading `model check --since` uses. Identifier lookup reads every provision from the carried provisions file without selection filtering, so it works offline. Nothing beneath this command is separately runnable.

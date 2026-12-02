@@ -86,9 +86,9 @@ When guidance overlaps, the most specific source wins: your waiver or convention
 
 Claimwick carries waivers under `.litespec/governance/waivers/`, and [The Model and Its Checks](../example/model-and-checks.md#a-waiver-that-covers-a-finding) shows one of them covering a finding. An agent follows a live waiver over the standard until its expiry date.
 
-## UI Patterns
+## Page Types and Screen Slots
 
-The pages in `docs/frontend/patterns/` work differently. Each one covers a group of recurring interface questions, such as how a record's page header is laid out or how a list filters. Every pattern offers several options, each drawn as a wireframe, and names a default. Your project keeps a catalog of the option it chose for each pattern, and the site draws every option on the pattern's page, so you choose by looking.
+Each screen names one page type from the page type definitions and fills that page type's regions in `slots`. A screen on a special or custom page type states in `why` the reason no standard page type fits. The [page types page](../core/ui-page-types.md) lists every page type with its regions, so you choose the page type whose job matches the screen and fill only its regions.
 
 ## Next
 

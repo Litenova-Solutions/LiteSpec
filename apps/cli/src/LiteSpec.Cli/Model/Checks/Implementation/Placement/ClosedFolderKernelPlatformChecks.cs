@@ -39,7 +39,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every folder under the Platform root that breaks its closed set of capability folders, every file directly at the root, at any count, and each capability past 20 files with no sub-area.</summary>
+    /// <summary>Reports every folder under the Platform root that breaks its closed set of capability folders, every file directly at the root, at any count, and each capability past 12 files beside its sub-areas.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckPlatformRoot(ConsumerConfig config, List<Finding> findings)
@@ -68,7 +68,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports the Platform capability past 20 files with no sub-area folder. Every capability groups into one folder per sub-area of its own naming, while Persistence also holds Migrations with optional provider subfolders.</summary>
+    /// <summary>Reports the Platform capability past 12 files beside its sub-area folders. Every capability groups into one folder per sub-area of its own naming, while Persistence also holds Migrations with optional provider subfolders.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="capability">The absolute capability folder under the Platform root.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -96,13 +96,12 @@ internal static partial class ClosedFolderChecks
             config,
             capability,
             children,
-            child => !isPersistence || !string.Equals(Path.GetFileName(child), "Migrations", StringComparison.OrdinalIgnoreCase),
             "group them into one folder per sub-area",
             findings,
             [".cs"]);
     }
 
-    /// <summary>Reports every folder under the Rulebooks root that is neither a rulebook model nor a set of a model the folder holds, and every file directly at the root: the root holds one model project per area and one set project per variant.</summary>
+    /// <summary>Reports every folder under the Rulebooks root that is neither a rulebook model nor a set of a model the folder holds, and every file directly at the root: the root holds one model project per area and one set project per variant. Each model project holds one folder per subject beside its own files, and reports loose files past 12 at the project root or in a subject folder.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="rulebooks">The absolute Rulebooks folder beside Modules.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -121,11 +120,13 @@ internal static partial class ClosedFolderChecks
 
             if (SourceRoots.IsRulebookModelName(name))
             {
+                CheckRulebookProjectLevel(config, child, findings);
                 continue;
             }
 
             if (SourceRoots.RulebookModelName(child) is { } own && models.Contains(own))
             {
+                CheckRulebookProjectLevel(config, child, findings);
                 continue;
             }
 
@@ -141,5 +142,22 @@ internal static partial class ClosedFolderChecks
 
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in the Rulebooks root, which holds only model and set projects.", file, 1, null));
         }
+    }
+
+    /// <summary>Reports the loose files of one rulebook model or set project: past 12 files at the project root beside its subject folders, and past 12 files in a subject folder.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="project">The absolute rulebook model or set project under the Rulebooks root.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckRulebookProjectLevel(ConsumerConfig config, string project, List<Finding> findings)
+    {
+        var children = ChildFolders(project);
+
+        foreach (var child in children)
+        {
+            CheckUseCaseFilesOnly(config, child, "subject", findings);
+            CheckUngrouped(config, child, ChildFolders(child), "a rulebook subject stays flat and small", findings, [".cs"]);
+        }
+
+        CheckUngrouped(config, project, children, "group them into one folder per subject", findings, [".cs"]);
     }
 }

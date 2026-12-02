@@ -2,6 +2,7 @@
   import { book, esc, inline, stripStep } from "$lib/frame";
   import type { BookRecord } from "$lib/frame";
   import { RecordLink, SourceLink } from "$lib/record";
+  import { Slots } from "$lib/slots";
   import PageSection from "../blocks/PageSection.svelte";
   import DefinitionList from "../blocks/DefinitionList.svelte";
   import DefinitionRow from "../blocks/DefinitionRow.svelte";
@@ -17,8 +18,9 @@
   const job = $derived(stringField(f, "job") ?? "");
   const jobHtml = $derived(job ? inline(book, job, r.src ?? null) : "");
   const states = $derived(objectList(f, "states"));
-  const pageType = $derived(stringField(f, "pageType") ?? "");
   const sf = $derived(screenFields(f));
+  const pageType = $derived(sf.pageType ?? "");
+  const regions = $derived(r.regions ?? []);
   const off = $derived(sf.offers.map((x) => stripStep(x)));
   const calls = $derived(r.calls ?? []);
   const routePath = $derived(routeFileOf(r.route));
@@ -67,6 +69,11 @@
     </DefinitionRow>
   </DefinitionList>
 </PageSection>
+{#if pageType}
+  <PageSection blockKey="slots" heading="slots">
+    <Slots title={r.title} pageType={pageType} why={sf.why} regions={regions} slots={sf.slots} />
+  </PageSection>
+{/if}
 {#if states.length}
   <PageSection blockKey="states" heading="screen.states" count={states.length}>
     <DataTable

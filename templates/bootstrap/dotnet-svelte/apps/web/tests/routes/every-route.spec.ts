@@ -33,7 +33,7 @@ test.describe("route / home leading toward use-case/health.list-check-ins", () =
   });
 });
 
-test.describe("route /check-ins serving use-case/health.list-check-ins and use-case/health.record-check-in", () => {
+test.describe("route /check-ins serving use-case/health.list-check-ins", () => {
   test("renders one heading", proves(provision), async ({ page }) => {
     await page.goto("/check-ins");
     await expect(page.locator("h1")).toHaveCount(1);

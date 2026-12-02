@@ -78,7 +78,7 @@ public sealed class AuditScriptTests
     }
 
     /// <summary>The embedded audit script clicks every tab of the page tablist and reports moves over 2px and changed header actions.</summary>
-    /// <proves>litespec/core/ui-craft#enforce-top-down-tab-authority-and-header-anatomy</proves>
+    /// <proves>litespec/core/ui-verification#render-shared-components-with-stress-content</proves>
     [Fact(DisplayName = "embedded audit script checks tab layout across every tab")]
     public void EmbeddedAuditScriptChecksTabLayoutAcrossEveryTab()
     {
@@ -95,8 +95,8 @@ public sealed class AuditScriptTests
     ///     shifts from the navigation onward, judges shown words for casing, and reads an outline
     ///     button by its border.
     /// </summary>
-    /// <proves>litespec/core/ui-stability#preserve-frame-stability-during-navigation</proves>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "embedded audit script reads markers first and judges what a person sees")]
     public void EmbeddedAuditScriptReadsMarkersFirstAndJudgesWhatAPersonSees()
     {
@@ -118,7 +118,7 @@ public sealed class AuditScriptTests
         Assert.Contains("label.includes(', ')", script, StringComparison.Ordinal);
         Assert.Contains("(!allowedIdentifier && (guid.test(shown)", script, StringComparison.Ordinal);
         Assert.Contains("drawnBox(control).getBoundingClientRect()", script, StringComparison.Ordinal);
-        Assert.Contains("if (window.innerWidth >= 768 && isFormPageType) {", script, StringComparison.Ordinal);
+        Assert.Contains("if (sensorOn('formWidth') && window.innerWidth >= 768 && isFormPageType) {", script, StringComparison.Ordinal);
         Assert.Contains("if (floating(control)) {", script, StringComparison.Ordinal);
         Assert.Contains("element.getBoundingClientRect().width < 48", script, StringComparison.Ordinal);
         Assert.Contains("img,picture,canvas,iframe,object,embed,video", script, StringComparison.Ordinal);
@@ -145,6 +145,40 @@ public sealed class AuditScriptTests
         }
 
         Assert.Contains("statusBadge", script, StringComparison.Ordinal);
+    }
+
+    /// <summary>The embedded audit script runs the consumer sensor set by default and every sensor for the gallery set.</summary>
+    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    [Fact(DisplayName = "embedded audit script runs the consumer set by default and every sensor for gallery")]
+    public void EmbeddedAuditScriptGatesSensorSets()
+    {
+        var script = ReadScript();
+
+        Assert.Contains("config.sensors", script, StringComparison.Ordinal);
+        Assert.Contains("'gallery'", script, StringComparison.Ordinal);
+        Assert.Contains("consumerSensors", script, StringComparison.Ordinal);
+        Assert.Contains("data-page-type", script, StringComparison.Ordinal);
+
+        foreach (var sensor in new[]
+        {
+            "overlap", "buttonContrast", "routeStability", "rawIdentifierLeak",
+            "navigationFocusContinuity", "casingConsistency", "textWrapsPerCharacter", "repeatedStatusText",
+        })
+        {
+            Assert.Contains("'" + sensor + "'", script, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>The embedded audit script reads destructive tone from the package baseline, never from a project knob.</summary>
+    /// <proves>litespec/core/ui-verification#read-ui-settings-from-the-project-file</proves>
+    [Fact(DisplayName = "embedded audit script reads destructive tone from the package baseline")]
+    public void EmbeddedAuditScriptReadsDestructiveToneFromBaseline()
+    {
+        var script = ReadScript();
+
+        Assert.Contains("destructiveVerbs", script, StringComparison.Ordinal);
+        Assert.Contains("'delete'", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("policy.actions", script, StringComparison.Ordinal);
     }
 
     /// <summary>Reads the embedded audit script text.</summary>

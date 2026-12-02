@@ -21,7 +21,7 @@ static class UiReviewCommand
         Lists the screen routes whose files changed since the revision, pairs
         each with its golden baseline PNGs under .agents/ui-baseline/ when
         present, and writes a review packet to .litespec/review/ui-<timestamp>.md
-        with the geometry checklist an independent reviewer answers.
+        with the review checklist an independent reviewer answers.
 
           --root              The repository to read. Defaults to the working directory.
           --since <ref>       The git revision to diff the working tree against, such as HEAD~1.
@@ -225,7 +225,7 @@ static class UiReviewCommand
         return slug.Length > 0 ? slug : "home";
     }
 
-    /// <summary>Writes the review packet: the changed routes, their baselines, the geometry checklist, and their diffs.</summary>
+    /// <summary>Writes the review packet: the changed routes, their baselines, the review checklist, and their diffs.</summary>
     /// <param name="root">The repository folder the packet is written under.</param>
     /// <param name="sinceRef">The git revision the change set was read from.</param>
     /// <param name="routes">The changed routes in file order.</param>
@@ -296,16 +296,13 @@ static class UiReviewCommand
             }
 
             text.AppendLine();
-            text.AppendLine("## Geometry Checklist");
+            text.AppendLine("## Review Checklist");
             text.AppendLine();
-            text.AppendLine("The independent reviewer checks each changed route at phone, laptop, and wide widths against these points:");
+            text.AppendLine("The independent reviewer scores each changed route at phone, laptop, and wide widths beside its golden page type screenshot; the geometry sensors check alignment, heights, and overflow:");
             text.AppendLine();
-            text.AppendLine("- [ ] Edge alignment: every control on the route starts and ends on the same grid lines as its neighbors.");
-            text.AppendLine("- [ ] Control heights: controls on one row share one height, and the primary action keeps that height.");
-            text.AppendLine("- [ ] Symmetric grids: columns and gaps mirror across the center, with no stranded control on a wrapped row.");
-            text.AppendLine("- [ ] Form width: short fields size to their value, and related short fields share one row instead of spanning the form.");
-            text.AppendLine("- [ ] Nested surfaces: no surface draws its own border and fill inside another surface; regions split with spacing.");
-            text.AppendLine("- [ ] Overflow: no table, tab list, or action group clips or scrolls the page at phone width.");
+            text.AppendLine("- [ ] Hierarchy: the page title, the primary command, and the main region read first, in that order.");
+            text.AppendLine("- [ ] Grouping: fields and facts that belong together share one region, and unrelated ones do not.");
+            text.AppendLine("- [ ] Single-job focus: the route serves the one job its screen record names, with nothing that belongs to another job.");
             text.AppendLine();
             text.AppendLine("## Diffs");
             text.AppendLine();

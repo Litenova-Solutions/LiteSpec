@@ -21,8 +21,20 @@ serves:
 - step/borrow-and-return.place-hold
 - step/borrow-and-return.cancel-hold
 - step/borrow-and-return.retire-copy
+leadsTo:
+- screen/library-app.loan
 job: The reader borrows, extends, lists and returns copies and places holds, and the librarian registers and retires copies.
 pageType: HomePage
+slots:
+  workLists:
+  - title: Active loans
+    query: use-case/lending.list-loans
+    columns:
+    - field: dueDate
+      as: date
+    - field: reader
+      as: text
+    rowOpens: screen/library-app.loan
 states:
 - name: Empty
   shows: The screen says no loan is active and points to borrowing.

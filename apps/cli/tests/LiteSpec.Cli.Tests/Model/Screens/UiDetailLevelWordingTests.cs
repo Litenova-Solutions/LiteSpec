@@ -11,11 +11,11 @@ namespace LiteSpec.Cli.Tests.Model.Screens;
 ///     The plain-label checks: a default-level screen showing a specialist wording reports
 ///     term-specialist-shown, and a used term without plain labels reports term-plain-label-missing.
 /// </summary>
-/// <proves>litespec/core/ui-detail-levels#use-plain-labels-on-default-level-screens</proves>
+/// <proves>litespec/core/ui-ia#use-plain-labels-on-default-level-screens</proves>
 public sealed class UiDetailLevelWordingTests
 {
     /// <summary>A default screen showing the specialist wording reports term-specialist-shown.</summary>
-    /// <proves>litespec/core/ui-detail-levels#use-plain-labels-on-default-level-screens</proves>
+    /// <proves>litespec/core/ui-ia#use-plain-labels-on-default-level-screens</proves>
     [Fact]
     public void SpecialistWordingAtDefaultLevelReportsTermSpecialistShown()
     {
@@ -29,7 +29,7 @@ public sealed class UiDetailLevelWordingTests
     }
 
     /// <summary>A default screen showing only the plain label reports no term-specialist-shown.</summary>
-    /// <proves>litespec/core/ui-detail-levels#use-plain-labels-on-default-level-screens</proves>
+    /// <proves>litespec/core/ui-ia#use-plain-labels-on-default-level-screens</proves>
     [Fact]
     public void PlainLabelAtDefaultLevelReportsNothing()
     {
@@ -40,7 +40,7 @@ public sealed class UiDetailLevelWordingTests
     }
 
     /// <summary>A used term without plain labels reports term-plain-label-missing once against the term.</summary>
-    /// <proves>litespec/core/ui-detail-levels#use-plain-labels-on-default-level-screens</proves>
+    /// <proves>litespec/core/ui-ia#use-plain-labels-on-default-level-screens</proves>
     [Fact]
     public void TermWithoutPlainLabelsAtDefaultLevelReportsTermPlainLabelMissing()
     {
@@ -58,7 +58,7 @@ public sealed class UiDetailLevelWordingTests
     }
 
     /// <summary>A specialist wording on a screen above the default level reports no term-specialist-shown.</summary>
-    /// <proves>litespec/core/ui-detail-levels#use-plain-labels-on-default-level-screens</proves>
+    /// <proves>litespec/core/ui-ia#use-plain-labels-on-default-level-screens</proves>
     [Fact]
     public void SpecialistWordingAboveDefaultLevelReportsNothing()
     {

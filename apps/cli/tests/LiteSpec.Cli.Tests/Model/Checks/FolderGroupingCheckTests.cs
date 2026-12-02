@@ -8,7 +8,7 @@ using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the grouping checks: each kind of place holds only its closed grouping folders, and a folder past 20 files with none of them reports folder-ungrouped.</summary>
+/// <summary>Proves the grouping checks: each kind of place holds only its closed grouping folders, and a folder past 12 files with none of them reports folder-ungrouped.</summary>
 public sealed class FolderGroupingCheckTests
 {
     /// <summary>Kernel Domain Values And Auditing Pass.</summary>
@@ -115,14 +115,14 @@ public sealed class FolderGroupingCheckTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>Platform Country Packs Past Twenty Files Reports Ungrouped.</summary>
+    /// <summary>Platform Country Packs Past Thirteen Files Reports Ungrouped.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void PlatformRulebooksPastTwentyFilesReportsUngrouped()
+    public void PlatformRulebooksPastThirteenFilesReportsUngrouped()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Rulebooks"), "PackPart", 21, ".cs");
+        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Rulebooks"), "PackPart", 13, ".cs");
 
         var finding = Assert.Single(Run(model));
 
@@ -130,27 +130,74 @@ public sealed class FolderGroupingCheckTests
         Assert.Contains("one folder per sub-area", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Platform Country Packs Past Twenty Files With Subarea Passes.</summary>
+    /// <summary>Platform Country Packs Past Thirteen Files With Subarea Reports Ungrouped.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void PlatformRulebooksPastTwentyFilesWithSubareaPasses()
+    public void PlatformRulebooksPastThirteenFilesWithSubareaReportsUngrouped()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Rulebooks"), "PackPart", 21, ".cs");
+        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Rulebooks"), "PackPart", 13, ".cs");
         WriteSource(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Rulebooks", "Tax", "TaxRates.cs"), "namespace Library.Platform.Rulebooks.Tax;\n\npublic sealed class TaxRates\n{\n}\n");
 
-        Assert.Empty(Run(model));
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("folder-ungrouped", finding.Code);
+        Assert.Contains("one folder per sub-area", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Platform Capability Past Twenty Files Reports Ungrouped.</summary>
+    /// <summary>Rulebook Model Project Twelve Files Pass.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void PlatformCapabilityPastTwentyFilesReportsUngrouped()
+    public void RulebookModelProjectTwelveFilesPass()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Access"), "AccessPart", 21, ".cs");
+        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel"), "TravelPart", 12, ".cs");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>Rulebook Model Project Past Thirteen Files Reports Ungrouped.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void RulebookModelProjectPastThirteenFilesReportsUngrouped()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        var project = Path.Combine(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel");
+        WriteFiles(project, "TravelPart", 13, ".cs");
+
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("folder-ungrouped", finding.Code);
+        Assert.Equal(project, finding.Path);
+    }
+
+    /// <summary>Rulebook Subject Past Thirteen Files Reports Ungrouped.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void RulebookSubjectPastThirteenFilesReportsUngrouped()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        var subject = Path.Combine(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel", "Fares");
+        WriteFiles(subject, "FarePart", 13, ".cs");
+
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("folder-ungrouped", finding.Code);
+        Assert.Equal(subject, finding.Path);
+    }
+
+    /// <summary>Platform Capability Past Thirteen Files Reports Ungrouped.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void PlatformCapabilityPastThirteenFilesReportsUngrouped()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Access"), "AccessPart", 13, ".cs");
 
         var finding = Assert.Single(Run(model));
 
@@ -158,17 +205,20 @@ public sealed class FolderGroupingCheckTests
         Assert.Contains("one folder per sub-area", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Platform Capability Past Twenty Files With Subarea Passes.</summary>
+    /// <summary>Platform Capability Past Thirteen Files With Subarea Reports Ungrouped.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void PlatformCapabilityPastTwentyFilesWithSubareaPasses()
+    public void PlatformCapabilityPastThirteenFilesWithSubareaReportsUngrouped()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Access"), "AccessPart", 21, ".cs");
+        WriteFiles(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Access"), "AccessPart", 13, ".cs");
         Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Access", "Policies"));
 
-        Assert.Empty(Run(model));
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("folder-ungrouped", finding.Code);
+        Assert.Contains("one folder per sub-area", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Platform Root File Reports Drift.</summary>
@@ -258,33 +308,50 @@ public sealed class FolderGroupingCheckTests
         Assert.Contains("names no Domain grouping folder", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Domain Aggregate Past Twenty Files Reports Ungrouped.</summary>
+    /// <summary>Domain Aggregate Past Thirteen Files Reports Ungrouped.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void DomainAggregatePastTwentyFilesReportsUngrouped()
+    public void DomainAggregatePastThirteenFilesReportsUngrouped()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         var aggregate = Path.GetDirectoryName(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "x.cs"))!;
-        WriteFiles(aggregate, "LoanPart", 21, ".cs");
+        WriteFiles(aggregate, "LoanPart", 13, ".cs");
 
         var finding = Assert.Single(Run(model));
 
         Assert.Equal("folder-ungrouped", finding.Code);
-        Assert.Contains("21 files", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("13 files", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Domain Aggregate Twenty Files Pass.</summary>
+    /// <summary>Domain Aggregate Twelve Files Pass.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void DomainAggregateTwentyFilesPass()
+    public void DomainAggregateTwelveFilesPass()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         var aggregate = Path.GetDirectoryName(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "x.cs"))!;
-        WriteFiles(aggregate, "LoanPart", 20, ".cs");
+        WriteFiles(aggregate, "LoanPart", 12, ".cs");
 
         Assert.Empty(Run(model));
+    }
+
+    /// <summary>Domain Aggregate Past Thirteen Loose Files With Grouping Reports Ungrouped.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void DomainAggregatePastThirteenLooseFilesWithGroupingReportsUngrouped()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        var aggregate = Path.GetDirectoryName(ModuleFile(temp.Path, "Lending", "Domain", "Loans", "x.cs"))!;
+        WriteFiles(aggregate, "LoanPart", 13, ".cs");
+        Directory.CreateDirectory(Path.Combine(aggregate, "Values"));
+
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("folder-ungrouped", finding.Code);
+        Assert.Contains("13 files", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Domain State Beside Root Reports States.</summary>
@@ -842,15 +909,15 @@ public sealed class FolderGroupingCheckTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>Infrastructure Pipeline Past Twenty Files Reports Ungrouped.</summary>
+    /// <summary>Infrastructure Pipeline Past Thirteen Files Reports Ungrouped.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void InfrastructurePipelinePastTwentyFilesReportsUngrouped()
+    public void InfrastructurePipelinePastThirteenFilesReportsUngrouped()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         var pipeline = Path.GetDirectoryName(ModuleFile(temp.Path, "Lending", "Infrastructure", "Pipeline", "x.cs"))!;
-        WriteFiles(pipeline, "PipelinePart", 21, ".cs");
+        WriteFiles(pipeline, "PipelinePart", 13, ".cs");
 
         var finding = Assert.Single(Run(model));
 
@@ -870,7 +937,7 @@ public sealed class FolderGroupingCheckTests
         var finding = Assert.Single(Run(model));
 
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("which holds files only", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("which holds only its pieces with its 'Models/'", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Web Api Pipeline Folder Reports Drift.</summary>
@@ -918,18 +985,20 @@ public sealed class FolderGroupingCheckTests
         Assert.Contains("which holds files only", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Use Case Past Twenty Files Reports Ungrouped.</summary>
+    /// <summary>Use Case Past Thirteen Files Reports Ungrouped.</summary>
     /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
     [Fact]
-    public void UseCasePastTwentyFilesReportsUngrouped()
+    public void UseCasePastThirteenFilesReportsUngrouped()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         model.Records.Add(Rec("module/lending", "lending", temp.Path));
         model.Records.Add(AggregateRec("aggregate/lending.loan", "lending", "loans", temp.Path));
         model.Records.Add(UseCaseRec("use-case/lending.borrow-copy", "lending", "loans", "borrow-copy", temp.Path));
-        var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "Loans", "BorrowCopy");
-        WriteFiles(useCase, "BorrowCopyPart", 21, ".cs");
+        var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "UseCases", "Loans", "BorrowCopy");
+        Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
+        WriteFiles(useCase, "Part", 13, "Handler.cs");
 
         var finding = Assert.Single(Run(model));
 
@@ -937,18 +1006,20 @@ public sealed class FolderGroupingCheckTests
         Assert.Contains("move fan-out into a job", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Use Case Twenty Files Pass.</summary>
+    /// <summary>Use Case Twelve Files Pass.</summary>
     /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
     [Fact]
-    public void UseCaseTwentyFilesPass()
+    public void UseCaseTwelveFilesPass()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         model.Records.Add(Rec("module/lending", "lending", temp.Path));
         model.Records.Add(AggregateRec("aggregate/lending.loan", "lending", "loans", temp.Path));
         model.Records.Add(UseCaseRec("use-case/lending.borrow-copy", "lending", "loans", "borrow-copy", temp.Path));
-        var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "Loans", "BorrowCopy");
-        WriteFiles(useCase, "BorrowCopyPart", 20, ".cs");
+        var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "UseCases", "Loans", "BorrowCopy");
+        Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
+        WriteFiles(useCase, "Part", 12, "Handler.cs");
 
         Assert.Empty(Run(model));
     }
@@ -981,19 +1052,19 @@ public sealed class FolderGroupingCheckTests
         Assert.Contains("fields/, overlays/, layout/, data/, values/ and feedback/", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Shared Components Past Twenty Files Reports Ungrouped.</summary>
+    /// <summary>Shared Components Past Thirteen Files Reports Ungrouped.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void SharedComponentsPastTwentyFilesReportsUngrouped()
+    public void SharedComponentsPastThirteenFilesReportsUngrouped()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
-        WriteFiles(Path.Combine(temp.Path, "packages", "ui", "src", "components"), "widget", 21, ".svelte");
+        WriteFiles(Path.Combine(temp.Path, "packages", "ui", "src", "components"), "widget", 13, ".svelte");
 
         var finding = Assert.Single(Run(model));
 
         Assert.Equal("folder-ungrouped", finding.Code);
-        Assert.Contains("21 files", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("13 files", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Shared App Groups Pass.</summary>
@@ -1005,8 +1076,26 @@ public sealed class FolderGroupingCheckTests
         var model = GroupingModel(temp.Path);
         WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "session", "session.ts"), "export {};\n");
         WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "litespec-records.ts"), "export {};\n");
+        WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "navigation.generated.ts"), "export {};\n");
+        WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "tokens.generated.css"), ":root {}\n");
 
         Assert.Empty(Run(model));
+    }
+
+    /// <summary>A generated-looking file sync does not write still reports drift in the shared app folder.</summary>
+    /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
+    [Fact]
+    public void SharedAppOtherGeneratedFileReportsDrift()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        var file = Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "routes.generated.ts");
+        WriteSource(file, "export {};\n");
+
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
     }
 
     /// <summary>Locale folders under the frame i18n folder pass, one per language tag.</summary>

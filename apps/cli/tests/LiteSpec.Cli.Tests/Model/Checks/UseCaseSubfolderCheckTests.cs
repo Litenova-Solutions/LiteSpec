@@ -7,141 +7,152 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the use case subfolders: optional Models and Definitions folders in Application use case folders, an optional Models folder in Contracts, WebApi and Mcp use case folders, files only inside them, and namespaces ending in Models and Definitions.</summary>
+/// <summary>Proves the converged use case subfolder closed sets: Inputs, Outputs and Definitions in Application use case folders, Requests and Responses in WebApi use case folders, Inputs and Outputs in Mcp use case folders, and drift for the removed Notifications, ExternalSystems and Models folders and the removed Model file suffix.</summary>
 public sealed class UseCaseSubfolderCheckTests
 {
-    /// <summary>An Application use case folder with Models and Definitions reports nothing.</summary>
+    /// <summary>An Application use case folder with Inputs, Outputs and Definitions reports nothing.</summary>
     /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
     [Fact]
-    public void ApplicationUseCaseFolderWithModelsAndDefinitionsReportsNothing()
+    public void ApplicationUseCaseWithInputsOutputsAndDefinitionsPasses()
     {
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
-        var useCase = ModuleDir(temp.Path, "Application", "Loans", "BorrowCopy");
-        WriteFile(Path.Combine(useCase, "BorrowCopyCommand.cs"), "namespace Library.Lending.Application.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
-        WriteFile(Path.Combine(useCase, "Models", "BorrowCopyLine.cs"), "namespace Library.Lending.Application.Loans.BorrowCopy.Models;\n\npublic sealed record BorrowCopyLine(Guid CopyId);\n");
-        WriteFile(Path.Combine(useCase, "Definitions", "BorrowCopyCommandAuthorizationDefinition.cs"), "namespace Library.Lending.Application.Loans.BorrowCopy.Definitions;\n\npublic sealed class BorrowCopyCommandAuthorizationDefinition\n{\n}\n");
+        var useCase = ModuleDir(temp.Path, "Application", "UseCases", "Loans", "BorrowCopy");
+        WriteFile(Path.Combine(useCase, "BorrowCopyCommand.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "BorrowCopyHandler.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;\n\npublic sealed class BorrowCopyHandler\n{\n}\n");
+        WriteFile(Path.Combine(useCase, "Inputs", "BorrowCopyLine.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\npublic sealed record BorrowCopyLine(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "Outputs", "BorrowCopyReceipt.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs;\n\npublic sealed record BorrowCopyReceipt(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "Definitions", "BorrowCopyCommandAuthorizationDefinition.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;\n\npublic sealed class BorrowCopyCommandAuthorizationDefinition\n{\n}\n");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>An Application use case folder with an unknown subfolder reports that only Models and Definitions are allowed.</summary>
-    /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
+    /// <summary>A WebApi use case folder with Requests and Responses reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/api#keep-endpoint-models-in-requests-and-responses-folders</proves>
     [Fact]
-    public void ApplicationUseCaseFolderWithUnknownSubfolderReportsDrift()
+    public void WebApiUseCaseWithRequestsAndResponsesPasses()
     {
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
-        var useCase = ModuleDir(temp.Path, "Application", "Loans", "BorrowCopy");
-        Directory.CreateDirectory(Path.Combine(useCase, "Widgets"));
-
-        var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
-        Assert.Contains("which holds only 'Models/' and 'Definitions/'", finding.Message);
-        Assert.Null(finding.Subject);
-    }
-
-    /// <summary>A nested folder under an Application Models subfolder reports that it holds files only.</summary>
-    /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
-    [Fact]
-    public void ApplicationModelsSubfolderWithNestedFolderReportsDrift()
-    {
-        using var temp = TestCli.Temp("placement");
-        var model = FolderModel(temp.Path);
-        var useCase = ModuleDir(temp.Path, "Application", "Loans", "BorrowCopy");
-        Directory.CreateDirectory(Path.Combine(useCase, "Models", "Nested"));
-
-        var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
-        Assert.Contains("which holds files only", finding.Message);
-        Assert.Null(finding.Subject);
-    }
-
-    /// <summary>A Contracts use case folder with Models reports nothing.</summary>
-    /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
-    [Fact]
-    public void ContractsUseCaseFolderWithModelsReportsNothing()
-    {
-        using var temp = TestCli.Temp("placement");
-        var model = FolderModel(temp.Path);
-        var useCase = ModuleDir(temp.Path, "Contracts", "Loans", "ReadLoan");
-        WriteFile(Path.Combine(useCase, "ReadLoanQuery.cs"), "namespace Library.Lending.Contracts.Loans.ReadLoan;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
-        WriteFile(Path.Combine(useCase, "Models", "ReadLoanItem.cs"), "namespace Library.Lending.Contracts.Loans.ReadLoan.Models;\n\npublic sealed record ReadLoanItem(Guid CopyId);\n");
+        var useCase = ModuleDir(temp.Path, "WebApi", "Loans", "BorrowCopy");
+        WriteFile(Path.Combine(useCase, "BorrowCopyEndpoint.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic sealed class BorrowCopyEndpoint\n{\n}\n");
+        WriteFile(Path.Combine(useCase, "BorrowCopyRequest.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyRequest(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "BorrowCopyResponse.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyResponse(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "Requests", "BorrowCopyRequestLine.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy.Requests;\n\npublic sealed record BorrowCopyRequestLine(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "Responses", "BorrowCopyResponseReceipt.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy.Responses;\n\npublic sealed record BorrowCopyResponseReceipt(Guid CopyId);\n");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A Contracts use case folder with an unknown subfolder reports that only Models is allowed.</summary>
-    /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
+    /// <summary>An Mcp use case folder with Inputs and Outputs reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
     [Fact]
-    public void ContractsUseCaseFolderWithUnknownSubfolderReportsDrift()
-    {
-        using var temp = TestCli.Temp("placement");
-        var model = FolderModel(temp.Path);
-        var useCase = ModuleDir(temp.Path, "Contracts", "Loans", "ReadLoan");
-        WriteFile(Path.Combine(useCase, "ReadLoanQuery.cs"), "namespace Library.Lending.Contracts.Loans.ReadLoan;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
-        Directory.CreateDirectory(Path.Combine(useCase, "Widgets"));
-
-        var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
-        Assert.Contains("which holds only 'Models/'", finding.Message);
-        Assert.Null(finding.Subject);
-    }
-
-    /// <summary>A WebApi use case folder with Models reports nothing.</summary>
-    /// <proves>litespec/packs/dotnet/api#keep-endpoint-models-in-models-folders</proves>
-    [Fact]
-    public void WebApiUseCaseFolderWithModelsReportsNothing()
-    {
-        using var temp = TestCli.Temp("placement");
-        var model = FolderModel(temp.Path);
-        var useCase = ModuleDir(temp.Path, "WebApi", "Loans", "ReadLoan");
-        WriteFile(Path.Combine(useCase, "ReadLoanEndpoint.cs"), "namespace Library.Lending.WebApi.Loans.ReadLoan;\n\npublic sealed class ReadLoanEndpoint\n{\n}\n");
-        WriteFile(Path.Combine(useCase, "Models", "ReadLoanModel.cs"), "namespace Library.Lending.WebApi.Loans.ReadLoan.Models;\n\npublic sealed record ReadLoanModel(Guid LoanId);\n");
-
-        Assert.Empty(Run(model));
-    }
-
-    /// <summary>A WebApi use case folder with an unknown subfolder reports that only Models is allowed.</summary>
-    /// <proves>litespec/packs/dotnet/api#keep-endpoint-models-in-models-folders</proves>
-    [Fact]
-    public void WebApiUseCaseFolderWithUnknownSubfolderReportsDrift()
-    {
-        using var temp = TestCli.Temp("placement");
-        var model = FolderModel(temp.Path);
-        var useCase = ModuleDir(temp.Path, "WebApi", "Loans", "ReadLoan");
-        WriteFile(Path.Combine(useCase, "ReadLoanEndpoint.cs"), "namespace Library.Lending.WebApi.Loans.ReadLoan;\n\npublic sealed class ReadLoanEndpoint\n{\n}\n");
-        Directory.CreateDirectory(Path.Combine(useCase, "Widgets"));
-
-        var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
-        Assert.Contains("which holds only 'Models/'", finding.Message);
-        Assert.Null(finding.Subject);
-    }
-
-    /// <summary>An Mcp use case folder with Models reports nothing.</summary>
-    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi</proves>
-    [Fact]
-    public void McpUseCaseFolderWithModelsReportsNothing()
+    public void McpUseCaseWithInputsAndOutputsPasses()
     {
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         var useCase = ModuleDir(temp.Path, "Mcp", "Loans", "BorrowCopy");
-        WriteFile(Path.Combine(useCase, "BorrowCopyTool.cs"), "namespace Library.Lending.Mcp.Loans.BorrowCopy;\n\npublic sealed class BorrowCopyTool\n{\n}\n");
+        WriteFile(Path.Combine(useCase, "BorrowCopyMcpTool.cs"), "namespace Library.Lending.Mcp.Loans.BorrowCopy;\n\npublic sealed class BorrowCopyMcpTool\n{\n}\n");
+        WriteFile(Path.Combine(useCase, "Inputs", "BorrowCopyMcpToolInput.cs"), "namespace Library.Lending.Mcp.Loans.BorrowCopy.Inputs;\n\npublic sealed record BorrowCopyMcpToolInput(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "Outputs", "BorrowCopyMcpToolOutput.cs"), "namespace Library.Lending.Mcp.Loans.BorrowCopy.Outputs;\n\npublic sealed record BorrowCopyMcpToolOutput(Guid CopyId);\n");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A Notifications folder directly under Application reports the fixed homes it belongs in.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void NotificationsFolderUnderApplicationReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = FolderModel(temp.Path);
+        Directory.CreateDirectory(ModuleDir(temp.Path, "Application", "Notifications"));
+
+        var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
+        Assert.Contains("which holds only UseCases/, Reactions/, Jobs/, Settings/ and Startup/", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
+    }
+
+    /// <summary>An ExternalSystems folder directly under Application reports the fixed homes it belongs in.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ExternalSystemsFolderUnderApplicationReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = FolderModel(temp.Path);
+        Directory.CreateDirectory(ModuleDir(temp.Path, "Application", "ExternalSystems"));
+
+        var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
+        Assert.Contains("which holds only UseCases/, Reactions/, Jobs/, Settings/ and Startup/", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
+    }
+
+    /// <summary>A Models subfolder in an Application use case folder reports that only Inputs, Outputs and Definitions are allowed.</summary>
+    /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
+    [Fact]
+    public void ModelsSubfolderInApplicationUseCaseReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = FolderModel(temp.Path);
+        var useCase = ModuleDir(temp.Path, "Application", "UseCases", "Loans", "BorrowCopy");
+        Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
+        WriteFile(Path.Combine(useCase, "Models", "BorrowCopyLine.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Models;\n\npublic sealed record BorrowCopyLine(Guid CopyId);\n");
+
+        var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
+        Assert.Contains("which holds only 'Inputs/', 'Outputs/' and 'Definitions/'", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
+    }
+
+    /// <summary>A Models subfolder in a WebApi use case folder reports that only Requests and Responses are allowed.</summary>
+    /// <proves>litespec/packs/dotnet/api#keep-endpoint-models-in-requests-and-responses-folders</proves>
+    [Fact]
+    public void ModelsSubfolderInWebApiUseCaseReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = FolderModel(temp.Path);
+        var useCase = ModuleDir(temp.Path, "WebApi", "Loans", "BorrowCopy");
+        Directory.CreateDirectory(Path.Combine(useCase, "Requests"));
+        Directory.CreateDirectory(Path.Combine(useCase, "Responses"));
+        WriteFile(Path.Combine(useCase, "Models", "BorrowCopyModel.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy.Models;\n\npublic sealed record BorrowCopyModel(Guid CopyId);\n");
+
+        var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
+        Assert.Contains("which holds only 'Requests/' and 'Responses/'", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
+    }
+
+    /// <summary>A Models subfolder in an Mcp use case folder reports that only Inputs and Outputs are allowed.</summary>
+    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
+    [Fact]
+    public void ModelsSubfolderInMcpUseCaseReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = FolderModel(temp.Path);
+        var useCase = ModuleDir(temp.Path, "Mcp", "Loans", "BorrowCopy");
+        Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
         WriteFile(Path.Combine(useCase, "Models", "BorrowCopyCriteria.cs"), "namespace Library.Lending.Mcp.Loans.BorrowCopy.Models;\n\npublic sealed record BorrowCopyCriteria(Guid CopyId);\n");
 
-        Assert.Empty(Run(model));
+        var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
+        Assert.Contains("which holds only 'Inputs/' and 'Outputs/'", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
     }
 
-    /// <summary>An Mcp use case folder with an unknown subfolder reports that only Models is allowed.</summary>
-    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi</proves>
+    /// <summary>A RequestModel file in a WebApi use case folder reports that only the endpoint, the request, the response and the part folders are allowed.</summary>
+    /// <proves>litespec/packs/dotnet/api#keep-endpoint-models-in-requests-and-responses-folders</proves>
     [Fact]
-    public void McpUseCaseFolderWithUnknownSubfolderReportsDrift()
+    public void RequestModelFileInWebApiUseCaseReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
-        var useCase = ModuleDir(temp.Path, "Mcp", "Loans", "BorrowCopy");
-        WriteFile(Path.Combine(useCase, "BorrowCopyTool.cs"), "namespace Library.Lending.Mcp.Loans.BorrowCopy;\n\npublic sealed class BorrowCopyTool\n{\n}\n");
-        Directory.CreateDirectory(Path.Combine(useCase, "Widgets"));
+        var useCase = ModuleDir(temp.Path, "WebApi", "Loans", "BorrowCopy");
+        WriteFile(Path.Combine(useCase, "BorrowCopyEndpoint.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic sealed class BorrowCopyEndpoint\n{\n}\n");
+        Directory.CreateDirectory(Path.Combine(useCase, "Requests"));
+        Directory.CreateDirectory(Path.Combine(useCase, "Responses"));
+        WriteFile(Path.Combine(useCase, "BorrowCopyRequestModel.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyRequestModel(Guid CopyId);\n");
 
         var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
-        Assert.Contains("which holds only 'Models/'", finding.Message);
+        Assert.Contains("which holds only 'BorrowCopyEndpoint.cs', 'BorrowCopyRequest.cs', 'BorrowCopyResponse.cs', 'Requests/' and 'Responses/'", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 
@@ -167,61 +178,6 @@ public sealed class UseCaseSubfolderCheckTests
     public void McpNamespaceMatchesExpectedSegments()
     {
         Assert.True(NamespacePlacement.NamespaceMatches(["Lending", "Mcp", "Loans", "BorrowCopy"], ["Lending", "Loans", "BorrowCopy"]));
-    }
-
-    /// <summary>A use case folder with twenty files and no grouping folder reports nothing.</summary>
-    /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
-    [Fact]
-    public void UseCaseFolderWithTwentyFilesAndNoGroupingReportsNothing()
-    {
-        using var temp = TestCli.Temp("placement");
-        var model = FolderModel(temp.Path);
-        var useCase = ModuleDir(temp.Path, "Application", "Loans", "BorrowCopy");
-
-        for (var index = 1; index <= 20; index++)
-        {
-            WriteFile(Path.Combine(useCase, $"BorrowCopyPart{index:00}.cs"), "namespace Library.Lending.Application.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyPart(Guid CopyId);\n");
-        }
-
-        Assert.Empty(Run(model));
-    }
-
-    /// <summary>A use case folder with twenty one files and no grouping folder reports ungrouped.</summary>
-    /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
-    [Fact]
-    public void UseCaseFolderWithTwentyOneFilesAndNoGroupingReportsUngrouped()
-    {
-        using var temp = TestCli.Temp("placement");
-        var model = FolderModel(temp.Path);
-        var useCase = ModuleDir(temp.Path, "Application", "Loans", "BorrowCopy");
-
-        for (var index = 1; index <= 21; index++)
-        {
-            WriteFile(Path.Combine(useCase, $"BorrowCopyPart{index:00}.cs"), "namespace Library.Lending.Application.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyPart(Guid CopyId);\n");
-        }
-
-        var finding = Assert.Single(Run(model), found => found.Code == "folder-ungrouped");
-        Assert.Contains("holds 21 files", finding.Message);
-        Assert.Null(finding.Subject);
-    }
-
-    /// <summary>A use case folder with twenty one files and a Models grouping folder reports nothing.</summary>
-    /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
-    [Fact]
-    public void UseCaseFolderWithTwentyOneFilesAndModelsGroupingReportsNothing()
-    {
-        using var temp = TestCli.Temp("placement");
-        var model = FolderModel(temp.Path);
-        var useCase = ModuleDir(temp.Path, "Application", "Loans", "BorrowCopy");
-
-        for (var index = 1; index <= 21; index++)
-        {
-            WriteFile(Path.Combine(useCase, $"BorrowCopyPart{index:00}.cs"), "namespace Library.Lending.Application.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyPart(Guid CopyId);\n");
-        }
-
-        WriteFile(Path.Combine(useCase, "Models", "BorrowCopyLine.cs"), "namespace Library.Lending.Application.Loans.BorrowCopy.Models;\n\npublic sealed record BorrowCopyLine(Guid CopyId);\n");
-
-        Assert.Empty(Run(model));
     }
 
     /// <summary>Runs the closed folder check and keeps every finding.</summary>

@@ -1,18 +1,23 @@
 # Android UI Primitives
 
 **Stack:** android
-
 **Concern:** frontend-ui
 
-This page describes the Android visual contract: one focused screen per job, bottom navigation, drill-down settings, and tokens for spacing, targets, type, and color. It is for developers who build phone screens in the Android platform project. Shared tokens and five approved baselines keep every screen reading as one product.
+An Android screen composes from the same page types as a browser page, with the same jobs, regions, and widths. A later Compose package draws each page type as one composable; until it ships, a screen draws with native views and fills the same regions by hand. This page is for developers who build phone screens in the Android platform project, and it states that contract and the visual rules that keep every screen reading as one product.
 
 ## Concepts
 
 ### One Focused Screen per Job
 
-Each Android screen under `Screens/` serves one job with two or three actions. The phone screen shows less than a desktop page, so a screen that tries two jobs shows neither well. A job that needs more actions splits into two screens with one step each.
+Each Android screen under `Screens/` serves one job, stated in one sentence in the screen's `job` field and matched to one page type by its `pageType`. The phone screen shows less than a desktop page, so a screen that tries two jobs shows neither well. A job that needs more actions splits into two screens with one step each.
 
 The Claimwick expense list screen shows waiting expenses with search and open actions only. Filing a new expense is a second screen with its own focused form. The Claimwick approval screen shows one approval with approve, refuse, and history actions.
+
+### The Page Type Contract
+
+An Android screen composes exactly one of the eleven page types the [page types page](../../core/ui-page-types.md) defines, filling only that type's regions. Five standard page types answer the recurring jobs; the other six are special, and a screen using one states its reason in `why`. Each page type's job, width and regions come from `schemas/page-types.yaml` and are the same on every platform; the page types page lists them.
+
+A later Compose package draws each page type as one composable, carrying the same regions and the same width. Until that package ships, a screen draws with native views and fills the same regions by hand, so the contract stays one while the drawing moves from views to composables. A custom page type and its promotion work the same as on the browser, as the page types page states.
 
 ### Bottom Navigation and the Settings Hub
 
@@ -30,7 +35,7 @@ The Claimwick app pads list rows 16dp and separates sections 24dp, drawing amoun
 
 ### Five Approved Baselines and Review Captures
 
-Five screens set the visual baseline: shell with bottom navigation, list, record detail, settings drill-down, and form. The team approves each one on the standard emulator viewport at 1080 by 2400, in light and dark. Emulator screenshot capture runs inside `litespec ui review`, so each later screen compares against an approved look instead of a description.
+Five screens set the visual baseline: shell with bottom navigation, list, record detail, settings drill-down, and form. The four content baselines are the standard `ListPage`, `RecordPage`, `SettingsPage`, and `FormPage`. The team approves each one on the standard emulator viewport at 1080 by 2400, in light and dark. Emulator screenshot capture runs inside `litespec ui review`, so each later screen compares against an approved look instead of a description.
 
 | Golden screen | What it locks |
 |:---|:---|
@@ -43,6 +48,22 @@ Five screens set the visual baseline: shell with bottom navigation, list, record
 The Claimwick team approves the golden expense list on the emulator in both themes before building the remaining screens. A new Claimwick report screen captures beside the golden list screen at 1080 by 2400 in light and dark. Each mobile screen carries the name of the same job its desktop page type serves, with fewer actions and a narrower layout, and each screen previews on the emulator in light and dark before review.
 
 ## Standards
+
+### Compose Each Android Screen from One Page Type
+
+**ID:** `litespec/packs/android/ui-primitives#compose-each-android-screen-from-one-page-type`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** An Android screen MUST compose exactly one of the page types and fill only that type's declared regions.
+
+**Rationale:** One page type per screen gives each screen one job and one shape, and the declared regions keep each job in its approved layout. A screen that mixes two page types serves two jobs on a surface too small for one of them, and a region filled outside its page type rebuilds layout the shared package owns.
+
+**Example:** The Claimwick expense list screen composes `ListPage` and fills its `query`, `columns`, `rowOpens`, and `empty` regions. The Claimwick expense decision screen composes `WorkPage` and fills its `context` and `decision` regions, stating its reason in `why`.
+
+**Reviewed for:** Does every Android screen compose exactly one page type and fill only its declared regions? Check each screen record beside its page type row in `schemas/page-types.yaml`.
 
 ### Refuse Inline Sizing in Screens
 

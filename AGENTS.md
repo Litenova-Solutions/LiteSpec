@@ -124,7 +124,7 @@ Each page uses the sections of its page style. A Standard states one testable ob
 ```markdown
 ### Build Pages from Locked Primitives
 
-**ID:** `litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives`
+**ID:** `litespec/packs/svelte/ui-package#build-pages-from-locked-primitives`
 
 **Strength:** required
 
@@ -165,15 +165,15 @@ Read the full provision before you apply any of these:
 - Publish integration events only from the domain events they translate, never from user code. (`litespec/core/backend-application#stage-declared-module-and-integration-events-in-the-commit`)
 - Read another module's state through the module's own read model, or ask one question through a decision port. (`litespec/core/backend-application#read-another-modules-state-through-a-read-model`, `litespec/core/backend-application#ask-another-module-one-question-through-a-decision-port`)
 - Derive the actor from verified claims, and authorize each target from declared permissions. (`litespec/core/backend-application#enforce-target-authorization-in-the-pipeline`)
-- Use the controlled shadcn-svelte baseline for Svelte. (`litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives`, `litespec/packs/svelte/ui-primitives#keep-shadcn-svelte-close-to-upstream`)
+- Build Svelte pages from the `@litespec/ui-svelte` package, passing data and labels and never layout. (`litespec/packs/svelte/ui-package#build-pages-from-locked-primitives`, `litespec/packs/svelte/ui-package#pass-data-and-labels-never-layout`)
 
 ## User Interfaces
 
-Each screen record names one job and one page type, and each browser entry point declares its navigation. A route composes exactly one page type component from `@litespec/ui-svelte` and fills only its slots, offers at most four commands outside a hub, and stays small. Every route runs the geometry sensors, and changed routes go to an independent visual review against the golden baselines.
+Each screen record names one job and one page type and fills that page type's regions in `slots`, and each browser entry point declares its navigation. A screen on a special or custom page type states its reason in `why`. A route composes exactly one page type component from `@litespec/ui-svelte` and fills only its slots, offers at most four commands outside a hub, and stays small. Every route runs the geometry sensors, and changed routes go to an independent visual review against the golden baselines.
 
 If you see how a page type could be better, finish the task on the current one and put the proposal in your completion report. Ask nothing mid-task.
 
-Sources: `litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point`, `litespec/core/ui-ia#declare-each-screen-job-and-page-type`, `litespec/core/ui-ia#compose-each-route-from-one-page-type`, `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`, `litespec/core/ui-ia#keep-route-files-small`, `litespec/core/ui-verification#run-geometry-sensors-on-every-route`, `litespec/core/ui-verification#review-changed-routes-with-an-independent-visual-critic`.
+Sources: `litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point`, `litespec/core/ui-ia#declare-each-screen-job-and-page-type`, `litespec/core/ui-page-types#fill-only-regions-the-page-type-defines`, `litespec/core/ui-page-types#state-why-for-each-non-standard-page-type`, `litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type`, `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`, `litespec/core/ui-ia#keep-route-files-small`, `litespec/core/ui-verification#run-geometry-sensors-on-every-route`, `litespec/core/ui-verification#review-changed-routes-with-an-independent-visual-critic`.
 
 ## The Book
 

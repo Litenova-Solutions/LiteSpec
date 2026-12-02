@@ -8,48 +8,47 @@ namespace LiteSpec.Cli.Tests.Model.Configuration;
 /// <summary>Proves the project file readers for the UI page types, breadcrumbs, copy and verification settings.</summary>
 public sealed class UiConfigTests
 {
-    /// <summary>A project without ui.pageTypes keeps the baseline set and no custom page type.</summary>
-    [Fact(DisplayName = "missing ui.pageTypes reads the baseline set")]
-    public void MissingUiPageTypesReadsTheBaselineSet()
+    /// <summary>A project without ui.pageTypes declares no custom page type.</summary>
+    [Fact(DisplayName = "missing ui.pageTypes reads no custom page type")]
+    public void MissingUiPageTypesReadsNoCustomPageType()
     {
         var config = UiPageTypesConfig.Read(Document("{}"));
 
-        Assert.True(config.Baseline);
         Assert.Empty(config.Custom);
     }
 
-    /// <summary>A project stating a custom page type reads every field of the spec.</summary>
-    [Fact(DisplayName = "custom page type with nested surfaces reads every field")]
-    public void CustomPageTypeWithNestedSurfacesReadsEveryField()
+    /// <summary>A project stating a custom page type reads its reason, width and regions in the page-types region format.</summary>
+    [Fact(DisplayName = "custom page type reads its reason, width and regions")]
+    public void CustomPageTypeReadsItsReasonWidthAndRegions()
     {
         var config = UiPageTypesConfig.Read(Document(
-            """{"ui": {"pageTypes": {"baseline": false, "custom": [{"name": "CanvasPage", "maxWidth": "full", "maxSections": 8, "slots": ["header", "canvas"], "allowNestedSurfaces": true}]}}}"""));
-
-        Assert.False(config.Baseline);
+            """{"ui": {"pageTypes": {"custom": [{"name": "CanvasPage", "why": "Boards need a canvas beside a list.", "width": "wide", "regions": {"board": {"holds": "drawing", "required": true}, "tasks": {"holds": "outputFields", "of": "board", "max": 4}}}]}}}"""));
 
         var spec = Assert.Single(config.Custom);
         Assert.Equal("CanvasPage", spec.Name);
-        Assert.Equal("full", spec.MaxWidth);
-        Assert.Equal(8, spec.MaxSections);
-        Assert.Equal(["header", "canvas"], spec.Slots);
-        Assert.True(spec.AllowNestedSurfaces);
+        Assert.Equal("Boards need a canvas beside a list.", spec.Why);
+        Assert.False(spec.Definition.Standard);
+        Assert.False(spec.Definition.Generated);
+        Assert.Equal("wide", spec.Definition.Width);
+        Assert.Equal("drawing", spec.Definition.Region("board")!.Holds);
+        Assert.True(spec.Definition.Region("board")!.Required);
+        Assert.Equal("outputFields", spec.Definition.Region("tasks")!.Holds);
+        Assert.Equal("board", spec.Definition.Region("tasks")!.Of);
+        Assert.Equal(4, spec.Definition.Region("tasks")!.Max);
     }
 
-    /// <summary>A custom entry without a Page name is skipped, and a baseline outside its shape stays true.</summary>
+    /// <summary>A custom entry without a Page name is skipped, and a width outside its shape reads wide.</summary>
     [Fact(DisplayName = "custom entry without a Page name is skipped")]
     public void CustomEntryWithoutAPageNameIsSkipped()
     {
         var config = UiPageTypesConfig.Read(Document(
-            """{"ui": {"pageTypes": {"baseline": "yes", "custom": [{"name": "canvas"}, {"name": "CanvasPage", "maxWidth": "wide", "maxSections": 0}]}}}"""));
-
-        Assert.True(config.Baseline);
+            """{"ui": {"pageTypes": {"custom": [{"name": "canvas"}, {"name": "CanvasPage", "width": "full", "regions": {}}]}}}"""));
 
         var spec = Assert.Single(config.Custom);
         Assert.Equal("CanvasPage", spec.Name);
-        Assert.Equal("page", spec.MaxWidth);
-        Assert.Null(spec.MaxSections);
-        Assert.Empty(spec.Slots);
-        Assert.False(spec.AllowNestedSurfaces);
+        Assert.Null(spec.Why);
+        Assert.Equal("wide", spec.Definition.Width);
+        Assert.Empty(spec.Definition.Regions);
     }
 
     /// <summary>A project without ui.breadcrumbs is rooted at home with the active tab named.</summary>
@@ -192,12 +191,12 @@ public sealed class UiConfigTests
         Assert.Equal("warn", config.Checks["overlap"]);
     }
 
-    /// <summary>A wizard, landing and custom screen with placement, ownership, tabs and steps passes the record schema.</summary>
+    /// <summary>A wizard screen with slots, a landing screen with entry points, and a custom screen with a reason and a local layout pass the record schema.</summary>
     /// <param name="fields">The screen fields as JSON.</param>
     [Theory(DisplayName = "wizard, landing and custom screens pass the record schema")]
-    [InlineData("""{"route": "/expenses/new", "job": "File an expense.", "pageType": "WizardPage", "placement": "wizard", "wizardSteps": ["Receipt", "Review"], "states": [{"name": "Details", "shows": "The form."}]}""")]
-    [InlineData("""{"route": "/welcome", "job": "Welcome the reader.", "pageType": "LandingPage", "placement": "page", "states": [{"name": "Intro", "shows": "The welcome."}]}""")]
-    [InlineData("""{"route": "/board", "job": "Move work on the board.", "pageType": "CanvasPage", "placement": "tab", "parentScreen": "screen/lending.loan-list", "tabs": ["Active", "Done"], "states": [{"name": "Board", "shows": "The board."}]}""")]
+    [InlineData("""{"route": "/expenses/new", "job": "File an expense.", "pageType": "WizardPage", "placement": "wizard", "slots": {"command": "use-case/spending.submit-expense", "steps": [{"name": "Receipt"}, {"name": "Review"}], "review": "Check the entries before submitting.", "cancelTo": "screen/lending.loan-list"}, "states": [{"name": "Details", "shows": "The form."}]}""")]
+    [InlineData("""{"route": "/welcome", "job": "Welcome the reader.", "pageType": "LandingPage", "placement": "page", "slots": {"entryPoints": ["entry-point/lending"]}, "states": [{"name": "Intro", "shows": "The welcome."}]}""")]
+    [InlineData("""{"route": "/board", "job": "Move work on the board.", "pageType": "CanvasPage", "why": "Boards need a canvas beside a list.", "custom": {"width": "wide", "regions": [{"name": "board", "holds": "drawing", "component": "Board"}]}, "states": [{"name": "Board", "shows": "The board."}]}""")]
     public void ExtendedScreensPassTheRecordSchema(string fields)
     {
         Assert.Empty(SchemaProblems(fields));
@@ -228,10 +227,12 @@ public sealed class UiConfigTests
     public void FieldNameConstantsNameTheScreenFields()
     {
         Assert.Equal("pageType", RecordFields.PageType);
+        Assert.Equal("slots", RecordFields.Slots);
+        Assert.Equal("why", RecordFields.Why);
+        Assert.Equal("custom", RecordFields.Custom);
         Assert.Equal("placement", RecordFields.Placement);
         Assert.Equal("parentScreen", RecordFields.ParentScreen);
         Assert.Equal("tabs", RecordFields.Tabs);
-        Assert.Equal("wizardSteps", RecordFields.WizardSteps);
     }
 
     /// <summary>Stated verbs merge with the base verbs without a repeated verb, and the selector reads as stated.</summary>

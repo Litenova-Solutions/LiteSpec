@@ -17,6 +17,8 @@ namespace LiteSpec.Cli.Model.Readers.Frontend;
 ///     operation no endpoint names stays on the screen as the unmatched-call fact.
 ///     A call or navigation a layout reaches counts for the same use cases, and
 ///     is recorded as layout-only when the route's own files reach no call to it.
+///     Each route's screen links ride along as link patterns for the screen
+///     checks to match against the screen records.
 /// </summary>
 /// <follows>litespec/packs/svelte/structure#mark-each-web-route-entry-with-its-screen</follows>
 static class FrontendReadBuilder
@@ -173,6 +175,16 @@ static class FrontendReadBuilder
                 }
             }
 
+            var linked = new SortedSet<string>(StringComparer.Ordinal);
+
+            foreach (var link in route.Links ?? [])
+            {
+                if (link.Pattern.Length > 0)
+                {
+                    linked.Add(link.Pattern);
+                }
+            }
+
             screens.Add(new CodeScreen(
                 frontend.Name,
                 route.Address,
@@ -194,6 +206,7 @@ static class FrontendReadBuilder
                         .ThenBy(call => call.UseCase, StringComparer.Ordinal),
                 ],
                 LayoutOnlyUseCases = [.. useCases.Except(ownUseCases, StringComparer.Ordinal)],
+                LinkedPatterns = [.. linked],
             });
         }
 

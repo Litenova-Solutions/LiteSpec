@@ -191,7 +191,8 @@ static class ServeTools
         }
 
         var model = state.Model;
-        var records = RecordsFor(model, state.Config, target);
+        var screen = ScreenPacket.TryResolve(model, state.Config, target);
+        var records = screen is not null ? new List<Record> { screen } : RecordsFor(model, state.Config, target);
 
         if (records.Count == 0 && !IsFolder(state.Config, target))
         {
@@ -200,12 +201,23 @@ static class ServeTools
 
         var lines = new StringBuilder();
         lines.AppendLine($"Task packet for {target}");
-        lines.AppendLine($"Records ({records.Count}):");
 
-        foreach (var record in records)
+        if (screen is not null)
         {
-            lines.AppendLine($"- {record.Id} ({record.Type}): {record.Title}");
-            lines.AppendLine($"  file: {PathText.Relative(state.Config.Root, record.File)}");
+            foreach (var line in RulesScreenCard.DescribeRaw(state.Config, screen.Id, PathText.Relative(state.Config.Root, screen.File), screen.Raw))
+            {
+                lines.AppendLine(line);
+            }
+        }
+        else
+        {
+            lines.AppendLine($"Records ({records.Count}):");
+
+            foreach (var record in records)
+            {
+                lines.AppendLine($"- {record.Id} ({record.Type}): {record.Title}");
+                lines.AppendLine($"  file: {PathText.Relative(state.Config.Root, record.File)}");
+            }
         }
 
         // The short sections come first and the full record fields last, so the cap trims the bulkiest part.

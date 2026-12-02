@@ -9,7 +9,7 @@ export type ScreenId =
   | "screen/__SCOPE__-app.home";
 export type ProofTargetId =
   | "litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands"
-  | "litespec/core/ui-ia#compose-each-route-from-one-page-type"
+  | "litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type"
   | "litespec/core/ui-ia#declare-each-screen-job-and-page-type"
   | "litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point"
   | "litespec/core/ui-ia#keep-route-files-small"
@@ -18,7 +18,7 @@ export type ProofTargetId =
   | "litespec/packs/svelte/components#enforce-trusted-types-on-raw-markup"
   | "litespec/packs/svelte/components#keep-component-boundaries-typed"
   | "litespec/packs/svelte/components#name-visual-files-with-the-stack-suffix"
-  | "litespec/packs/svelte/components#refuse-page-code-violations-with-eslint"
+  | "litespec/packs/svelte/ui-package#draw-only-in-visual-files"
   | "litespec/packs/svelte/components#render-raw-html-through-the-stack-sink"
   | "litespec/packs/svelte/components#use-the-stack-class-and-style-bindings"
   | "litespec/packs/svelte/data#add-the-stack-query-plugin-to-the-client-generator"
@@ -42,12 +42,12 @@ export type ProofTargetId =
   | "litespec/packs/svelte/structure#use-the-stack-file-extension"
   | "litespec/packs/svelte/testing#keep-web-test-mocks-to-the-stack-libraries"
   | "litespec/packs/svelte/testing#refuse-a-test-without-an-assertion"
-  | "litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives"
-  | "litespec/packs/svelte/ui-primitives#compose-one-page-type-per-route"
-  | "litespec/packs/svelte/ui-primitives#declare-one-visual-reference"
-  | "litespec/packs/svelte/ui-primitives#keep-shadcn-svelte-close-to-upstream"
-  | "litespec/packs/svelte/ui-primitives#keep-spacing-on-the-4px-and-8px-scale"
-  | "litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes";
+  | "litespec/packs/svelte/ui-package#build-pages-from-locked-primitives"
+  | "litespec/packs/svelte/ui-package#compose-one-page-type-per-route"
+  | "litespec/packs/svelte/ui-package#declare-one-visual-reference"
+  | "litespec/packs/svelte/ui-package#keep-shadcn-svelte-close-to-upstream"
+  | "litespec/packs/svelte/ui-package#keep-spacing-on-the-4px-and-8px-scale"
+  | "litespec/packs/svelte/ui-package#refuse-raw-layout-utilities-in-routes";
 export interface LiteSpecMark { readonly implements: UseCaseId | ScreenId }
 export function proves(id: ProofTargetId): { annotation: [{ type: "proves"; description: ProofTargetId }] } {
   return { annotation: [{ type: "proves", description: id }] };

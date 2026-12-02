@@ -19,7 +19,7 @@ static class AuditCommand
         var parsed = CliArgs.Parse(
             args,
             [],
-            ["--root", "--base-url", "--routes", "--widths", "--schemes", "--states", "--storage-state", "--out", "--fail-on", "--primary-selector", "--browser"],
+            ["--root", "--base-url", "--routes", "--widths", "--schemes", "--states", "--storage-state", "--out", "--fail-on", "--primary-selector", "--browser", "--sensors"],
             maxPositionals: 0);
 
         if (parsed.Help)
@@ -211,18 +211,20 @@ static class AuditCommand
                 return null;
             }
 
-            var pageTypes = new Dictionary<string, string>(AuditRoutes.ReadPageTypes(routesPath), StringComparer.Ordinal);
-            var (defaultLang, langsByRoute, recordPageTypes) = TryReadRecordMetadata(config);
+            var routePageTypes = new Dictionary<string, string>(AuditRoutes.ReadPageTypes(routesPath), StringComparer.Ordinal);
+            var (defaultLang, langsByRoute, recordPageTypes, templateRecords) = TryReadRecordMetadata(config);
 
             foreach (var pair in recordPageTypes)
             {
-                pageTypes.TryAdd(pair.Key, pair.Value);
+                routePageTypes.TryAdd(pair.Key, pair.Value);
             }
+
+            FillParameterizedPageTypes(routePageTypes, fromFile, templateRecords);
 
             var enriched = options with
             {
                 DefaultLanguage = defaultLang,
-                PageTypesByRoute = pageTypes,
+                PageTypesByRoute = routePageTypes,
                 LanguagesByRoute = langsByRoute,
                 Policy = AuditPolicy.Build(config),
             };
@@ -240,30 +242,101 @@ static class AuditCommand
 
         var collectedRoutes = AuditRoutes.Collect(read.Records);
         var (recordDefaultLang, recordLangsByRoute, collectedPageTypes) = ExtractMetadata(config, read.Records);
+        var pageTypes = new Dictionary<string, string>(collectedPageTypes, StringComparer.Ordinal);
+
+        FillParameterizedPageTypes(pageTypes, collectedRoutes, read.Records);
 
         return (collectedRoutes, options with
         {
             DefaultLanguage = recordDefaultLang,
-            PageTypesByRoute = collectedPageTypes,
+            PageTypesByRoute = pageTypes,
             LanguagesByRoute = recordLangsByRoute,
             Policy = AuditPolicy.Build(config),
         });
     }
 
+    /// <summary>Fills the page types of audited routes that name no exact record: a concrete route reads the parameterized screen template naming it.</summary>
+    /// <param name="pageTypes">The page types by route, filled in place.</param>
+    /// <param name="routes">The audited routes.</param>
+    /// <param name="records">The loaded project records.</param>
+    static void FillParameterizedPageTypes(Dictionary<string, string> pageTypes, IReadOnlyList<AuditRoute> routes, IReadOnlyList<Record> records)
+    {
+        foreach (var route in routes)
+        {
+            if (!pageTypes.ContainsKey(route.Path) && MatchParameterizedPageType(records, route.Path) is { } pageType)
+            {
+                pageTypes[route.Path] = pageType;
+            }
+        }
+    }
+
+    /// <summary>Reads the page type of the parameterized screen record naming a concrete route, or null when no template names it.</summary>
+    /// <param name="records">The loaded project records.</param>
+    /// <param name="route">The audited concrete route.</param>
+    /// <returns>The page type of the first screen record whose template names the route, or null.</returns>
+    internal static string? MatchParameterizedPageType(IReadOnlyList<Record> records, string route)
+    {
+        foreach (var record in records
+            .Where(record => !record.Derived && !record.IsEntry && record.Type == RecordTypes.Screen)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            var template = record.Field(RecordFields.Route);
+            var pageType = record.Field(RecordFields.PageType);
+
+            if (template is { Length: > 0 }
+                && pageType is { Length: > 0 }
+                && AuditRoutes.HasParameters(template)
+                && RouteMatchesTemplate(template, route))
+            {
+                return pageType;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether a parameterized screen route template names a concrete route: the same segments, with each parameter taking one segment.</summary>
+    /// <param name="template">The screen record route, holding a parameter the audit cannot fill.</param>
+    /// <param name="route">The audited concrete route.</param>
+    /// <returns>True when every template segment is literal-equal or a parameter for its route segment.</returns>
+    internal static bool RouteMatchesTemplate(string template, string route)
+    {
+        var templateSegments = template.Split('/');
+        var routeSegments = route.Split('/');
+
+        if (templateSegments.Length != routeSegments.Length)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < templateSegments.Length; index++)
+        {
+            if (!string.Equals(templateSegments[index], routeSegments[index], StringComparison.Ordinal)
+                && !AuditRoutes.HasParameters(templateSegments[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Attempts to read entry-point languages and screen page types from records without failing a routes-file run.</summary>
     /// <param name="config">The consumer configuration.</param>
-    /// <returns>The default language, languages by route, and page types by route.</returns>
-    static (string? DefaultLanguage, IReadOnlyDictionary<string, string> LanguagesByRoute, IReadOnlyDictionary<string, string> PageTypesByRoute) TryReadRecordMetadata(
+    /// <returns>The default language, languages by route, page types by route, and the loaded records for template matching.</returns>
+    static (string? DefaultLanguage, IReadOnlyDictionary<string, string> LanguagesByRoute, IReadOnlyDictionary<string, string> PageTypesByRoute, IReadOnlyList<Record> Records) TryReadRecordMetadata(
         ConsumerConfig config)
     {
         var read = RecordReader.Read(config);
 
         if (read.Problems.Count > 0)
         {
-            return (null, new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal));
+            return (null, new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal), []);
         }
 
-        return ExtractMetadata(config, read.Records);
+        var (defaultLanguage, languagesByRoute, pageTypes) = ExtractMetadata(config, read.Records);
+
+        return (defaultLanguage, languagesByRoute, pageTypes, read.Records);
     }
 
     /// <summary>Extracts the default entry-point language and per-route page types and languages from loaded records.</summary>

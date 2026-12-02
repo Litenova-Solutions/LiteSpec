@@ -56,14 +56,21 @@ ui:
   #   casing: title-case
   #   buttons: sentence-case
   #   acronyms: [PDF, API]
+  # pageTypes declares the custom page types the screens may follow beside the LiteSpec set, each with a name ending in Page.
+  # pageTypes:
+  #   custom:
+  #   - name: BoardPage
+  #     why: Moving work on the board needs a canvas beside a list, and no LiteSpec page type puts a drawing first.
+  #     width: wide
+  #     regions:
+  #       board:
+  #         holds: drawing
+  #         component: Board
   package:
     name: '@__PROJECT__/ui'
     path: packages/ui
-    componentsJson: packages/ui/components.json
-    primitives: packages/ui/src/components
     tokens: packages/ui/src/styles/tokens.css
-    sourceLock: packages/ui/ui-source-lock.yaml
     designContract: packages/ui/DESIGN.md
     publicExports:
-    - '@__PROJECT__/ui/page-types'
+    - '@__PROJECT__/ui/tokens.css'
 selectedExtensions: []

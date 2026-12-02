@@ -1,5 +1,5 @@
 using Claimwick.Platform.Http;
-using Claimwick.Spending.Application.ReminderPreferences.ChangeReminderPreference;
+using Claimwick.Spending.Application.UseCases.ReminderPreferences.ChangeReminderPreference;
 using Claimwick.Spending.Domain.ReminderPreferences.Values;
 using LiteBus.Commands.Abstractions;
 using Microsoft.AspNetCore.Builder;

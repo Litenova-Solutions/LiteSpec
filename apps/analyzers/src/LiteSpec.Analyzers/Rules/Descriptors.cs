@@ -117,6 +117,12 @@ internal static class Descriptors
     private static readonly Provision UnknownRecordRefusals = Provision.Of("packs/dotnet/api", "map-failures-to-statuses-in-the-global-exception-handler");
     /// <summary>The provision the related descriptors enforce: read time from the scoped clock (litespec/core/backend-application#read-time-from-the-scoped-clock).</summary>
     private static readonly Provision ProductionClockReads = Provision.Of("core/backend-application", "read-time-from-the-scoped-clock");
+
+    /// <summary>The provision the related descriptors enforce: inject the execution context instead of reading ambient state (litespec/packs/dotnet/application#inject-the-execution-context-instead-of-reading-ambient-state).</summary>
+    private static readonly Provision InjectedExecutionContext = Provision.Of("packs/dotnet/application", "inject-the-execution-context-instead-of-reading-ambient-state");
+
+    /// <summary>The provision the related descriptors enforce: build collaborators through the container (litespec/core/backend-application#build-collaborators-through-the-container).</summary>
+    private static readonly Provision ContainerBuiltCollaborators = Provision.Of("core/backend-application", "build-collaborators-through-the-container");
     /// <summary>The provision the related descriptors enforce: point code and tests up to records (litespec/core/system#point-code-and-tests-up-to-records).</summary>
     private static readonly Provision PointToRecords = Provision.Of("core/system", "point-code-and-tests-up-to-records");
     /// <summary>The provision the related descriptors enforce: construct aggregate parts only inside the root (litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root).</summary>
@@ -133,6 +139,18 @@ internal static class Descriptors
     private static readonly Provision ModuleSurface = Provision.Of("packs/dotnet/architecture", "expose-only-contracts-and-the-entry-point");
     /// <summary>The provision the related descriptors enforce: produce file formats in infrastructure (litespec/core/backend-architecture#produce-file-formats-in-infrastructure).</summary>
     private static readonly Provision FileFormats = Provision.Of("core/backend-architecture", "produce-file-formats-in-infrastructure");
+    /// <summary>The provision the read-model write descriptor enforces: place each read model in its top-level read models folder (litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder).</summary>
+    private static readonly Provision ReadModelHome = Provision.Of("packs/dotnet/architecture", "place-each-read-model-in-its-top-level-read-models-folder");
+    /// <summary>The provision the platform leak descriptor enforces: name no business identifier in the platform (litespec/packs/dotnet/architecture#name-no-business-identifier-in-the-platform).</summary>
+    private static readonly Provision PlatformNamesNoModule = Provision.Of("packs/dotnet/architecture", "name-no-business-identifier-in-the-platform");
+    /// <summary>The provision the MCP placement descriptor enforces: place MCP tool adapters in the Mcp folder (litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder).</summary>
+    private static readonly Provision McpToolHome = Provision.Of("packs/dotnet/api", "place-mcp-tool-adapters-in-the-mcp-folder");
+    /// <summary>The provision the typed route identifier descriptor enforces: bind typed identifiers with parsable routes (litespec/packs/dotnet/api#bind-typed-identifiers-with-parsable-routes).</summary>
+    private static readonly Provision ParsableRouteIdentifiers = Provision.Of("packs/dotnet/api", "bind-typed-identifiers-with-parsable-routes");
+    /// <summary>The provision the session binding descriptor enforces: bind session and workspace with a shared parameter binder (litespec/packs/dotnet/api#bind-session-and-workspace-with-a-shared-parameter-binder).</summary>
+    private static readonly Provision SessionBinder = Provision.Of("packs/dotnet/api", "bind-session-and-workspace-with-a-shared-parameter-binder");
+    /// <summary>The provision the typed result descriptor enforces: return typed results from each endpoint (litespec/packs/dotnet/api#return-typed-results-from-each-endpoint).</summary>
+    private static readonly Provision TypedEndpointResults = Provision.Of("packs/dotnet/api", "return-typed-results-from-each-endpoint");
     /// <summary>The provision the related descriptors enforce: avoid primary constructors on classes and structs (litespec/workspace/naming#avoid-primary-constructors-on-classes-and-structs).</summary>
     private static readonly Provision NoPrimaryConstructors = Provision.Of("workspace/naming", "avoid-primary-constructors-on-classes-and-structs");
     /// <summary>The provision the related descriptors enforce: write each mark in the declared style (litespec/packs/dotnet/stack#write-each-mark-in-the-declared-style).</summary>
@@ -248,14 +266,26 @@ internal static class Descriptors
     /// <summary>The LS1018 descriptor: Static helper class in Domain.</summary>
     public static readonly DiagnosticDescriptor LS1018 = Create("LS1018", DomainCategory, StaticHelpers,
         "Static helper class in Domain",
-        "'{0}' holds only static members in Domain; make it a value object method, a closed set, a policy class, or move it out of Domain",
-        "Domain holds no procedural static class. A single-value check or calculation is a method or factory of a value object, a set of named constants is a closed set, a rule over several concepts is a stateless policy class, and a report shaper or cross-aggregate read moves to Application. A class that declares only static members counts as a static helper too. A class whose members are all extension methods is allowed.");
+        "'{0}' holds only static members in Domain; make it a value object method, a closed set, a method on the aggregate root, an injected Domain service, or move it out of Domain",
+        "Domain holds no procedural static class. A single-value check or calculation is a method or factory of a value object, a set of named constants is a closed set, a rule over one aggregate is a method on its root, a rule over several aggregates is an injected Domain service, and a report shaper or cross-aggregate read moves to Application. A class that declares only static members counts as a static helper too. A class whose members are all extension methods is allowed.");
 
     /// <summary>The LS1019 descriptor: Asynchronous method in Domain.</summary>
     public static readonly DiagnosticDescriptor LS1019 = Create("LS1019", DomainCategory, AsynchronousReads,
         "Asynchronous method in Domain",
         "'{0}' returns a task in Domain; only repository interfaces declare asynchronous members",
         "Domain decides from values already loaded, so no Domain method returns Task, ValueTask or IAsyncEnumerable or is marked async. Only a repository interface named I*Repository declares asynchronous members; Application loads what Domain needs before it calls the root.");
+
+    /// <summary>The LS1020 descriptor: Stateless class instantiated to call a procedure.</summary>
+    public static readonly DiagnosticDescriptor LS1020 = Create("LS1020", DomainCategory, StaticHelpers,
+        "Stateless class instantiated to call a procedure",
+        "'{0}' creates '{1}', a class with no state, only to call it; put the rule on the aggregate root, its value objects, or an injected Domain service",
+        "A Domain or Application file never creates a stateless class to call a procedure on it. The rule lives on the aggregate root or its value objects, or in a Domain service the container injects.");
+
+    /// <summary>The LS1021 descriptor: Static pass-through method on an aggregate root.</summary>
+    public static readonly DiagnosticDescriptor LS1021 = Create("LS1021", DomainCategory, StaticHelpers,
+        "Static pass-through method on an aggregate root",
+        "Aggregate root '{0}' declares static method '{1}', which {2}; move the check into the root's use-case act or inject the Domain service",
+        "An aggregate root declares no public static method that returns or throws a Domain exception or delegates to a Domain service. Factories that return the root stay allowed.");
 
     /// <summary>The LS2001 descriptor: Implementation type is not internal sealed.</summary>
     public static readonly DiagnosticDescriptor LS2001 = Create("LS2001", LayersCategory, InternalImplementations,
@@ -295,9 +325,9 @@ internal static class Descriptors
 
     /// <summary>The LS2009 descriptor: Result part not named after its result.</summary>
     public static readonly DiagnosticDescriptor LS2009 = Create("LS2009", LayersCategory, ResultParts,
-        "Result part not named after its result",
+        "Message part not named after its owner",
         "'{0}' belongs to '{1}' and must start with '{1}'",
-        "A type declared in the same namespace as a {UseCase}QueryResult or {UseCase}CommandResult type is named after that result, as {UseCase}QueryResult{Part} or {UseCase}CommandResult{Part}. The message, handler, validator, definition, and result types keep their own names.");
+        "A type declared in the namespace of a message, read model or transport model, or in its Inputs, Outputs, Requests, Responses or Models child namespace, is named after that owner, as {Owner}{Part}. The owners are the Command, CommandResult, Query, QueryResult, DomainEvent, ModuleEvent, IntegrationEvent, read model, Request, Response, McpToolInput and McpToolOutput types. The handler, validator and definition types keep their own names.");
 
     /// <summary>The LS2010 descriptor: Repository variable not named after its interface.</summary>
     public static readonly DiagnosticDescriptor LS2010 = Create("LS2010", LayersCategory, RepositoryVariables,
@@ -499,7 +529,7 @@ internal static class Descriptors
         "Keep handlers focused by injecting at most the configured maximum number of business dependencies (excluding IExecutionContext and IParsedMessage<T> plumbing).");
 
     /// <summary>The LS2044 descriptor: Ambient execution context read in Application or WebApi.</summary>
-    public static readonly DiagnosticDescriptor LS2044 = Create("LS2044", LayersCategory, ProductionClockReads,
+    public static readonly DiagnosticDescriptor LS2044 = Create("LS2044", LayersCategory, InjectedExecutionContext,
         "Ambient execution context read directly",
         "'{0}' reads AmbientExecutionContext.Current; inject IExecutionContext instead",
         "Application and WebApi code injects IExecutionContext through the constructor instead of reading AmbientExecutionContext.Current.");
@@ -523,7 +553,7 @@ internal static class Descriptors
         "A command handler executes one targeted business act per transaction; batch iteration belongs in a Job dispatching per-record commands.");
 
     /// <summary>The LS2048 descriptor: Direct instantiation of a Domain service or policy.</summary>
-    public static readonly DiagnosticDescriptor LS2048 = Create("LS2048", LayersCategory, CommandHandlerStages,
+    public static readonly DiagnosticDescriptor LS2048 = Create("LS2048", LayersCategory, ContainerBuiltCollaborators,
         "Direct instantiation of Domain service or policy",
         "Handler '{0}' instantiates Domain collaborator '{1}' with new; inject it through the constructor",
         "Resolve stateless Domain policies and services through dependency injection instead of calling new inside Application handlers.");
@@ -542,9 +572,9 @@ internal static class Descriptors
 
     /// <summary>The LS2051 descriptor: Impure read-model projection handler.</summary>
     public static readonly DiagnosticDescriptor LS2051 = Create("LS2051", LayersCategory, RespectLayerDirection,
-        "Read-model projection performs I/O",
-        "Projection '{0}' depends on '{1}'; projections must stay pure",
-        "An IProjection or IStatefulProjection implementation computes read-model writes purely from the event and current state without DbContext, sessions, repositories, mediators, or ports.");
+        "Read-model type performs I/O",
+        "Read-model type '{0}' depends on '{1}'; types under ReadModels stay pure",
+        "A class under ReadModels computes read-model writes purely from the event and current state: it implements no IEventHandler, holds no DbContext, session, repository, mediator or port, and is not static. A reader that queries the store lives in Infrastructure.");
 
     /// <summary>The LS2052 descriptor: Repository crosses aggregate root boundary.</summary>
     public static readonly DiagnosticDescriptor LS2052 = Create("LS2052", LayersCategory, RepositoryWrites,
@@ -557,6 +587,42 @@ internal static class Descriptors
         "Unfiltered full-table load",
         "'{0}' calls '{1}' directly on an unfiltered table query; add a .Where(...) predicate before loading",
         "Filter persisted sets with an indexed .Where(...) predicate before calling LoadListAsync or LoadListForWriteAsync to prevent multi-tenant full-table scans.");
+
+    /// <summary>The LS2054 descriptor: Event handler writes a read model by hand.</summary>
+    public static readonly DiagnosticDescriptor LS2054 = Create("LS2054", LayersCategory, ReadModelHome,
+        "Event handler writes a read model by hand",
+        "Handler '{0}' calls '{1}' on read model '{2}'; write read models through a projection in ReadModels/",
+        "An Application event handler never adds, updates, removes or saves a read-model set. Read models change only through projections in the module's ReadModels/ folder, which the projection runtime applies.");
+
+    /// <summary>The LS2055 descriptor: Platform names a module.</summary>
+    public static readonly DiagnosticDescriptor LS2055 = Create("LS2055", LayersCategory, PlatformNamesNoModule,
+        "Platform names a module",
+        "Platform file '{0}' names module '{1}'; let the module contribute it through its entry point",
+        "Platform code references no module namespace and hard-codes no declared module's name in a table, constraint or map; each module contributes its own entries through its entry point.");
+
+    /// <summary>The LS2056 descriptor: MCP tool adapter in WebApi.</summary>
+    public static readonly DiagnosticDescriptor LS2056 = Create("LS2056", LayersCategory, McpToolHome,
+        "MCP tool adapter in WebApi",
+        "'{0}' is an MCP tool adapter or MCP transport type under WebApi/; move it to the module's Mcp/ folder",
+        "MCP tool adapters and their input and output types live in the module's Mcp/ folder, never under WebApi/.");
+
+    /// <summary>The LS2057 descriptor: Endpoint binds a raw Guid identifier.</summary>
+    public static readonly DiagnosticDescriptor LS2057 = Create("LS2057", LayersCategory, ParsableRouteIdentifiers,
+        "Endpoint binds a raw Guid identifier",
+        "Endpoint '{0}' binds parameter '{1}' as Guid; bind the typed identifier, which implements IParsable",
+        "An endpoint binds each route or query identifier as its typed identifier through IParsable, never as a raw Guid.");
+
+    /// <summary>The LS2058 descriptor: Endpoint reads the session by hand.</summary>
+    public static readonly DiagnosticDescriptor LS2058 = Create("LS2058", LayersCategory, SessionBinder,
+        "Endpoint reads the session by hand",
+        "Endpoint '{0}' reads the session through '{1}'; bind the shared verified session or workspace parameter",
+        "An endpoint receives the verified session or workspace through the shared parameter binder and never reads claims or session values itself.");
+
+    /// <summary>The LS2059 descriptor: Endpoint returns an untyped result.</summary>
+    public static readonly DiagnosticDescriptor LS2059 = Create("LS2059", LayersCategory, TypedEndpointResults,
+        "Endpoint returns an untyped result",
+        "Endpoint '{0}' returns '{1}'; return the TypedResults union of every response it sends",
+        "An endpoint handler returns a compile-time TypedResults type or Results<...> union, never IResult or Task<IResult>.");
 
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
@@ -594,13 +660,15 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS3006 = Create("LS3006", StyleCategory, ImplementationStyle,
         "Member or record exceeds parameter budget",
         "'{0}' declares {1} parameters, exceeding the maximum of {2}; group related values into cohesive sub-records or value objects",
-        "Methods and non-DI constructors take at most 5 parameters (excluding CancellationToken) and positional records take at most 6 parameters.");
+        "Methods and non-DI constructors take at most 5 parameters (excluding CancellationToken) and positional records take at most 6 parameters.",
+        severity: DiagnosticSeverity.Warning);
 
     /// <summary>The LS3007 descriptor: Member exceeds nullable parameter budget.</summary>
     public static readonly DiagnosticDescriptor LS3007 = Create("LS3007", StyleCategory, ImplementationStyle,
         "Member exceeds nullable parameter budget",
         "'{0}' declares {1} nullable parameters, exceeding the maximum of 2; group optional fields into a cohesive optional record or closed set",
-        "Avoid flat bags of nullable parameters by grouping optional inputs into cohesive records or closed-set unions.");
+        "Avoid flat bags of nullable parameters by grouping optional inputs into cohesive records or closed-set unions.",
+        severity: DiagnosticSeverity.Warning);
 
     /// <summary>The LS3008 descriptor: Member declares boolean trap parameters.</summary>
     public static readonly DiagnosticDescriptor LS3008 = Create("LS3008", StyleCategory, ImplementationStyle,

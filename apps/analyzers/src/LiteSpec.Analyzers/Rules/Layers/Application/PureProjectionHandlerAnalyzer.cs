@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
-/// <summary>LS2051: a read-model projection computes its writes from the event alone, holding no database session, repository, mediator, or port.</summary>
+/// <summary>LS2051: every read-model type computes its writes from the event alone, holding no database session, repository, mediator, or port.</summary>
 /// <follows>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class PureProjectionHandlerAnalyzer : LayerAnalyzer
@@ -31,10 +31,40 @@ public sealed class PureProjectionHandlerAnalyzer : LayerAnalyzer
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
+        context.RegisterSymbolAction(c => AnalyzeClass(c, scope), SymbolKind.NamedType);
         context.RegisterSymbolAction(c => AnalyzeSymbol(c, scope), SymbolKind.Parameter, SymbolKind.Field, SymbolKind.Property);
     }
 
-    /// <summary>Analyzes a constructor parameter, field or property holding a projection dependency.</summary>
+    /// <summary>Analyzes every class under ReadModels for an event-handler contract or a static writer shape.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    private static void AnalyzeClass(SymbolAnalysisContext context, FileScope scope)
+    {
+        if (!scope.AppliesTo(context.Symbol))
+        {
+            return;
+        }
+
+        var type = (INamedTypeSymbol)context.Symbol;
+        if (type.IsImplicitlyDeclared || type.TypeKind != TypeKind.Class)
+        {
+            return;
+        }
+
+        if (type.IsStatic && type.Locations.Length > 0 && type.Locations[0].IsInSource)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS2051, type.Locations[0], type.Name, "static"));
+
+            return;
+        }
+
+        if (ImplementsEventHandler(type) && type.Locations.Length > 0 && type.Locations[0].IsInSource)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS2051, type.Locations[0], type.Name, "IEventHandler"));
+        }
+    }
+
+    /// <summary>Analyzes a constructor parameter, field or property holding a read-model dependency.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     private static void AnalyzeSymbol(SymbolAnalysisContext context, FileScope scope)
@@ -65,7 +95,12 @@ public sealed class PureProjectionHandlerAnalyzer : LayerAnalyzer
                 return;
         }
 
-        if (owner is null || !IsProjection(owner))
+        if (owner is null || owner.TypeKind != TypeKind.Class || owner.IsStatic)
+        {
+            return;
+        }
+
+        if (!scope.AppliesTo((ISymbol)owner))
         {
             return;
         }
@@ -79,10 +114,10 @@ public sealed class PureProjectionHandlerAnalyzer : LayerAnalyzer
         context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS2051, location, owner.Name, dependency.Name));
     }
 
-    /// <summary>Returns true when the type projects a read model; otherwise false.</summary>
+    /// <summary>Returns true when the type implements the event-handler contract; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type implements a projection contract.</returns>
-    private static bool IsProjection(INamedTypeSymbol type)
+    /// <returns>True when the type implements the event-handler contract.</returns>
+    private static bool ImplementsEventHandler(INamedTypeSymbol type)
     {
         if (type.TypeKind != TypeKind.Class)
         {
@@ -91,7 +126,7 @@ public sealed class PureProjectionHandlerAnalyzer : LayerAnalyzer
 
         foreach (var contract in type.AllInterfaces)
         {
-            if (contract.Name is "IProjection" or "IStatefulProjection")
+            if (contract.Name.Equals("IEventHandler", StringComparison.Ordinal))
             {
                 return true;
             }
@@ -100,7 +135,7 @@ public sealed class PureProjectionHandlerAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is a dependency a projection must not hold; otherwise false.</summary>
+    /// <summary>Returns true when the type is a dependency a read-model type must not hold; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <returns>True for a database context, session, repository, mediator, or port.</returns>
     private static bool IsForbiddenDependency(ITypeSymbol type)
@@ -109,6 +144,11 @@ public sealed class PureProjectionHandlerAnalyzer : LayerAnalyzer
             || type.Name.EndsWith("Repository", StringComparison.Ordinal)
             || type.Name.EndsWith("Mediator", StringComparison.Ordinal)
             || type.Name.Equals("IReadDbContext", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (type.ContainingNamespace.ToDisplayString().Contains("EntityFrameworkCore", StringComparison.Ordinal))
         {
             return true;
         }

@@ -14,7 +14,7 @@ public sealed class RulesCollapseTests
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs");
+            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("use-case/spending.submit-expense: ", result.Output);
@@ -62,7 +62,7 @@ public sealed class RulesCollapseTests
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs",
+            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs",
             "--all");
 
         Assert.Equal(0, result.Status);

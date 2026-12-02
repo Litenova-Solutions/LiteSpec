@@ -1,0 +1,21 @@
+type: screen
+id: screen/library-app.loan
+title: Loan
+summary: A reader opens one loan to see its copy, reader, and due date.
+route: /loans/{loan}
+offers:
+- use-case/lending.read-loan
+serves:
+- step/borrow-and-return.review-loans
+job: The reader checks one loan and its due date.
+pageType: RecordPage
+slots:
+  query: use-case/lending.read-loan
+  title: loan
+states:
+- name: Loading
+  shows: The loan facts show as placeholders while the loan loads.
+- name: Missing
+  shows: The page says the loan does not exist and links back to the list.
+- name: Failed
+  shows: The page says the loan is unavailable and offers to try again.

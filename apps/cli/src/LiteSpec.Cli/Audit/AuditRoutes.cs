@@ -20,9 +20,9 @@ static class AuditRoutes
             .OrderBy(entry => entry.Route, StringComparer.Ordinal)
             .Select(entry => new AuditRoute(entry.Route!, entry.Id))];
 
-    /// <summary>Collects declared page types keyed by static route path from the written screen records.</summary>
+    /// <summary>Collects declared page types keyed by route path from the written screen records, including routes with parameters.</summary>
     /// <param name="records">Every written record.</param>
-    /// <returns>A map from static route path to page type name.</returns>
+    /// <returns>A map from route path to page type name.</returns>
     internal static IReadOnlyDictionary<string, string> CollectPageTypes(IReadOnlyList<Record> records)
     {
         var pageTypes = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -37,7 +37,7 @@ static class AuditRoutes
             var route = record.Field(RecordFields.Route);
             var pageType = record.Field(RecordFields.PageType);
 
-            if (route is { Length: > 0 } && !HasParameters(route) && pageType is { Length: > 0 })
+            if (route is { Length: > 0 } && pageType is { Length: > 0 })
             {
                 pageTypes.TryAdd(route, pageType);
             }

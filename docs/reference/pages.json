@@ -289,6 +289,30 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls1020.md",
+      "path": "analyzers/rules/ls1020",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS1020: Stateless Class Instantiated to Call a Procedure",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls1021.md",
+      "path": "analyzers/rules/ls1021",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS1021: Static Pass-Through Method on an Aggregate Root",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls2001.md",
       "path": "analyzers/rules/ls2001",
       "style": "reference",
@@ -365,7 +389,7 @@
       "path": "analyzers/rules/ls2009",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS2009: Result Part Not Named After Its Result",
+      "title": "LS2009: Message Part Not Named After Its Owner",
       "intent": "",
       "sections": [
         "Reference",
@@ -757,6 +781,210 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls2043.md",
+      "path": "analyzers/rules/ls2043",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2043: Handler Exceeds Constructor Dependency Budget",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2044.md",
+      "path": "analyzers/rules/ls2044",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2044: Ambient Execution Context Read Directly",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2045.md",
+      "path": "analyzers/rules/ls2045",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2045: Procedural Static Class in Application",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2046.md",
+      "path": "analyzers/rules/ls2046",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2046: Asynchronous Read Inside a Loop",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2047.md",
+      "path": "analyzers/rules/ls2047",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2047: Batch Sweep, Polling Loop, or Broad Catch in Command Handler",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2048.md",
+      "path": "analyzers/rules/ls2048",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2048: Direct Instantiation of a Domain Service",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2049.md",
+      "path": "analyzers/rules/ls2049",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2049: Application Mapper Performs I/O or Business Decisions",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2050.md",
+      "path": "analyzers/rules/ls2050",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2050: Inbound Message Parser Performs I/O or Domain Lookups",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2051.md",
+      "path": "analyzers/rules/ls2051",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2051: Read-Model Type Performs I/O",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2052.md",
+      "path": "analyzers/rules/ls2052",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2052: Repository Crosses Its Aggregate Root Boundary",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2053.md",
+      "path": "analyzers/rules/ls2053",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2053: Unfiltered Full-Table Load",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2054.md",
+      "path": "analyzers/rules/ls2054",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2054: Event Handler Writes a Read Model by Hand",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2055.md",
+      "path": "analyzers/rules/ls2055",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2055: Platform Names a Module",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2056.md",
+      "path": "analyzers/rules/ls2056",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2056: MCP Tool Adapter in WebApi",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2057.md",
+      "path": "analyzers/rules/ls2057",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2057: Endpoint Binds a Raw Guid Identifier",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2058.md",
+      "path": "analyzers/rules/ls2058",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2058: Endpoint Reads the Session by Hand",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2059.md",
+      "path": "analyzers/rules/ls2059",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2059: Endpoint Returns an Untyped Result",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls3001.md",
       "path": "analyzers/rules/ls3001",
       "style": "reference",
@@ -810,6 +1038,42 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS3005: Class or Struct Declares a Primary Constructor",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls3006.md",
+      "path": "analyzers/rules/ls3006",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS3006: Member or Record Exceeds Parameter Budget",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls3007.md",
+      "path": "analyzers/rules/ls3007",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS3007: Member Exceeds Nullable Parameter Budget",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls3008.md",
+      "path": "analyzers/rules/ls3008",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS3008: Member Declares Boolean Trap Parameters",
       "intent": "",
       "sections": [
         "Reference",
@@ -1430,25 +1694,11 @@
       ]
     },
     {
-      "file": "docs/core/ui-craft.md",
-      "path": "core/ui-craft",
+      "file": "docs/core/ui-content.md",
+      "path": "core/ui-content",
       "style": "standard",
       "area": "core",
-      "title": "User Interface Craft and Interaction Contracts",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/ui-detail-levels.md",
-      "path": "core/ui-detail-levels",
-      "style": "standard",
-      "area": "core",
-      "title": "User Interface Detail Levels",
+      "title": "User Interface Content Rules",
       "intent": "",
       "sections": [
         "Concepts",
@@ -1472,11 +1722,11 @@
       ]
     },
     {
-      "file": "docs/core/ui-stability.md",
-      "path": "core/ui-stability",
+      "file": "docs/core/ui-page-types.md",
+      "path": "core/ui-page-types",
       "style": "standard",
       "area": "core",
-      "title": "User Interface Stability",
+      "title": "User Interface Page Types",
       "intent": "",
       "sections": [
         "Concepts",
@@ -1618,7 +1868,7 @@
         "The Generated Client",
         "The Shared UI Package",
         "The Browser Proof",
-        "The Pattern Catalog",
+        "The Screen Regions",
         "What the Model Checks"
       ]
     },
@@ -2281,21 +2531,6 @@
         "Decision",
         "Consequences",
         "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0028-one-default-and-two-pattern-options/0028-one-default-and-two-pattern-options.md",
-      "path": "intent/decisions/0028-one-default-and-two-pattern-options/0028-one-default-and-two-pattern-options",
-      "style": "decision",
-      "area": "intent",
-      "title": "One Default and Two Options per Pattern",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
         "Revisit Conditions"
       ]
     },
@@ -3639,51 +3874,6 @@
       ]
     },
     {
-      "file": "docs/intent/decisions/0117-compose-screens-from-checked-structure/0117-compose-screens-from-checked-structure.md",
-      "path": "intent/decisions/0117-compose-screens-from-checked-structure/0117-compose-screens-from-checked-structure",
-      "style": "decision",
-      "area": "intent",
-      "title": "Compose Screens from Checked Structure",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0118-layer-surfaces-by-role/0118-layer-surfaces-by-role.md",
-      "path": "intent/decisions/0118-layer-surfaces-by-role/0118-layer-surfaces-by-role",
-      "style": "decision",
-      "area": "intent",
-      "title": "Layer Surfaces by Role",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0119-audit-the-rendered-page/0119-audit-the-rendered-page.md",
-      "path": "intent/decisions/0119-audit-the-rendered-page/0119-audit-the-rendered-page",
-      "style": "decision",
-      "area": "intent",
-      "title": "Audit the Rendered Page",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
       "file": "docs/intent/decisions/0120-scaffold-explicit-files-and-sync-pure-data/0120-scaffold-explicit-files-and-sync-pure-data.md",
       "path": "intent/decisions/0120-scaffold-explicit-files-and-sync-pure-data/0120-scaffold-explicit-files-and-sync-pure-data",
       "style": "decision",
@@ -3734,21 +3924,6 @@
       "style": "decision",
       "area": "intent",
       "title": "Name Fields in Record Context",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0124-jobs-first-ui-verification/0124-jobs-first-ui-verification.md",
-      "path": "intent/decisions/0124-jobs-first-ui-verification/0124-jobs-first-ui-verification",
-      "style": "decision",
-      "area": "intent",
-      "title": "Organize UI Around Jobs and Visual Verification",
       "intent": "",
       "sections": [
         "Context",
@@ -3869,6 +4044,21 @@
       "style": "decision",
       "area": "intent",
       "title": "Keep Dated Rule Provenance and Explanations with Rule Table Rows",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
+      "file": "docs/intent/decisions/0133-page-types-and-screen-slots/0133-page-types-and-screen-slots.md",
+      "path": "intent/decisions/0133-page-types-and-screen-slots/0133-page-types-and-screen-slots",
+      "style": "decision",
+      "area": "intent",
+      "title": "Page Types and Screen Slots",
       "intent": "",
       "sections": [
         "Context",
@@ -4166,7 +4356,7 @@
         "The Page Arrangement",
         "Page Sections and Provisions",
         "Waivers from the Rules",
-        "UI Patterns",
+        "Page Types and Screen Slots",
         "Next"
       ]
     },
@@ -4724,11 +4914,11 @@
       ]
     },
     {
-      "file": "docs/packs/svelte/ui-primitives.md",
-      "path": "packs/svelte/ui-primitives",
+      "file": "docs/packs/svelte/ui-package.md",
+      "path": "packs/svelte/ui-package",
       "style": "standard",
       "area": "packs",
-      "title": "Svelte UI Primitives",
+      "title": "Svelte UI Package",
       "intent": "",
       "sections": [
         "Concepts",
@@ -5207,7 +5397,7 @@
       "style": "command",
       "area": "tools",
       "title": "Scaffold",
-      "intent": "\u0060litespec scaffold\u0060 writes the code files of one use case from its record, into the folders the .NET pack states.",
+      "intent": "\u0060litespec scaffold\u0060 writes the code files of one use case from its record, into the folders the .NET pack states, or the starting route of one screen from its record.",
       "sections": [
         "Name",
         "Synopsis",
@@ -5261,7 +5451,7 @@
       "style": "command",
       "area": "tools",
       "title": "Sync",
-      "intent": "\u0060litespec sync\u0060 writes the pure data the records determine, from the \u0060sync\u0060 targets and the frontend clients of the consumer declaration.",
+      "intent": "\u0060litespec sync\u0060 writes the generated files the records determine: the C# data files of the \u0060sync\u0060 targets, the TypeScript tables of the frontend clients, the standard routes of the generated page types, and the navigation and token files of each browser frontend.",
       "sections": [
         "Name",
         "Synopsis",
@@ -5570,10 +5760,9 @@
         "docs/core/system.md",
         "docs/core/tenancy.md",
         "docs/core/testing.md",
-        "docs/core/ui-craft.md",
-        "docs/core/ui-detail-levels.md",
+        "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-stability.md",
+        "docs/core/ui-page-types.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",
@@ -5619,7 +5808,7 @@
         "docs/packs/svelte/stack.md",
         "docs/packs/svelte/structure.md",
         "docs/packs/svelte/testing.md",
-        "docs/packs/svelte/ui-primitives.md"
+        "docs/packs/svelte/ui-package.md"
       ]
     },
     {
@@ -5716,10 +5905,9 @@
         "docs/core/system.md",
         "docs/core/tenancy.md",
         "docs/core/testing.md",
-        "docs/core/ui-craft.md",
-        "docs/core/ui-detail-levels.md",
+        "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-stability.md",
+        "docs/core/ui-page-types.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",
@@ -5796,10 +5984,9 @@
         "docs/core/system.md",
         "docs/core/tenancy.md",
         "docs/core/testing.md",
-        "docs/core/ui-craft.md",
-        "docs/core/ui-detail-levels.md",
+        "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-stability.md",
+        "docs/core/ui-page-types.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",
@@ -5823,7 +6010,7 @@
         "docs/packs/svelte/stack.md",
         "docs/packs/svelte/structure.md",
         "docs/packs/svelte/testing.md",
-        "docs/packs/svelte/ui-primitives.md",
+        "docs/packs/svelte/ui-package.md",
         "docs/quality/ci.md",
         "docs/quality/development.md",
         "docs/quality/operations.md",
@@ -5885,10 +6072,9 @@
         "docs/core/system.md",
         "docs/core/tenancy.md",
         "docs/core/testing.md",
-        "docs/core/ui-craft.md",
-        "docs/core/ui-detail-levels.md",
+        "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-stability.md",
+        "docs/core/ui-page-types.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",
@@ -5973,10 +6159,9 @@
         "docs/core/system.md",
         "docs/core/tenancy.md",
         "docs/core/testing.md",
-        "docs/core/ui-craft.md",
-        "docs/core/ui-detail-levels.md",
+        "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-stability.md",
+        "docs/core/ui-page-types.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",
@@ -5988,7 +6173,7 @@
         "docs/packs/svelte/stack.md",
         "docs/packs/svelte/structure.md",
         "docs/packs/svelte/testing.md",
-        "docs/packs/svelte/ui-primitives.md",
+        "docs/packs/svelte/ui-package.md",
         "docs/quality/ci.md",
         "docs/quality/development.md",
         "docs/quality/operations.md",
@@ -6048,10 +6233,9 @@
         "docs/core/system.md",
         "docs/core/tenancy.md",
         "docs/core/testing.md",
-        "docs/core/ui-craft.md",
-        "docs/core/ui-detail-levels.md",
+        "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
-        "docs/core/ui-stability.md",
+        "docs/core/ui-page-types.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",

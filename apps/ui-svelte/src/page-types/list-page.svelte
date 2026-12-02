@@ -1,8 +1,9 @@
 <script lang="ts" generics="Row extends RowData">
   // The list page type of the LiteSpec shared UI package: the header, the
-  // named filter presets, the filter row, the table or empty state, and the
-  // page window. The route passes one list region per prop; it never passes
-  // layout. A column with as "cell:<Name>" renders its own cell snippet.
+  // named filter presets, the filter row with the further filters behind one
+  // toggle, the table or empty state, and the page window. The route passes
+  // one list region per prop; it never passes layout. A column with a cell
+  // snippet renders its own cell.
   import type { RowData } from "@tanstack/table-core";
   import type { Column, Command, Filter, Href, Label, LoadState } from "../types";
   import DataTable from "../data/data-table.svelte";
@@ -32,12 +33,13 @@
     primary?: Command | undefined;
     views?: View[] | undefined;
     filters?: Filter[] | undefined;
+    moreFilters?: Filter[] | undefined;
     filterValues: Record<string, string | null>;
     onFilter: (key: string, value: string | null) => void;
     columns: Column<Row>[];
     rows: Row[];
     rowKey: (row: Row) => string;
-    rowHref: (row: Row) => Href;
+    rowHref?: ((row: Row) => Href) | undefined;
     state: LoadState;
     empty: Label;
     errorText: Label;
@@ -51,20 +53,36 @@
     primary,
     views,
     filters,
+    moreFilters,
     filterValues,
     onFilter,
     columns,
     rows,
     rowKey,
     rowHref,
-    state,
+    state: loadState,
     empty,
     errorText,
     onRetry,
     page,
   }: Props<Row> = $props();
 
+  // The load prop keeps the contract name `state`; the local alias leaves the
+  // `$state` rune unambiguous to the compiler.
   const labels = uiLabels();
+
+  // The further filters stay open while one of them holds a value, so a set
+  // filter is never hidden.
+  let moreOpen = $state(false);
+  const moreSet = $derived(
+    (moreFilters ?? []).some(
+      (filter) =>
+        (filterValues[filter.key] ?? null) !== null ||
+        (filter.kind === "dateRange" && (filterValues[filter.toKey] ?? null) !== null),
+    ),
+  );
+  const moreShown = $derived(moreOpen || moreSet);
+  const moreId = $props.id();
 </script>
 
 <div data-page-type="ListPage" class="ui-page-regions mx-auto grid w-full max-w-7xl">
@@ -100,12 +118,31 @@
       {/each}
     </nav>
   {/if}
-  {#if filters !== undefined && filters.length > 0}
-    <FilterBar {filters} values={filterValues} {onFilter} />
+  {#if (filters !== undefined && filters.length > 0) || (moreFilters !== undefined && moreFilters.length > 0)}
+    <div class="grid gap-2">
+      <div class="flex flex-wrap items-end gap-2">
+        {#if filters !== undefined && filters.length > 0}
+          <FilterBar {filters} values={filterValues} {onFilter} />
+        {/if}
+        {#if moreFilters !== undefined && moreFilters.length > 0}
+          <Button
+            label={labels.moreFilters}
+            onSelect={() => (moreOpen = !moreShown)}
+            tone="secondary"
+            expanded={moreShown}
+            controls={moreId}
+            disabled={moreSet}
+          />
+        {/if}
+      </div>
+      {#if moreFilters !== undefined && moreFilters.length > 0 && moreShown}
+        <FilterBar id={moreId} filters={moreFilters} values={filterValues} {onFilter} />
+      {/if}
+    </div>
   {/if}
-  {#if state === "loading"}
+  {#if loadState === "loading"}
     <p role="status" class="py-6 text-sm text-muted-foreground">{labels.loading}</p>
-  {:else if state === "error"}
+  {:else if loadState === "error"}
     <div class="grid justify-items-center gap-4 px-4 py-6 text-center">
       <p role="alert" class="text-sm text-muted-foreground">{errorText}</p>
       {#if onRetry}
@@ -117,7 +154,7 @@
   {:else}
     <DataTable caption={title} {columns} {rows} {rowKey} {rowHref} />
   {/if}
-  {#if state === "ready" && page !== undefined && page.total > page.size}
+  {#if loadState === "ready" && page !== undefined && page.total > page.size}
     <Pagination index={page.index} size={page.size} total={page.total} href={page.href} />
   {/if}
 </div>

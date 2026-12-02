@@ -200,9 +200,9 @@ public sealed class AuditStabilitySensorsTests
         Assert.Contains("headerVariant", script, StringComparison.Ordinal);
     }
 
-    /// <summary>Cross-route header geometry flags a route whose header drifts beyond 2px from its group median.</summary>
+    /// <summary>Cross-route header geometry flags a route whose header drifts beyond 2px from its group median in the gallery set.</summary>
     /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
-    [Fact(DisplayName = "header geometry drift detects a header beyond 2px from its group median")]
+    [Fact(DisplayName = "header geometry drift detects a header beyond 2px from its group median in gallery")]
     public void DetectsHeaderGeometryDrift()
     {
         var measurements = new[]
@@ -212,7 +212,7 @@ public sealed class AuditStabilitySensorsTests
             new AuditBrowser.AuditHeaderMeasurement("/archive", "ListPage", "title", "light", 1440, null, 80.0, 24.0),
         };
 
-        var findings = AuditBrowser.DetectHeaderGeometryDrift(measurements, policy: null);
+        var findings = AuditBrowser.DetectHeaderGeometryDrift(measurements, policy: null, sensors: "gallery");
 
         var finding = Assert.Single(findings);
         Assert.Equal("page-header-height-invalid", finding.Code);
@@ -504,6 +504,39 @@ public sealed class AuditStabilitySensorsTests
         }
 
         return html.Substring(open + start.Length, close - open - start.Length).Trim();
+    }
+
+    /// <summary>Header geometry drift reports nothing under the consumer set, which leaves drawing checks to the gallery.</summary>
+    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    [Fact(DisplayName = "header geometry drift skips the consumer set and reports for gallery")]
+    public void HeaderGeometryDriftSkipsConsumerSet()
+    {
+        var drifting = new[]
+        {
+            new AuditBrowser.AuditHeaderMeasurement("/expenses", "ListPage", "title", "light", 1440, null, 64.0, 24.0),
+            new AuditBrowser.AuditHeaderMeasurement("/approvals", "ListPage", "title", "light", 1440, null, 64.5, 24.0),
+            new AuditBrowser.AuditHeaderMeasurement("/archive", "ListPage", "title", "light", 1440, null, 80.0, 24.0),
+        };
+
+        Assert.Empty(AuditBrowser.DetectHeaderGeometryDrift(drifting, null, "consumer"));
+        Assert.Empty(AuditBrowser.DetectHeaderGeometryDrift(drifting, null));
+        Assert.Single(AuditBrowser.DetectHeaderGeometryDrift(drifting, null, "gallery"));
+    }
+
+    /// <summary>The sensor gate honors the set: a gallery-only sensor skips the consumer run, while a policy off still wins in the gallery set.</summary>
+    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    [Fact(DisplayName = "sensor gate honors the sensor set with policy off winning")]
+    public void SensorGateHonorsSensorSet()
+    {
+        var off = new JsonObject { ["levels"] = new JsonObject { ["loadingFrameStability"] = "off" } };
+
+        Assert.True(AuditBrowser.SensorEnabled(null, "routeStability", "consumer"));
+        Assert.True(AuditBrowser.SensorEnabled(null, "routeStability", null));
+        Assert.False(AuditBrowser.SensorEnabled(null, "loadingFrameStability", "consumer"));
+        Assert.False(AuditBrowser.SensorEnabled(null, "loadingFrameStability", null));
+        Assert.True(AuditBrowser.SensorEnabled(null, "loadingFrameStability", "gallery"));
+        Assert.False(AuditBrowser.SensorEnabled(off, "loadingFrameStability", "gallery"));
+        Assert.False(AuditBrowser.SensorEnabled(off, "loadingFrameStability", "consumer"));
     }
 
     /// <summary>Loads the configuration and policy for a consumer declaration holding the given top-level YAML.</summary>

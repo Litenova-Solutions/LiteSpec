@@ -1,5 +1,5 @@
 using Claimwick.Platform.Http;
-using Claimwick.Spending.Application.Expenses.ApproveExpense;
+using Claimwick.Spending.Application.UseCases.Expenses.ApproveExpense;
 using Claimwick.Spending.Contracts.Expenses;
 using LiteBus.Commands.Abstractions;
 using Microsoft.AspNetCore.Builder;

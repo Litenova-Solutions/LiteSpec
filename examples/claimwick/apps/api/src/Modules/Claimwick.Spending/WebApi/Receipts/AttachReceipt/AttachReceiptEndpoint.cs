@@ -1,5 +1,5 @@
 using Claimwick.Platform.Http;
-using Claimwick.Spending.Application.Receipts.AttachReceipt;
+using Claimwick.Spending.Application.UseCases.Receipts.AttachReceipt;
 using Claimwick.Spending.Contracts.Expenses;
 using Claimwick.Spending.Domain.Receipts.Values;
 using LiteBus.Commands.Abstractions;

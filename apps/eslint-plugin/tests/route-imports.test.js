@@ -7,27 +7,55 @@ const ruleTester = new RuleTester();
 const svelte = { parser: svelteParser };
 
 describe("route-imports", () => {
-  it("allows the page type package, module entry points, app helpers, generated navigation and i18n", () => {
+  it("allows the page type package, module entry points, the query cache, SvelteKit helpers, generated navigation, i18n and stylesheets", () => {
     ruleTester.run("route-imports", routeImports, {
       valid: [
         {
-          code: `<script>import { ListPage } from "@litespec/ui-svelte";
-import { checkInsQueryFn } from "#lib/modules/health/check-ins-query.ts";
+          code: `<script>import { createQuery } from "@tanstack/svelte-query";
+import { ListPage } from "@litespec/ui-svelte";
+import { listCheckInsQueryOptions } from "#lib/modules/health/index.ts";
 import { goto } from "$app/navigation";
 import { buildNavigation } from "$lib/app/navigation.generated";
-import { title } from "$lib/i18n";</script><ListPage title={title} />`,
+import { title } from "$lib/i18n";
+import "../styles.css";</script><script module>import { mark } from "#lib/app/litespec-records.ts";</script><ListPage title={title} />`,
           filename: "src/routes/check-ins/+page.svelte",
           languageOptions: svelte,
+        },
+        {
+          code: `import { noop } from "@tanstack/svelte-query";
+import { readCheckInQueryOptions } from "#lib/modules/health/index";
+import { load } from "./$types";`,
+          filename: "src/routes/check-ins/[checkInId]/+page.ts",
         },
       ],
       invalid: [
         {
-          code: `<script>import { QueryClient } from "@tanstack/svelte-query";</script><p>Text</p>`,
+          code: `<script>import { checkInsQueryFn } from "#lib/modules/health/health-checks/list-check-ins/query.ts";</script><p>Text</p>`,
           filename: "src/routes/check-ins/+page.svelte",
           languageOptions: svelte,
           errors: [
-            { messageId: "disallowedImport", data: { source: "@tanstack/svelte-query" } },
+            {
+              messageId: "disallowedImport",
+              data: { source: "#lib/modules/health/health-checks/list-check-ins/query.ts" },
+            },
           ],
+        },
+        {
+          code: `<script>import { words } from "#lib/app/records-helpers.ts";</script><p>Text</p>`,
+          filename: "src/routes/check-ins/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "#lib/app/records-helpers.ts" } }],
+        },
+        {
+          code: `<script>import { Dialog } from "bits-ui";</script><p>Text</p>`,
+          filename: "src/routes/check-ins/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "bits-ui" } }],
+        },
+        {
+          code: `import { load } from "../$types";`,
+          filename: "src/routes/check-ins/[checkInId]/+page.ts",
+          errors: [{ messageId: "disallowedImport", data: { source: "../$types" } }],
         },
       ],
     });
@@ -37,7 +65,7 @@ import { title } from "$lib/i18n";</script><ListPage title={title} />`,
     ruleTester.run("route-imports", routeImports, {
       valid: [
         {
-          code: `import { QueryClient } from "@tanstack/svelte-query";`,
+          code: `import { Dialog } from "bits-ui";`,
           filename: "src/lib/modules/health/check-ins-query.ts",
         },
       ],

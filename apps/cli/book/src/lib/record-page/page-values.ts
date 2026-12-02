@@ -133,6 +133,9 @@ export interface ScreenFields {
   host?: string;
   entryPoint?: string;
   offers: string[];
+  pageType?: string;
+  why?: string;
+  slots: RecordFields;
 }
 
 /** The fields the screen renderer reads, through the typed readers. */
@@ -142,6 +145,9 @@ export function screenFields(f: RecordFields): ScreenFields {
     host: stringField(f, "host"),
     entryPoint: stringField(f, "entryPoint"),
     offers: stringList(f, "offers"),
+    pageType: stringField(f, "pageType"),
+    why: stringField(f, "why"),
+    slots: objectField(f, "slots") ?? {},
   };
 }
 

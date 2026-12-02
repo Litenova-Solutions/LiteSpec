@@ -398,7 +398,7 @@ internal static class ScreenChecks
             _ => null,
         };
 
-    /// <summary>Reports each screen whose offers miss a reached use case or lack an offer for a use case its routes' own files reach: a layout call satisfies an offer but never requires one.</summary>
+    /// <summary>Reports each screen whose offers miss a reached use case or lack an offer for a use case its routes' own files reach: a layout call or a link to another screen satisfies an offer but never requires one.</summary>
     /// <param name="model">The loaded project model that holds each screen record and computed screen.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckScreenCalls(ProjectModel model, List<Finding> findings)
@@ -415,6 +415,19 @@ internal static class ScreenChecks
             var offers = new HashSet<string>(screen.Ids(RecordFields.Offers), StringComparer.Ordinal);
             var reached = new HashSet<string>(routes.SelectMany(route => route.UseCases), StringComparer.Ordinal);
             var own = new HashSet<string>(routes.SelectMany(route => route.OwnUseCases()), StringComparer.Ordinal);
+
+            foreach (var pattern in routes.SelectMany(route => route.LinkedPatterns).Distinct(StringComparer.Ordinal))
+            {
+                foreach (var linked in ScreenRecords(model))
+                {
+                    if (linked.Id == screen.Id || LinkMatchesRoute(pattern, linked.Field(RecordFields.Route)) == false)
+                    {
+                        continue;
+                    }
+
+                    reached.UnionWith(linked.Ids(RecordFields.Offers));
+                }
+            }
 
             var missing = offers.Except(reached).Order(StringComparer.Ordinal).ToList();
             var extra = own.Except(offers).Order(StringComparer.Ordinal).ToList();
@@ -447,6 +460,70 @@ internal static class ScreenChecks
                 ReaderIsQualified = first.Reader == Finding.TypeScriptReader ? model.TypeScriptQualified : true,
             });
         }
+    }
+
+    /// <summary>Decides whether a screen link pattern names a screen record's route: a <c>*</c> pattern segment matches any one route segment, a <c>{param}</c> route segment matches any one pattern segment, and other segments match by ordinal equality. Segment counts must be equal; a trailing slash and a query string are ignored.</summary>
+    /// <param name="pattern">The link pattern as the route makes it.</param>
+    /// <param name="route">The screen record route under test, or null when the screen names none.</param>
+    /// <returns>True when the pattern names the route; otherwise false.</returns>
+    private static bool LinkMatchesRoute(string pattern, string? route)
+    {
+        if (string.IsNullOrEmpty(route))
+        {
+            return false;
+        }
+
+        var patternSegments = LinkSegments(pattern);
+        var routeSegments = LinkSegments(route);
+
+        if (patternSegments is null || routeSegments is null || patternSegments.Length != routeSegments.Length)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < patternSegments.Length; index++)
+        {
+            var held = patternSegments[index];
+            var wanted = routeSegments[index];
+
+            if (held == "*")
+            {
+                continue;
+            }
+
+            if (wanted.StartsWith('{') && wanted.EndsWith('}') && wanted.Length > 2)
+            {
+                continue;
+            }
+
+            if (!string.Equals(held, wanted, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The segments of a link pattern or a screen route: without its query and fragment, without a trailing slash, or null when it names no path from the root.</summary>
+    /// <param name="path">The link pattern or screen route.</param>
+    /// <returns>The path segments, or null when the path names no path from the root.</returns>
+    private static string[]? LinkSegments(string path)
+    {
+        var end = path.IndexOfAny(['?', '#']);
+        var kept = end >= 0 ? path[..end] : path;
+
+        if (kept.Length > 1 && kept.EndsWith('/'))
+        {
+            kept = kept.TrimEnd('/');
+        }
+
+        if (!kept.StartsWith('/'))
+        {
+            return null;
+        }
+
+        return kept.Length == 1 ? [] : kept[1..].Split('/');
     }
 
     /// <summary>Reports each flow step a screen serves that none of its offered use cases serves.</summary>

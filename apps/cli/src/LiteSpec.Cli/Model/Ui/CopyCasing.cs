@@ -3,7 +3,7 @@ namespace LiteSpec.Cli.Model.Ui;
 /// <summary>
 ///     The pure casing rule the copy check reads: title-case and sentence-case for interface labels.
 /// </summary>
-/// <follows>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</follows>
+/// <follows>litespec/core/ui-content#use-consistent-copy-casing</follows>
 static class CopyCasing
 {
     /// <summary>Locales whose orthography uses sentence case rather than English title case.</summary>

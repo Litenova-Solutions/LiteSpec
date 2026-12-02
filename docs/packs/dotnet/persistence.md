@@ -132,7 +132,7 @@ An orphan sweep job removes staged blobs past their window. It selects staged ke
 
 **Example:** The submit-expense handler takes its Domain repository and no store session or context, so the commit stays in the one post-handler. A handler constructor adding `IDocumentSession` or `DbContext` is reported at the parameter.
 
-**Checked by:** `dotnet build` reports `LS2004` for a command handler writing through a document session or database context.
+**Checked by:** `dotnet build` reports `LS2004` for a command handler writing through a document session or database context, and `LS2052` for a repository querying another aggregate's root or calling a Domain service.
 
 ### Store Each Aggregate Root as Its Own Stored Model
 

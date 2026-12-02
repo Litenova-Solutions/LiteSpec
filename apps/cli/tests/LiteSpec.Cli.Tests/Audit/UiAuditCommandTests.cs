@@ -245,4 +245,18 @@ public sealed class UiAuditCommandTests
         Assert.Equal(0, result.Status);
         Assert.Contains("No routes to audit.", result.Stdout, StringComparison.Ordinal);
     }
+
+    /// <summary>The gallery sensor set parses: a consumer with no screen routes still audits nothing and exits zero.</summary>
+    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    [Fact(DisplayName = "the gallery sensor set parses and audits nothing when no routes exist")]
+    public void GallerySensorSetParsesAndAuditsNothing()
+    {
+        using var consumer = TestCli.Temp("audit-consumer");
+        Assert.Equal(0, TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path).Status);
+
+        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--sensors", "gallery", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("No routes to audit.", result.Stdout, StringComparison.Ordinal);
+    }
 }

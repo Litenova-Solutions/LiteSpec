@@ -191,6 +191,24 @@ fieldRenames:
   to: pageType
   recordTypes: [screen]
   note: One name for the screen layout choice.
+- from: primaryAction
+  recordTypes: [screen]
+  note: Removed; the page type primary or commands region holds it.
+- from: fieldSources
+  recordTypes: [screen]
+  note: Removed; a slot names its fields, and their source is the region query or command.
+- from: basedOn
+  recordTypes: [screen]
+  note: Removed from screens; why states the reason on a non-standard page type.
+- from: modes
+  recordTypes: [screen]
+  note: Removed; the decision slot holds the branches.
+- from: tabs
+  recordTypes: [screen]
+  note: Removed; the tabs slot holds the named tabs.
+- from: wizardSteps
+  recordTypes: [screen]
+  note: Removed; the steps slot holds the named steps.
 findingCodes:
   renamed:
   - from: generated-drift
@@ -236,6 +254,7 @@ findingCodes:
   - async-settles-missing
   - constraint-effect-unlisted
   - constraint-effect-uncited
+  - screen-basis-missing
   added:
   - sync-drift
   - read-model-erasure-missing
@@ -275,6 +294,14 @@ findingCodes:
   - step-default-screen-missing
   - term-specialist-shown
   - term-plain-label-missing
+  - screen-slot-unknown
+  - screen-slot-missing
+  - screen-slot-unresolved
+  - screen-slot-limit
+  - screen-reason-missing
+  - screen-reason-written
+  - screen-custom-invalid
+  - route-page-type-drift
 analyzers:
   removed: [LS2017]
   added: [LS1018, LS1019, LS2022, LS2025, LS2028, LS2041, LS2042]

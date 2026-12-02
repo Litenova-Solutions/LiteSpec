@@ -304,6 +304,7 @@ static class RulesCommand
             : $"Rules for {context.Display}");
 
         RulesContractCard.Print(config, context);
+        RulesScreenCard.Print(config, context);
 
         if (context.IsCodePath)
         {

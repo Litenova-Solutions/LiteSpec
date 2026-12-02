@@ -12,7 +12,7 @@
 
 import { absolute, baseName, canonical, isFile, isWithin, joinPath, listFilesRecursive, parentDir, relativeTo, toPosix } from "./files";
 import { FileFacts, FileKind, readFacts } from "./parse";
-import { CallFacts, NavigationFacts, ReaderContext } from "./protocol";
+import { CallFacts, LinkFacts, NavigationFacts, ReaderContext } from "./protocol";
 
 export function toPascalCase(name: string): string {
   return name
@@ -186,18 +186,27 @@ function walkRouteFiles(entries: RouteEntry[], scope: CallScope, context: Reader
           const from = (facts.reexports ?? {})[name];
           const sliceTarget = from === undefined ? null : resolveImport(from, parentDir(target), scope.aliases);
           if (sliceTarget === null || visited.has(canonical(sliceTarget)) || !inScope(sliceTarget)) continue;
-          visited.add(canonical(sliceTarget));
           const sliceFacts = readFacts(sliceTarget, kindOf(sliceTarget), context);
-          if (sliceFacts !== null) queue.push({ absPath: sliceTarget, dirAbs: parentDir(sliceTarget), facts: sliceFacts });
+          if (sliceFacts === null || readsOnlyConstants([name], sliceFacts)) continue;
+          visited.add(canonical(sliceTarget));
+          queue.push({ absPath: sliceTarget, dirAbs: parentDir(sliceTarget), facts: sliceFacts });
         }
         continue;
       }
+      if (names !== undefined && readsOnlyConstants(names, facts)) continue;
       if (visited.has(canonical(target))) continue;
       visited.add(canonical(target));
       queue.push({ absPath: target, dirAbs: parentDir(target), facts });
     }
   }
   return found;
+}
+
+// Whether an import brings in only constants that run no code, such as a query key a
+// command invalidates: reading one reaches none of the calls of the file declaring it.
+function readsOnlyConstants(names: string[], facts: FileFacts): boolean {
+  const constants = facts.callFreeConstants ?? [];
+  return names.length > 0 && !names.includes("*") && names.every(name => constants.includes(name));
 }
 
 // Every file reached from the layout entries: the layout files themselves and
@@ -224,9 +233,11 @@ function walkLayoutFiles(entries: RouteEntry[], scope: LayoutScope, context: Rea
     for (const specifier of current.facts.imports) {
       const target = resolveImport(specifier, current.dirAbs, scope.aliases);
       if (target === null || visited.has(canonical(target)) || !inScope(target)) continue;
-      visited.add(canonical(target));
       const facts = readFacts(target, kindOf(target), context);
-      if (facts !== null) queue.push({ absPath: target, dirAbs: parentDir(target), facts });
+      const names = (current.facts.namedImports ?? {})[specifier];
+      if (facts === null || (names !== undefined && readsOnlyConstants(names, facts))) continue;
+      visited.add(canonical(target));
+      queue.push({ absPath: target, dirAbs: parentDir(target), facts });
     }
   }
   return found;
@@ -248,6 +259,22 @@ export function collectLayoutCalls(entries: RouteEntry[], scope: LayoutScope, co
   }
   calls.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
   return calls;
+}
+
+// Every screen link reached from the layout entries, in file and line
+// order. The CLI matches each pattern against the screen records and counts
+// the linked screens' offers as reached. Each link is marked as reached
+// through a layout.
+export function collectLayoutLinks(entries: RouteEntry[], scope: LayoutScope, context: ReaderContext): LinkFacts[] {
+  const links: LinkFacts[] = [];
+  for (const current of walkLayoutFiles(entries, scope, context)) {
+    const rel = relativeTo(context.root, current.absPath) ?? toPosix(current.absPath);
+    for (const site of current.facts.links) {
+      links.push({ pattern: site.pattern, file: rel, line: site.line, fromLayout: true });
+    }
+  }
+  links.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+  return links;
 }
 
 // Every full-page navigation reached from the layout entries, in file and
@@ -282,6 +309,22 @@ export function collectRouteCalls(entries: RouteEntry[], scope: CallScope, conte
   }
   calls.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
   return calls;
+}
+
+// Every screen link reached from the route entries, in file and line
+// order. The CLI matches each pattern against the screen records and counts
+// the linked screens' offers as reached. Each link is marked as reached
+// through the route's own files.
+export function collectRouteLinks(entries: RouteEntry[], scope: CallScope, context: ReaderContext): LinkFacts[] {
+  const links: LinkFacts[] = [];
+  for (const current of walkRouteFiles(entries, scope, context)) {
+    const rel = relativeTo(context.root, current.absPath) ?? toPosix(current.absPath);
+    for (const site of current.facts.links) {
+      links.push({ pattern: site.pattern, file: rel, line: site.line, fromLayout: false });
+    }
+  }
+  links.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+  return links;
 }
 
 // Every full-page navigation reached from the route entries, in file and

@@ -90,12 +90,19 @@ internal static partial class ClosedFolderChecks
         findings.Add(new Finding("code-placement-drift", $"Port folder '{PathText.Relative(config.Root, port)}' carries the port for '{marked[0]}', so it belongs in 'Ports/{Naming.Pascal(first)}/'.", port, 1, null));
     }
 
+    /// <summary>File count past which a port Models folder groups its types into concept subfolders.</summary>
+    const int PortConceptThreshold = 10;
+
+    /// <summary>Marker texts of an Entity Framework reference, which never sits under a port: a port states its capability, and the adapter maps it.</summary>
+    static readonly string[] PortBannedTexts = ["Microsoft.EntityFrameworkCore", "DbContext", "IReadDbContext", "EntityTypeConfiguration", "ModelBuilder"];
+
     /// <summary>
     ///     Reports the shape of one port folder: a subfolder outside Models/, no interface or more than
     ///     one, an interface whose name is not the folder name with an I prefix, a type beside the
-    ///     interface instead of Models/, and a Models/ type no member signature of the interface names,
-    ///     directly or through one named type. The top keeps the interface; every type its signatures
-    ///     name sits in Models/.
+    ///     interface instead of Models/, a Models/ type no member signature of the interface names
+    ///     through its transitive type graph, a nested record in Models/, and an Entity Framework
+    ///     reference anywhere under the port. The top keeps the interface; every type its signatures
+    ///     name sits in Models/, grouped into concept subfolders past ten files.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="port">The absolute port folder under Ports.</param>
@@ -107,12 +114,14 @@ internal static partial class ClosedFolderChecks
         {
             if (string.Equals(Path.GetFileName(child), "Models", StringComparison.OrdinalIgnoreCase))
             {
-                CheckUseCaseFilesOnly(config, child, "grouping", findings);
+                CheckPortModelsLevel(config, child, findings);
                 continue;
             }
 
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in port '{Path.GetFileName(port)}', which holds only its Models/ grouping.", child, 1, null));
         }
+
+        CheckPortFrameworkReferences(config, port, findings);
 
         var name = Path.GetFileName(port);
         var relative = PathText.Relative(config.Root, port);
@@ -139,17 +148,25 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in port folder '{relative}', whose interface is 'I{name}'.", face.File, face.Line, null));
         }
 
-        // A named type keeps its own parts: the check follows the interface signatures one level
-        // into the types they name, so a result part the interface names only through its result stays.
-        // Only the interface's own names open the second level; names found there open no third.
-        var direct = new HashSet<string>(face.SignatureNames, StringComparer.Ordinal);
-        var named = new HashSet<string>(direct, StringComparer.Ordinal);
+        // A named type keeps its own parts: the check follows the interface signatures
+        // transitively into the types they name, so a part the interface names only
+        // through its result and that result's own parts stays.
+        var named = new HashSet<string>(face.SignatureNames, StringComparer.Ordinal);
+        var grew = true;
 
-        foreach (var type in types)
+        while (grew)
         {
-            if (!type.IsInterface && direct.Contains(type.Name))
+            grew = false;
+
+            foreach (var type in types)
             {
-                named.UnionWith(type.SignatureNames);
+                if (!type.IsInterface && named.Contains(type.Name))
+                {
+                    foreach (var next in type.SignatureNames)
+                    {
+                        grew |= named.Add(next);
+                    }
+                }
             }
         }
 
@@ -169,6 +186,122 @@ internal static partial class ClosedFolderChecks
                 findings.Add(new Finding("code-placement-drift", $"Type '{type.Name}' in port folder '{relative}' is named by no signature of '{face.Name}'; move it to Domain/{{Aggregates}}/ or the use case folder that uses it.", type.File, type.Line, null));
             }
         }
+
+        foreach (var file in PortModelFiles(port).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            foreach (var nested in PortNestedTypesOf(file))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Models/' under its port name.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports every concept subfolder under one port Models folder while the folder holds no more than ten files directly, and every folder under a concept subfolder, which holds files only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="models">The absolute Models folder under a port.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckPortModelsLevel(ConsumerConfig config, string models, List<Finding> findings)
+    {
+        var direct = ChildFiles(models).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
+
+        foreach (var child in ChildFolders(models))
+        {
+            var name = Path.GetFileName(child);
+
+            if (direct <= PortConceptThreshold || !Naming.Pascal(name).Equals(name, StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Models/', which holds files only until it groups past {PortConceptThreshold} files into concept subfolders.", child, 1, null));
+                continue;
+            }
+
+            CheckUseCaseFilesOnly(config, child, "grouping", findings);
+        }
+    }
+
+    /// <summary>Reports every C# file under one port folder that references Entity Framework: a port states its capability in plain types, and the adapter maps it.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="port">The absolute port folder under Ports.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckPortFrameworkReferences(ConsumerConfig config, string port, List<Finding> findings)
+    {
+        List<string> files;
+
+        try
+        {
+            if (!Directory.Exists(port))
+            {
+                return;
+            }
+
+            files = Directory.EnumerateFiles(port, "*.cs", SearchOption.AllDirectories)
+                .Where(file => !PathText.Relative(port, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            string text;
+
+            try
+            {
+                if (!File.Exists(file))
+                {
+                    continue;
+                }
+
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (PortBannedTexts.Any(marker => text.Contains(marker, StringComparison.Ordinal)))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' references Entity Framework under a port; it belongs in the adapter under Infrastructure/.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>The nested type names one C# file declares inside another type: each record a port Models file nests instead of placing beside its owner.</summary>
+    /// <param name="file">The absolute C# file to read.</param>
+    /// <returns>Each nested type name in file order; a file that cannot be read reads as empty.</returns>
+    private static List<string> PortNestedTypesOf(string file)
+    {
+        var nested = new List<string>();
+
+        if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
+        {
+            return nested;
+        }
+
+        SyntaxTree tree;
+
+        try
+        {
+            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return nested;
+        }
+
+        foreach (var declared in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declared.Parent is TypeDeclarationSyntax
+                && !declared.Identifier.IsMissing
+                && declared.Identifier.Span.Length > 0)
+            {
+                nested.Add(declared.Identifier.ValueText);
+            }
+        }
+
+        return nested;
     }
 
     /// <summary>Whether the file sits directly in the folder rather than in one of its groupings.</summary>
@@ -187,18 +320,35 @@ internal static partial class ClosedFolderChecks
     /// <param name="BaseNames">The simple type names its base list states: base classes and implemented interfaces with their type arguments.</param>
     sealed record PortDeclaredType(string Name, string File, int Line, bool IsInterface, HashSet<string> SignatureNames, HashSet<string> BaseNames);
 
+    /// <summary>The C# files in one port Models folder: its direct files with its concept subfolder files.</summary>
+    /// <param name="port">The absolute port folder under Ports.</param>
+    /// <returns>The Models files in ordinal order.</returns>
+    private static List<string> PortModelFiles(string port)
+    {
+        var models = ChildFolders(port).FirstOrDefault(child => string.Equals(Path.GetFileName(child), "Models", StringComparison.OrdinalIgnoreCase));
+
+        if (models is null)
+        {
+            return [];
+        }
+
+        var files = ChildFiles(models);
+
+        foreach (var child in ChildFolders(models))
+        {
+            files.AddRange(ChildFiles(child));
+        }
+
+        return files;
+    }
+
     /// <summary>The top-level types each C# file in a port folder declares, in file order, with the simple type names each member signature names: the interface beside its Models/ grouping.</summary>
     /// <param name="port">The absolute port folder under Ports.</param>
     /// <returns>The declared types in file order, each with its signature names; a file that cannot be read reads as empty.</returns>
     private static List<PortDeclaredType> PortTypesOf(string port)
     {
         var files = ChildFiles(port);
-        var models = ChildFolders(port).FirstOrDefault(child => string.Equals(Path.GetFileName(child), "Models", StringComparison.OrdinalIgnoreCase));
-
-        if (models is not null)
-        {
-            files.AddRange(ChildFiles(models));
-        }
+        files.AddRange(PortModelFiles(port));
 
         return DeclaredTypesOf(files);
     }

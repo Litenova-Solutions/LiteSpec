@@ -46,6 +46,13 @@ export interface NavigationFacts {
   fromLayout: boolean;
 }
 
+export interface LinkFacts {
+  pattern: string;
+  file: string;
+  line: number;
+  fromLayout: boolean;
+}
+
 export interface RouteFacts {
   file: string;
   line: number;
@@ -53,6 +60,7 @@ export interface RouteFacts {
   marks: string[];
   calls: CallFacts[];
   navigations: NavigationFacts[];
+  links: LinkFacts[];
 }
 
 export interface TestFacts {

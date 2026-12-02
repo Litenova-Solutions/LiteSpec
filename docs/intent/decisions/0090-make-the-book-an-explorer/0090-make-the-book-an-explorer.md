@@ -22,7 +22,7 @@ The book assumes a minimum content width of 1024 CSS pixels and ships a light sc
 
 Teaching text that explains LiteSpec leaves the pages: the type definitions under headings, the captions explaining what each part means, and the repeated hints. The pages keep record content, labels, counts, and states. A reader finds a term's definition on hover and in the lexicon page, not printed beside every use.
 
-Three views draw the blueprint. The screen page draws its wireframe. Each entry point page draws its navigation map from `leadsTo`. Each flow page draws its storyboard: its steps' screens in step order.
+Three views draw the blueprint. The screen page draws its page type regions from `slots`. Each entry point page draws its navigation map from `leadsTo`. Each flow page draws its storyboard: its steps' screens in step order.
 
 ## Consequences
 

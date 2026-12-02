@@ -7,7 +7,7 @@ namespace LiteSpec.Cli.Tests.Model.Ui;
 public sealed class CopyCasingChecksTests
 {
     /// <summary>Title-case labels in English pass.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "title-case labels in English pass")]
     public void TitleCaseLabelsPass()
     {
@@ -17,7 +17,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>Title-case lets an English minor word stay lower or be capitalized as a phrasal-verb particle, and reports a lower-case other word.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "title-case keeps an English minor word lower")]
     public void TitleCaseKeepsEnglishMinorWordLower()
     {
@@ -28,7 +28,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>Title-case misfit reports the offending word.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "title-case misfit reports the offending word")]
     public void TitleCaseMisfitReportsOffendingWord()
     {
@@ -37,7 +37,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>Sentence-case capitalizes only the first word.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "sentence-case capitalizes only the first word")]
     public void SentenceCaseCapitalizesOnlyFirstWord()
     {
@@ -47,7 +47,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>Title-case in Dutch lets a Dutch minor word stay lower and reports a lower-case other word.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "title-case keeps a Dutch minor word lower")]
     public void TitleCaseKeepsDutchMinorWordLower()
     {
@@ -57,7 +57,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>A hyphenated word fits title-case when its first part is capitalized or an acronym, whatever the case of the parts after it.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "title-case judges a hyphenated word by its first part")]
     public void TitleCaseJudgesHyphenatedWordByFirstPart()
     {
@@ -69,7 +69,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>A word after a skipped opening acronym keeps its place, so a minor word there is not read as the first word.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "a skipped acronym keeps the place of the words after it")]
     public void SkippedAcronymKeepsWordPlaces()
     {
@@ -81,7 +81,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>A mixed-case acronym is kept as stated.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "a stated acronym is kept as stated")]
     public void StatedAcronymIsKept()
     {
@@ -91,7 +91,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>Sentences, long strings, comma phrases, numbers and placeholders are skipped.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "sentences and non-labels are skipped")]
     public void NonLabelsAreSkipped()
     {
@@ -104,7 +104,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>Casing none fits every value.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "casing none fits every value")]
     public void NoneCasingFitsEveryValue()
     {
@@ -112,7 +112,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>Matching title-case dictionaries pass the validator.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "matching title-case dictionaries pass")]
     public void MatchingTitleCaseDictionariesPass()
     {
@@ -133,7 +133,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>A title-case misfit in a dictionary reports copy-casing-invalid with the key and word.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "title-case misfit reports copy-casing-invalid")]
     public void TitleCaseMisfitReportsFinding()
     {
@@ -157,7 +157,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>Sentence-case dictionaries pass and misfits report.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "sentence-case misfit reports copy-casing-invalid")]
     public void SentenceCaseMisfitReportsFinding()
     {
@@ -177,7 +177,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>Dutch configured with title-case reports copy-casing-locale-invalid and enforces sentence-case on Dutch labels.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "Dutch title-case reports copy-casing-locale-invalid and enforces sentence-case")]
     public void DutchMisfitReportsFinding()
     {
@@ -197,7 +197,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>German sentence-case accepts capitalized nouns.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "German sentence-case accepts capitalized nouns")]
     public void GermanSentenceCaseAcceptsCapitalizedNouns()
     {
@@ -207,7 +207,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>A per-role button override reads sentence-case under a title-case base.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "per-role button override reads sentence-case")]
     public void PerRoleButtonOverrideReadsSentenceCase()
     {
@@ -229,7 +229,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>Keys without a label marker and sentences are not checked.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "keys without a label marker and sentences are not checked")]
     public void NonLabelKeysAndSentencesAreNotChecked()
     {
@@ -250,7 +250,7 @@ public sealed class CopyCasingChecksTests
     }
 
     /// <summary>Casing none reports no copy finding.</summary>
-    /// <proves>litespec/core/ui-craft#restore-pointer-affordance-and-consistent-casing</proves>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
     [Fact(DisplayName = "casing none reports no copy finding")]
     public void NoneCasingReportsNothing()
     {

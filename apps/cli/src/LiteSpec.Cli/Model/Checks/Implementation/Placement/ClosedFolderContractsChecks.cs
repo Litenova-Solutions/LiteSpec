@@ -224,7 +224,13 @@ internal static partial class ClosedFolderChecks
     /// <returns>The folder name, such as OnSessionEnded.</returns>
     private static string OnFolderOf(string name) => "On" + Naming.Pascal(name);
 
-    /// <summary>Reports every subfolder under one Contracts use case folder outside its optional Models subfolder, and every folder under Models, which holds files only.</summary>
+    /// <summary>Allowed subfolders of one Contracts use case folder: its message sub-types and its result sub-types.</summary>
+    static readonly HashSet<string> ContractsUseCaseParts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Inputs", "Outputs",
+    };
+
+    /// <summary>Reports every subfolder under one Contracts use case folder outside Inputs and Outputs, each handler beside the published messages, and each nested record inside its messages and results. Inputs and Outputs are the only allowed homes for message and result sub-types, and each exists only when it holds a part.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="folder">The absolute use case folder under Contracts.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -235,14 +241,69 @@ internal static partial class ClosedFolderChecks
 
         foreach (var child in ChildFolders(folder))
         {
-            if (TransportUseCaseSubFolders.Contains(Path.GetFileName(child)))
+            var part = Path.GetFileName(child);
+
+            if (!ContractsUseCaseParts.Contains(part))
             {
-                CheckUseCaseFilesOnly(config, child, "use case subfolder", findings);
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in use case '{name}', which holds only 'Inputs/' and 'Outputs/'.", child, 1, null));
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in use case '{name}', which holds only 'Models/'.", child, 1, null));
+            CheckUseCaseFilesOnly(config, child, "use case subfolder", findings);
         }
+
+        foreach (var file in ChildFiles(folder))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (fileName.EndsWith("Handler.cs", StringComparison.Ordinal)
+                || fileName.EndsWith("Validator.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in Contracts, which publishes data only.", file, 1, null));
+                continue;
+            }
+
+            foreach (var nested in ContractsNestedTypesOf(file))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>The nested type names one C# file declares inside another type: each record a Contracts message or event file nests instead of placing in its part folder.</summary>
+    /// <param name="file">The absolute C# file to read.</param>
+    /// <returns>Each nested type name in file order; a file that cannot be read reads as empty.</returns>
+    private static List<string> ContractsNestedTypesOf(string file)
+    {
+        var nested = new List<string>();
+
+        if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
+        {
+            return nested;
+        }
+
+        SyntaxTree tree;
+
+        try
+        {
+            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return nested;
+        }
+
+        foreach (var declared in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declared.Parent is TypeDeclarationSyntax
+                && !declared.Identifier.IsMissing
+                && declared.Identifier.Span.Length > 0)
+            {
+                nested.Add(declared.Identifier.ValueText);
+            }
+        }
+
+        return nested;
     }
 
     /// <summary>The declared fact an On fact folder names, or null when it names none: a fact of the owner module whose On folder the child spells and whose aggregate the folder sits under.</summary>
@@ -271,7 +332,7 @@ internal static partial class ClosedFolderChecks
         return null;
     }
 
-    /// <summary>Reports every subfolder under one Contracts On fact folder, which holds files only, every fact file in it that names no declared fact, and every fact outside the aggregate of the domain event it translates. The payload types only the fact carries sit beside it.</summary>
+    /// <summary>Reports every subfolder under one Contracts On fact folder outside Models, each flat payload beside the fact event, every fact file in it that names no declared fact, and every fact outside the aggregate of the domain event it translates. Models is the only allowed home for event parts, and it exists only when it holds a part.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="folder">The absolute On fact folder under Contracts.</param>
     /// <param name="owner">The owner module folder name as written on disk.</param>
@@ -287,7 +348,13 @@ internal static partial class ClosedFolderChecks
 
         foreach (var child in ChildFolders(folder))
         {
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in '{aggregate}/{folderName}/', which holds files only.", child, 1, null));
+            if (string.Equals(Path.GetFileName(child), "Models", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckUseCaseFilesOnly(config, child, "fact subfolder", findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in '{aggregate}/{folderName}/', which holds only the fact event with its 'Models/'.", child, 1, null));
         }
 
         foreach (var file in ChildFiles(folder))
@@ -297,6 +364,14 @@ internal static partial class ClosedFolderChecks
 
             if (suffix is null)
             {
+                // A use case message beside the fact event stays with the message checks, which name its use case folder.
+                if (CommandSuffixes.Any(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal))
+                    || QuerySuffixes.Any(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a flat payload beside the fact event; it belongs in '{aggregate}/{folderName}/Models/'.", file, 1, null));
                 continue;
             }
 
@@ -317,6 +392,11 @@ internal static partial class ClosedFolderChecks
             {
                 var home = match.Aggregate is null ? aggregate : ExpectedOf(aggregates, owner, match.Aggregate);
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds the fact '{match.Id}'; it belongs in '{home}/{OnFolderOf(match.Name)}/'.", file, 1, null));
+            }
+
+            foreach (var nested in ContractsNestedTypesOf(file))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into '{aggregate}/{folderName}/Models/'.", file, 1, null));
             }
         }
     }
@@ -360,11 +440,54 @@ internal static partial class ClosedFolderChecks
                 findings.Add(new Finding("code-placement-drift", message, file, 1, null));
             }
 
+            if (ContractsAssemblyAttributeOf(file) is { } attribute)
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' carries an assembly attribute; it is declared once as '<AssemblyAttribute>' in the Contracts project file.", attribute.File, attribute.Line, null));
+            }
+
             foreach (var face in InterfacesOf(file))
             {
                 findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in Contracts, which publishes data only.", face.File, face.Line, null));
             }
         }
+    }
+
+    /// <summary>One assembly attribute a Contracts C# file smuggles: its file and line, when the file states an assembly-level attribute instead of the project file.</summary>
+    /// <param name="File">The file carrying the assembly attribute.</param>
+    /// <param name="Line">The 1-based line of the assembly attribute.</param>
+    sealed record ContractsAssemblyAttribute(string File, int Line);
+
+    /// <summary>The first assembly attribute one C# file states, or null when it states none: Contracts keep no .cs file at their root and no assembly attribute in an identifier or query file.</summary>
+    /// <param name="file">The absolute C# file to read.</param>
+    /// <returns>The assembly attribute location, or null.</returns>
+    private static ContractsAssemblyAttribute? ContractsAssemblyAttributeOf(string file)
+    {
+        SyntaxTree tree;
+
+        try
+        {
+            if (!File.Exists(file))
+            {
+                return null;
+            }
+
+            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        foreach (var attribute in tree.GetRoot().DescendantNodes().OfType<AttributeListSyntax>())
+        {
+            if (attribute.Target?.Identifier.ValueText == "assembly")
+            {
+                var line = tree.GetLineSpan(attribute.Span).StartLinePosition.Line + 1;
+                return new ContractsAssemblyAttribute(file, line);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The finding message for a command file under the module contracts, or null when the file is its public command's message in its use case folder.</summary>

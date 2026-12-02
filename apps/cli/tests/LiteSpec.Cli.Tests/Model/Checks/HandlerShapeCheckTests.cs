@@ -58,12 +58,12 @@ public sealed class HandlerShapeCheckTests
         var model = TestModel.Model(TestModel.Config(temp.Path));
         model.Code.Handlers.Add(new CodeHandler(
             "use-case/lending.void-order", "lending", "void-order", "VoidOrder", "command",
-            Path.Combine(temp.Path, "src", "App", "Lending", "OrderManager.cs"),
-            "OrderManager"));
+            Path.Combine(temp.Path, "src", "App", "Lending", "Manager.cs"),
+            "Manager"));
 
         var finding = Checker.Check(model).Findings.Single(finding => finding.Code == "name-reason-missing");
 
-        Assert.Contains("OrderManager", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Manager", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Kernel Project Is Exempt.</summary>
@@ -78,8 +78,83 @@ public sealed class HandlerShapeCheckTests
         var model = TestModel.Model(TestModel.Config(temp.Path));
         model.Code.Handlers.Add(new CodeHandler(
             "use-case/lending.void-order", "lending", "void-order", "VoidOrder", "command",
-            Path.Combine(temp.Path, "src", "App.Kernel", "OrderHelper.cs"),
-            "OrderHelper"));
+            Path.Combine(temp.Path, "src", "App.Kernel", "Manager.cs"),
+            "Manager"));
+
+        Assert.DoesNotContain("name-reason-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>Providers Folder Reports.</summary>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact]
+    public void ProvidersFolderReports()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+        model.Code.Handlers.Add(new CodeHandler(
+            "use-case/lending.void-order", "lending", "void-order", "VoidOrder", "command",
+            Path.Combine(temp.Path, "src", "App", "Providers", "VoidOrderCommandHandler.cs"),
+            "VoidOrderCommandHandler"));
+
+        Assert.Contains("name-reason-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>Providers Type Passes.</summary>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact]
+    public void ProvidersTypePasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+        model.Code.Handlers.Add(new CodeHandler(
+            "use-case/lending.void-order", "lending", "void-order", "VoidOrder", "command",
+            Path.Combine(temp.Path, "src", "App", "Lending", "Providers.cs"),
+            "Providers"));
+
+        Assert.DoesNotContain("name-reason-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>Domain Queries Type Reports.</summary>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact]
+    public void DomainQueriesTypeReports()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+        model.Code.Handlers.Add(new CodeHandler(
+            "use-case/lending.void-order", "lending", "void-order", "VoidOrder", "command",
+            Path.Combine(temp.Path, "src", "App", "Domain", "Lending", "ExpenseQueries.cs"),
+            "ExpenseQueries"));
+
+        Assert.Contains("name-reason-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>Queries Type Outside Domain Passes.</summary>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact]
+    public void QueriesTypeOutsideDomainPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+        model.Code.Handlers.Add(new CodeHandler(
+            "use-case/lending.void-order", "lending", "void-order", "VoidOrder", "command",
+            Path.Combine(temp.Path, "src", "App", "Application", "ExpenseQueries.cs"),
+            "ExpenseQueries"));
+
+        Assert.DoesNotContain("name-reason-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>Suffixed Manager Type Passes.</summary>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact]
+    public void SuffixedManagerTypePasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+        model.Code.Handlers.Add(new CodeHandler(
+            "use-case/lending.void-order", "lending", "void-order", "VoidOrder", "command",
+            Path.Combine(temp.Path, "src", "App", "Lending", "OrderManager.cs"),
+            "OrderManager"));
 
         Assert.DoesNotContain("name-reason-missing", TestModel.Codes(model));
     }

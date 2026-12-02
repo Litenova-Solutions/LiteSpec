@@ -118,7 +118,7 @@ internal static class ProofChecks
         }
     }
 
-    /// <summary>Reports a use case holding scenarios whose Application folder is missing: its record promises behavior its module folder does not hold. Only a project following LiteSpec's code layout states the folder; a project with its own layout keeps no such folder by design. A use case the completion already reports stays with that finding, so one gap draws one finding.</summary>
+    /// <summary>Reports a use case holding scenarios whose Application UseCases folder is missing: its record promises behavior its module folder does not hold. Only a project following LiteSpec's code layout states the folder; a project with its own layout keeps no such folder by design. A use case the completion already reports stays with that finding, so one gap draws one finding.</summary>
     /// <param name="model">The loaded project model that holds every use case record.</param>
     /// <param name="useCase">The use case record whose Application folder is wanted.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -144,8 +144,8 @@ internal static class ProofChecks
         }
 
         var folder = path.Aggregate is null
-            ? Path.Combine("Application", Naming.Pascal(path.Name))
-            : Path.Combine("Application", PlacementPath.ExpectedAggregateFolder(model, path.Module, path.Aggregate), Naming.Pascal(path.Name));
+            ? Path.Combine("Application", "UseCases", Naming.Pascal(path.Name))
+            : Path.Combine("Application", "UseCases", PlacementPath.ExpectedAggregateFolder(model, path.Module, path.Aggregate), Naming.Pascal(path.Name));
 
         foreach (var directory in ModuleDirectories(model, path.Module))
         {

@@ -87,7 +87,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 
 ### Part J: Job-First Navigation, Hosted MCP, Plain Labels and Rule Provenance
 
-- Navigation derives from user jobs, never from modules or aggregates (`litespec/core/ui-ia#derive-navigation-from-user-jobs-not-aggregates`). A browser entry point declares ordered `detailLevels` with `detailLevelStorage`, and navigation groups, items and screen states name their first level in `detailLevel`; a sidebar holds at most 3 groups and 10 items at the default level and 1 group added by higher levels, which `model check` reports as `record-invalid`, beside `detail-level-unknown`, `step-default-screen-missing`, `term-specialist-shown` and `term-plain-label-missing` (`litespec/core/ui-detail-levels#keep-required-steps-on-the-default-level`, `litespec/core/ui-detail-levels#use-plain-labels-on-default-level-screens`).
+- Navigation derives from user jobs, never from modules or aggregates (`litespec/core/ui-ia#derive-navigation-from-user-jobs-not-aggregates`). A browser entry point declares ordered `detailLevels` with `detailLevelStorage`, and navigation groups, items and screen states name their first level in `detailLevel`; a sidebar holds at most 3 groups and 10 items at the default level and 1 group added by higher levels, which `model check` reports as `record-invalid`, beside `detail-level-unknown`, `step-default-screen-missing`, `term-specialist-shown` and `term-plain-label-missing` (`litespec/core/ui-ia#keep-required-steps-on-the-default-level`, `litespec/core/ui-ia#use-plain-labels-on-default-level-screens`).
 - A `WorkPage` screen declares `modes`, each offering at most the `ui.limits.offers` commands; `screen-command-limit` counts per mode and reads the limit from the project. `HomePage` and `ReportPage` hold up to 5 flat sections, which `screen-section-limit` reads from the marked screen. `ReportPage` and the first-run `HomePage` join the page types, and an overview screen reads module-owned summary queries (`litespec/core/ui-ia#read-dashboard-summaries-from-module-owned-queries`).
 - `ai-mcp` covers hosted Streamable HTTP servers: `transport` is `stdio` or `streamable-http`, `protectedResourceMetadata` names the metadata path, and a tool declares `contentTrust` and `confirmation`. Two Standards require scoped OAuth 2.1 with PKCE and untrusted-content marking; `model check` reports a session-only MCP entry point and a read-only tool that declares confirmation.
 - The marker header applies to cookie-authenticated writes only; Bearer, OAuth protocol and signed webhook endpoints pass without it.
@@ -561,7 +561,7 @@ Added (519):
 - `litespec/packs/svelte/components#move-decision-logic-from-components-into-pure-modules`
 - `litespec/packs/svelte/components#name-visual-files-with-the-stack-suffix`
 - `litespec/packs/svelte/components#refuse-non-const-assertions-in-page-code`
-- `litespec/packs/svelte/components#refuse-page-code-violations-with-eslint`
+- `litespec/packs/svelte/ui-package#draw-only-in-visual-files`
 - `litespec/packs/svelte/components#render-raw-html-through-the-stack-sink`
 - `litespec/packs/svelte/components#use-the-stack-class-and-style-bindings`
 - `litespec/packs/svelte/data#add-the-stack-query-plugin-to-the-client-generator`
@@ -598,12 +598,12 @@ Added (519):
 - `litespec/packs/svelte/structure#use-the-stack-file-extension`
 - `litespec/packs/svelte/testing#keep-web-test-mocks-to-the-stack-libraries`
 - `litespec/packs/svelte/testing#refuse-a-test-without-an-assertion`
-- `litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives`
+- `litespec/packs/svelte/ui-package#build-pages-from-locked-primitives`
 - `litespec/packs/svelte/ui-primitives#compose-one-archetype-per-route`
-- `litespec/packs/svelte/ui-primitives#declare-one-visual-reference`
-- `litespec/packs/svelte/ui-primitives#keep-shadcn-svelte-close-to-upstream`
-- `litespec/packs/svelte/ui-primitives#keep-spacing-on-the-4px-and-8px-scale`
-- `litespec/packs/svelte/ui-primitives#refuse-raw-layout-utilities-in-routes`
+- `litespec/packs/svelte/ui-package#declare-one-visual-reference`
+- `litespec/packs/svelte/ui-package#keep-shadcn-svelte-close-to-upstream`
+- `litespec/packs/svelte/ui-package#keep-spacing-on-the-4px-and-8px-scale`
+- `litespec/packs/svelte/ui-package#refuse-raw-layout-utilities-in-routes`
 - `litespec/quality/development#add-a-missing-example-fact-to-the-cast-not-to-the-seed`
 - `litespec/quality/development#check-seeded-figures-against-the-cast`
 - `litespec/quality/development#keep-development-shortcuts-out-of-release-builds`

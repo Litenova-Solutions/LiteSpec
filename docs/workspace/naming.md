@@ -39,16 +39,16 @@ Each architectural role carries a fixed suffix: a command handler ends in `Comma
 | Read model projection | `{ReadModel}On{Fact}Projection` | `ReimbursedExpenseOnExpenseReimbursedProjection` |
 | Repository implementation | `{Aggregate}Repository` | `PostRepository` |
 | Endpoint | `{UseCase}Endpoint` | `CreateDraftEndpoint` |
-| HTTP request model | `{UseCase}RequestModel` | `CreateDraftRequestModel` |
-| HTTP response model | `{UseCase}ResponseModel` | `CreateDraftResponseModel` |
-| HTTP response item model | `{UseCase}ResponseItemModel` | `ListPostsResponseItemModel` |
+| HTTP request | `{UseCase}Request` | `CreateDraftRequest` |
+| HTTP response | `{UseCase}Response` | `CreateDraftResponse` |
+| HTTP response part | `{UseCase}Response{Part}` | `ListPostsResponseItem` |
 | HTTP pagination model | `PaginationModel` | `PaginationModel` |
 | Polymorphic transport model base | `{Concept}Model` | `FulfillmentOutcomeModel` |
 | Polymorphic transport model case | `{Case}{Concept}Model` | `ShippedFulfillmentOutcomeModel` |
 | Persistence configuration | `{PersistedType}Configuration` | `PostConfiguration` |
 | Registration class | `{Layer}ServiceRegistration` | `InfrastructureServiceRegistration` |
 
-Full suffixes keep coordination apart from projection, and boundary data apart from business objects. The top folder states the layer of the file, and inside a layer folder the suffix states its role: a type whose name ends in `Endpoint`, `RequestModel`, or `ResponseModel` is a WebApi file, and one ending in `Command`, `Query`, `Result`, `Handler`, or `Validator` is an Application file.
+Full suffixes keep coordination apart from projection, and boundary data apart from business objects. The top folder states the layer of the file, and inside a layer folder the suffix states its role: a type whose name ends in `Endpoint`, `Request`, or `Response` is a WebApi file, and one ending in `Command`, `Query`, `Result`, `Handler`, or `Validator` is an Application file.
 
 ### Exceptions, Booleans, and Language Shape
 
@@ -88,7 +88,7 @@ Route segments and JSON field names derive from the current aggregate or ubiquit
 
 Application types keep their full suffix. The short forms `{UseCase}Result`, `{UseCase}Handler`, and `{UseCase}Validator` drop the command-or-query distinction the full name carries. A result part carries the full name of its result, not a bare summary name like `PostSummary`.
 
-HTTP transport types keep their full suffix too. The short forms `{UseCase}Request` and `{UseCase}Response` drop the boundary marking. The `Model` suffix marks the type as passive boundary data instead of an operation or rich business object.
+HTTP transport types keep their full use-case name too. `{UseCase}Request` and `{UseCase}Response` name the operation's boundary data, and each part in `Requests/` or `Responses/` leads with that name, such as `ListPostsResponseItem` for `ListPostsResponse`. A bare `Model` suffix marks a type as passive boundary data of no operation instead.
 
 A polymorphic transport model mirrors a Domain discriminated union. Its abstract base names the concept and each sealed case names its case, with both ending in `Model`: `FulfillmentOutcomeModel` and `ShippedFulfillmentOutcomeModel`. The transport name drops the aggregate prefix of the Domain union, such as `OrderFulfillmentOutcome`, while its discriminator string keeps the stable case code of the Domain union unchanged.
 
@@ -102,13 +102,13 @@ A polymorphic transport model mirrors a Domain discriminated union. Its abstract
 
 **Applies to:** artifact: use-case
 
-**Statement:** Each type nested in a use-case result MUST be named after the result it belongs to, as `{UseCase}QueryResult{Part}` or `{UseCase}CommandResult{Part}`.
+**Statement:** Each message, event, read-model, or transport part MUST lead with the full name of the owner it belongs to, as `{Owner}{Part}`: a use-case message or result part leads with `{UseCase}Command`, `{UseCase}CommandResult`, `{UseCase}Query`, or `{UseCase}QueryResult`; a domain, module, or integration event part leads with `{Aggregate}{Fact}DomainEvent`, `{Aggregate}{Fact}ModuleEvent`, or `{Aggregate}{Fact}IntegrationEvent`; a read-model part in `ReadModels/{Plural}/Models/` leads with `{ReadModel}`; and a request, response, or tool part leads with `{UseCase}Request`, `{UseCase}Response`, `{UseCase}McpToolInput`, or `{UseCase}McpToolOutput`.
 
-**Rationale:** A result part named for its own shape instead of its result collides with each other use case shaping the same thing: two summaries named `PostSummary` answer different queries with different fields. Leading with the full result name keeps each part beside the result it belongs to in each listing, and keeps command coordination apart from query projection without opening the file.
+**Rationale:** A part named for its own shape instead of its owner collides with each other owner shaping the same thing: two summaries named `PostSummary` answer different queries with different fields. Leading with the full owner name keeps each part beside the owner it belongs to in each listing, and keeps command coordination apart from query projection without opening the file.
 
-**Example:** `ListPostsQueryResultItem` belongs to `ListPostsQueryResult`, and `ReadLoanQueryResultHold` belongs to `ReadLoanQueryResult`. Both read beside their results in each listing.
+**Example:** `ListPostsQueryResultItem` belongs to `ListPostsQueryResult`, and `ReadLoanQueryResultHold` belongs to `ReadLoanQueryResult`. Both read beside their results in each listing. In Claimwick, the submit-expense request part `SubmitExpenseRequestLine` belongs to `SubmitExpenseRequest`, and the expense summary part `ExpenseSummaryLine` belongs to the `ExpenseSummary` read model.
 
-**Reviewed for:** Does each type nested in a use-case result carry the full result name as its prefix? Read the result types.
+**Checked by:** `dotnet build` reports `LS2009` for a part in an owner namespace or its `Inputs/`, `Outputs/`, `Requests/`, `Responses/`, or `Models/` child namespace whose name does not start with the owner name.
 
 ### Name Every Result After Its Use Case and Message Kind
 
@@ -134,11 +134,11 @@ A polymorphic transport model mirrors a Domain discriminated union. Its abstract
 
 **Applies to:** artifact: reaction, job
 
-**Statement:** Each event handler and job class MUST live in the `Application/` folder of the use case its record runs, or, when it runs none, in the `Application/Notifications/` folder named for the notification it sends or the `Application/ExternalSystems/` folder named for the system it calls, with an event handler named `{Action}On{Fact}Handler`, and a handler whose record runs another module's use case stays in its own module, in the aggregate and use case folders of the use case it runs.
+**Statement:** Each event handler class MUST live in the `Application/Reactions/On{Fact}/` folder named for the fact it answers, and each job class in its `Application/Jobs/{Job}/` folder, with an event handler named `{Action}On{Fact}Handler`, and a handler whose record runs another module's use case stays in its own module, in the trigger folder its fact names.
 
-**Rationale:** A reaction and a job are triggers, like an endpoint, and a trigger belongs to what it triggers. Placed with its use case, the handler names the command of that use case from inside the folder of the use case, so no command leaves its folder for a caller to reach it, and the folder shows each way the use case starts. A folder named for a fact gathers the commands of several use cases under one name instead, and those reactions span modules, so the question of what happens when a fact gets recorded gets answered by the model query on the event and by the handler names, which carry the fact.
+**Rationale:** A reaction and a job are triggers, like an endpoint, and a trigger belongs to the fact or schedule that starts it. Placed in `Reactions/On{Fact}/`, the handler names the fact it answers, so the folder shows every answer to that fact in one listing. The question of what happens when a fact gets recorded gets answered by the model query on the event and by the handler names, which carry the fact.
 
-**Example:** `Lending/Application/Holds/ExpireHold/ExpireHoldOnLoanReturnedHandler` runs the expire-hold use case when a loan gets returned, and `Lending/Application/Notifications/LoanDue/SendDueNoticeOnLoanBorrowedHandler` only sends the due notice. The first lives in the folder of the use case it runs; the second lives in the folder named for the notification it sends.
+**Example:** `Lending/Application/Reactions/OnLoanReturned/ExpireHoldOnLoanReturnedHandler` runs the expire-hold use case when a loan gets returned, and `Lending/Application/Reactions/OnLoanBorrowed/SendDueNoticeOnLoanBorrowedHandler` only sends the due notice. Both live in the `Reactions/` folder named for the fact they answer.
 
 **Checked by:** `litespec model check` reports `code-placement-drift` (level S) for an event handler or job class outside the folder its record's effects name.
 

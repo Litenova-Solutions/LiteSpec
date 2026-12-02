@@ -67,7 +67,7 @@
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
+  --chart-5: oklch(0.558 0.288 302.321);
   --radius: 0.625rem;
   --ui-region-gap: 1.5rem;
   --ui-section-gap: 1rem;
@@ -119,6 +119,7 @@
   }
   html {
     @apply font-sans;
+    scrollbar-gutter: stable;
   }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
@@ -130,6 +131,11 @@
   button:disabled,
   [aria-disabled="true"] {
     cursor: not-allowed;
+  }
+  /* A heading or region the shell focuses after a route change is not a
+     control, so it draws no focus ring. */
+  [tabindex="-1"]:focus {
+    outline: none;
   }
 }
 

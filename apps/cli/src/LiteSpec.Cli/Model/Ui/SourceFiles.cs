@@ -21,11 +21,4 @@ static class SourceFiles
     public static readonly Regex VisualFile = new(@"\.visual\.(?:tsx?|svelte)$", RegexOptions.Compiled);
 
     /// <summary>An import or export statement.</summary>
-    public static readonly Regex ImportStatement = new(@"(?:^|\n)\s*(?:import|export)[^;\n]*['""][^'""]+['""]", RegexOptions.Compiled);
-
-    /// <summary>A Svelte inline style.</summary>
-    public static readonly Regex SvelteInlineStyle = new(@"\sstyle(?::|=|\{)", RegexOptions.Compiled);
-
-    /// <summary>A React inline style.</summary>
-    public static readonly Regex ReactInlineStyle = new(@"style=\{\{", RegexOptions.Compiled);
-}
+    public static readonly Regex ImportStatement = new(@"(?:^|\n)\s*(?:import|export)[^;\n]*['""][^'""]+['""]", RegexOptions.Compiled);}

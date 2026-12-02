@@ -187,7 +187,6 @@ public sealed class FindingCodesTests
     [InlineData("code-placement-drift", RecordLayer.Implementation, false, null)]
     [InlineData("use-case-unverified", RecordLayer.Proof, true, null)]
     [InlineData("ui-route-suite-missing", RecordLayer.Proof, false, null)]
-    [InlineData("ui-visual-invalid", RecordLayer.Implementation, false, null)]
     [InlineData("ui-i18n-locale-missing", RecordLayer.Implementation, false, null)]
     [InlineData("ui-i18n-key-missing", RecordLayer.Implementation, false, null)]
     [InlineData("ui-i18n-key-duplicate", RecordLayer.Implementation, false, null)]
@@ -315,7 +314,7 @@ public sealed class FindingCodesTests
         "orphaned", "bare", "unused", "unlisted", "uncited", "unchanged",
         "foreign", "uncarried", "unexercised", "unhandled", "vague", "wide", "written",
         "unreachable", "alias", "failed", "dead-end", "unselected", "unbacked", "ungrouped", "unreserved",
-        "shown", "limit", "unmounted",
+        "shown", "limit", "unmounted", "unresolved",
     };
 
     /// <summary>Every quoted kebab-case literal in the CLI, model and analyzer sources, outside the code table itself, including the browser scripts the CLI embeds, which emit the rendered-page codes.</summary>

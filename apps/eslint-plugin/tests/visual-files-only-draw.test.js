@@ -30,10 +30,36 @@ describe("visual-files-only-draw", () => {
           errors: [{ messageId: "componentInVisualFile", data: { name: "Button" } }],
         },
         {
-          code: `<ListPage title="Seats" />`,
+          code: `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="8" /></svg><button>Go</button>`,
+          filename: "src/lib/seat-map.visual.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "componentInVisualFile", data: { name: "button" } }],
+        },
+        {
+          code: `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="8" /></svg><ListPage title="Seats" />`,
           filename: "src/lib/seat-map.visual.svelte",
           languageOptions: svelte,
           errors: [{ messageId: "componentInVisualFile", data: { name: "ListPage" } }],
+        },
+      ],
+    });
+  });
+
+  it("refuses a visual file with no drawing element", () => {
+    ruleTester.run("visual-files-only-draw", visualFilesOnlyDraw, {
+      valid: [
+        {
+          code: `<canvas aria-label="Loan trend"></canvas>`,
+          filename: "src/lib/loan-trend.visual.svelte",
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `<p>Plain text</p>`,
+          filename: "src/lib/loan-trend.visual.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "missingDrawing" }],
         },
       ],
     });

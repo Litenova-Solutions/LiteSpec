@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -63,15 +61,6 @@ sealed class UiFixture : IDisposable
     /// <summary>The route suite stub that visits every discovered route.</summary>
     public const string RouteSuiteSource = "import { test } from \"@playwright/test\";\n\ntest(\"every route passes the route suite checks\", async () => {});\n";
 
-    /// <summary>The copied primitive sources the lock seals.</summary>
-    public const string ButtonSource = "<button>Action</button>\n";
-
-    /// <summary>The copied primitive sources the lock seals.</summary>
-    public const string SkeletonSource = "<div>Loading</div>\n";
-
-    /// <summary>The shipped page type the shared package provides.</summary>
-    public const string ListPageSource = "<main class=\"grid gap-6\"><slot /></main>\n";
-
     static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     readonly TempFolder temp;
@@ -89,15 +78,6 @@ sealed class UiFixture : IDisposable
     /// <summary>Gets the shared package root.</summary>
     public string PackageRoot => Join("packages/ui");
 
-    /// <summary>Gets the shared composite case file.</summary>
-    public string CaseFile => Join("packages/ui/src/page-types/fixture-case.svelte");
-
-    /// <summary>Gets the copied button source the digest case appends to.</summary>
-    public string ButtonFile => Join("packages/ui/src/components/ui/button/button.svelte");
-
-    /// <summary>Gets the copied skeleton source the digest case appends to.</summary>
-    public string SkeletonFile => Join("packages/ui/src/components/ui/skeleton/skeleton.svelte");
-
     /// <summary>Gets the application route case file.</summary>
     public string AppCase => Join("apps/web/src/routes/+page.svelte");
 
@@ -113,14 +93,8 @@ sealed class UiFixture : IDisposable
     /// <summary>Gets the consumer project file.</summary>
     public string ProjectFile => Join(".litespec/project.yaml");
 
-    /// <summary>Gets the source lock.</summary>
-    public string LockFile => Join("packages/ui/ui-source-lock.yaml");
-
     /// <summary>Gets the design contract.</summary>
     public string DesignFile => Join("packages/ui/DESIGN.md");
-
-    /// <summary>Gets the baseline configuration file.</summary>
-    public string ComponentsFile => Join("packages/ui/components.json");
 
     /// <summary>Gets the fixture LiteSpec release the fixture-local run resolves.</summary>
     public string HomeDir => home.Path;
@@ -159,10 +133,10 @@ sealed class UiFixture : IDisposable
     /// <summary>The finding codes the controlled UI pass reports.</summary>
     static readonly HashSet<string> UiCodes = new(StringComparer.Ordinal)
     {
-        "waiver-expired", "ui-package-invalid", "ui-baseline-missing", "ui-frontend-invalid",
-        "ui-components-invalid", "ui-sourcelock-invalid", "ui-design-contract-invalid",
-        "ui-stylesheet-invalid", "ui-class-invalid", "ui-import-invalid", "ui-dependency-invalid",
-        "ui-catalog-invalid", "ui-route-suite-missing",
+        "waiver-expired", "ui-package-invalid", "ui-frontend-invalid",
+        "ui-design-contract-invalid", "ui-stylesheet-invalid", "ui-import-invalid",
+        "ui-dependency-invalid", "ui-catalog-invalid", "ui-route-suite-missing",
+        "route-page-type-drift",
     };
 
     /// <summary>Runs <c>litespec model check</c> against the fixture.</summary>
@@ -207,15 +181,6 @@ sealed class UiFixture : IDisposable
         var problems = Problems(result);
         Assert.True(problems.Any(problem => problem.Contains(expectation, StringComparison.Ordinal)),
             $"Expected a problem containing:\n{expectation}\nActual problems:\n  - {string.Join("\n  - ", problems)}\nFull output:\n{result.Output}");
-    }
-
-    /// <summary>Writes one shared-package composite file and runs the validator.</summary>
-    /// <param name="code">The composite file source code.</param>
-    /// <returns>The exit code and the two output streams of the run.</returns>
-    public CliResult CompositeCase(string code)
-    {
-        File.WriteAllText(CaseFile, code + "\n");
-        return Run();
     }
 
     /// <summary>Writes one application route file and runs the validator.</summary>
@@ -294,15 +259,6 @@ sealed class UiFixture : IDisposable
         ["exit"] = "The fixture closes this gap when the waiver expires.",
     };
 
-    /// <summary>Mutates the source lock in place.</summary>
-    /// <param name="mutate">The change to apply to the source lock object.</param>
-    public void MutateLock(Action<JsonObject> mutate)
-    {
-        var sourceLock = (JsonObject)ReadJson(LockFile)!;
-        mutate(sourceLock);
-        WriteJson(LockFile, sourceLock);
-    }
-
     /// <summary>Mutates the consumer project file in place.</summary>
     /// <param name="mutate">The change to apply to the project object.</param>
     public void MutateProject(Action<JsonObject> mutate)
@@ -321,19 +277,7 @@ sealed class UiFixture : IDisposable
         WriteJson(Join("package.json"), manifest);
     }
 
-    /// <summary>Declares one additional registry in both the configuration and the source lock.</summary>
-    public void AddAdditionalRegistry()
-    {
-        var components = (JsonObject)ReadJson(ComponentsFile)!;
-        components["registry"] = "https://blocks.fixture.test/r";
-        WriteJson(ComponentsFile, components);
-        MutateLock(sourceLock =>
-        {
-            sourceLock["registry"] = new JsonObject { ["name"] = "fixture", ["url"] = "https://blocks.fixture.test" };
-        });
-    }
-
-    /// <summary>Applies the Svelte baseline with its generator, registry, and configuration. The fixture already defaults to Svelte, so this reapplies the same values.</summary>
+    /// <summary>Ensures the fixture frontend uses the Svelte platform. The fixture already defaults to Svelte, so this reapplies the same values.</summary>
     public void AsSvelte()
     {
         MutateProject(project =>
@@ -345,32 +289,6 @@ sealed class UiFixture : IDisposable
                 ["platform"] = "svelte",
                 ["ui"] = new JsonObject { ["profile"] = "application-balanced", ["globalCss"] = "apps/web/src/styles.css" },
             });
-        });
-        MutateLock(sourceLock =>
-        {
-            sourceLock["generator"] = "shadcn-svelte";
-            sourceLock["cli"] = "1.7.0";
-            ((JsonObject)sourceLock["preset"]!)["base"] = "bits-ui";
-            sourceLock["registry"] = new JsonObject { ["name"] = "shadcn-svelte", ["url"] = "https://shadcn-svelte.com/registry" };
-            ((JsonObject)((JsonArray)sourceLock["components"]!)[0]!)["dependencies"] =
-                new JsonArray("bits-ui", "class-variance-authority", "clsx", "tailwind-merge");
-        });
-        WriteJson(ComponentsFile, new JsonObject
-        {
-            ["$schema"] = "https://shadcn-svelte.com/schema.json",
-            ["tailwind"] = new JsonObject { ["css"] = "src/styles/tokens.css", ["baseColor"] = "neutral" },
-            ["aliases"] = new JsonObject
-            {
-                ["components"] = "$lib/components",
-                ["utils"] = "$lib/utils",
-                ["ui"] = "$lib/components/ui",
-                ["lib"] = "$lib",
-                ["hooks"] = "$lib/hooks",
-            },
-            ["typescript"] = true,
-            ["iconLibrary"] = "lucide",
-            ["menuColor"] = "default",
-            ["menuAccent"] = "subtle",
         });
     }
 
@@ -386,9 +304,6 @@ sealed class UiFixture : IDisposable
     {
         foreach (var directory in new[]
         {
-            "packages/ui/src/components/ui/button",
-            "packages/ui/src/components/ui/skeleton",
-            "packages/ui/src/page-types",
             "packages/ui/src/styles",
             "apps/web/src/routes",
             "apps/web/src/modules",
@@ -415,62 +330,16 @@ sealed class UiFixture : IDisposable
         ResolvePlaceholders(project);
         var uiPackage = (JsonObject)project["ui"]!["package"]!;
         uiPackage["name"] = "@fixture/ui";
-        uiPackage["publicExports"] = new JsonArray("@fixture/ui/page-types");
+        uiPackage["publicExports"] = new JsonArray("@fixture/ui/tokens.css");
         WriteJson(ProjectFile, project);
 
-        var sourceLock = (JsonObject)ReadJson(Path.Join(TestCli.Repository, "templates/consumer/ui-source-lock.yaml"))!;
-        WriteJson(LockFile, sourceLock);
-
-        File.WriteAllText(ButtonFile, ButtonSource);
-        File.WriteAllText(SkeletonFile, SkeletonSource);
-        File.WriteAllText(Join("packages/ui/src/page-types/list-page.svelte"), ListPageSource);
         File.WriteAllText(TokensCss, CleanCss);
         File.WriteAllText(AppStyles, CleanAppStyles);
         File.WriteAllText(AppCase, DefaultAppCase);
         File.WriteAllText(SuiteFile, RouteSuiteSource);
 
-        WriteJson(ComponentsFile, ComponentsJson());
-
         var contract = File.ReadAllText(Path.Join(TestCli.Repository, "templates/consumer/design-contract.md"));
         File.WriteAllText(DesignFile, contract.Replace("__PROJECT__", "fixture", StringComparison.Ordinal));
-
-        Seal();
-    }
-
-    void Seal()
-    {
-        // The lock stores the digest the validator recomputes, so the fixture seals it
-        // the same way rather than shipping a placeholder. A component digest covers
-        // every path it records, in order, as the check computes it.
-        var sourceLock = (JsonObject)ReadJson(LockFile)!;
-        foreach (var component in (JsonArray)sourceLock["components"]!)
-        {
-            var digests = new List<string>();
-            foreach (var path in (JsonArray)component!["paths"]!)
-            {
-                var relative = path!.GetValue<string>();
-                var source = File.ReadAllText(Path.Join(PackageRoot, relative));
-                var normalized = Regex.Replace(
-                    source.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\r", "\n", StringComparison.Ordinal),
-                    @"[ \t]+$",
-                    string.Empty,
-                    RegexOptions.Multiline).TrimEnd() + "\n";
-                // The static HashData call below produces the same digest.
-                digests.Add($"sha256:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized))).ToLowerInvariant()}");
-            }
-
-            if (digests.Count == 1)
-            {
-                component["digest"] = digests[0];
-            }
-            else
-            {
-                var combinedDigest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', digests)))).ToLowerInvariant();
-                component["digest"] = $"sha256:{combinedDigest}";
-            }
-        }
-
-        WriteJson(LockFile, sourceLock);
     }
 
     static void ResolvePlaceholders(JsonNode? node)
@@ -506,28 +375,6 @@ sealed class UiFixture : IDisposable
             }
         }
     }
-
-    static JsonObject ComponentsJson() => new()
-    {
-        ["$schema"] = "https://shadcn-svelte.com/schema.json",
-        ["tailwind"] = new JsonObject
-        {
-            ["css"] = "src/styles/tokens.css",
-            ["baseColor"] = "neutral",
-        },
-        ["aliases"] = new JsonObject
-        {
-            ["components"] = "$lib/components",
-            ["utils"] = "$lib/utils",
-            ["ui"] = "$lib/components/ui",
-            ["lib"] = "$lib",
-            ["hooks"] = "$lib/hooks",
-        },
-        ["typescript"] = true,
-        ["iconLibrary"] = "lucide",
-        ["menuColor"] = "default",
-        ["menuAccent"] = "subtle",
-    };
 
     const string FixturePatternPageText = """
         # Page Type Patterns

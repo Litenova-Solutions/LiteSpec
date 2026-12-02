@@ -35,10 +35,9 @@ The Core pages state what every LiteSpec project shares: the principles, the rec
 - [Scheduled Jobs and Reports](jobs.md): recurring, delayed, and heavy work, and the reports too heavy for a request.
 - [Data Lifecycle](lifecycle.md): retention, deletion, archival, and restore behavior for records with a lifetime duty.
 - [Localization](locale.md): locales, catalogs, and formatting for a product shipping in more than one locale.
-- [User Interface Information Architecture](ui-ia.md): the sitemap, the route decomposition table, the screen budgets, and the locked page types.
-- [User Interface Craft and Interaction Contracts](ui-craft.md): the pointer, surface, list, detail, overlay, triage, tab, and header contracts every route follows.
-- [User Interface Stability](ui-stability.md): the shell, column, and frame rules that keep screens still across navigation.
-- [User Interface Detail Levels](ui-detail-levels.md): the audience-scoped detail levels, their storage, and the plain labels on default-level screens.
+- [User Interface Information Architecture](ui-ia.md): the sitemap, the route decomposition table, the screen budgets, navigation, and the audience-scoped detail levels.
+- [User Interface Page Types](ui-page-types.md): the page type definitions, their regions and limits, the screen slots that fill them, and custom page types with their reason.
+- [User Interface Content Rules](ui-content.md): task-critical facts on the page, each fact once, help beside its subject, one locale, one color per series, and consistent copy casing.
 - [User Interface Verification](ui-verification.md): the four-stage workflow, the golden page type screens, the browser sensors, and the visual critic.
 - [Agent](agent.md): how agents select context, resolve standards, and report completion.
 - [Authoring](authoring.md): page styles, provision contracts, identifiers, and prose style; what `litespec-maintain validate` checks.

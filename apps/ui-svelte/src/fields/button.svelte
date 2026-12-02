@@ -30,6 +30,10 @@
     size?: "standard" | "compact" | undefined;
     disabled?: boolean | undefined;
     type?: "button" | "submit" | undefined;
+    // Set on a button that shows and hides a region: whether it is shown,
+    // and the id of the region.
+    expanded?: boolean | undefined;
+    controls?: string | undefined;
   };
 
   let {
@@ -40,6 +44,8 @@
     size = "standard",
     disabled = false,
     type = "button",
+    expanded,
+    controls,
   }: Props = $props();
 </script>
 
@@ -48,7 +54,7 @@
     {label}
   </a>
 {:else}
-  <button {type} {disabled} onclick={onSelect} class={button({ tone, size })}>
+  <button {type} {disabled} aria-expanded={expanded} aria-controls={controls} onclick={onSelect} class={button({ tone, size })}>
     {label}
   </button>
 {/if}

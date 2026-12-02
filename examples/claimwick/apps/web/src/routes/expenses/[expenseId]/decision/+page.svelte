@@ -7,62 +7,106 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { ListPage } from "@claimwick/ui/page-types";
-  import { useQueryClient } from "@tanstack/svelte-query";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import { Textarea, TextLink, WorkPage } from "@litespec/ui-svelte";
+  import {
+    approveExpenseCommand,
+    readExpenseQueryOptions,
+    refuseExpenseCommand,
+  } from "#lib/modules/spending/index.ts";
   import { words } from "#lib/app/i18n/en.ts";
-  import { approveExpenseCommand, refuseExpenseCommand } from "#lib/modules/spending/index.ts";
   import { runExpenseCommand } from "../expense-commands.ts";
-  import type { ExpenseCommand } from "../refusals.ts";
+  import type { PageProps } from "./$types";
 
-  const expenseId = page.params.expenseId ?? "";
+  const screen = words.screens["expense-decision"];
+
+  let { data }: PageProps = $props();
+
   const queryClient = useQueryClient();
+  const expense = createQuery(() => readExpenseQueryOptions({ expenseId: data.expenseId }));
+  const missing = $derived(expense.isSuccess && expense.data === null);
+  const mode = $derived(page.url.searchParams.get("mode") === "refuse" ? "refuse" : "approve");
 
-  let mode = $state<"approve" | "refuse">("approve");
   let reason = $state("");
-  let busy = $state<ExpenseCommand | null>(null);
+  let busy = $state(false);
+  let refused = $state(false);
   let notice = $state<string | null>(null);
 
-  async function run(action: ExpenseCommand, call: () => Promise<unknown>, fallback: string): Promise<void> {
-    busy = action;
-    notice = await runExpenseCommand(queryClient, action, call, fallback);
-    busy = null;
-    if (notice === null) await goto(`/expenses/${expenseId}`);
+  async function approve(): Promise<void> {
+    busy = true;
+    notice = await runExpenseCommand("approve", () => approveExpenseCommand({ expense: data.expenseId }, queryClient), screen.decision.approve.failed);
+    busy = false;
+    if (notice === null) await goto(`/expenses/${data.expenseId}`);
+  }
+
+  async function refuse(): Promise<void> {
+    busy = true;
+    refused = false;
+    notice = await runExpenseCommand("refuse", () => refuseExpenseCommand({ expense: data.expenseId, reason }, queryClient), screen.decision.refuse.failed);
+    busy = false;
+    refused = notice === null;
   }
 </script>
 
 <svelte:head>
-  <title>Expense decision</title>
+  <title>{screen.title}</title>
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<ListPage title="Expense decision">
-  <nav aria-label="Breadcrumb">
-    <a href="/expenses">Expenses</a>
-    <a href={`/expenses/${expenseId}`}>{expenseId}</a>
-    <span aria-current="page">Decision</span>
-  </nav>
-
-  <section aria-label="Decision">
-    <h2>Decision</h2>
-    <div role="group" aria-label="Decision branch">
-      <button aria-pressed={mode === "approve"} onclick={() => (mode = "approve")}>Approve</button>
-      <button aria-pressed={mode === "refuse"} onclick={() => (mode = "refuse")}>Refuse</button>
-    </div>
-    {#if mode === "approve"}
-      <button onclick={() => void run("approve", () => approveExpenseCommand(expenseId), words.expenses.approveFailed)} disabled={busy !== null}>
-        {busy === "approve" ? "Approving expense." : "Approve Expense"}
-      </button>
-    {:else}
-      <form onsubmit={(event) => { event.preventDefault(); void run("refuse", () => refuseExpenseCommand(expenseId, reason), words.expenses.refuseFailed); }}>
-        <label for="decision-reason">Reason</label>
-        <input id="decision-reason" name="reason" type="text" required bind:value={reason} />
-        <button type="submit" disabled={busy !== null}>
-          {busy === "refuse" ? "Refusing expense." : "Refuse Expense"}
-        </button>
-      </form>
+<WorkPage
+  title={missing ? screen.missing : screen.title}
+  activeMode={mode}
+  modes={[
+    {
+      key: "approve",
+      label: screen.decision.approve.label,
+      href: `/expenses/${data.expenseId}/decision`,
+      commands: [
+        {
+          label: screen.decision.approve.approveExpense,
+          onSelect: () => void approve(),
+          tone: "primary",
+          disabled: busy || missing,
+        },
+      ],
+    },
+    {
+      key: "refuse",
+      label: screen.decision.refuse.label,
+      href: `/expenses/${data.expenseId}/decision?mode=refuse`,
+      commands: [
+        {
+          label: screen.decision.refuse.refuseExpense,
+          onSelect: () => void refuse(),
+          tone: "danger",
+          disabled: busy || missing || reason === "",
+        },
+      ],
+    },
+  ]}
+  state={expense.isPending ? "loading" : expense.isError ? "error" : "ready"}
+  errorText={screen.failed}
+  onRetry={() => void expense.refetch()}
+>
+  {#snippet modeBody(key: string)}
+    {#if missing}
+      <p><TextLink label={screen.backToRecord} href={`/expenses/${data.expenseId}`} /></p>
+    {:else if key === "refuse"}
+      {#if refused}
+        <p>{screen.decision.refuse.refused} {reason}</p>
+      {:else}
+        <Textarea
+          id="decision-reason"
+          label={screen.decision.refuse.reason}
+          value={reason}
+          onInput={(value) => (reason = value)}
+          required
+          disabled={busy}
+        />
+      {/if}
     {/if}
-    {#if notice}
+    {#if notice !== null}
       <p role="alert">{notice}</p>
     {/if}
-  </section>
-</ListPage>
+  {/snippet}
+</WorkPage>

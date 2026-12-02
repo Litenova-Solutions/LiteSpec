@@ -22,6 +22,13 @@ export type ProofState =
 /** A screen capture state from the model: captured, route-not-captured or no-route. */
 export type CaptureState = "captured" | "route-not-captured" | "no-route";
 
+/** One page region the book draws: its name, what the slot holds, and whether the screen fills it. */
+export interface PageRegion {
+  name: string;
+  holds: string;
+  required: boolean;
+}
+
 /** A finding check level: G blocks a release, S blocks when qualified, R is for review. */
 export type CheckLevel = "G" | "S" | "R";
 
@@ -150,6 +157,8 @@ export interface BookRecord {
   fieldsHtml?: Record<string, string>;
   requires?: string[];
   calls?: string[];
+  /** The page regions in display order, from the page type catalog or the screen's own custom layout. */
+  regions?: PageRegion[] | null;
   route?: {
     path?: string;
     surfaces?: string[];

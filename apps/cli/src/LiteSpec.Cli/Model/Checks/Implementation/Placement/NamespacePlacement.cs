@@ -8,13 +8,13 @@ namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 /// <follows>litespec/core/model#match-each-backend-mark-to-its-folder</follows>
 internal static class NamespacePlacement
 {
-    /// <summary>Namespace segments that state no placement: layers, the tool adapter layer, use case subfolders, plumbing, and record mirrors.</summary>
+    /// <summary>Namespace segments that state no placement: layers, the tool adapter layer, use case homes and part folders, plumbing, and record mirrors.</summary>
     internal static readonly HashSet<string> PlacelessSegments = new(StringComparer.OrdinalIgnoreCase)
     {
         "Domain", "Application", "Abstractions", "Infrastructure", "WebApi", "Mcp", "Worker",
         "Persistence", "Endpoints", "Contracts", "Events", "Exceptions", "Ports",
-        "Notifications", "ExternalSystems", "ReadModels", "Settings", "Startup", "Composition", "Tests", "Test", "Acceptance", "Integration", "Unit",
-        "Models", "Definitions",
+        "UseCases", "Reactions", "Jobs", "ReadModels", "Settings", "Startup", "Composition", "Tests", "Test", "Acceptance", "Integration", "Unit",
+        "Models", "Definitions", "Inputs", "Outputs", "Requests", "Responses", "Projections",
     };
 
     /// <summary>

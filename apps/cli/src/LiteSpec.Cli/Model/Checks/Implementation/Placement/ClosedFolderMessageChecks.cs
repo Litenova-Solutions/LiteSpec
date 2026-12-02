@@ -190,10 +190,20 @@ internal static partial class ClosedFolderChecks
     private static bool IsModuleId(string id) =>
         Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module;
 
+    /// <summary>File name suffixes of a use case's own message, result and transport models: the message, the result, the endpoint models and the Mcp tool models. The longer suffix comes first, so a result is matched before its message.</summary>
+    static readonly string[] MessageUseCaseModelSuffixes = ["CommandResult.cs", "QueryResult.cs", "McpToolOutput.cs", "McpToolInput.cs", "Command.cs", "Query.cs", "Request.cs", "Response.cs"];
+
+    /// <summary>Layer folders a message file sits under when it sits in a use case folder.</summary>
+    static readonly HashSet<string> MessageUseCaseLayers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "WebApi", "Mcp", "Contracts",
+    };
+
     /// <summary>
     ///     Reports each message, result or transport model file in one module project that sits outside a use case
     ///     folder. A use case's own models live in its folder, so a file named for a use case outside one is drift. The
     ///     finding names the use case folder the file belongs in when the file name's prefix names a declared use case.
+    ///     Files under Infrastructure stay with the Infrastructure checks: an adapter's Models/ hold the external system's wire shapes, which are no use case's messages.
     ///     Files under Persistence stay with the persistence check, which names that folder.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
@@ -222,13 +232,14 @@ internal static partial class ClosedFolderChecks
                 || segments.Any(segment => SourceTree.SkippedFolders.Contains(segment))
                 || segments[0].Equals("Composition", StringComparison.OrdinalIgnoreCase)
                 || segments.Any(segment => segment.Equals("Persistence", StringComparison.OrdinalIgnoreCase))
+                || segments.Any(segment => segment.Equals("Infrastructure", StringComparison.OrdinalIgnoreCase))
                 || (single && segments[1].Equals("Contracts", StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
 
             var fileName = segments[^1];
-            var suffix = UseCaseModelSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
+            var suffix = MessageUseCaseModelSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
 
             if (suffix is null || InsideUseCase(segments))
             {
@@ -247,11 +258,15 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            var layer = suffix is "RequestModel.cs" or "ResponseModel.cs" ? "WebApi" : "Application";
+            var layer = suffix is "Request.cs" or "Response.cs" ? "WebApi" : suffix is "McpToolInput.cs" or "McpToolOutput.cs" ? "Mcp" : "Application";
             var useCaseFolder = Naming.Pascal(match.Name);
-            var home = match.Aggregate is null
-                ? $"{layer}/{useCaseFolder}"
-                : $"{layer}/{ExpectedOf(aggregates, match.Module, match.Aggregate)}/{useCaseFolder}";
+            var home = layer == "Application" && match.Aggregate is null
+                ? $"Application/UseCases/{useCaseFolder}"
+                : layer == "Application"
+                    ? $"Application/UseCases/{ExpectedOf(aggregates, match.Module, match.Aggregate!)}/{useCaseFolder}"
+                    : match.Aggregate is null
+                        ? $"{layer}/{useCaseFolder}"
+                        : $"{layer}/{ExpectedOf(aggregates, match.Module, match.Aggregate)}/{useCaseFolder}";
             var belongs = single
                 ? $"{segments[0]}/{home}"
                 : home;
@@ -260,14 +275,25 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Whether a module-relative path sits in a use case folder under Application or WebApi.</summary>
+    /// <summary>Whether a module-relative path sits in a use case folder: under Application UseCases, WebApi, Mcp or Contracts with a use case folder holding the file.</summary>
     /// <param name="segments">The module-relative path segments, with the file name last.</param>
-    /// <returns>True when a layer folder names a use case folder that holds the file.</returns>
+    /// <returns>True when a use case folder holds the file.</returns>
     private static bool InsideUseCase(string[] segments)
     {
-        for (var index = 0; index + 2 < segments.Length; index++)
+        for (var index = 0; index < segments.Length; index++)
         {
-            if (UseCaseHomeLayers.Contains(segments[index]) && !FixedLayerFolders.Contains(segments[index + 1]))
+            if (segments[index].Equals("Persistence", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (segments[index].Equals("UseCases", StringComparison.OrdinalIgnoreCase)
+                && index + 2 < segments.Length)
+            {
+                return true;
+            }
+
+            if (MessageUseCaseLayers.Contains(segments[index]) && index + 2 < segments.Length)
             {
                 return true;
             }

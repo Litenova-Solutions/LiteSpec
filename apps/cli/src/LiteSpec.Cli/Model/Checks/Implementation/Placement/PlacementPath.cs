@@ -51,51 +51,38 @@ internal readonly record struct PlacementPath(string? Module, string? Aggregate,
     }
 
     /// <summary>
-    ///     Where a reaction or job trigger's code lives, read from its record's effects in this order: the use case it
-    ///     runs, its folder under Application, inside its aggregate folder when the use case sits under one; else the first
-    ///     notification it sends; else the first external system it calls.
+    ///     Where a reaction or job trigger's code lives: a reaction lives in its On fact folder under
+    ///     Application Reactions, named for the fact its triggered-by names; a job lives in its own folder
+    ///     under Application Jobs, named for the job. Every event handler of the module shares the Reactions
+    ///     home, whatever effect it carries.
     /// </summary>
-    /// <param name="model">The loaded project model that resolves the use case the trigger runs.</param>
-    /// <param name="record">The reaction or job record whose effects are read.</param>
-    /// <returns>The container folder, the PascalCase folder name under it, and the aggregate folder above it or null, or null when the trigger names no effect.</returns>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
+    /// <param name="model">The loaded project model, kept so trigger homes read the same shape everywhere.</param>
+    /// <param name="record">The reaction or job record whose trigger is read.</param>
+    /// <returns>The container folder, the PascalCase folder name under it, and null for the aggregate, or null when the trigger names no home.</returns>
+    /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     internal static (string Container, string Name, string? Aggregate)? TriggerHomeOf(ProjectModel model, Record record)
     {
-        if (FirstIdOf(record.EdgeIds(RecordFields.Runs)) is { } run)
+        if (record.Type is RecordTypes.Reaction)
         {
-            var aggregate = AggregateFolderOfUseCase(model, run);
-            return new("Application", Naming.Pascal(UseCaseNameOf(run)), aggregate);
+            var fact = FactFolderNameOf(record.EdgeIds(RecordFields.TriggeredBy))
+                ?? FirstNameOf(record.EdgeIds(RecordFields.Runs))
+                ?? FirstNameOf(record.EdgeIds(RecordFields.Sends))
+                ?? FirstNameOf(record.EdgeIds(RecordFields.Calls));
+
+            if (fact is null)
+            {
+                return null;
+            }
+
+            return new("Reactions", "On" + Naming.Pascal(fact), null);
         }
 
-        if (FirstNameOf(record.EdgeIds(RecordFields.Sends)) is { } sent)
+        if (record.Type is RecordTypes.Job)
         {
-            return new("Notifications", Naming.Pascal(sent), null);
-        }
-
-        if (FirstNameOf(record.EdgeIds(RecordFields.Calls)) is { } called)
-        {
-            return new("ExternalSystems", Naming.Pascal(called), null);
+            return new("Jobs", Naming.Pascal(NameOf(record)), null);
         }
 
         return null;
-    }
-
-    /// <summary>The expected aggregate folder of the use case the runs edge names: its plural folder, or null for a module-level use case or an unresolved edge.</summary>
-    /// <param name="model">The loaded project model that resolves the use case record.</param>
-    /// <param name="id">The runs edge identifier, with any '#' operation part dropped.</param>
-    /// <returns>The plural aggregate folder, or null when the use case sits in no aggregate folder.</returns>
-    private static string? AggregateFolderOfUseCase(ProjectModel model, string id)
-    {
-        if (!model.ById.TryGetValue(id, out var useCase) || useCase.Type != RecordTypes.UseCase)
-        {
-            return null;
-        }
-
-        var path = PathOf(useCase);
-
-        return path.Module is not null && path.Aggregate is not null
-            ? ExpectedAggregateFolder(model, path.Module, path.Aggregate)
-            : null;
     }
 
     /// <summary>The folder name a read model takes under its module ReadModels folder: the PascalCase plural of the read model name.</summary>
@@ -129,12 +116,6 @@ internal readonly record struct PlacementPath(string? Module, string? Aggregate,
         return null;
     }
 
-    /// <summary>The use case name of a runs edge identifier: its name segment.</summary>
-    /// <param name="id">The runs edge identifier, with any '#' operation part dropped.</param>
-    /// <returns>The name segment, or the identifier when it names none.</returns>
-    private static string UseCaseNameOf(string id) =>
-        Identifiers.TrySplit(id, out _, out _, out var name) && name.Length > 0 ? name : id;
-
     /// <summary>The name segment of the first identifier that names one, with any '#' operation part dropped.</summary>
     /// <param name="ids">The identifiers in declared order.</param>
     /// <returns>The name segment, or null when no identifier names one.</returns>
@@ -146,6 +127,38 @@ internal readonly record struct PlacementPath(string? Module, string? Aggregate,
             {
                 return name;
             }
+        }
+
+        return null;
+    }
+
+    /// <summary>The fact folder stem of the first trigger identifier: the aggregate plus the fact for a domain, module or integration event, without repeating the aggregate when the fact name already opens with it, so one fact has one folder name in every layer; any other identifier keeps its name segment.</summary>
+    /// <param name="ids">The identifiers in declared order.</param>
+    /// <returns>The fact stem, or null when no identifier names one.</returns>
+    private static string? FactFolderNameOf(IReadOnlyList<string> ids)
+    {
+        foreach (var id in ids)
+        {
+            var bare = id.Split('#')[0];
+
+            if (!Identifiers.TrySplit(bare, out var prefix, out var home, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            if (home is not null
+                && prefix is RecordTypes.DomainEvent or RecordTypes.ModuleEvent or RecordTypes.IntegrationEvent
+                && home.Length > 0)
+            {
+                if (name.StartsWith(home + "-", StringComparison.OrdinalIgnoreCase))
+                {
+                    return name;
+                }
+
+                return home + "-" + name;
+            }
+
+            return name;
         }
 
         return null;

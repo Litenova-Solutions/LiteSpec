@@ -7,3 +7,5 @@ export async function loadExpenses(): Promise<unknown> {
   const receipt = await loadReceipt();
   return [rows, extra, receipt];
 }
+
+export const expensesQueryKey = ["spending", "list-expenses"] as const;

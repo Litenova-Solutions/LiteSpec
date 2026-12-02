@@ -205,4 +205,38 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 ## Conventions
 
-None.
+### Export the Generated Route Helpers from the Module Entry Point
+
+**ID:** `litespec/packs/svelte/data#export-the-generated-route-helpers-from-the-module-entry-point`
+
+**Strength:** default
+
+**Applies to:** artifact: route
+
+**Default:** The module entry point `#lib/modules/<module>/index.ts` exports one helper per use case a generated route names, derived from the use case name, and each product cell component `<Name>` that a column or field names in `as: cell:<Name>`, and a generated route imports these from that entry point and no other module helper: `<useCase>QueryOptions(input?)` holds the TanStack query options with the route parameters and filter values keyed by input name, `<useCase>Command(input)` runs the command and resolves with its output, `to<UseCase>Rows(output)` with type `<UseCase>Row` shapes a list answer into rows, and `to<UseCase>Record(output)` with type `<UseCase>Record` shapes a detail answer into the record the page draws.
+
+**Replacement:** A project that writes its routes by hand names its own exports.
+
+**Rationale:** When each module invents its own exports, a generated route imports names that no page states. Names from the use case carry the intent through every layer, so each module answers the same imports in the same shape.
+
+**Example:** The Claimwick spending entry point exports `listExpensesQueryOptions`, `toListExpensesRows` with type `ListExpensesRow`, `toListExpensesRecord` with type `ListExpensesRecord`, and the `ReceiptMark` cell component the expense list renders in its receipt column, so the expense list and the expense record read their rows, their record, and their receipt cell from one naming rule.
+
+**Reviewed for:** Does each generated route import only the stated helpers and the named cell components from the module entry point? Check the route imports under `src/routes`.
+
+### Supply the Idempotency Key Value in Generated Routes
+
+**ID:** `litespec/packs/svelte/data#supply-the-idempotency-key-value-in-generated-routes`
+
+**Strength:** default
+
+**Applies to:** artifact: route
+
+**Default:** In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run, and any other input nothing supplies fails sync naming the screen, the command and the input.
+
+**Replacement:** A project that writes its routes by hand names its own supply.
+
+**Rationale:** A heuristic that creates every unsupplied identifier hides a missing value behind a random one, so a call needing an existing record sends a new identifier instead of failing. Reading the key states which value the caller creates fresh, so each created value is the retry key and each other missing value fails loud.
+
+**Example:** The Claimwick expense record runs attach-receipt in place with the expense from the address and the receipt created once per run, so a retried attach carries the same receipt.
+
+**Reviewed for:** Does each generated route create only key inputs and fail loud on other unsupplied inputs? Check the route command calls under `src/routes`.

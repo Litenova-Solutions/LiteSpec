@@ -155,6 +155,34 @@ A record type is more than its schema definition. It ships with a home in the fo
 
 **Reviewed for:** Has this rule been set aside by earlier decisions? Search `docs/intent/decisions/` for the provision ID.
 
+### Define Every Page Type in the Page Type Definitions
+
+**ID:** `litespec/core/designing#define-every-page-type-in-the-page-type-definitions`
+
+**Strength:** required
+
+**Statement:** The page type definitions in `schemas/page-types.yaml` MUST state every page type with its standard flag, generated flag, width, section limit, job, and regions.
+
+**Rationale:** One file lets the screen records, the model check, the generated routes, and the package components read the same regions. A second definition beside it drifts within one release, and each reader trusts a different shape.
+
+**Example:** Claimwick adds no page type file of its own: its expense list, expense record, expense form, settings, home, spend report, and sign-in screens all name types from `schemas/page-types.yaml`.
+
+**Checked by:** `litespec-maintain validate` reports `SCHEMA_INVALID` when `schemas/page-types.yaml` fails `schemas/page-types.schema.yaml`, and `GENERATED_STALE` when the package page type file generated from it or the page type tables on the page types page differ from it.
+
+### Give Each Region Name One Meaning
+
+**ID:** `litespec/core/designing#give-each-region-name-one-meaning`
+
+**Strength:** required
+
+**Statement:** The page type definitions MUST give each region name one `holds` meaning everywhere it appears, with `listQuery`, `detailQuery`, and `query` counting as one query meaning, and one matching `slots` property.
+
+**Rationale:** A region name holding a query on one page type and a sentence on another breaks every shared reader: the check, the book, and the package props each guess differently. One meaning per name keeps the slot entry shapes shared.
+
+**Example:** The `columns` region holds `outputFields` on `ListPage` and on `ReportPage` under `body`, so the shared output field shape serves both pages.
+
+**Checked by:** `litespec-maintain validate` reports `PAGE_TYPE_REGION` when a region name in `schemas/page-types.yaml` has no `slots` property in `schemas/record.schema.yaml`, or when two page types give one region name `holds` values of different meaning.
+
 ## Conventions
 
 None.

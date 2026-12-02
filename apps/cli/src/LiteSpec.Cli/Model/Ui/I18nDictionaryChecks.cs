@@ -501,7 +501,11 @@ sealed class I18nDictionaryChecks
         return keys;
     }
 
-    /// <summary>Parses exported object literals in a TypeScript or JavaScript dictionary file, collecting leaf keys and reporting duplicates.</summary>
+    /// <summary>
+    /// Parses the top-level object literals of a TypeScript or JavaScript dictionary file, collecting leaf keys and
+    /// reporting duplicates. A table counts whether it is exported itself or kept local and exported through an alias
+    /// such as <c>export const words = frameEn</c>.
+    /// </summary>
     /// <param name="label">The frontend label.</param>
     /// <param name="locale">The locale tag.</param>
     /// <param name="file">The source file path.</param>
@@ -511,7 +515,7 @@ sealed class I18nDictionaryChecks
     {
         var keys = new HashSet<string>(StringComparer.Ordinal);
         var exportPattern = new Regex(
-            @"(?:^|\n)\s*export\s+(?:default\s*\{|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^={]+)?=\s*\{)",
+            @"(?:^|\n)(?:export\s+default\s*\{|(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^={]+)?=\s*\{)",
             RegexOptions.Compiled);
 
         var cleaned = StripCommentsPreservingLines(text);

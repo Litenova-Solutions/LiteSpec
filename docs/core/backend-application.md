@@ -12,21 +12,26 @@ An application turns each message into one use case run: a command changes one a
 ```text
 Spending/
   Application/
-    Expenses/
-      ApproveExpense/      command, result, validator, handler, mapping, definitions
-    ReadExpenseDirectory/  a module-level read with no aggregate folder
+    UseCases/
+      Expenses/
+        ApproveExpense/      command, result, validator, handler, mapping, definitions
+      ReadExpenseDirectory/  a module-level query with no aggregate folder
+    Reactions/
+      OnExpenseSubmitted/  handlers answering the submitted fact
+    Jobs/
+      EraseExpiredPersonalData/  the job running the erase command once per expense
   WebApi/
     Expenses/
-      ApproveExpense/      endpoint with request and response models
+      ApproveExpense/      endpoint with request and response in Requests/ and Responses/
   Ports/
     ReceiptPdf/            IReceiptPdf with its signature types in Models/
 ```
 
 ### How Use Cases Fill Their Folders
 
-Each command or query lives in one folder inside the plural aggregate folder of its aggregate, with its message, result, validator, handler, optional parser, mapping, and pipeline-read definitions together. A module-level read drops the aggregate segment and sits directly in Application. The matching WebApi folder holds the endpoint with its request and response models when the use case answers over HTTP, and a use case with no WebApi folder answers through events or jobs instead.
+Each command or query lives in one folder inside the plural aggregate folder of its aggregate in `Application/UseCases/`, with its message, result, validator, handler, optional parser, mapping, and pipeline-read definitions together. A module-level read drops the aggregate segment and sits directly in `Application/UseCases/`. The matching WebApi folder holds the endpoint with its request and response in `Requests/` and `Responses/` when the use case answers over HTTP, and a use case with no WebApi folder answers through events or jobs instead.
 
-Complex message, parsed-input, or result sub-types live in an optional `Models/` subfolder with one top-level type per file, and the pipeline definition classes live in an optional `Definitions/` subfolder, with the hold definition beside commands that guard shared state. The matching `Contracts/` and `WebApi/` use-case folders hold an optional `Models/` subfolder with the same one-file-per-type shape.
+Complex message or parsed-input sub-types live in a mandatory `Inputs/` subfolder with one top-level type per file, and complex result sub-types live in a mandatory `Outputs/` subfolder with one top-level type per file. The pipeline definition classes live in an optional `Definitions/` subfolder, with the hold definition beside commands that guard shared state. The matching `Contracts/` use-case folders hold mandatory `Inputs/` and `Outputs/` subfolders, and the matching `WebApi/` use-case folders hold mandatory `Requests/` and `Responses/` subfolders, with the same one-file-per-type shape.
 
 Commands, queries, results, and validation errors travel as immutable values. Primitives cross the boundary while the handler rebuilds each value object, and domain-to-result projection stays in Application with transport mapping in WebApi and view models in the frontend. A command that starts a large artifact records the request and answers at once, while a job builds the file and the requester reads the finished file back.
 
@@ -67,15 +72,15 @@ Each external port is a public interface with a noun or verb name, one method or
 
 Each calls effect runs in an event handler or job after the commit through the port operation its record names, counted through a marked port. A provider answer the command needs before answering stays a waiver: the use case records its intent first, for example a pending charge, and an event handler calls the provider after the commit. Each sends effect runs in an event handler or job through the messenger port after the commit.
 
-The notification record owns the template, the audience, the channel, the consent rule, the frequency, the dedup key, and the claims each message keeps. A reaction or job sending a single notification lives in the Application/Notifications folder named for it, and a second send of a once notification with the same dedup key sends nothing. SuppressedWhen silences a send whose condition holds.
+The notification record owns the template, the audience, the channel, the consent rule, the frequency, the dedup key, and the claims each message keeps. A reaction sending a single notification lives in the `Application/Reactions/On{Fact}/` folder named for the fact it answers, and a second send of a once notification with the same dedup key sends nothing. SuppressedWhen silences a send whose condition holds.
 
 ### How Reactions and Jobs Carry Background Work
 
 One event handler class answers each reaction record, carrying one mark naming that record. The class answers the trigger in triggeredBy, whether a Domain event of its own module, a module event, or an inbound integration event, and dispatches through the record effects entries with at most one command. The class writes no aggregate directly: work needing a write runs a command, and the class honors the record reads, idempotency, and onFailure, with a conflict retrying the reaction and a final refusal ending it.
 
-Each scheduled or one-off job runs its declared commands once per item in its record selection, honoring batch size, lease, and cursor. The job records its evidence where the record states and follows its onFailure when an item fails. The Claimwick erase-expired-data job selects decided expenses past retention in batches of 200 under its lease, runs one erase command per expense, and resumes from its cursor, with after-commit work using the outbox and each job running on one execution host. Each job class sits with the use case it runs.
+Each scheduled or one-off job runs its declared commands once per item in its record selection, honoring batch size, lease, and cursor. The job records its evidence where the record states and follows its onFailure when an item fails. The Claimwick erase-expired-data job selects decided expenses past retention in batches of 200 under its lease, runs one erase command per expense, and resumes from its cursor, with after-commit work using the outbox and each job running on one execution host. Each job class sits in its own `Application/Jobs/{Job}/` folder.
 
-Work over many records runs as a job that selects the records and sends one command per record, each in its own unit of work. One command looping over many records rolls back the batch on one failing record and holds locks for its whole length, so a job keeps each record in its own unit of work, with the batch condition moved into the erase act so a changed record refuses itself. Reactions and the job running a use case sit in its Application folder, or with the notification or external system they serve when they run none, and each carries the mark naming its reaction.
+Work over many records runs as a job that selects the records and sends one command per record, each in its own unit of work. One command looping over many records rolls back the batch on one failing record and holds locks for its whole length, so a job keeps each record in its own unit of work, with the batch condition moved into the erase act so a changed record refuses itself. Reactions sit in `Application/Reactions/On{Fact}/` and the job running a use case sits in its `Application/Jobs/{Job}/` folder, and each carries the mark naming its reaction.
 
 ## Standards
 
@@ -87,13 +92,13 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: any
 
-**Statement:** Each command or query MUST own one folder named for its use case inside the plural aggregate folder of its aggregate in the `Application/` folder of its module, or directly in the `Application/` folder when its record is a module-level read, holding its message, result, validator, handler, optional parser, mapping, and definition of pipeline-read values, with complex sub-types in an optional `Models/` subfolder and pipeline definition classes in an optional `Definitions/` subfolder, one top-level type per file.
+**Statement:** Each command or query MUST own one folder named for its use case inside the plural aggregate folder of its aggregate in the `Application/UseCases/` folder of its module, or directly in `Application/UseCases/` when its record is a module-level read, holding its message, result, validator, handler, optional parser, mapping, and definition of pipeline-read values, with complex message sub-types in a mandatory `Inputs/` subfolder, complex result sub-types in a mandatory `Outputs/` subfolder, and pipeline definition classes in an optional `Definitions/` subfolder, one top-level type per file.
 
 **Rationale:** Scattered behavior turns one change into edits across many folders, and review misses one of them. One folder per use case keeps the message, the checks, the handling, and the mapping together, so a reviewer judges the whole behavior from that folder.
 
-**Example:** In Claimwick, `use-case/spending.approve-expense` keeps its command, result, validator, and handler in `Application/Expenses/ApproveExpense/`, with its result sub-types in `Application/Expenses/ApproveExpense/Models/` and its pipeline definitions in `Application/Expenses/ApproveExpense/Definitions/`, and its endpoint in `WebApi/Expenses/ApproveExpense/`.
+**Example:** In Claimwick, `use-case/spending.approve-expense` keeps its command, result, validator, and handler in `Application/UseCases/Expenses/ApproveExpense/`, with its message sub-types in `Inputs/`, its result sub-types in `Outputs/`, and its pipeline definitions in `Definitions/`, and its endpoint in `WebApi/Expenses/ApproveExpense/`.
 
-**Reviewed for:** Does every command and query own one folder named for its use case in the `Application/` folder, with its message, result, validator, handler, mapping, and pipeline-read values, and do `Models/` and `Definitions/` hold only one top-level type per file? Look at the folders under each module.
+**Reviewed for:** Does every command and query own one folder named for its use case in the `Application/UseCases/` folder, with its message, result, validator, handler, mapping, and pipeline-read values, and do `Inputs/`, `Outputs/`, and `Definitions/` hold only one top-level type per file? Look at the folders under each module.
 
 ### Keep Use Case Folders Small
 
@@ -103,7 +108,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: use-case
 
-**Statement:** A use case folder SHOULD hold its message, handler, validator, definitions, and result, with complex sub-types and pipeline definition classes in optional `Models/` and `Definitions/` subfolders, with at most a few helpers, and no file over 200 lines.
+**Statement:** A use case folder SHOULD hold its message, handler, validator, definitions, and result, with complex message and result sub-types in mandatory `Inputs/` and `Outputs/` subfolders and pipeline definition classes in an optional `Definitions/` subfolder, with at most a few helpers, and no file over 200 lines.
 
 **Deviation:** Only when a helper serves only the use case and splitting it would scatter one act across folders.
 
@@ -547,7 +552,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick reimburse handler takes its expense repository through its constructor, while a step created inside the handler taking a repository is reported.
 
-**Reviewed for:** Does any handler, job, or step class create collaborators inside its body, or take more than ten constructor dependencies? Look at each constructor the change adds.
+**Checked by:** `dotnet build` reports `LS2048` for a handler constructing a Domain service with `new`.
 
 ### Keep Repository Reads Out of Loops
 
@@ -575,11 +580,11 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: any
 
-**Default:** Place each use case in one folder per serving layer inside its plural aggregate folder (dropping the aggregate segment for module-level reads): `Application/{Aggregates}/{UseCase}/` holds the message, result, handler, validator, optional parser, mapping, definitions, steps, and triggers, with optional `Models/` and `Definitions/` subfolders (one top-level type per file, no nested DTO records); `Contracts/{Aggregates}/{UseCase}/`, `Contracts/{ModuleQuery}/`, and `WebApi/{Aggregates}/{UseCase}/` follow the same optional `Models/` shape; each port lives in `Ports/{Port}/` with its adapter in `Infrastructure/{Port}/`, and each read model lives in `ReadModels/{Plural}/`.
+**Default:** Place each use case in one folder per serving layer inside its plural aggregate folder (dropping the aggregate segment for module-level reads): `Application/UseCases/{Aggregates}/{UseCase}/` holds the message, result, handler, validator, optional parser, mapping, and definitions, with mandatory `Inputs/` and `Outputs/` subfolders and an optional `Definitions/` subfolder (one top-level type per file, no nested DTO records); `Contracts/{Aggregates}/{UseCase}/` and `Contracts/{ModuleQuery}/` follow the same shape with mandatory `Inputs/` and `Outputs/`; `WebApi/{Aggregates}/{UseCase}/` holds the endpoint with mandatory `Requests/` and `Responses/`; each port lives in `Ports/{Port}/` with its adapter in `Infrastructure/{Port}/`, each reaction lives in `Application/Reactions/On{Fact}/`, each job lives in `Application/Jobs/{Job}/`, and each read model lives in `ReadModels/{Plural}/`.
 
 **Replacement:** A project names its own Application folder layout in its documentation.
 
-**Rationale:** One folder per use case inside the plural aggregate folder in each serving layer holds everything a reviewer needs in one set of folders. The module tree moves a reader from a handler to its endpoint without a map, and the `Ports/` folder lists every outside dependency with its adapter. Reactions and the job running the use case sit in its `Application/` folder, so the folder shows every way the use case starts.
+**Rationale:** One folder per use case inside the plural aggregate folder in each serving layer holds everything a reviewer needs in one set of folders. The module tree moves a reader from a handler to its endpoint without a map, and the `Ports/` folder lists every outside dependency with its adapter. Reactions sit in `Reactions/` and jobs in `Jobs/`, so the use-case folder shows the behavior while the trigger folders show every way the use case starts.
 
 **Example:** The layout reads as follows:
 
@@ -588,25 +593,32 @@ Work over many records runs as a job that selects the records and sends one comm
   Application/                            product layer folder: pipeline positions and pipeline stages, and nothing else
   Posts/                                  one aggregate: every layer holds the plural aggregate folder
     Contracts/
-      Posts/          PostId, OnPostPublished/PostPublishedModuleEvent, ReadPost/ (query and result with an optional Models/ subfolder)
+      Posts/          PostId, OnPostPublished/PostPublishedModuleEvent, ReadPost/ (query and result with Inputs/ and Outputs/ subfolders)
     Domain/
       Posts/                              Post, PostState, and the post repository contract
     Application/
-      Posts/
-        CreateDraft/                      Command, Result, Handler, Validator, Parser, mapping
-          Definitions/                    one file per pipeline definition class
-          Models/                         one file per complex sub-type
-        GetPost/
-        ListPosts/
-          Models/
-            ListPostsQueryResultItem      a result part named after its result
-        ArchiveStalePost/                 no WebApi folder: no endpoint reaches this use case
-          ArchiveStalePostsJob            the job that runs this use case once per stale post
-          ArchiveStalePostOnPostReportedHandler   a reaction that runs this use case
-        ExportPosts/                      query, handler, definitions, result
-      Notifications/
-        NewPost/
+      UseCases/
+        Posts/
+          CreateDraft/                    Command, Result, Handler, Validator, Parser, mapping
+            Definitions/                  one file per pipeline definition class
+            Inputs/                       one file per message sub-type
+            Outputs/                      one file per result sub-type
+          GetPost/
+          ListPosts/
+            Outputs/
+              ListPostsQueryResultItem   a result part named after its result
+          ArchiveStalePost/               no WebApi folder: no endpoint reaches this use case
+          ExportPosts/                    query, handler, definitions, result
+      Reactions/
+        OnPostReported/
+          ArchiveStalePostOnPostReportedHandler   a reaction that runs the archive use case
+        OnPostPublished/
           NotifySubscribersOnPostPublishedHandler   a reaction that only sends the new-post notification
+      Jobs/
+        ArchiveStalePosts/
+          ArchiveStalePostsJob.cs            the job that runs the archive use case once per stale post
+          ArchiveStalePostsSchedule.cs
+          ArchiveStalePostsSelection.cs
     Ports/
       PostsArchive/                       IPostsArchive with its signature types in Models/
     Infrastructure/
@@ -615,7 +627,7 @@ Work over many records runs as a job that selects the records and sends one comm
       PostsArchive/                       PostsArchiveWriter, one writer per section
     WebApi/
       Posts/
-        CreateDraft/                      Endpoint, RequestModel, ResponseModel, optional Models/
+        CreateDraft/                      Endpoint, Request, Response, mandatory Requests/ and Responses/
         GetPost/
         ListPosts/
         ExportPosts/                      endpoint
@@ -627,10 +639,11 @@ Work over many records runs as a job that selects the records and sends one comm
       CustomerAccounts/
       Consents/
     Application/
-      CustomerAccounts/
-        RestrictAccount/
-      Consents/
-        GrantConsent/
+      UseCases/
+        CustomerAccounts/
+          RestrictAccount/
+        Consents/
+          GrantConsent/
     ReadModels/
       OrderHistories/                     a read model of another module's published facts
     WebApi/
@@ -640,6 +653,6 @@ Work over many records runs as a job that selects the records and sends one comm
         GrantConsent/
 ```
 
-Module, aggregate, and use case order follows `litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case`. A use case own models stay in its folder, and any other type sits in the layer folder owning it, as `litespec/core/backend-architecture#place-a-type-at-the-lowest-folder-that-holds-its-consumers` states. An event handler or job lives with what it runs and carries the mark naming its reaction. Only `Models/` and `Definitions/` subfolders sit inside an `Application/` use-case folder, and only `Models/` sits inside a `Contracts/` or `WebApi/` use-case folder.
+Module, aggregate, and use case order follows `litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case`. A use case own models stay in its folder, and any other type sits in the layer folder owning it, as `litespec/core/backend-architecture#place-a-type-at-the-lowest-folder-that-holds-its-consumers` states. An event handler sits in the `Reactions/` folder named for the fact it answers and a job sits in its `Jobs/` folder, and each carries the mark naming its reaction. Only `Inputs/`, `Outputs/`, and `Definitions/` subfolders sit inside an `Application/` use-case folder, only `Inputs/` and `Outputs/` sit inside a `Contracts/` use-case folder, and only `Requests/` and `Responses/` sit inside a `WebApi/` use-case folder.
 
 **Reviewed for:** Does every use-case path, layer folder, trigger folder, and result part name follow the layout? Look at each path under the modules.

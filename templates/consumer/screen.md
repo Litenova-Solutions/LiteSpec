@@ -4,11 +4,11 @@ Say what page this is and what a person does on it. A reader who has read nothin
 
 ## Task
 
-Explains `task`. Say the job the person does here, in one or two sentences, then draw the screen in one wireframe block. Each action in the block names a use case the screen offers, through a target after `->` such as `action "Submit expense" -> spending.submit-expense` or through the use case title as its label, except local actions such as Cancel and links, which name none and take no target; each state names a glossary term, and each refusal shows the sentence of a refusal result of an offered use case. When the screen uses an exception page type, name the decision in `basedOn` of the record file.
+Explains `pageType`, `slots`, and `why`. Say the job the person does here, in one or two sentences, then name the page type the screen uses and why it fits that job. Say what each filled slot shows: which use case, field, or screen each region holds and what the person does with it. When the screen uses a non-standard page type, state in `why` why no standard page type fits.
 
 ## States
 
-Explains `displayStates`. Say what the person sees when the page is empty, loading, failed and refused, and why each state reads that way.
+Explains `states`. Say what the person sees when the page is empty, loading, failed and refused, and why each state reads that way.
 
 ## Example
 

@@ -659,4 +659,93 @@ public sealed class UseCaseIsolationAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2019 accepts a handler in Application Reactions naming another use case command to send.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a reaction in Reactions naming another use case command")]
+    public Task AcceptsAReactionInReactionsNamingAnotherUseCaseCommand() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Claimwick.Modules/Organizations/Application/Reactions/OnTeamRequested/SendNoticeOnTeamRequestedHandler.cs", """
+                    namespace Claimwick.Organizations.Application.Reactions.OnTeamRequested;
+
+                    using Claimwick.Organizations.Application.Teams.RecordTeamRefused;
+
+                    internal sealed class SendNoticeOnTeamRequestedHandler
+                    {
+                        internal void Handle()
+                        {
+                            var command = new RecordTeamRefusedCommand();
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Organizations/Application/Teams/RecordTeamRefused/RecordTeamRefusedCommand.cs", """
+                    namespace Claimwick.Organizations.Application.Teams.RecordTeamRefused;
+
+                    internal sealed class RecordTeamRefusedCommand
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2019 accepts a job in Application Jobs naming another use case query to send.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a job in Jobs naming another use case query")]
+    public Task AcceptsAJobInJobsNamingAnotherUseCaseQuery() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Claimwick.Modules/Organizations/Application/Jobs/CloseTeam/CloseTeamJob.cs", """
+                    namespace Claimwick.Organizations.Application.Jobs.CloseTeam;
+
+                    using Claimwick.Organizations.Application.Teams.ReadTeam;
+
+                    internal sealed class CloseTeamJob
+                    {
+                        internal void Run()
+                        {
+                            var query = new ReadTeamQuery();
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Organizations/Application/Teams/ReadTeam/ReadTeamQuery.cs", """
+                    namespace Claimwick.Organizations.Application.Teams.ReadTeam;
+
+                    internal sealed class ReadTeamQuery
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2019 reports a handler in Application Reactions naming another use case handler.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 reports a reaction in Reactions naming another use case handler")]
+    public Task ReportsAReactionInReactionsNamingAnotherUseCaseHandler() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Claimwick.Modules/Organizations/Application/Reactions/OnTeamRequested/SendNoticeOnTeamRequestedHandler.cs", """
+                    namespace Claimwick.Organizations.Application.Reactions.OnTeamRequested;
+
+                    using Claimwick.Organizations.Application.Teams.RecordTeamRefused;
+
+                    internal sealed class SendNoticeOnTeamRequestedHandler
+                    {
+                        internal void Handle({|LS2019:RecordTeamRefusedHandler|} handler)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Organizations/Application/Teams/RecordTeamRefused/RecordTeamRefusedHandler.cs", """
+                    namespace Claimwick.Organizations.Application.Teams.RecordTeamRefused;
+
+                    internal sealed class RecordTeamRefusedHandler
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
 }

@@ -27,19 +27,14 @@ public sealed class AuditPolicyTests
         Assert.True(AuditCheckResult.IsBlocking(config, null));
     }
 
-    /// <summary>Stated destructive verbs merge with the built-in base verbs in the policy.</summary>
+    /// <summary>The policy carries no drawing vocabulary: destructive tone is fixed by the package, so stated verbs never reach the script.</summary>
     /// <proves>litespec/core/ui-verification#read-ui-settings-from-the-project-file</proves>
-    [Fact(DisplayName = "stated destructive verbs merge with the base verbs")]
-    public void StatedVerbsMergeWithBaseVerbs()
+    [Fact(DisplayName = "policy carries no drawing vocabulary")]
+    public void PolicyCarriesNoDrawingVocabulary()
     {
-        var policy = Build("ui:\n  actions:\n    destructiveVerbs: [purge]\n");
-        var verbs = policy["actions"]!["destructiveVerbs"]!.AsArray().Select(node => node!.GetValue<string>()).ToList();
+        var policy = Build("ui:\n  actions:\n    destructiveVerbs: [purge]\n    destructiveSelector: '[data-tone]'\n");
 
-        Assert.Contains("purge", verbs, StringComparer.Ordinal);
-        Assert.Contains("delete", verbs, StringComparer.Ordinal);
-        Assert.Contains("cancel", verbs, StringComparer.Ordinal);
-        Assert.True(policy["actions"]!.AsObject().ContainsKey("destructiveSelector"));
-        Assert.Null(policy["actions"]!["destructiveSelector"]);
+        Assert.False(policy.ContainsKey("actions"), "actions");
     }
 
     /// <summary>Stated copy casing and acronyms reach the policy with null role overrides.</summary>

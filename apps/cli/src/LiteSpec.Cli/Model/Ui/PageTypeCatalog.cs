@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -27,6 +28,24 @@ internal static class PageTypeCatalog
     /// <summary>The LiteSpec page types by name.</summary>
     /// <returns>Every page type the definitions file states.</returns>
     public static IReadOnlyDictionary<string, PageTypeDefinition> Load() => LiteSpecTypes.Value;
+
+    /// <summary>The LiteSpec page types with the project's custom page types added.</summary>
+    /// <param name="config">The consumer configuration holding the custom page types.</param>
+    /// <returns>Every LiteSpec page type, with each custom page type a LiteSpec name does not already carry.</returns>
+    public static IReadOnlyDictionary<string, PageTypeDefinition> ForProject(ConsumerConfig config)
+    {
+        var merged = new Dictionary<string, PageTypeDefinition>(Load(), StringComparer.Ordinal);
+
+        foreach (var custom in config.UiPageTypes.Custom)
+        {
+            if (!merged.ContainsKey(custom.Name))
+            {
+                merged[custom.Name] = custom.Definition;
+            }
+        }
+
+        return merged;
+    }
 
     /// <summary>Parses the definitions file text into page types.</summary>
     /// <param name="yaml">The text of <c>schemas/page-types.yaml</c>.</param>

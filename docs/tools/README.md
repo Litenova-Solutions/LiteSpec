@@ -24,8 +24,8 @@ Every command accepts `--help`. `model check` also accepts `--format json`, whic
 - [Scaffold Record](new.md): creates a record file and reserves its identifier, allocates the next decision number, or appends a result, scenario, or list entry to its owning file.
 - [Rename Record](rename.md): renames a record identifier and rewrites every link to it.
 - [Model Builder](model.md): checks the project model with the consumer pass, reviews its prose, formats record files, renders generated outputs, answers record queries, and reports module edges.
-- [Scaffold](scaffold.md): writes the normal per-use-case code files for one use case record, and never overwrites an existing file.
-- [Sync](sync.md): writes the pure data the records determine, from the `sync` targets and the frontend clients of the consumer declaration.
+- [Scaffold](scaffold.md): writes the normal per-use-case code files for one use case record, or the starting route for one screen record, and never overwrites an existing file.
+- [Sync](sync.md): writes the pure data the records determine, from the `sync` targets and the frontend clients of the consumer declaration, and the generated routes, navigation, and tokens of each frontend.
 - [Serve](serve.md): keeps the project model warm and answers the four MCP tools an agent calls: task packet, check, impact and slice verification.
 - [Agent Sync](agent-sync.md): writes the thin root agent context, the path-scoped rule files and the hook settings.
 - [Hook](hook.md): runs the agent harness hooks for one edit or the stop.

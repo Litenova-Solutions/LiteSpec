@@ -31,7 +31,11 @@ public sealed class ReadModelsPlacementTests
     {
         using var temp = TestCli.Temp("placement");
         var model = ReadModelsModel(temp.Path);
-        Directory.CreateDirectory(ModuleFolder(temp.Path, "Reporting", "ReadModels", "ReimbursedExpenses"));
+        var plural = ModuleFolder(temp.Path, "Reporting", "ReadModels", "ReimbursedExpenses");
+        Directory.CreateDirectory(plural);
+        File.WriteAllText(Path.Combine(plural, "ReimbursedExpense.cs"), "namespace Library.Reporting.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpense(Guid ExpenseId);\n");
+        Directory.CreateDirectory(Path.Combine(plural, "Models"));
+        Directory.CreateDirectory(Path.Combine(plural, "Projections"));
 
         Assert.Empty(FolderDrift(model));
     }
@@ -60,7 +64,7 @@ public sealed class ReadModelsPlacementTests
         using var temp = TestCli.Temp("placement");
         var model = ModuleModel(temp.Path, withReadModel: false);
         var folder = ModuleFolder(temp.Path, "Reporting", "ReadModels");
-        Directory.CreateDirectory(Path.Combine(folder, "ReimbursedExpenses"));
+        Directory.CreateDirectory(folder);
 
         var finding = Assert.Single(
             FolderDrift(model),
@@ -185,7 +189,7 @@ public sealed class ReadModelsPlacementTests
     {
         using var temp = TestCli.Temp("placement");
         var model = ReadModelsModel(temp.Path);
-        var file = ModuleFolder(temp.Path, "Reporting", "ReadModels", "ReimbursedExpenses", "ReimbursedExpenseOnExpenseReimbursedProjection.cs");
+        var file = ModuleFolder(temp.Path, "Reporting", "ReadModels", "ReimbursedExpenses", "Projections", "ReimbursedExpenseOnExpenseReimbursedProjection.cs");
         model.Code.Elements.Add(Projection(file));
 
         Assert.Empty(Placed(model));
@@ -203,7 +207,7 @@ public sealed class ReadModelsPlacementTests
 
         var finding = Assert.Single(Placed(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("so it belongs in 'Reporting/ReadModels/ReimbursedExpenses/'.", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("so it belongs in 'Reporting/ReadModels/ReimbursedExpenses/' or 'Reporting/Infrastructure/Persistence/ReadModels/ReimbursedExpenses/'.", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Runs the placement checks and keeps the code placement findings.</summary>

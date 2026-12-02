@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
-using __NAMESPACE__.Health.Application.HealthChecks.RecordCheckIn;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn;
 using __NAMESPACE__.Health.Domain.HealthChecks.Values;
 
 namespace __NAMESPACE__.Health.WebApi.HealthChecks.RecordCheckIn;

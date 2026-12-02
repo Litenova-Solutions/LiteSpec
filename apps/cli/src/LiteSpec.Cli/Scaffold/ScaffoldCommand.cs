@@ -1,6 +1,7 @@
 using System.Text;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Scaffold.Screens;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -17,6 +18,7 @@ public static class ScaffoldCommand
     /// <summary>The usage text for the scaffold command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage: litespec scaffold <use-case-id> [--root <consumer>] [--diff] [--help]
+               litespec scaffold screen/<id> [--root <consumer>] [--diff] [--help]
 
         Writes the code files of one use case from its record: the command or query
         message, its handler, a validator for a command with structural input rules, the
@@ -27,12 +29,19 @@ public static class ScaffoldCommand
         skipped and listed. With --diff it writes nothing and prints each file it would
         create with its full content.
 
+        With screen/<id> it writes the starting route of one screen under the frontend's
+        routes folder. For a screen whose page type has generated: false it writes the
+        route once, composing the page type component with its regions filled from the
+        slots. For a generated page type it runs the sync of that one screen. An existing
+        file is never overwritten: it is skipped and listed.
+
           <use-case-id>  The use case to scaffold, with or without the use-case/ prefix.
+          screen/<id>   The screen whose starting route to write, with or without the screen/ prefix.
           --root      The consumer repository to read. Defaults to the working directory.
           --diff      Write nothing; print each file it would create with its full content.
           --help      Print this text and exit.
 
-        Exit codes: 0 the files are written, 1 the use case cannot scaffold or a file cannot be written, 2 the options are invalid, the project file is missing, or a record file does not parse.
+        Exit codes: 0 the files are written, 1 the use case or screen cannot scaffold or a file cannot be written, 2 the options are invalid, the project file is missing, or a record file does not parse.
         """;
 
     /// <summary>Runs the scaffold command.</summary>
@@ -72,7 +81,7 @@ public static class ScaffoldCommand
 
         if (parsed.Positionals.Count == 0)
         {
-            return Fail(stderr, stdout, "Missing use case id.", code: 2);
+            return Fail(stderr, stdout, "Missing use case or screen id.", code: 2);
         }
 
         var config = ConsumerRoot.Open(parsed.Value("--root"), json: false, out var openExit);
@@ -104,6 +113,11 @@ public static class ScaffoldCommand
             return 2;
         }
 
+        if (parsed.Positionals[0].StartsWith("screen/", StringComparison.Ordinal))
+        {
+            return RunScreen(config, model, parsed.Positionals[0], parsed.Has("--diff"), stdout, stderr);
+        }
+
         if (!ScaffoldPlan.TryBuild(model, parsed.Positionals[0], out var plan, out var planError) || plan is null)
         {
             stderr.WriteLine(planError ?? $"Use case '{parsed.Positionals[0]}' not found.");
@@ -131,16 +145,57 @@ public static class ScaffoldCommand
             return 0;
         }
 
+        return WriteFiles(config.Root, plan.Files, stdout, stderr);
+    }
+
+    /// <summary>Runs the scaffold of one screen: the starting route of a special or custom page type, or the sync of one generated screen.</summary>
+    /// <param name="config">The consumer configuration holding the root the files resolve under.</param>
+    /// <param name="model">The built project model the files render from.</param>
+    /// <param name="rawId">The screen id, with or without the screen prefix.</param>
+    /// <param name="diff">Whether to print the files without writing them.</param>
+    /// <param name="stdout">The writer receiving the command output.</param>
+    /// <param name="stderr">The writer receiving the command errors.</param>
+    /// <returns>The exit code: 0 written, 1 unscaffoldable or unwritable, 2 unused here.</returns>
+    private static int RunScreen(ConsumerConfig config, ProjectModel model, string rawId, bool diff, TextWriter stdout, TextWriter stderr)
+    {
+        if (!ScreenScaffoldPlan.TryBuild(model, rawId, out var plan, out var planError) || plan is null)
+        {
+            stderr.WriteLine(planError ?? $"Screen '{rawId}' not found.");
+            return 1;
+        }
+
+        if (diff)
+        {
+            foreach (var file in plan.Files.Where(file => !File.Exists(Path.Combine(config.Root, file.RelativePath))))
+            {
+                stdout.WriteLine($"--- {Display(config.Root, file.RelativePath)}");
+                stdout.Write(file.Content);
+            }
+
+            return 0;
+        }
+
+        return WriteFiles(config.Root, plan.Files, stdout, stderr);
+    }
+
+    /// <summary>Writes the planned files, skipping every file that already exists.</summary>
+    /// <param name="root">The consumer root the relative paths resolve under.</param>
+    /// <param name="files">The rendered files in write order.</param>
+    /// <param name="stdout">The writer receiving the command output.</param>
+    /// <param name="stderr">The writer receiving the command errors.</param>
+    /// <returns>The exit code: 0 written, 1 a file cannot be written.</returns>
+    private static int WriteFiles(string root, IReadOnlyList<ScaffoldPlan.ScaffoldFile> files, TextWriter stdout, TextWriter stderr)
+    {
         var written = 0;
         var skipped = 0;
 
-        foreach (var file in plan.Files)
+        foreach (var file in files)
         {
-            var absolute = Path.Combine(config.Root, file.RelativePath);
+            var absolute = Path.Combine(root, file.RelativePath);
 
             if (File.Exists(absolute))
             {
-                stdout.WriteLine($"Skipped (exists) {Display(config.Root, file.RelativePath)}");
+                stdout.WriteLine($"Skipped (exists) {Display(root, file.RelativePath)}");
                 skipped++;
                 continue;
             }
@@ -156,11 +211,11 @@ public static class ScaffoldCommand
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                stderr.WriteLine($"Cannot write '{Display(config.Root, file.RelativePath)}': {exception.Message}");
+                stderr.WriteLine($"Cannot write '{Display(root, file.RelativePath)}': {exception.Message}");
                 return 1;
             }
 
-            stdout.WriteLine($"Created {Display(config.Root, file.RelativePath)}");
+            stdout.WriteLine($"Created {Display(root, file.RelativePath)}");
             written++;
         }
 

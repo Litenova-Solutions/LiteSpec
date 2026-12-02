@@ -5,15 +5,6 @@ summary: Ava reads the recorded state of the check-in she opened from the list.
 route: /check-ins/{checkInId}
 offers:
 - use-case/health.read-check-in
-fieldSources:
-- field: checkInId
-  from: use-case/health.read-check-in
-- field: recordedAt
-  from: use-case/health.read-check-in
-- field: note
-  from: use-case/health.read-check-in
-- field: state
-  from: use-case/health.read-check-in
 serves:
 - step/look-over-check-ins.read-check-in
 fulfills:
@@ -23,6 +14,10 @@ leadsTo:
 - screen/__SCOPE__-app.check-in-list
 job: Ava reads the recorded state of the check-in she opened from the list.
 pageType: RecordPage
+slots:
+  query: use-case/health.read-check-in
+  title: checkInId
+  state: state
 states:
 - name: Loading
   shows: The record shows as placeholders while the check-in loads.

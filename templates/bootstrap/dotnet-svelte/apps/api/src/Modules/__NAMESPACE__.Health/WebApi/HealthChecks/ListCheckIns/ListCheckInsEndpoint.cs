@@ -3,8 +3,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
-using __NAMESPACE__.Health.Application.HealthChecks.ListCheckIns;
-using __NAMESPACE__.Health.WebApi.HealthChecks.ListCheckIns.Models;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns;
+using __NAMESPACE__.Health.WebApi.HealthChecks.ListCheckIns.Responses;
 
 namespace __NAMESPACE__.Health.WebApi.HealthChecks.ListCheckIns;
 

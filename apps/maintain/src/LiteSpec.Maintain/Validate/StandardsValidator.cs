@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using LiteSpec.CommandLine;
 using LiteSpec.Maintain.ProvisionIndex;
+using LiteSpec.Maintain.Validate.PageTypes;
 using LiteSpec.Maintain.Validate.Pages;
 using LiteSpec.Standards;
 
@@ -214,6 +215,12 @@ internal static class StandardsValidator
         context.Templates.CheckConsumerTemplates();
         context.Repository.CheckGeneratedCounts(parsedPages);
         context.ValueStyle.CheckValueStyle();
+
+        // The page type definitions are the one source of the generated package
+        // types and the docs tables; a stale copy reads exactly like a current one.
+        // (litespec/core/principles#keep-one-authored-source)
+        context.Manifest.ValidateSchemaConsumer("schemas/page-types.schema.yaml", "schemas/page-types.yaml");
+        new PageTypesValidator(context).CheckPageTypes();
 
         // A reader who cannot tell a tutorial from a reference opens both and trusts
         // neither, so the documentation root names each class before it links to one.

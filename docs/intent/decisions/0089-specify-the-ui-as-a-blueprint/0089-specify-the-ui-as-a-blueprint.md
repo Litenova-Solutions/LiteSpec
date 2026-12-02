@@ -1,16 +1,14 @@
 # Specify the UI as a Blueprint
 
-A screen's blueprint and its look change for different reasons. This decision states the blueprint of each screen in the records and leaves the look and the build to the implementation, with a checked binding between the two.
+A product brand, its audience voice, its refusal sentences, and its languages change for different reasons than its screens. This decision states those four in the records and leaves the look and the build to the implementation, with a checked binding between the two.
 
 ## Context
 
-The `screen` record carried no layout, no content and no wording, so a project claiming only Intent and Behavior had nowhere to write down what its screens were. It carried an address or a host, the use cases it offered and the flow steps it served.
+The `product` record carried no brand, so a project claiming only Intent and Behavior had nowhere to write down what every screen keeps: the reader, the accountability, the two word lists, and the rules every screen keeps.
 
-Product choices appeared only in the implementation. The design contract inside the shared UI package required Brand, Voice, Do and Do Not beside token values and component names. The page type each screen composed appeared in the contract's `screens` map, not on the screen. The sentence a person read for a refusal appeared in a frontend dictionary file.
+The `entry-point` record carried no density and no voice, so the audience weight and address of each screen lived outside what the records govern. Each refusal carried no sentence a person reads: the wording a person met lived in a frontend dictionary file, with one sentence per language beside it nowhere.
 
-Tokens were pinned by value. The baseline values were fixed, so a palette more readable than the baseline still needed a waiver. The goals behind them, readable text and findable controls, were stated as limits only in part.
-
-One consumer found the baseline's light-scheme borders too faint for screens full of amounts, drew its own surfaces, and needed a waiver for a palette more readable than the baseline. No rule governed its design contract, because it claimed Intent and Behavior only. Its mockup input borders measured about 2:1 against the 3:1 rule, and only a hand-run script reported it, because no record held the limit for a tool to read.
+The `entry-point` record named no languages and no money and moment forms, so each screen rendered them with its own separators and symbols instead of the locale data of the reader language.
 
 ## Options
 
@@ -23,21 +21,19 @@ One consumer found the baseline's light-scheme borders too faint for screens ful
 
 ## Decision
 
-The specification states what each screen is for, what it shows, what it lets a person do, what it says, and the measurable limits it meets. The implementation states how it looks and what it is built with. A small binding connects the two, and `model check` verifies it.
+The specification states the brand each screen keeps, the voice each audience hears, what each refusal says, and the languages and forms each entry point serves. The implementation states how they look and what they are built with. A small binding connects the two, and `model check` verifies it.
 
-The `product` record carries the brand: the reader, the one thing the product is accountable for on every screen, three words it is and three it is not, and the rules every screen keeps. The `entry-point` record carries the audience's density and voice. Each screen names its page-type pattern with the option the product chose, and names the screens it leads to. It draws one wireframe in its explanation file. Each refusal result carries the sentence a person reads, with one sentence per language beside it.
+The `product` record carries the brand: the reader, the one thing the product is accountable for on every screen, three words it is and three it is not, and the rules every screen keeps. The `entry-point` record carries the audience's density and voice. Each refusal result carries the sentence a person reads, with one sentence per language beside it.
 
-LiteSpec names each token role with the limits its values meet. The values are stored in one file in the W3C Design Tokens format 2025.10, and `model check` evaluates every limit in every declared color scheme. The six measurable UI targets ship as quality requirements in the consumer preset.
-
-The design contract keeps only what the implementation alone states: the baseline, the token file path, the component behind each page type, the vocabulary, the motion, and the browser target.
+Money and moment forms come from the entry-point record. `languages` names the languages the entry point serves, with the first as the default. `formats` names the money and moment options. Each screen renders them with the locale data of the reader's language and the currency and country the record carries, with no format string, separator, or symbol in code.
 
 ## Consequences
 
-No new record type is added. The brand belongs to the product, density and voice belong to the audience an entry point models, and the blueprint belongs to the screen. A screen names its page type by its pattern, such as `record-page`, never by a component, so the record names a product choice. The baseline palette ships as default values that pass the limits. A project's own palette needs no record while it meets them, and a waiver is needed only to lower a limit.
+No new record type is added. The brand belongs to the product, density and voice belong to the audience an entry point models, and the sentence belongs to the refusal result. A refusal a person never meets needs no sentence.
 
-The wireframe draws the screen's structure from the domain. Each action names a use case the screen offers. Each state names a glossary term of the record shown. Each refusal names a result of an offered use case. The book draws each wireframe on its screen page, each entry point's screens as a navigation map from `leadsTo`, and each flow as a strip of its screens in step order.
+`model check` reports `refusal-sentence-missing` for a refusal a screen reaches with no sentence, and `sentence-language-missing` for a written refusal result with no sentence for a declared language.
 
-Money and moment forms come from the entry-point record. `languages` names the languages the entry point serves, with the first as the default. `formats` names the money and moment options from the money and moment patterns. Each screen renders them with the locale data of the reader's language and the currency and country the record carries, with no format string, separator, or symbol in code.
+Page types, screen slots, the screen `why`, the packages, generated routes, and the audit follow `decision/0133-page-types-and-screen-slots`.
 
 ## Evidence
 
@@ -45,4 +41,4 @@ The faint baseline borders, the empty `rules` output for a design contract outsi
 
 ## Revisit Conditions
 
-This decision reopens when the blueprint cannot carry a screen a consumer must specify. It also reopens when the token limits refuse a palette readers find more readable.
+This decision reopens when a consumer product cannot state its brand, its audience voice, its refusal sentences, or its languages in the kept fields.

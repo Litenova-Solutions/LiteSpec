@@ -1,6 +1,6 @@
 # Overview
 
-The `LiteSpec.Analyzers` package checks .NET server code against the LiteSpec standard while the compiler runs, and reports each break in the editor and the build. The package checks layer boundaries, modeling in Domain (the layer that holds business rules), naming across the Kernel, Platform, and module projects, and traceability from code to records in every layer, with one assertion rule for test projects. Every diagnostic links to the provision it enforces, and the [Analyzer rules overview](rules/README.md) lists all 70 rules, each with its own reference page.
+The `LiteSpec.Analyzers` package checks .NET server code against the LiteSpec standard while the compiler runs, and reports each break in the editor and the build. The package checks layer boundaries, modeling in Domain (the layer that holds business rules), naming across the Kernel, Platform, and module projects, and traceability from code to records in every layer, with one assertion rule for test projects. Every diagnostic links to the provision it enforces, and the [Analyzer rules overview](rules/README.md) lists all 92 rules, each with its own reference page.
 
 ## How the Pages Fit Together
 
@@ -20,7 +20,7 @@ A project that claims neither layer runs no rule, and the generator writes no so
 
 The analyzers work out each file's layer from its top folder in the module. A file under a `Domain/`, `Application/`, `Ports/`, `Infrastructure/`, or `WebApi/` folder takes that layer. Test files take Test.
 
-Three assembly name suffixes name project roles: `Shop.Kernel` reads as Domain, so the business values answer the Domain rules; `Shop.Platform` reads as Infrastructure; and `Shop.Api` reads as WebApi beside the `WebApi` and `Worker` hosts. A module project such as `Shop.Orders` lists no layer: each of its files takes its layer from its folder, as above.
+Three assembly name suffixes name project roles: `Claimwick.Kernel` reads as Domain, so the business values answer the Domain rules; `Claimwick.Platform` reads as Infrastructure; and `Claimwick.Api` reads as WebApi beside the `WebApi` and `Worker` hosts. A module project such as `Claimwick.Spending` lists no layer: each of its files takes its layer from its folder, as above.
 
 A rulebook model project under a `Rulebooks/` folder named `<Product>.<Area>` reads as Domain, so its code answers the Domain rules. A variant set project named `<Product>.<Area>.<Variant>` holds data only and reads as no layer, so only `LS2039` checks its files.
 
@@ -28,17 +28,18 @@ A rulebook model project under a `Rulebooks/` folder named `<Product>.<Area>` re
 
 Each rule runs only in the layers its provision covers:
 
-- Domain rules (`LS1001` to `LS1019`) run on Domain files, except `LS1014`, which runs in every production layer.
+- Domain rules (`LS1001` to `LS1021`) run on Domain files, except `LS1014`, which runs in every production layer, and `LS1020`, which runs in Domain and Application.
 - `LS2001` runs on Application, Infrastructure, WebApi, and Worker files.
-- `LS2004`, `LS2005`, `LS2007`, `LS2009` to `LS2016`, `LS2032` to `LS2034`, `LS2037`, and `LS2042` run on Application, Infrastructure, and Worker files.
+- `LS2004`, `LS2005`, `LS2007`, `LS2009` to `LS2016`, `LS2032` to `LS2034`, `LS2037`, `LS2042`, `LS2043`, `LS2046`, `LS2047`, and `LS2053` run on Application, Infrastructure, and Worker files.
 - `LS2035` runs on Application and Infrastructure files. `LS2036` runs on Application, Ports, Infrastructure, WebApi, and Worker files.
-- `LS2003` and `LS2006` run on WebApi files.
+- `LS2003` and `LS2006` run on WebApi files, as do `LS2056` to `LS2059`.
+- `LS2045`, `LS2048`, `LS2049`, `LS2050`, and `LS2054` run on Application files. `LS2051` runs on ReadModels files. `LS2052` runs on Infrastructure files. `LS2055` runs on Platform files.
 - `LS2018` runs on Application, Ports, and WebApi files.
 - `LS2019`, `LS2020`, `LS2038`, and `LS2040` run on every layer except Test.
 - `LS2039` runs on variant set files.
 - `LS2021` runs on Domain, Application, and Infrastructure files of the modules project, and `LS2022` on every layer except Test.
 - `LS2023`, `LS2024`, and `LS2026` run on every layer except Test. `LS2025` runs on Infrastructure files inside a port adapter folder, and `LS2027` on Application files. `LS2028` runs in one-project-per-module compilations on every layer except Test. `LS2029` runs on every module layer except Test and on the Platform, and `LS2030` on Contracts projects. `LS2031` runs on Domain files and Contracts projects.
-- Style rules run in every production layer.
+- Style rules (`LS3001` to `LS3008`) run in every production layer, with `LS3006` to `LS3008` reporting at warning severity.
 - `LS4001` runs in test projects.
 - `LS5003` and `LS5004` run in every layer, checking the kinds each layer holds.
 - `LS5005` and `LS5006` run in Domain.
@@ -64,7 +65,7 @@ An `.editorconfig` entry for the rule id overrides the computed severity, and lo
 
 ## Severity and Compiler Support
 
-Every rule reports an error and is enabled by default, so a finding fails the build. `LS3005` reports at info severity instead, because the primary-constructor advice is advisory: it never fails the build on its own. The package keeps the traceability rules out of a project's warnings-as-errors promotion, so a severity the project lowered stays a warning instead of failing the build. A project lowers a rule's severity in `.editorconfig`:
+Every rule reports an error and is enabled by default, so a finding fails the build. `LS3005` reports at info severity instead, because the primary-constructor advice is advisory: it never fails the build on its own. `LS3006` to `LS3008` report at warning severity. The package keeps the traceability rules out of a project's warnings-as-errors promotion, so a severity the project lowered stays a warning instead of failing the build. A project lowers a rule's severity in `.editorconfig`:
 
 ```ini
 [*.cs]

@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
-/// <summary>LS2048: an Application handler resolves Domain policies and services through the container instead of constructing them.</summary>
+/// <summary>LS2048: an Application handler resolves Domain services through the container instead of constructing them.</summary>
 /// <follows>litespec/core/backend-application#build-collaborators-through-the-container</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainServiceInstantiationAnalyzer : LayerAnalyzer
@@ -52,13 +52,18 @@ public sealed class DomainServiceInstantiationAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (created.IsRecord)
+        {
+            return;
+        }
+
         var handler = InnermostType(context.ContainingSymbol);
         if (handler == null || !IsCommandOrQueryHandler(handler))
         {
             return;
         }
 
-        if (!IsDomainServiceOrPolicy(created, compilation))
+        if (!IsDomainService(created, compilation))
         {
             return;
         }
@@ -67,34 +72,18 @@ public sealed class DomainServiceInstantiationAnalyzer : LayerAnalyzer
             Descriptors.LS2048, CreationLocation(creation), handler.Name, created.Name));
     }
 
-    /// <summary>Returns true when the type is declared under Domain Services or a Domain aggregate Policies folder; otherwise false.</summary>
+    /// <summary>Returns true when the type is declared under a module Domain Services folder; otherwise false.</summary>
     /// <param name="created">The constructed type under inspection.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
-    /// <returns>True when the declaring file sits in Domain/Services/ or Domain/*/Policies/; otherwise false.</returns>
-    private static bool IsDomainServiceOrPolicy(INamedTypeSymbol created, Compilation compilation)
+    /// <returns>True when the declaring file sits in Domain/Services/; otherwise false.</returns>
+    private static bool IsDomainService(INamedTypeSymbol created, Compilation compilation)
     {
         if (CodeMap.SourceFileOf(created, compilation) is not string file)
         {
             return false;
         }
 
-        var path = file.Replace('\\', '/');
-        if (path.IndexOf("/Domain/Services/", StringComparison.Ordinal) >= 0)
-        {
-            return true;
-        }
-
-        var segments = path.Split('/');
-        for (var index = 0; index + 2 < segments.Length; index++)
-        {
-            if (segments[index].Equals("Domain", StringComparison.Ordinal)
-                && segments[index + 2].Equals("Policies", StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return file.Replace('\\', '/').IndexOf("/Domain/Services/", StringComparison.Ordinal) >= 0;
     }
 
     /// <summary>Returns true when the type is command or query handler; otherwise false.</summary>

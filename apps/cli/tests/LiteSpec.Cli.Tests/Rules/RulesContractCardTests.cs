@@ -14,7 +14,7 @@ public sealed class RulesContractCardTests
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs");
+            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Contract: use-case/spending.submit-expense - Submit Expense", result.Output);
@@ -56,7 +56,7 @@ public sealed class RulesContractCardTests
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/Expenses/ListExpenses/ListExpensesQueryHandler.cs");
+            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/ListExpenses/ListExpensesQueryHandler.cs");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Contract: use-case/spending.list-expenses - List Expenses", result.Output);
@@ -104,7 +104,7 @@ public sealed class RulesContractCardTests
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs",
+            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs",
             "--all");
 
         Assert.Equal(0, result.Status);

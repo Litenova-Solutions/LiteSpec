@@ -54,9 +54,10 @@ the recorded probe against the API.
 
 - `apps/api/` - the .NET backend: the solution, the shared kernel, the Health
   module, and the WebApi host.
-- `apps/web/` - the SvelteKit web app: the home page, the check-ins list, and
-  the check-in record page.
-- `packages/ui/` - the shared UI package: tokens and the locked page types.
+- `apps/web/` - the SvelteKit web app: the home page, the generated
+  check-ins list, and the generated check-in record page.
+- `packages/ui/` - the shared UI package: the brand tokens. Page types come
+  from `@litespec/ui-svelte`.
 - `packages/api/` - the typed API client, generated from the OpenAPI document.
 - `deploy/` - how the applications run together: the AppHost for local work
   and the container stack for production.

@@ -98,7 +98,7 @@ A provision is a `###` heading inside one of three sections. The section decides
 
 | Section | Kind | Heading |
 |:---|:---|:---|
-| `## Standards` | rule | Starts with an action verb, such as `Compose Each Route from One Page Type` |
+| `## Standards` | rule | Starts with an action verb, such as `Compose Each Route from Its Screen Page Type` |
 | `## Conventions` | convention | Starts with an action verb and names the replaceable default |
 
 A Standard states one testable obligation:
@@ -127,9 +127,9 @@ A Convention states a default a project replaces:
 ```markdown
 ### Use the Default Location
 
-**Default:** Store the catalog at `.litespec/implementation/patterns/catalog.yaml`.
+**Default:** Store the detail-level choice with the person (`detailLevelStorage: person`).
 
-**Replacement:** A project names another path in `paths.uiPatterns`.
+**Replacement:** A product that keeps detail choices on one device sets `detailLevelStorage: browser`.
 
 **Rationale:** Why this is the default.
 ```
@@ -159,21 +159,21 @@ The heading carries no identifier text, and no two provisions share an ID. Consu
 Every provision has the same parts in the same order:
 
 ```markdown
-### Compose Each Route from One Page Type
+### Compose Each Route from Its Screen Page Type
 
-**ID:** `litespec/core/ui-ia#compose-each-route-from-one-page-type`
+**ID:** `litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type`
 
 **Strength:** required
 
 **Applies to:** artifact: route
 
-**Statement:** A route MUST compose exactly one of the locked page types and MUST fill only its declared slots.
+**Statement:** Each route MUST compose the page type its screen record names and fill only that page type regions, including routes with parameters.
 
 **Rationale:** ...
 
 **Example:** ...
 
-**Reviewed for:** Does every route compose exactly one page type and fill only its declared slots? Check each route against its page type row.
+**Checked by:** `litespec model check` reports `route-page-type-drift` (level S) for a route file that does not compose the page type its screen names.
 ```
 
 A provision adds `**Applies to:**` only when it is narrower than its page, when its record layer or trace differs from its page, or when it states a `when` condition, for example `artifact: aggregate` or `layer: implementation; trace: yes`.
@@ -511,7 +511,7 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Rationale:** The page segment names the file and the ID line states the slug, so a citation resolves with no lookup table. One grammar keeps each identifier writable by hand and checkable by tool. The ID line is the identity: a reworded heading leaves it unchanged, and no two provisions share one.
 
-**Example:** `litespec/core/ui-ia#compose-each-route-from-one-page-type` is the ID line under its heading on the user interface information architecture page.
+**Example:** `litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type` is the ID line under its heading on the user interface page types page.
 
 **Checked by:** `litespec-maintain validate` emits no `ID_UNKNOWN_REFERENCE` or `ID_DUPLICATE` diagnostic.
 
@@ -557,7 +557,7 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Rationale:** A reader who cites a provision copies its ID from where the provision stands, instead of deriving a slug by hand or looking it up elsewhere. The ID line is the identity: a heading changes without changing it, so an ID line that reads differently from its heading still holds.
 
-**Example:** `### Compose Each Route from One Page Type` on `docs/core/ui-ia.md` is followed by the ID line `litespec/core/ui-ia#compose-each-route-from-one-page-type`.
+**Example:** `### Compose Each Route from Its Screen Page Type` on `docs/core/ui-page-types.md` is followed by the ID line `litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type`.
 
 **Checked by:** `litespec-maintain validate` emits no `ID_LINE_MISSING` or `ID_LINE_MISMATCH` diagnostic.
 

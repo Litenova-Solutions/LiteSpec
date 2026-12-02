@@ -13,7 +13,7 @@ namespace LiteSpec.Analyzers.Tests.LayerMap;
 public sealed class CodeMapTests
 {
     /// <summary>A transport Mcp file maps to the WebApi layer.</summary>
-    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi</proves>
+    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
     [Fact]
     public void McpFileMapsToTheWebApiLayer()
     {
@@ -29,7 +29,7 @@ public sealed class CodeMapTests
     }
 
     /// <summary>A transport Mcp file under an aggregate maps to its module and shares its use case key with the WebApi sibling.</summary>
-    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi</proves>
+    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
     [Fact]
     public void McpFileMapsToItsModuleAndUseCase()
     {
@@ -44,7 +44,7 @@ public sealed class CodeMapTests
     }
 
     /// <summary>A module holding only a transport Mcp folder still reads as a module, so the Mcp file maps to it.</summary>
-    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi</proves>
+    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
     [Fact]
     public void McpOnlyModuleStillReadsAsAModule()
     {
@@ -57,7 +57,7 @@ public sealed class CodeMapTests
     }
 
     /// <summary>A file directly in a module Mcp folder reads as WebApi and sits in no use case.</summary>
-    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi</proves>
+    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
     [Fact]
     public void FileDirectlyInMcpFolderSitsInNoUseCase()
     {
@@ -73,7 +73,7 @@ public sealed class CodeMapTests
     }
 
     /// <summary>Shared Mcp plumbing in the Platform project reads as Infrastructure, not as a transport file.</summary>
-    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi</proves>
+    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
     [Fact]
     public void PlatformMcpFileStaysInfrastructure()
     {
@@ -86,7 +86,7 @@ public sealed class CodeMapTests
     }
 
     /// <summary>An Mcp folder below a module's Infrastructure folder is Infrastructure plumbing, not a transport layer.</summary>
-    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi</proves>
+    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
     [Fact]
     public void McpFolderInsideInfrastructureStaysInfrastructure()
     {

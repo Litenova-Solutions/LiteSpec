@@ -3,6 +3,9 @@
   "version": "7.0.0",
   "private": true,
   "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
   "description": "The gallery of @litespec/ui-svelte: a SvelteKit app rendering every page type and component with Claimwick data and stress content.",
   "scripts": {
     "dev": "vite dev",

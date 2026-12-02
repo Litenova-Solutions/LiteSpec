@@ -11,8 +11,14 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class SyncNaming
 {
-    /// <summary>The header line every synced file opens with.</summary>
-    public const string HeaderLine = "// Written by litespec sync from the records. Edit the records, then run litespec sync.";
+    /// <summary>The header text every synced file opens with, inside the comment syntax of its language.</summary>
+    public const string HeaderText = "Written by litespec sync from the records. Edit the records, then run litespec sync.";
+
+    /// <summary>The header line every synced C# and TypeScript file opens with.</summary>
+    public const string HeaderLine = "// " + HeaderText;
+
+    /// <summary>The header line every synced stylesheet opens with; CSS has no line comment, so a line comment would void the first rule.</summary>
+    public const string CssHeaderLine = "/* " + HeaderText + " */";
 
     /// <summary>The PascalCase form of a record module name, such as Spending for spending.</summary>
     /// <param name="module">The record module name.</param>

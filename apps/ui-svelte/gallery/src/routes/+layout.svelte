@@ -1,7 +1,6 @@
 <script lang="ts">
-  // The gallery shell: the page list beside the rendered page, in the
-  // balanced density. Each page type slice adds its gallery page under
-  // page-types and its link beside the list page link.
+  // The gallery shell: a link home above the rendered page, in the balanced
+  // density. The home page lists every page from src/lib/pages.ts.
   import "../app.css";
 
   let { children } = $props();
@@ -16,12 +15,6 @@
         class="inline-flex h-8 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring text-muted-foreground hover:bg-secondary/80 hover:text-secondary-foreground"
       >
         Home
-      </a>
-      <a
-        href="/page-types/list-page"
-        class="inline-flex h-8 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring text-muted-foreground hover:bg-secondary/80 hover:text-secondary-foreground"
-      >
-        List Page
       </a>
     </nav>
   </header>

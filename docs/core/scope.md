@@ -250,7 +250,7 @@ paths:
 
 **Strength:** required
 
-**Statement:** A consumer MUST write every structured LiteSpec file a person edits, the project file, the records, the glossary, and the pattern catalog, in YAML that states its `schemaVersion` and names its schema in a first-line `# yaml-language-server: $schema=<url>` comment.
+**Statement:** A consumer MUST write every structured LiteSpec file a person edits, the project file, the records, and the glossary, in YAML that states its `schemaVersion` and names its schema in a first-line `# yaml-language-server: $schema=<url>` comment.
 
 **Rationale:** Without one syntax, readers learn a new format per file, and edits hide in brace noise. People write these files and review them in pull requests, so one syntax with comments keeps every edit readable, and one syntax across the folder means a reader learns it once. The schema comment gives an editor completion and validation without a key in the data, and `schemaVersion` tells a tool which shape the file holds. See also decision/0023-every-handwritten-file-in-yaml. Files programs exchange, such as check results, the model, and `--format json` output, stay JSON, which every tool reads without a parser of its own.
 

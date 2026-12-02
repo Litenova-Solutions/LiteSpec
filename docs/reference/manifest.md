@@ -294,7 +294,7 @@ The `registry` block names the component source. The table below lists its three
 | `url` | `https://shadcn-svelte.com/registry` |
 | `allowAdditional` | `true` |
 
-`litespec model check` checks the registry configuration, the source lock, the design contract, the token stylesheet, and each frontend boundary against the baseline. `litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives` covers the one shared package, and `litespec/packs/svelte/ui-primitives#keep-shadcn-svelte-close-to-upstream` covers the pin.
+`litespec model check` checks the design contract, the token stylesheet, and each frontend boundary against the baseline. `litespec/packs/svelte/ui-package#build-pages-from-locked-primitives` covers the one shared package, and `litespec/packs/svelte/ui-package#keep-shadcn-svelte-close-to-upstream` covers the pin. The registry output and its source lock live in the shared package at `apps/ui-svelte/`, and no consumer check reads them.
 
 ## Notes
 

@@ -1,4 +1,6 @@
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Ui;
+using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Ui;
 
@@ -71,5 +73,69 @@ public sealed class PageTypeCatalogTests
         Assert.Equal(3, seat.MaxSections);
         Assert.False(seat.Standard);
         Assert.Empty(seat.Regions);
+    }
+
+    /// <summary>A project with no custom page type reads exactly the LiteSpec set.</summary>
+    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-page-type</proves>
+    [Fact]
+    public void ForProjectWithoutCustomTypesReadsTheLiteSpecSet()
+    {
+        using var temp = TestCli.Temp("page-type-catalog");
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            schemaVersion: 1
+            project:
+              name: Test
+            size: small
+            shape: server
+            """);
+
+        var types = PageTypeCatalog.ForProject(ConsumerConfig.Load(temp.Path));
+
+        Assert.Equal(PageTypeCatalog.Load().Keys.Order(StringComparer.Ordinal), types.Keys.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>A project custom page type joins the set with its reason, and never replaces a LiteSpec page type.</summary>
+    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-page-type</proves>
+    [Fact]
+    public void ForProjectAddsCustomTypesWithoutReplacingLiteSpecOnes()
+    {
+        using var temp = TestCli.Temp("page-type-catalog");
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            schemaVersion: 1
+            project:
+              name: Test
+            size: small
+            shape: server
+            ui:
+              pageTypes:
+                custom:
+                - name: BoardPage
+                  why: Boards need a canvas beside a list.
+                  width: wide
+                  regions:
+                    board:
+                      holds: drawing
+                      required: true
+                - name: ListPage
+                  why: A local list.
+                  width: wide
+                  regions:
+                    query:
+                      holds: listQuery
+            """);
+
+        var types = PageTypeCatalog.ForProject(ConsumerConfig.Load(temp.Path));
+
+        Assert.Equal(PageTypeCatalog.Load().Count + 1, types.Count);
+        var board = types["BoardPage"];
+        Assert.Equal("Boards need a canvas beside a list.", board.Why);
+        Assert.False(board.Standard);
+        Assert.Equal("drawing", board.Region("board")!.Holds);
+        Assert.True(board.Region("board")!.Required);
+        Assert.Equal(PageTypeCatalog.Load()["ListPage"], types["ListPage"]);
     }
 }

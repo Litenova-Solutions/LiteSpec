@@ -6,7 +6,7 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Review;
 
-/// <summary>Proves a handler past its line or complexity budget splits into named helpers the handler calls.</summary>
+/// <summary>Proves a handler past its line or complexity budget splits, and any other production class past two hundred lines splits.</summary>
 public sealed class HandlerSizeCheckTests
 {
     /// <summary>Handler Spanning Two Hundred One Lines Reports.</summary>
@@ -114,15 +114,58 @@ public sealed class HandlerSizeCheckTests
         Assert.Contains("cognitive complexity 16", finding.Message);
     }
 
-    /// <summary>Long Non Handler Class Passes.</summary>
+    /// <summary>Non Handler Spanning Two Hundred One Lines Reports.</summary>
     [Fact]
-    public void LongNonHandlerClassPasses()
+    public void NonHandlerSpanningTwoHundredOneLinesReports()
     {
         using var temp = TestCli.Temp("review");
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
         WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseTotals.cs",
             FieldsHandler("SubmitExpense", "SubmitExpenseTotals", 198));
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("class-size-limit", finding.Code);
+        Assert.Contains("SubmitExpenseTotals", finding.Message);
+        Assert.Contains("spans 201 lines", finding.Message);
+        Assert.Null(finding.Subject);
+    }
+
+    /// <summary>Non Handler Spanning Two Hundred Lines Passes.</summary>
+    [Fact]
+    public void NonHandlerSpanningTwoHundredLinesPasses()
+    {
+        using var temp = TestCli.Temp("review");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseTotals.cs",
+            FieldsHandler("SubmitExpense", "SubmitExpenseTotals", 197));
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>Migration Spanning Four Hundred Lines Passes.</summary>
+    [Fact]
+    public void MigrationSpanningFourHundredLinesPasses()
+    {
+        using var temp = TestCli.Temp("review");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Infrastructure", "Persistence"), "AddExpenseIndex.cs",
+            MigrationTable("AddExpenseIndex", 397));
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>Variant Set Table Spanning Four Hundred Lines Passes.</summary>
+    [Fact]
+    public void VariantSetTableSpanningFourHundredLinesPasses()
+    {
+        using var temp = TestCli.Temp("review");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Rulebooks", "Library.Travel.Germany"), "GermanyRates.cs",
+            FieldsHandler("SubmitExpense", "GermanyRates", 397));
 
         Assert.Empty(Run(model));
     }
@@ -153,13 +196,13 @@ public sealed class HandlerSizeCheckTests
 
     /// <summary>Runs the handler size check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
-    /// <returns>The handler size findings.</returns>
+    /// <returns>The handler and class size findings.</returns>
     static List<Finding> Run(ProjectModel model)
     {
         var findings = new List<Finding>();
         HandlerSizeChecks.Run(model, findings);
 
-        return findings.Where(finding => finding.Code == "handler-size-limit").ToList();
+        return findings.Where(finding => finding.Code is "handler-size-limit" or "class-size-limit").ToList();
     }
 
     /// <summary>A model with no records: the check reads backend source only.</summary>
@@ -179,6 +222,30 @@ public sealed class HandlerSizeCheckTests
             "namespace Library.Spending.Application.Expenses." + useCase + ";",
             string.Empty,
             "public sealed class " + name,
+            "{",
+        };
+
+        for (var index = 0; index < fields; index++)
+        {
+            lines.Add("    private int _field" + index + ";");
+        }
+
+        lines.Add("}");
+
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>One migration class holding only fields, spanning three lines more than the field count.</summary>
+    /// <param name="name">The class name.</param>
+    /// <param name="fields">How many field lines the class holds.</param>
+    /// <returns>The file text.</returns>
+    static string MigrationTable(string name, int fields)
+    {
+        var lines = new List<string>
+        {
+            "namespace Library.Spending.Infrastructure.Persistence;",
+            string.Empty,
+            "public sealed partial class " + name + " : Migration",
             "{",
         };
 

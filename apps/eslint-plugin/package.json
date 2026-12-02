@@ -5,6 +5,7 @@
   "description": "The LiteSpec lint rules for Svelte frontends: layout comes from @litespec/ui-svelte, never from utilities, arbitrary values or inline styles.",
   "license": "MIT",
   "main": "./index.js",
+  "types": "./index.d.ts",
   "exports": {
     ".": "./index.js"
   },

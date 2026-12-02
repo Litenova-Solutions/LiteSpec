@@ -9,7 +9,7 @@ using Record = LiteSpec.Cli.Model.Records.Record;
 namespace LiteSpec.Cli.Tests.Model.Screens;
 
 /// <summary>
-///     The UI blueprint checks: primary actions, screen reachability,
+///     The UI blueprint checks: page type reasons, custom page types, screen reachability,
 ///     wording aliases, refusal sentences, sentence languages and the token limits,
 ///     each proved on a small model that breaks one rule.
 /// </summary>
@@ -37,40 +37,39 @@ public sealed class UiBlueprintCheckTests
         Assert.DoesNotContain(findings, finding => finding.Message.Contains("offer limit", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>A primary action naming no offered use case reports screen-primary-action-unknown.</summary>
-    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-page-type</proves>
+    /// <summary>A standard page type carrying a reason reports screen-reason-written.</summary>
+    /// <proves>litespec/core/ui-page-types#keep-why-off-each-standard-page-type</proves>
     [Fact]
-    public void PrimaryActionOutsideOffersReportsUnknown()
+    public void StandardPageTypeWithWhyReportsReasonUnexpected()
     {
         using var temp = TestCli.Temp("ui-blueprint");
         var model = BaseModel(temp.Path);
-        AddUseCases(model, temp.Path, "borrow-copy");
         model.Records.Add(Screen(
             "screen/app.loans", "/loans", ["use-case/lending.list-loans"], [],
-            primaryAction: "use-case/lending.borrow-copy"));
+            why: "The list pairs a drawing with the rows."));
 
-        var findings = WithCode(model, "screen-primary-action-unknown");
+        var findings = WithCode(model, "screen-reason-written");
 
         Assert.Single(findings);
-        Assert.Contains("use-case/lending.borrow-copy", findings[0].Message, StringComparison.Ordinal);
+        Assert.Contains("screen/app.loans", findings[0].Message, StringComparison.Ordinal);
+        Assert.Contains("ListPage", findings[0].Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A primary action naming an offered use case reports no screen-primary-action-unknown.</summary>
-    /// <proves>litespec/core/ui-ia#declare-each-screen-job-and-page-type</proves>
+    /// <summary>A standard page type with no reason reports no screen-reason-written.</summary>
+    /// <proves>litespec/core/ui-page-types#keep-why-off-each-standard-page-type</proves>
     [Fact]
-    public void PrimaryActionInOffersReportsNothing()
+    public void StandardPageTypeWithoutWhyReportsNothing()
     {
         using var temp = TestCli.Temp("ui-blueprint");
         var model = BaseModel(temp.Path);
-        model.Records.Add(Screen(
-            "screen/app.loans", "/loans", ["use-case/lending.list-loans"], [],
-            primaryAction: "use-case/lending.list-loans"));
+        model.Records.Add(Screen("screen/app.loans", "/loans", ["use-case/lending.list-loans"], []));
 
-        Assert.Empty(WithCode(model, "screen-primary-action-unknown"));
+        Assert.Empty(WithCode(model, "screen-reason-written"));
+        Assert.Empty(WithCode(model, "screen-reason-missing"));
     }
 
     /// <summary>A layer matching the surface it sits on reports design-token-limit-failed naming the layer.</summary>
-    /// <proves>litespec/packs/svelte/ui-primitives#keep-spacing-on-the-4px-and-8px-scale</proves>
+    /// <proves>litespec/packs/svelte/ui-package#keep-spacing-on-the-4px-and-8px-scale</proves>
     [Fact]
     public void LayerMatchingItsSurfaceReportsTokenLimitFailed()
     {
@@ -92,7 +91,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>A layer accent matching a layer reports design-token-limit-failed naming the accent and the layer.</summary>
-    /// <proves>litespec/packs/svelte/ui-primitives#keep-spacing-on-the-4px-and-8px-scale</proves>
+    /// <proves>litespec/packs/svelte/ui-package#keep-spacing-on-the-4px-and-8px-scale</proves>
     [Fact]
     public void LayerAccentMatchingALayerReportsTokenLimitFailed()
     {
@@ -115,7 +114,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>Separated layers report no layer separation finding.</summary>
-    /// <proves>litespec/packs/svelte/ui-primitives#keep-spacing-on-the-4px-and-8px-scale</proves>
+    /// <proves>litespec/packs/svelte/ui-package#keep-spacing-on-the-4px-and-8px-scale</proves>
     [Fact]
     public void SeparatedLayersReportNothing()
     {
@@ -275,7 +274,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>A token role below its contrast limit reports design-token-limit-failed naming the role.</summary>
-    /// <proves>litespec/packs/svelte/ui-primitives#keep-spacing-on-the-4px-and-8px-scale</proves>
+    /// <proves>litespec/packs/svelte/ui-package#keep-spacing-on-the-4px-and-8px-scale</proves>
     [Fact]
     public void TokenRoleBelowItsLimitReportsTokenLimitFailed()
     {
@@ -388,10 +387,10 @@ public sealed class UiBlueprintCheckTests
         Assert.Contains("'fr'", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>An exception page type with no decision in basedOn reports screen-basis-missing.</summary>
-    /// <proves>litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise</proves>
+    /// <summary>A non-standard page type with no reason reports screen-reason-missing.</summary>
+    /// <proves>litespec/core/ui-page-types#state-why-for-each-non-standard-page-type</proves>
     [Fact]
-    public void ExceptionPageTypeWithoutDecisionReportsBasedOnMissing()
+    public void NonStandardPageTypeWithoutWhyReportsReasonMissing()
     {
         using var temp = TestCli.Temp("ui-blueprint");
         var model = BaseModel(temp.Path);
@@ -399,57 +398,88 @@ public sealed class UiBlueprintCheckTests
             "screen/app.decision", "/decision", ["use-case/lending.list-loans"], [],
             pageType: "WorkPage"));
 
-        var findings = WithCode(model, "screen-basis-missing");
+        var findings = WithCode(model, "screen-reason-missing");
 
         Assert.Single(findings);
         Assert.Contains("screen/app.decision", findings[0].Message, StringComparison.Ordinal);
         Assert.Contains("WorkPage", findings[0].Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A standard page type with no basedOn reports no screen-basis-missing.</summary>
-    /// <proves>litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise</proves>
+    /// <summary>A non-standard page type stating its reason reports no screen-reason-missing.</summary>
+    /// <proves>litespec/core/ui-page-types#state-why-for-each-non-standard-page-type</proves>
     [Fact]
-    public void StandardPageTypeWithoutDecisionReportsNothing()
+    public void NonStandardPageTypeWithWhyReportsNothing()
     {
         using var temp = TestCli.Temp("ui-blueprint");
         var model = BaseModel(temp.Path);
-        model.Records.Add(Screen(
-            "screen/app.record", "/record", ["use-case/lending.list-loans"], [],
-            pageType: "RecordPage"));
-
-        Assert.Empty(WithCode(model, "screen-basis-missing"));
-    }
-
-    /// <summary>An exception page type naming an existing decision reports no screen-basis-missing.</summary>
-    /// <proves>litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise</proves>
-    [Fact]
-    public void ExceptionPageTypeWithDecisionReportsNothing()
-    {
-        using var temp = TestCli.Temp("ui-blueprint");
-        var model = BaseModel(temp.Path);
-        model.Records.Add(Rec("decision", "decision/0001-test-decision", """{"title":"Test decision"}""", temp.Path));
         model.Records.Add(Screen(
             "screen/app.decision", "/decision", ["use-case/lending.list-loans"], [],
-            pageType: "WorkPage", basedOn: ["decision/0001-test-decision"]));
+            pageType: "WorkPage", why: "Deciding one expense needs the facts beside a single choice no standard page type decides."));
 
-        Assert.Empty(WithCode(model, "screen-basis-missing"));
+        Assert.Empty(WithCode(model, "screen-reason-missing"));
     }
 
-    /// <summary>An exception page type naming a record that is not a decision reports record-invalid.</summary>
-    /// <proves>litespec/core/ui-ia#use-a-standard-page-type-unless-a-decision-says-otherwise</proves>
+    /// <summary>A custom page type without regions reports screen-custom-invalid.</summary>
+    /// <proves>litespec/core/ui-page-types#declare-each-custom-layout-where-it-belongs</proves>
     [Fact]
-    public void ExceptionPageTypeWithNonDecisionBasedOnReportsInvalid()
+    public void CustomPageTypeWithoutRegionsReportsCustomInvalid()
     {
         using var temp = TestCli.Temp("ui-blueprint");
         var model = BaseModel(temp.Path);
-        model.Records.Add(Rec("constraint", "constraint/test-case", """{"title":"Test constraint"}""", temp.Path));
         model.Records.Add(Screen(
-            "screen/app.decision", "/decision", ["use-case/lending.list-loans"], [],
-            pageType: "WorkPage", basedOn: ["constraint/test-case"]));
+            "screen/app.basket", "/basket", ["use-case/lending.list-loans"], [],
+            pageType: "custom", why: "The basket pairs a drawing with the loan rows no standard page type pairs."));
 
-        var findings = WithCode(model, "record-invalid");
+        var findings = WithCode(model, "screen-custom-invalid");
 
-        Assert.Contains(findings, finding => finding.Message.Contains("screen/app.decision", StringComparison.Ordinal) && finding.Message.Contains("not a decision", StringComparison.Ordinal));
+        Assert.Single(findings);
+        Assert.Contains("screen/app.basket", findings[0].Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A custom page type declaring its regions reports no screen-custom-invalid.</summary>
+    /// <proves>litespec/core/ui-page-types#declare-each-custom-layout-where-it-belongs</proves>
+    [Fact]
+    public void CustomPageTypeWithRegionsReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-blueprint");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.basket", "/basket", ["use-case/lending.list-loans"], [],
+            pageType: "custom", why: "The basket pairs a drawing with the loan rows no standard page type pairs.",
+            customJson: """{"width":"wide","regions":[{"name":"basket","holds":"drawing"}]}"""));
+
+        Assert.Empty(WithCode(model, "screen-custom-invalid"));
+    }
+
+    /// <summary>A reused page type the project file does not declare reports screen-custom-invalid.</summary>
+    /// <proves>litespec/core/ui-page-types#declare-each-custom-layout-where-it-belongs</proves>
+    [Fact]
+    public void ReusedPageTypeNotDeclaredReportsCustomInvalid()
+    {
+        using var temp = TestCli.Temp("ui-blueprint");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.basket", "/basket", ["use-case/lending.list-loans"], [],
+            pageType: "BasketPage", why: "The basket pairs a drawing with the loan rows no standard page type pairs."));
+
+        var findings = WithCode(model, "screen-custom-invalid");
+
+        Assert.Single(findings);
+        Assert.Contains("BasketPage", findings[0].Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A reused page type the project file declares reports no screen-custom-invalid.</summary>
+    /// <proves>litespec/core/ui-page-types#declare-each-custom-layout-where-it-belongs</proves>
+    [Fact]
+    public void ReusedPageTypeDeclaredReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-blueprint");
+        var model = BaseModelWithPageTypes(temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.basket", "/basket", ["use-case/lending.list-loans"], [],
+            pageType: "BasketPage", why: "The basket pairs a drawing with the loan rows no standard page type pairs."));
+
+        Assert.Empty(WithCode(model, "screen-custom-invalid"));
     }
 
     static List<Finding> WithCode(ProjectModel model, string code) =>
@@ -531,7 +561,47 @@ public sealed class UiBlueprintCheckTests
         return model;
     }
 
-    static Record Screen(string id, string route, IReadOnlyList<string> offers, IReadOnlyList<string> serves, IReadOnlyList<string>? leadsTo = null, string? primaryAction = null, string pageType = "ListPage", IReadOnlyList<string>? basedOn = null) =>
+    static ProjectModel BaseModelWithPageTypes(string root)
+    {
+        Directory.CreateDirectory(Path.Combine(root, ".litespec"));
+        File.WriteAllText(
+            Path.Combine(root, ".litespec", "project.yaml"),
+            """
+            {
+              "owners": ["lending-team"],
+              "frontends": [
+                  { "name": "web", "path": "apps/web", "platform": "svelte" }
+                ],
+              "ui": {
+                "pageTypes": {
+                  "custom": [
+                    {
+                      "name": "BasketPage",
+                      "why": "The basket pairs a drawing with the loan rows no standard page type pairs.",
+                      "width": "wide",
+                      "regions": {
+                        "basket": { "holds": "drawing" }
+                      }
+                    }
+                  ]
+                }
+              },
+              "paths": {
+              }
+            }
+            """);
+
+        var model = new ProjectModel { Config = ConsumerConfig.Load(root) };
+
+        model.Records.Add(Rec("entry-point", "entry-point/app", """{"kind":"browser"}""", root));
+        model.Records.Add(Rec("use-case", "use-case/lending.list-loans", """{"kind":"query","via":["entry-point/app"]}""", root));
+        model.Records.Add(Rec("result", "result/list-loans.listed", """{"outcome":"success","meaning":"The loans are listed."}""", root));
+        model.Records.Add(Rec("result", "result/list-loans.refused", """{"outcome":"refusal","meaning":"The listing is refused.","refusal":"refusal/lending.refused"}""", root));
+
+        return model;
+    }
+
+    static Record Screen(string id, string route, IReadOnlyList<string> offers, IReadOnlyList<string> serves, IReadOnlyList<string>? leadsTo = null, string? why = null, string pageType = "ListPage", string? customJson = null) =>
         new()
         {
             Type = "screen",
@@ -546,16 +616,10 @@ public sealed class UiBlueprintCheckTests
                 + ",\"leadsTo\":" + JsonSerializer.Serialize(leadsTo ?? [])
                 + ",\"job\":\"The reader lists loans and opens one to read it.\""
                 + ",\"pageType\":" + JsonSerializer.Serialize(pageType)
-                + BasedOnJson(basedOn)
-                + ",\"states\":[{\"name\":\"Empty\",\"shows\":\"The screen shows its empty state.\"}]"
-                + PrimaryActionJson(primaryAction) + "}"),
+                + (why is null ? string.Empty : ",\"why\":" + JsonSerializer.Serialize(why))
+                + (customJson is null ? string.Empty : ",\"custom\":" + customJson)
+                + ",\"states\":[{\"name\":\"Empty\",\"shows\":\"The screen shows its empty state.\"}]}"),
         };
-
-    static string BasedOnJson(IReadOnlyList<string>? basedOn) =>
-        basedOn is null ? "" : ",\"basedOn\":" + JsonSerializer.Serialize(basedOn);
-
-    static string PrimaryActionJson(string? primary) =>
-        primary is null ? "" : ",\"primaryAction\":" + JsonSerializer.Serialize(primary);
 
     static Record Rec(string type, string id, string fields, string root)
     {

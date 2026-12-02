@@ -8,7 +8,7 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the Contracts closed set: aggregate folders with the identifier, an On fact folder per fact with the event and its fields, and public use case folders, no interface, no stray command, each public use case message at its Contracts path, and each declared fact with its folder.</summary>
+/// <summary>Proves the Contracts closed set: aggregate folders with the identifier, an On fact folder per fact with the event and its models, and public use case folders with their inputs and outputs, no interface, no stray command, each public use case message at its Contracts path, and each declared fact with its folder.</summary>
 public sealed class ContractFolderChecksTests
 {
     /// <summary>An Aggregate Folder With Identifier Facts And Public Query Reports Nothing.</summary>
@@ -25,17 +25,24 @@ public sealed class ContractFolderChecksTests
         var borrowed = Path.Combine(loans, "OnLoanBorrowed");
         Directory.CreateDirectory(borrowed);
         File.WriteAllText(Path.Combine(borrowed, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
-        File.WriteAllText(Path.Combine(borrowed, "BorrowedCopy.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record BorrowedCopy(Guid CopyId);\n");
+        var borrowedModels = Path.Combine(borrowed, "Models");
+        Directory.CreateDirectory(borrowedModels);
+        File.WriteAllText(Path.Combine(borrowedModels, "BorrowedCopy.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed.Models;\n\npublic sealed record BorrowedCopy(Guid CopyId);\n");
         var lent = Path.Combine(loans, "OnLoanLent");
         Directory.CreateDirectory(lent);
         File.WriteAllText(Path.Combine(lent, "LoanLentIntegrationEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanLent;\n\npublic sealed record LoanLentIntegrationEvent(Guid LoanId);\n");
+        Directory.CreateDirectory(Path.Combine(lent, "Models"));
         var readLoan = Path.Combine(loans, "ReadLoan");
         Directory.CreateDirectory(readLoan);
         File.WriteAllText(Path.Combine(readLoan, "ReadLoanQuery.cs"), "namespace Library.Lending.Contracts.Loans.ReadLoan;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
         File.WriteAllText(Path.Combine(readLoan, "ReadLoanResult.cs"), "namespace Library.Lending.Contracts.Loans.ReadLoan;\n\npublic sealed record ReadLoanResult(Guid LoanId);\n");
+        Directory.CreateDirectory(Path.Combine(readLoan, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(readLoan, "Outputs"));
         var readLedger = ContractsFolder(temp.Path, "ReadLedger");
         Directory.CreateDirectory(readLedger);
         File.WriteAllText(Path.Combine(readLedger, "ReadLedgerQuery.cs"), "namespace Library.Lending.Contracts.ReadLedger;\n\npublic sealed record ReadLedgerQuery();\n");
+        Directory.CreateDirectory(Path.Combine(readLedger, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(readLedger, "Outputs"));
 
         Assert.Empty(Run(model));
     }
@@ -70,7 +77,10 @@ public sealed class ContractFolderChecksTests
         Directory.CreateDirectory(borrowed);
         File.WriteAllText(Path.Combine(borrowed, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
         File.WriteAllText(Path.Combine(borrowed, "LoanVanishedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record LoanVanishedModuleEvent(Guid LoanId);\n");
-        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "OnLoanLent"));
+        Directory.CreateDirectory(Path.Combine(borrowed, "Models"));
+        var lent = ContractsFolder(temp.Path, "Loans", "OnLoanLent");
+        Directory.CreateDirectory(lent);
+        Directory.CreateDirectory(Path.Combine(lent, "Models"));
 
         var finding = Assert.Single(Run(model));
         Assert.Contains("holds a module event naming no declared module event of module 'Lending'", finding.Message);
@@ -86,8 +96,12 @@ public sealed class ContractFolderChecksTests
         var model = FolderModel(temp.Path);
         AddFactRecords(model, temp.Path);
         model.Records.Add(Rec("aggregate", "aggregate/lending.copy", "lending", "aggregates/copies", """{"summary": "A physical copy."}""", temp.Path));
-        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed"));
-        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "OnLoanLent"));
+        var loansBorrowed = ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed");
+        Directory.CreateDirectory(loansBorrowed);
+        Directory.CreateDirectory(Path.Combine(loansBorrowed, "Models"));
+        var loansLent = ContractsFolder(temp.Path, "Loans", "OnLoanLent");
+        Directory.CreateDirectory(loansLent);
+        Directory.CreateDirectory(Path.Combine(loansLent, "Models"));
         var copies = ContractsFolder(temp.Path, "Copies", "OnLoanBorrowed");
         Directory.CreateDirectory(copies);
         File.WriteAllText(Path.Combine(copies, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Copies.OnLoanBorrowed;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
@@ -109,7 +123,10 @@ public sealed class ContractFolderChecksTests
         var borrowed = ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed");
         Directory.CreateDirectory(borrowed);
         File.WriteAllText(Path.Combine(borrowed, "LoanLentIntegrationEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record LoanLentIntegrationEvent(Guid LoanId);\n");
-        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "OnLoanLent"));
+        Directory.CreateDirectory(Path.Combine(borrowed, "Models"));
+        var lent = ContractsFolder(temp.Path, "Loans", "OnLoanLent");
+        Directory.CreateDirectory(lent);
+        Directory.CreateDirectory(Path.Combine(lent, "Models"));
 
         var finding = Assert.Single(Run(model));
         Assert.Contains("holds the fact 'integration-event/loan-lent'", finding.Message);
@@ -125,7 +142,9 @@ public sealed class ContractFolderChecksTests
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         AddFactRecords(model, temp.Path);
-        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed"));
+        var missingBorrowed = ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed");
+        Directory.CreateDirectory(missingBorrowed);
+        Directory.CreateDirectory(Path.Combine(missingBorrowed, "Models"));
         Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans"));
 
         var finding = Assert.Single(Run(model));
@@ -155,8 +174,12 @@ public sealed class ContractFolderChecksTests
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         AddFactRecords(model, temp.Path);
-        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed"));
-        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "OnLoanLent"));
+        var keptBorrowed = ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed");
+        Directory.CreateDirectory(keptBorrowed);
+        Directory.CreateDirectory(Path.Combine(keptBorrowed, "Models"));
+        var keptLent = ContractsFolder(temp.Path, "Loans", "OnLoanLent");
+        Directory.CreateDirectory(keptLent);
+        Directory.CreateDirectory(Path.Combine(keptLent, "Models"));
         Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "OnLoanVanished"));
 
         var finding = Assert.Single(Run(model));
@@ -239,6 +262,8 @@ public sealed class ContractFolderChecksTests
         Directory.CreateDirectory(borrow);
         File.WriteAllText(Path.Combine(borrow, "BorrowCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
         File.WriteAllText(Path.Combine(borrow, "BorrowCopyCommandResult.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommandResult(Guid CopyId);\n");
+        Directory.CreateDirectory(Path.Combine(borrow, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(borrow, "Outputs"));
 
         Assert.Empty(Run(model));
     }
@@ -255,6 +280,8 @@ public sealed class ContractFolderChecksTests
         Directory.CreateDirectory(borrow);
         File.WriteAllText(Path.Combine(borrow, "BorrowCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
         File.WriteAllText(Path.Combine(borrow, "RetireCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy;\n\npublic sealed record RetireCopyCommand(Guid CopyId);\n");
+        Directory.CreateDirectory(Path.Combine(borrow, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(borrow, "Outputs"));
 
         var finding = Assert.Single(Run(model));
         Assert.Contains("holds a command of no public use case", finding.Message);
@@ -273,7 +300,10 @@ public sealed class ContractFolderChecksTests
         Directory.CreateDirectory(borrowed);
         File.WriteAllText(Path.Combine(borrowed, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
         File.WriteAllText(Path.Combine(borrowed, "BorrowCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
-        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "OnLoanLent"));
+        Directory.CreateDirectory(Path.Combine(borrowed, "Models"));
+        var commandLent = ContractsFolder(temp.Path, "Loans", "OnLoanLent");
+        Directory.CreateDirectory(commandLent);
+        Directory.CreateDirectory(Path.Combine(commandLent, "Models"));
 
         var finding = Assert.Single(Run(model));
         Assert.Contains("holds a command of no public use case", finding.Message);
@@ -288,9 +318,11 @@ public sealed class ContractFolderChecksTests
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         model.Records.Add(Rec("use-case", "use-case/lending.borrow-copy", "lending", "aggregates/loans/use-cases/borrow-copy", """{"kind": "command", "via": ["module/finance"]}""", temp.Path));
-        var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "Loans", "BorrowCopy");
+        var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "UseCases", "Loans", "BorrowCopy");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "BorrowCopyCommand.cs"), "namespace Library.Lending.Application.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
+        File.WriteAllText(Path.Combine(useCase, "BorrowCopyCommand.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
+        Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
 
         var finding = Assert.Single(Run(model));
         Assert.Contains("holds the message of public command 'use-case/lending.borrow-copy'", finding.Message);
@@ -305,9 +337,11 @@ public sealed class ContractFolderChecksTests
     {
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
-        var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "Loans", "ReadLoan");
+        var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "UseCases", "Loans", "ReadLoan");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "ReadLoanQuery.cs"), "namespace Library.Lending.Application.Loans.ReadLoan;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
+        File.WriteAllText(Path.Combine(useCase, "ReadLoanQuery.cs"), "namespace Library.Lending.Application.UseCases.Loans.ReadLoan;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
+        Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
 
         var finding = Assert.Single(Run(model));
         Assert.Contains("it belongs in 'Lending/Contracts/Loans/ReadLoan/'", finding.Message);
@@ -325,9 +359,11 @@ public sealed class ContractFolderChecksTests
             "{\"owners\": [\"lending-team\"], \"marks\": \"xml\", \"paths\": {\"testRoots\": [\"apps/api/tests\"]}, \"stackConfig\": {\"dotnet\": {\"modules\": [\"apps/api/src/Modules/Library.Lending\", \"apps/api/src/Modules/Library.Lending.Contracts\"], \"kernel\": \"apps/api/src/Library.Kernel\", \"webapi\": \"apps/api/src/Library.WebApi\"}}}");
         var model = new ProjectModel { Config = ConsumerConfig.Load(temp.Path) };
         AddLendingRecords(model, temp.Path);
-        var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Loans", "ReadLoan");
+        var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "ReadLoan");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "ReadLoanQuery.cs"), "namespace Library.Lending.Application.Loans.ReadLoan;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
+        File.WriteAllText(Path.Combine(useCase, "ReadLoanQuery.cs"), "namespace Library.Lending.Application.UseCases.Loans.ReadLoan;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
+        Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
         Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts"));
 
         var finding = Assert.Single(Run(model));

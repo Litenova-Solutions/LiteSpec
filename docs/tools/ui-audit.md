@@ -7,12 +7,14 @@
 ## Synopsis
 
 ```bash
-litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--primary-selector <css>] [--browser <path>]
+litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--primary-selector <css>] [--sensors consumer|gallery] [--browser <path>]
 ```
 
 ## Description
 
 The model check reads records and code, but some defects only show in the rendered page: a surface drawn inside another, a field on the page background, a button group of mixed sizes, a raw code where a name belongs. The audit visits each route at each width in each color scheme, runs one audit script after the page loads and settles, and writes a screenshot per page with a JSON report of the findings. Run it against a running build of the application before reporting a screen done.
+
+`litespec ui audit` runs two sensor sets. The `consumer` set (the default) runs the tier 1 physics sensors (overlap, horizontal overflow, contrast, exactly one `h1`, visible focus, focus after navigation, `Escape` dismissal without scroll lock, layout shift within the limit, default locale, console errors and failed requests), the content sensors (`raw-identifier-shown`, raw i18n keys, `status-text-duplicate`, `copy-casing-invalid`, `text-wrap-invalid`), and `axe-core`. The `gallery` set (`--sensors gallery`) runs every sensor, and LiteSpec CI runs it against the package gallery. The audit reads the declared page type from records for every route, including routes with parameters.
 
 Without `--routes`, the routes come from the screen records: the `route` of every screen, skipping routes with parameters (a path holding `{`, `}`, `[`, `]`, `:`, or `*`, which the audit cannot fill). With `--routes`, the routes come from the named file instead, a YAML or JSON list of entries with a `path` and an optional `name`:
 
@@ -72,10 +74,12 @@ None.
 | `--routes <file>` | the screen records | A YAML or JSON file listing the routes: entries with a `path` and an optional `name`. |
 | `--widths <list>` | `390,1440,2560` | Comma list of viewport widths in pixels. |
 | `--schemes <list>` | `light,dark` | Comma list of `light` and `dark`, run through color-scheme emulation. |
+| `--states <list>` | none | Comma list of `anonymous`, `authenticated`, and `no-workspace`; runs one pass per state. |
 | `--storage-state <file>` | none | A Playwright storage state file for signed-in pages. |
 | `--out <dir>` | `ui-audit` in the working directory | The folder receiving the screenshots and `audit.json`. |
 | `--fail-on <mode>` | `blocking` | One of `blocking` or `none`: exit 1 on any finding, or always pass. |
 | `--primary-selector <css>` | `[data-variant=primary]` | The CSS selector marking the primary action. |
+| `--sensors <set>` | `consumer` | One of `consumer` or `gallery`: the consumer physics and content sensors, or every sensor against the package gallery. |
 | `--browser <path>` | the installed browser | The browser executable to audit with. Without it, the audit uses the installed Chrome, then Edge, then Chromium. |
 | `--help` | off | Prints the usage text and exits 0. |
 

@@ -5,7 +5,6 @@ summary: Finance erases the personal data of one decided expense after its reten
 route: /expenses/{expenseId}/erasure
 offers:
 - use-case/spending.erase-personal-data
-primaryAction: use-case/spending.erase-personal-data
 fulfills:
 - requirement/ui-focus-indicator
 - requirement/ui-reflow
@@ -16,6 +15,13 @@ leadsTo:
 - screen/claimwick-app.expense-record
 job: Finance confirms the expense, then erases its personal data.
 pageType: FormPage
+slots:
+  command: use-case/spending.erase-personal-data
+  sections:
+  - title: Expense
+    fields:
+    - field: expense
+  cancelTo: screen/claimwick-app.expense-record
 states:
 - name: Working
   shows: The erase action shows it is working and takes no second press.

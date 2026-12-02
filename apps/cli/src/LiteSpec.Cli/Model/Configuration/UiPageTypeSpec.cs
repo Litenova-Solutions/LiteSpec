@@ -1,26 +1,24 @@
 using System.Text.Json.Nodes;
+using LiteSpec.Cli.Model.Ui;
 
 namespace LiteSpec.Cli.Model.Configuration;
 
 /// <summary>
-///     One custom page type the project adds beside the baseline set: its name ends in
-///     <c>Page</c>, with the width it composes at, the most sections it holds, the slots
-///     it fills, and whether screens of this page type may nest surfaces. The project file
-///     states them under <c>ui.pageTypes.custom</c>; anything missing or outside the
-///     schema reads as its default. The project schema reports a value of the wrong shape,
+///     One custom page type the project adds beside the LiteSpec set: its name ends in
+///     <c>Page</c>, with the reason no LiteSpec page type covers it and its definition
+///     in the page-types region format. The project file states them under
+///     <c>ui.pageTypes.custom</c>; anything missing or outside the schema reads as
+///     its default. The project schema reports a value of the wrong shape,
 ///     so this reader never reports one.
 /// </summary>
 /// <param name="Name">The page type name, in PascalCase ending in Page.</param>
-/// <param name="MaxWidth">The width the page type composes at: narrow, form, page or full.</param>
-/// <param name="MaxSections">The most sections the page type holds, or null when it states none.</param>
-/// <param name="Slots">The slot names the page type fills.</param>
-/// <param name="AllowNestedSurfaces">Whether screens of this page type may nest surfaces.</param>
+/// <param name="Why">The reason no LiteSpec page type covers the layout, or null when the project states none.</param>
+/// <param name="Definition">The page type definition, read in the page-types region format.</param>
+/// <follows>litespec/core/ui-ia#declare-each-screen-job-and-page-type</follows>
 sealed record UiPageTypeSpec(
     string Name,
-    string MaxWidth,
-    int? MaxSections,
-    IReadOnlyList<string> Slots,
-    bool AllowNestedSurfaces)
+    string? Why,
+    PageTypeDefinition Definition)
 {
     /// <summary>Reads one custom page type, or null when the entry names no valid page type name.</summary>
     /// <param name="entry">The custom page type object.</param>
@@ -34,33 +32,35 @@ sealed record UiPageTypeSpec(
             return null;
         }
 
-        var maxWidth = entry["maxWidth"] is JsonValue widthValue
-            && widthValue.TryGetValue<string>(out var width)
-            && width is "narrow" or "form" or "page" or "full"
-            ? width
-            : "page";
-
-        int? maxSections = entry["maxSections"] is JsonValue sectionsValue
-            && sectionsValue.TryGetValue<int>(out var sections)
-            && sections >= 1
-            ? sections
+        var why = entry["why"] is JsonValue whyValue
+            && whyValue.TryGetValue<string>(out var whyText)
+            && whyText.Length > 0
+            ? whyText
             : null;
 
-        var slots = entry["slots"] is JsonArray listed
-            ? listed
-                .OfType<JsonValue>()
-                .Select(value => value.TryGetValue<string>(out var text) ? text : null)
-                .OfType<string>()
-                .Where(text => text.Length > 0)
-                .ToList()
-            : [];
+        var regions = entry["regions"] is JsonObject listed ? listed : new JsonObject();
+        var definition = new JsonObject
+        {
+            ["standard"] = false,
+            ["generated"] = false,
+            ["width"] = SanitizeWidth(entry["width"]),
+            ["maxSections"] = 3,
+            ["job"] = "",
+            ["regions"] = regions.DeepClone(),
+        };
 
-        var allowNested = entry["allowNestedSurfaces"] is JsonValue nestedValue
-            && nestedValue.TryGetValue<bool>(out var nested)
-            && nested;
-
-        return new UiPageTypeSpec(name, maxWidth, maxSections, slots, allowNested);
+        return new UiPageTypeSpec(name, why, PageTypeCatalog.ReadDefinition(name, definition, why));
     }
+
+    /// <summary>Reads the content width, falling back to wide for anything outside the page type shape.</summary>
+    /// <param name="node">The stated width value, or null.</param>
+    /// <returns>The width the page type composes at.</returns>
+    private static string SanitizeWidth(JsonNode? node) =>
+        node is JsonValue value
+        && value.TryGetValue<string>(out var width)
+        && width is "form" or "narrow" or "medium" or "wide"
+            ? width
+            : "wide";
 
     /// <summary>Whether the name is a custom page type name: PascalCase ending in Page.</summary>
     /// <param name="name">The candidate page type name.</param>

@@ -6,7 +6,7 @@ export type PageTypeName = "AuthPage" | "FormPage" | "HomePage" | "LandingPage" 
 
 export type AuthPageRegions = {
   query?: { holds: "query" };
-  context?: { holds: "outputFields"; max: 6; of: "query" };
+  details?: { holds: "outputFields"; max: 6; of: "query" };
   commands?: { holds: "commands"; max: 2 };
 };
 
@@ -27,7 +27,7 @@ export type HomePageRegions = {
 };
 
 export type LandingPageRegions = {
-  entryPoints: { holds: "screens"; required: true };
+  entryPoints: { holds: "entryPoints"; required: true };
 };
 
 export type ListPageRegions = {

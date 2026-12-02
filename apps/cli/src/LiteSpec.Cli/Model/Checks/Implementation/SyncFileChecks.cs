@@ -1,3 +1,4 @@
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -18,7 +19,25 @@ internal static class SyncFileChecks
     {
         // An invalid target renders nothing: the project schema owns its shape, and
         // sync names its error when it runs. The check judges the files that render.
-        var plan = SyncPlan.Build(model);
+        // A record sync cannot render from (a slot naming what no screen offers, two
+        // screens on one route) stops the plan; the check reports that once instead
+        // of failing the whole model check, and the record checks name the cause.
+        SyncPlan.Plan plan;
+
+        try
+        {
+            plan = SyncPlan.Build(model);
+        }
+        catch (InvalidOperationException exception)
+        {
+            findings.Add(new Finding(
+                "sync-drift",
+                $"`litespec sync` cannot render the records: {exception.Message}",
+                ConsumerRoot.ProjectFile(model.Config.Root),
+                1,
+                null));
+            return;
+        }
 
         foreach (var file in plan.Files)
         {

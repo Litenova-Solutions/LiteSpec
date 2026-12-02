@@ -14,9 +14,9 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     level, and default-level screens show glossary terms by their plain labels.
 /// </summary>
 /// <follows>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</follows>
-/// <follows>litespec/core/ui-detail-levels#keep-required-steps-on-the-default-level</follows>
-/// <follows>litespec/core/ui-detail-levels#add-detail-without-removing-default-content</follows>
-/// <follows>litespec/core/ui-detail-levels#use-plain-labels-on-default-level-screens</follows>
+/// <follows>litespec/core/ui-ia#keep-required-steps-on-the-default-level</follows>
+/// <follows>litespec/core/ui-ia#add-detail-without-removing-default-content</follows>
+/// <follows>litespec/core/ui-ia#use-plain-labels-on-default-level-screens</follows>
 internal static class UiDetailLevelChecks
 {
     /// <summary>The field holding the navigation items of a group.</summary>

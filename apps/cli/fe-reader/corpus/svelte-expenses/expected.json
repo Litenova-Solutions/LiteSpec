@@ -1,6 +1,6 @@
 {
   "protocol": 1,
-  "reader": "1.3.0",
+  "reader": "1.5.0",
   "frontends": [
     {
       "name": "web",
@@ -113,6 +113,14 @@
               "line": 7,
               "fromLayout": true
             }
+          ],
+          "links": [
+            {
+              "pattern": "/auth/refresh",
+              "file": "src/routes/+layout.ts",
+              "line": 7,
+              "fromLayout": true
+            }
           ]
         },
         {
@@ -161,6 +169,14 @@
               "line": 7,
               "fromLayout": true
             }
+          ],
+          "links": [
+            {
+              "pattern": "/auth/refresh",
+              "file": "src/routes/+layout.ts",
+              "line": 7,
+              "fromLayout": true
+            }
           ]
         },
         {
@@ -201,6 +217,14 @@
               "line": 7,
               "fromLayout": true
             }
+          ],
+          "links": [
+            {
+              "pattern": "/auth/refresh",
+              "file": "src/routes/+layout.ts",
+              "line": 7,
+              "fromLayout": true
+            }
           ]
         },
         {
@@ -231,6 +255,14 @@
           "navigations": [
             {
               "path": "/auth/refresh",
+              "file": "src/routes/+layout.ts",
+              "line": 7,
+              "fromLayout": true
+            }
+          ],
+          "links": [
+            {
+              "pattern": "/auth/refresh",
               "file": "src/routes/+layout.ts",
               "line": 7,
               "fromLayout": true
@@ -309,6 +341,56 @@
             },
             {
               "path": "/auth/login?next=/home",
+              "file": "src/routes/sign-in/+page.svelte",
+              "line": 27,
+              "fromLayout": false
+            }
+          ],
+          "links": [
+            {
+              "pattern": "/auth/refresh",
+              "file": "src/routes/+layout.ts",
+              "line": 7,
+              "fromLayout": true
+            },
+            {
+              "pattern": "/auth/login?next=/home",
+              "file": "src/routes/sign-in/+page.svelte",
+              "line": 13,
+              "fromLayout": false
+            },
+            {
+              "pattern": "/auth/login",
+              "file": "src/routes/sign-in/+page.svelte",
+              "line": 14,
+              "fromLayout": false
+            },
+            {
+              "pattern": "/auth/logout",
+              "file": "src/routes/sign-in/+page.svelte",
+              "line": 15,
+              "fromLayout": false
+            },
+            {
+              "pattern": "/auth/callback?code=*",
+              "file": "src/routes/sign-in/+page.svelte",
+              "line": 16,
+              "fromLayout": false
+            },
+            {
+              "pattern": "/auth/login",
+              "file": "src/routes/sign-in/+page.svelte",
+              "line": 22,
+              "fromLayout": false
+            },
+            {
+              "pattern": "/auth/login",
+              "file": "src/routes/sign-in/+page.svelte",
+              "line": 24,
+              "fromLayout": false
+            },
+            {
+              "pattern": "/auth/login?next=/home",
               "file": "src/routes/sign-in/+page.svelte",
               "line": 27,
               "fromLayout": false

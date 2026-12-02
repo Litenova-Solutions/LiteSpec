@@ -11,3 +11,10 @@ density: application-balanced
 voice: The __PROJECT__ sample addresses the visitor plainly and names the next step on every screen.
 languages:
 - en
+navigation:
+- name: Health
+  items:
+  - label: Home
+    screen: screen/__SCOPE__-app.home
+  - label: Check-ins
+    screen: screen/__SCOPE__-app.check-in-list

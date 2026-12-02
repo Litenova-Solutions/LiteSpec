@@ -72,7 +72,7 @@ var result = await mediator.SendAsync(
     cancellationToken);
 ```
 
-The request body is `SubmitExpenseRequestModel` in the use case `WebApi/` folder, holding the amount, the currency, and the optional receipt identifier. The response is `SubmitExpenseResponseModel`, holding the new expense identity. Transport models stay apart from messages: `Application/` holds the command, the result, and the handler, while `WebApi/` holds the endpoint and the request and response models.
+The request body is `SubmitExpenseRequest` in the use case `WebApi/` folder, with its parts in `Requests/`, holding the amount, the currency, and the optional receipt identifier. The response is `SubmitExpenseResponse`, with its parts in `Responses/`, holding the new expense identity. Transport models stay apart from messages: `Application/` holds the command, the result, and the handler, while `WebApi/` holds the endpoint with its request in `Requests/` and its response in `Responses/`.
 
 ## The Handler
 

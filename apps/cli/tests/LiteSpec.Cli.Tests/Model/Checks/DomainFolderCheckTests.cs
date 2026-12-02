@@ -25,8 +25,6 @@ public sealed class DomainFolderCheckTests
         WriteCode(Path.Combine(loans, "Exceptions", "LoanNotFoundException.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundException");
         Directory.CreateDirectory(Path.Combine(loans, "Entities"));
         Directory.CreateDirectory(Path.Combine(loans, "Values"));
-        Directory.CreateDirectory(Path.Combine(loans, "Snapshots"));
-        Directory.CreateDirectory(Path.Combine(loans, "Policies"));
         var act = Path.Combine(loans, "UseCases", "BorrowCopy", "Loan.BorrowCopy.cs");
         WriteCode(act, "Library.Lending.Domain.Loans.UseCases.BorrowCopy", "Loan");
         model.Code.Elements.Add(Element(CodeKind.AggregateMethod, "Loan", act, "use-case/lending.borrow-copy"));
@@ -248,16 +246,16 @@ public sealed class DomainFolderCheckTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>An aggregate with twenty files and no grouping folder reports nothing.</summary>
+    /// <summary>An aggregate with twelve files and no grouping folder reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void AggregateWithTwentyFilesAndNoGroupingFolderReportsNothing()
+    public void AggregateWithTwelveFilesAndNoGroupingFolderReportsNothing()
     {
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         var loans = ProductDir(temp.Path, "Lending", "Domain", "Loans");
 
-        for (var index = 1; index <= 20; index++)
+        for (var index = 1; index <= 12; index++)
         {
             WriteCode(Path.Combine(loans, $"File{index:00}.cs"), "Library.Lending.Domain.Loans", $"File{index:00}");
         }
@@ -265,16 +263,16 @@ public sealed class DomainFolderCheckTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>An aggregate with twenty-one files and no grouping folder reports that it needs grouping.</summary>
+    /// <summary>An aggregate with thirteen files and no grouping folder reports that it needs grouping.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void AggregateWithTwentyOneFilesAndNoGroupingFolderReportsUngrouped()
+    public void AggregateWithThirteenFilesAndNoGroupingFolderReportsUngrouped()
     {
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         var loans = ProductDir(temp.Path, "Lending", "Domain", "Loans");
 
-        for (var index = 1; index <= 21; index++)
+        for (var index = 1; index <= 13; index++)
         {
             WriteCode(Path.Combine(loans, $"File{index:00}.cs"), "Library.Lending.Domain.Loans", $"File{index:00}");
         }
@@ -282,6 +280,166 @@ public sealed class DomainFolderCheckTests
         var finding = Assert.Single(Run(model));
         Assert.Equal("folder-ungrouped", finding.Code);
         Assert.Equal(loans, finding.Path);
+    }
+
+    /// <summary>An aggregate with thirteen loose files beside a grouping folder still reports that it needs grouping.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void AggregateWithThirteenLooseFilesBesideGroupingFolderReportsUngrouped()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        var loans = ProductDir(temp.Path, "Lending", "Domain", "Loans");
+        Directory.CreateDirectory(Path.Combine(loans, "Values"));
+
+        for (var index = 1; index <= 13; index++)
+        {
+            WriteCode(Path.Combine(loans, $"File{index:00}.cs"), "Library.Lending.Domain.Loans", $"File{index:00}");
+        }
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("folder-ungrouped", finding.Code);
+        Assert.Equal(loans, finding.Path);
+    }
+
+    /// <summary>A snapshots folder under the aggregate reports that it names no grouping folder.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void SnapshotsFolderUnderAggregateReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var snapshots = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Snapshots");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(snapshots, finding.Path);
+    }
+
+    /// <summary>A policies folder under the aggregate reports that it names no grouping folder.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void PoliciesFolderUnderAggregateReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var policies = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Policies");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(policies, finding.Path);
+    }
+
+    /// <summary>Concept folders under Values report nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ValuesConceptFoldersReportNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Money.cs"), "Library.Lending.Domain.Loans.Values", "Money");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "LoanSchedule.cs"), "Library.Lending.Domain.Loans.Values.Schedule", "LoanSchedule");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A lowercase folder under Values reports that it names no concept.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ValuesLowercaseFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var concept = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Values", "schedule");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(concept, finding.Path);
+    }
+
+    /// <summary>A nested folder under a Values concept reports that the concept holds files only.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ValuesConceptNestedFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "LoanSchedule.cs"), "Library.Lending.Domain.Loans.Values.Schedule", "LoanSchedule");
+        var nested = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "Extra");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(nested, finding.Path);
+    }
+
+    /// <summary>Concept folders under Exceptions report nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ExceptionsConceptFoldersReportNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "LoanNotFoundException.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundException");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "Limits", "LoanLimitException.cs"), "Library.Lending.Domain.Loans.Exceptions.Limits", "LoanLimitException");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A lowercase folder under Exceptions reports that it names no concept.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ExceptionsLowercaseFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var concept = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "limits");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(concept, finding.Path);
+    }
+
+    /// <summary>An unmarked dotted partial beside the root while UseCases exists reports drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void UnmarkedPartialWithUseCasesReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        ProductDir(temp.Path, "Lending", "Domain", "Loans", "UseCases", "BorrowCopy");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.Lines.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans", "Loan");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+    }
+
+    /// <summary>A services folder with thirteen files reports that it needs grouping.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ServicesWithThirteenFilesReportsUngrouped()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var services = ProductDir(temp.Path, "Lending", "Domain", "Services");
+
+        for (var index = 1; index <= 13; index++)
+        {
+            WriteCode(Path.Combine(services, $"Fee{index:00}.cs"), "Library.Lending.Domain.Services", $"Fee{index:00}");
+        }
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("folder-ungrouped", finding.Code);
+        Assert.Equal(services, finding.Path);
     }
 
     /// <summary>Runs the closed-folder check and keeps the domain drift findings.</summary>

@@ -30,7 +30,7 @@ The tree above shows the frame with client configuration, session, language, per
 
 ### How the Frame Groups Its Values
 
-The frame groups cross-route values by capability: `session/` for the session read and permissions, `i18n/` for the language choice, `api/` for client configuration and API access, and `ui/` for formatting and shell data. Each grouping names the capability its values serve. A reader finds a value by what it is for, and the generated records file sits beside these folders.
+The frame groups cross-route values by capability: `session/` for the session read and permissions, `i18n/` for the language choice, `api/` for client configuration and API access, and `ui/` for formatting and shell data. Each grouping names the capability its values serve. A reader finds a value by what it is for, and the three generated files sit beside these folders: `litespec-records.ts` from `litespec model render`, and `navigation.generated.ts` and `tokens.generated.css` from `litespec sync`.
 
 A browser API reached from a use-case module lives in the frame as well. The module renders and reads data, while the frame holds the browser access beside the client configuration. The Claimwick web frontend holds its session read and permissions in `session/`, its dictionaries in `i18n/`, its client setup in `api/`, and its formatting and shell data in `ui/`.
 

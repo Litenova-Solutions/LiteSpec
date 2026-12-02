@@ -1,6 +1,6 @@
 # The Claimwick Screen
 
-The expenses screen shows an employee their own expenses at the address `/expenses`. It is one of the three screens of Claimwick's web app, beside the expense record at `/expenses/{expenseId}` and the new-expense form at `/expenses/new`. This page traces that screen from its route file, through the generated API client it reads, the shared UI package it composes, and the pattern catalog that records its interface choices, with the file of each step and the check the model runs over it.
+The expenses screen shows an employee their own expenses at the address `/expenses`. It is one of the three screens of Claimwick's web app, beside the expense record at `/expenses/{expenseId}` and the new-expense form at `/expenses/new`. This page traces that screen from its route file, through the generated API client it reads, the shared UI package it composes, and the page type regions its record fills, with the file of each step and the check the model runs over it.
 
 ## The Route
 
@@ -16,7 +16,9 @@ The module script carries the screen's mark, which names the record the route im
 </script>
 ```
 
-The screen record is `.litespec/behavior/entry-points/claimwick-app/screens/claimwick-app.expense-list/claimwick-app.expense-list.yaml`, with the address `/expenses`. The record names its page type, `list-page`, and the chosen option; the design contract maps the page type to the `ListPage` component. The record also fulfills the six interface quality requirements in `fulfills`, so each requirement about the interface traces to the screen that shows it.
+The screen record is `.litespec/behavior/entry-points/claimwick-app/screens/claimwick-app.expense-list/claimwick-app.expense-list.yaml`, with the address `/expenses`. The record names its page type, `ListPage`, in `pageType`, fills that page type's regions in `slots`, and states its job in `job`.
+
+The `query` slot names the list query that returns the rows, the `primary` slot names the submit command behind the main action, `columns` names the output fields the table shows with each field's display shape, `rowOpens` names the record screen each row opens, and `empty` states what the list says when it holds nothing. Every use case a slot names also appears in `offers`, and the screen carries no `why`, because `ListPage` is a standard page type. The record also fulfills the six interface quality requirements in `fulfills`, so each requirement about the interface traces to the screen that shows it.
 
 The route file holds no reusable logic. It imports the client and the shared page type, and it renders the rows it gets back.
 
@@ -44,29 +46,40 @@ Compare it with the frontend rendering rules and you see the gap: the rules ask 
 
 ## The Shared UI Package
 
-The screen is composed from `@claimwick/ui`, which lives in `packages/ui`. The route imports `ListPage` and `DataTable` from `@claimwick/ui/page-types`. The page type file `packages/ui/src/page-types/list-page.svelte` is exported through `packages/ui/src/page-types/index.ts`, and the table is `packages/ui/src/components/data/data-table.svelte`.
+The screen is composed from `@litespec/ui-svelte`, the LiteSpec-owned package holding the page types and primitives. The route imports `ListPage` and `DataTable` from that package, composing the page type the record names. The [Svelte UI package](../packs/svelte/ui-package.md) page states the component contract each page type follows. Claimwick's own package at `packages/ui` holds only the brand tokens file and `DESIGN.md`.
 
-The package pins its baseline in `packages/ui/ui-source-lock.yaml`. The lock names the generator `shadcn-svelte` at CLI version `1.7.0`, and it lists the components the package holds with their status. The design contract at `packages/ui/DESIGN.md` names the three page types the package allows, `list-page`, `record-page`, and `form-page`, and maps each to its component; the screen uses `list-page`.
+The shared package records its vendored registry output in `apps/ui-svelte/ui-source-lock.yaml`, which a LiteSpec maintainer reads when updating the vendored source. No consumer keeps a lock. The page type the record names decides the component the route composes: the expense list record names `ListPage`, so the route composes `ListPage` and fills only that page type's regions.
 
 ## The Browser Proof
 
 The browser test `apps/web/tests/expenses/list-expenses.spec.ts` proves the scenario the list use case declares. Its `proves` call names `scenario/list-expenses.listing-own-expenses-succeeds`. The test opens `/expenses`, checks the table named "Your expenses, newest first", and waits for the text "The expenses are listed." The route suite in `apps/web/tests/routes/every-route.spec.ts` is the frontend's route check, and the project file names that folder as `routeSuite`.
 
-## The Pattern Catalog
+## The Screen Regions
 
-The screen's interface choices come from patterns the project records, not from choices made in a file. The catalog at `.litespec/implementation/patterns/catalog.yaml` holds five patterns:
+The screen's layout comes from the page type its record names, not from choices made in a file. Each page type defines a closed set of regions, and the record fills them in `slots`: the key set is closed per page type, every required region has a value, and the model check resolves each named use case, field, and screen. The expense list fills the `ListPage` regions `query`, `primary`, `filters`, `columns`, `rowOpens`, and `empty`, and both use cases the slots name appear in `offers`.
 
-- Orders list page: how a reader finds one order among many. Its options are a filterable table and searchable cards, and the decision is `filter-table` with the source `recommended`.
-- Table sorting: how a reader reorders the rows of a table. Its options are a sort control in each column header and a toolbar sort, and the decision is `column-header-sort` with the source `recommended`.
-- Expense list page: how a reader finds one expense among many. The decision is `search-and-a-state-filter-only` with the source `recommended`.
-- Expense record page: how a reader reads and decides one expense. The decision is `summary-sections-aside-for-history` with the source `recommended`.
-- Expense form page: how a reader files one expense. The decision is `one-section-one-column-of-fields-cancel-beside-save` with the source `recommended`.
+A screen on a non-standard page type states in `why` why no standard page type fits, in one or two sentences. The field is required there and forbidden on the five standard page types. The library reading room seat booking shows the shape: no standard page type puts a drawing first with the basket beside it, so the record carries `custom` with its `width` and its two regions beside the reason:
 
-A decision with source `recommended` stands until an owner chooses otherwise. Every decision in the example is a recommendation, so no owner has picked an option yet.
+```yaml
+pageType: custom
+why: Booking a reading room seat needs the seat map as the main region with the basket beside it, and no standard page type puts a drawing first.
+custom:
+  width: wide
+  regions:
+    - name: seatMap
+      holds: drawing
+      component: SeatMap
+    - name: basket
+      holds: outputFields
+      from: use-case/reading-room.read-basket
+      fields: [selectedSeats, total]
+```
+
+A custom region names its source with `from`, while a standard region reads its fields from the region's query or command. The booking layout above lives on its own record, because no other screen shares it; a custom layout that several screens share is declared once in the project file under `ui.pageTypes.custom` instead.
 
 ## What the Model Checks
 
-`litespec model check --root examples/claimwick` runs the controlled UI pass over the package, its source lock, its design contract, and the one frontend, `web`, which declares `platform: svelte`. Three lines from the run show the shape of the result. [The Model and Its Checks](model-and-checks.md#the-full-check) lists the covered findings:
+`litespec model check --root examples/claimwick` runs the controlled UI pass over the package, its design contract, and the one frontend, `web`, which declares `platform: svelte`. Three lines from the run show the shape of the result. [The Model and Its Checks](model-and-checks.md#the-full-check) lists the covered findings:
 
 ```text
 .litespec/behavior/modules/spending/aggregates/expenses/use-cases/submit-expense/submit-expense.yaml:1 [covered S] [use-case-unverified] Use case 'use-case/spending.submit-expense' has scenarios with no passing proof.

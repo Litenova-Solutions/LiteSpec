@@ -4,23 +4,24 @@ using LiteSpec.Cli.Files;
 namespace LiteSpec.Cli.Model.Readers.Suppressions;
 
 /// <summary>
-///     Reads every lowering or suppression of a LiteSpec analyzer rule under the
-///     project root: <c>dotnet_diagnostic.LSxxxx.severity</c> entries below the
-///     error default in every <c>.editorconfig</c> and <c>.globalconfig</c>, every
-///     LS rule named in a <c>NoWarn</c> element of <c>Directory.Build.props</c> or a
-///     project file, and every LS rule named by <c>#pragma warning disable</c> or
-///     <c>SuppressMessage</c> in a C# source file. Build output, installed packages
+///     Reads every lowering or suppression of a LiteSpec or LiteBus analyzer rule
+///     under the project root: <c>dotnet_diagnostic.LSxxxx.severity</c> and
+///     <c>dotnet_diagnostic.LBxxxx.severity</c> entries below the error default in
+///     every <c>.editorconfig</c> and <c>.globalconfig</c>, every LS or LB rule
+///     named in a <c>NoWarn</c> element of <c>Directory.Build.props</c> or a
+///     project file, and every LS or LB rule named by <c>#pragma warning disable</c>
+///     or <c>SuppressMessage</c> in a C# source file. Build output, installed packages
 ///     and tool folders are left out. A file that cannot be read states nothing.
 /// </summary>
 /// <follows>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</follows>
 static class SuppressionReader
 {
-    /// <summary>One analyzer rule identifier, such as LS1001.</summary>
-    private static readonly Regex RuleId = new(@"LS\d{4}", RegexOptions.Compiled);
+    /// <summary>One analyzer rule identifier, such as LS1001 or LB1029.</summary>
+    private static readonly Regex RuleId = new(@"(?:LS|LB)\d{4}", RegexOptions.Compiled);
 
     /// <summary>One dotnet_diagnostic severity entry for an analyzer rule in an editorconfig or globalconfig file.</summary>
     private static readonly Regex SeverityEntry = new(
-        @"dotnet_diagnostic\.(LS\d{4})\.severity\s*=\s*(?<severity>[A-Za-z]+)",
+        @"dotnet_diagnostic\.((?:LS|LB)\d{4})\.severity\s*=\s*(?<severity>[A-Za-z]+)",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     /// <summary>One NoWarn element in a build props or project file.</summary>
@@ -111,9 +112,9 @@ static class SuppressionReader
             ReadNoWarn(file, text, suppressions);
         }
         else if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-            && text.Contains("LS", StringComparison.Ordinal))
+            && (text.Contains("LS", StringComparison.Ordinal) || text.Contains("LB", StringComparison.Ordinal)))
         {
-            // A source suppression names its rule as LS and four digits, so a file without LS states none.
+            // A source suppression names its rule as LS or LB and four digits, so a file with neither states none.
             ReadSource(file, text, suppressions);
         }
     }

@@ -12,7 +12,10 @@ namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 /// <summary>The closed-folder check for the infrastructure: the module Infrastructure folder with its persistence, messaging, pipeline and adapter folders, and each adapter folder with its models and parts.</summary>
 internal static partial class ClosedFolderChecks
 {
-    /// <summary>Reports every folder under a module Pipeline folder that holds folders of its own, and the Pipeline folder past 20 files with no protocol folder. The top keeps the module's HTTP pipeline pieces serving no single use case; past 20 files, one folder per protocol holds that protocol's wire types beside its pieces.</summary>
+    /// <summary>Marker texts of an Entity Framework reference, which never sits in an adapter Parts folder: parts collaborate with the external system in plain types.</summary>
+    static readonly string[] InfrastructurePartsBannedTexts = ["IEntityTypeConfiguration", "DbContext", "ModelBuilder", "EntityTypeBuilder"];
+
+    /// <summary>Reports every folder under a module Pipeline folder outside one folder per protocol, every file directly beside them, and every protocol folder that breaks its shape. Each protocol folder holds its pipeline pieces with an optional Models folder for the wire types only that protocol shapes.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="pipeline">The absolute Pipeline folder of one module.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -22,10 +25,28 @@ internal static partial class ClosedFolderChecks
 
         foreach (var child in children)
         {
-            CheckUseCaseFilesOnly(config, child, "protocol", findings);
+            CheckPipelineProtocolLevel(config, child, findings);
         }
 
-        CheckUngrouped(config, pipeline, children, _ => true, "group them into one folder per protocol", findings, [".cs"]);
+        CheckUngrouped(config, pipeline, children, "group them into one folder per protocol", findings, [".cs"]);
+    }
+
+    /// <summary>Reports every subfolder under one Pipeline protocol folder outside Models, and every folder under Models, which holds the protocol wire types only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="protocol">The absolute protocol folder under Pipeline.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckPipelineProtocolLevel(ConsumerConfig config, string protocol, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(protocol))
+        {
+            if (string.Equals(Path.GetFileName(child), "Models", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckUseCaseFilesOnly(config, child, "protocol", findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in protocol '{Path.GetFileName(protocol)}', which holds only its pieces with its 'Models/'.", child, 1, null));
+        }
     }
 
     /// <summary>Reports every folder under a module Infrastructure folder that names no Persistence folder, no Messaging folder, no Pipeline folder and no port folder of the module: each adapter folder pairs with one port folder of the same name. An adapter folder naming a provider module is drift: a module reaches another module through its Contracts, not an adapter.</summary>
@@ -134,6 +155,60 @@ internal static partial class ClosedFolderChecks
                 findings.Add(new Finding("code-placement-drift", $"Type '{type.Name}' in adapter folder '{relative}' is named by no adapter file; move it to Domain/{{Aggregates}}/ or the use case folder that uses it.", type.File, type.Line, null));
             }
         }
+
+        CheckAdapterPartsLevel(config, adapter, findings);
+    }
+
+    /// <summary>Reports every Entity Framework reference inside one adapter Parts folder: parts collaborate with the external system in plain types, and persistence mapping sits under Persistence/.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckAdapterPartsLevel(ConsumerConfig config, string adapter, List<Finding> findings)
+    {
+        var parts = ChildFolders(adapter).FirstOrDefault(child => string.Equals(Path.GetFileName(child), "Parts", StringComparison.OrdinalIgnoreCase));
+
+        if (parts is null)
+        {
+            return;
+        }
+
+        List<string> files;
+
+        try
+        {
+            files = Directory.EnumerateFiles(parts, "*.cs", SearchOption.AllDirectories)
+                .Where(file => !PathText.Relative(parts, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            string text;
+
+            try
+            {
+                if (!File.Exists(file))
+                {
+                    continue;
+                }
+
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (InfrastructurePartsBannedTexts.Any(marker => text.Contains(marker, StringComparison.Ordinal)))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' maps persistence inside an adapter 'Parts/' folder; it belongs under 'Persistence/'.", file, 1, null));
+            }
+        }
     }
 
     /// <summary>Whether a declared type is one of its adapter folder's adapters: a class implementing the port interface, or a class named for an adapter. Several adapters of one port sit side by side.</summary>
@@ -201,11 +276,19 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (string.Equals(name, "Settings", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckPersistenceSettingsLevel(config, child, findings);
+                continue;
+            }
+
             if (aggregates.Count > 0 && !aggregates.Any(aggregate => SameName(moduleName, aggregate.Module) && SameName(name, aggregate.Expected)))
             {
                 findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no declared aggregate of module '{moduleName}'.", child, 1, null));
             }
         }
+
+        CheckPersistenceReadModelReferences(config, persistence, moduleName, homes, findings);
 
         var storeSetup = moduleName + "StoreContribution.cs";
         var modelSetup = moduleName + "ModelContribution.cs";
@@ -222,7 +305,7 @@ internal static partial class ClosedFolderChecks
             if (string.Equals(fileName, storeSetup, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, modelSetup, StringComparison.OrdinalIgnoreCase)
                 || fileName.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
-                || UseCaseModelSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
+                || MessageUseCaseModelSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
                 || AdapterSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
             {
                 continue;
@@ -249,13 +332,102 @@ internal static partial class ClosedFolderChecks
         {
             var fileName = Path.GetFileName(file);
 
-            if (UseCaseModelSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
+            if (MessageUseCaseModelSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a message, result or transport model, which sits in its use case folder, not in Persistence/.", file, 1, null));
             }
             else if (AdapterSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds an adapter, which sits in its Infrastructure/{{Port}}/ folder, not in Persistence/.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports every folder under one Persistence Settings folder, which holds the dated settings store entities only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="settings">The absolute Settings folder under Persistence of one module.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckPersistenceSettingsLevel(ConsumerConfig config, string settings, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(settings))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Persistence/Settings/', which holds files only.", child, 1, null));
+        }
+    }
+
+    /// <summary>Reports every read model entity configuration outside its Persistence ReadModels folder: each read model table mapping sits in its own plural folder under ReadModels/.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="persistence">The absolute Persistence folder of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="homes">The declared trigger and read model folders by module, container and folder name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckPersistenceReadModelReferences(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
+    {
+        var plurals = homes
+            .Where(home => SameName(moduleName, home.Module) && string.Equals(home.Container, "ReadModels", StringComparison.OrdinalIgnoreCase))
+            .Select(home => home.Folder)
+            .ToList();
+
+        if (plurals.Count == 0)
+        {
+            return;
+        }
+
+        List<string> files;
+
+        try
+        {
+            files = Directory.EnumerateFiles(persistence, "*.cs", SearchOption.AllDirectories)
+                .Where(file => !PathText.Relative(persistence, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            var relative = PathText.Relative(persistence, file);
+            var segments = relative.Split('/');
+
+            if (segments.Length > 0 && string.Equals(segments[0], "ReadModels", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                if (!File.Exists(file))
+                {
+                    continue;
+                }
+
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (!text.Contains("IEntityTypeConfiguration<", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (var plural in plurals)
+            {
+                var singular = PlacementPath.SingularOf(plural);
+
+                if (text.Contains("IEntityTypeConfiguration<" + singular, StringComparison.Ordinal)
+                    || text.Contains("IEntityTypeConfiguration<" + plural, StringComparison.Ordinal))
+                {
+                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' configures the read model '{plural}' outside 'Persistence/ReadModels/{plural}/'.", file, 1, null));
+                    break;
+                }
             }
         }
     }

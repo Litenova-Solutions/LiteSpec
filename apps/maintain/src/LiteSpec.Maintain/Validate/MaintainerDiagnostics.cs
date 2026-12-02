@@ -108,6 +108,7 @@ internal static class MaintainerDiagnostics
         Codes.IndexMissingRouting,
         Codes.LayerUnlisted,
         Codes.GeneratedStale,
+        Codes.PageTypeRegion,
         Codes.ScopeArtifact,
         Codes.ScopeBlock,
         Codes.ScopeNarrow,
@@ -452,6 +453,9 @@ internal static class MaintainerDiagnostics
 
         /// <summary>A generated count that differs from the active standards.</summary>
         public const string GeneratedStale = "GENERATED_STALE";
+
+        /// <summary>A page type region name with no screen slot property, or with a different meaning on another page type.</summary>
+        public const string PageTypeRegion = "PAGE_TYPE_REGION";
 
         /// <summary>A provision on a mixed-artifact page that names no artifact.</summary>
         public const string ScopeArtifact = "SCOPE_ARTIFACT";

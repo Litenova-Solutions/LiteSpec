@@ -952,4 +952,178 @@ public sealed class LayerDirectionAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2018 reports a WebApi file naming a variant set type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a WebApi file naming a variant set type")]
+    public Task ReportsAWebApiFileNamingAVariantSetType() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/WebApi/Expenses/ReadPolicy/ReadPolicyEndpoint.cs", """
+                    using Claimwick.Pricing.Standard;
+
+                    namespace Claimwick.Spending.WebApi.Expenses.ReadPolicy;
+
+                    internal sealed class ReadPolicyEndpoint
+                    {
+                        internal void Describe({|LS2018:StandardRates|} rates)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Rulebooks/Claimwick.Pricing.Standard/StandardRates.cs", """
+                    namespace Claimwick.Pricing.Standard;
+
+                    internal sealed class StandardRates
+                    {
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Contracts/Identifiers/ExpenseId.cs", """
+                    namespace Claimwick.Spending;
+
+                    internal readonly record struct ExpenseId(System.Guid Value);
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 reports a WebApi file naming a rulebook model identifier.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a WebApi file naming a rulebook model identifier")]
+    public Task ReportsAWebApiFileNamingARulebookModelIdentifier() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/WebApi/Expenses/ReadPolicy/ReadPolicyEndpoint.cs", """
+                    using Claimwick.Pricing;
+
+                    namespace Claimwick.Spending.WebApi.Expenses.ReadPolicy;
+
+                    internal sealed class ReadPolicyEndpoint
+                    {
+                        internal void Describe({|LS2018:PricingRuleId|} rule)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Rulebooks/Claimwick.Pricing/PricingRuleId.cs", """
+                    namespace Claimwick.Pricing;
+
+                    internal readonly record struct PricingRuleId(System.Guid Value);
+                    """),
+                ("Claimwick.Modules/Spending/Contracts/Identifiers/ExpenseId.cs", """
+                    namespace Claimwick.Spending;
+
+                    internal readonly record struct ExpenseId(System.Guid Value);
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 reports a Ports file naming a read database context.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a Ports file naming a read database context")]
+    public Task ReportsAPortsFileNamingAReadDatabaseContext() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Spending/Ports/Data/IReceiptStore.cs", """
+                    using Claimwick.Spending.Ports.Data;
+
+                    namespace Claimwick.Spending.Ports.Data;
+
+                    internal interface IReceiptStore
+                    {
+                        void Render({|LS2018:IReadDbContext|} context);
+                    }
+                    """),
+                ("Claimwick.Spending/Ports/Data/IReadDbContext.cs", """
+                    namespace Claimwick.Spending.Ports.Data;
+
+                    internal interface IReadDbContext
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2018 reports a Ports file naming a database context.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a Ports file naming a database context")]
+    public Task ReportsAPortsFileNamingADatabaseContext() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Spending/Ports/Data/IReceiptStore.cs", """
+                    using StoreStubs;
+
+                    namespace Claimwick.Spending.Ports.Data;
+
+                    internal interface IReceiptStore
+                    {
+                        void Render({|LS2018:DbContext|} context);
+                    }
+                    """),
+                ("Stubs.cs", """
+                    namespace StoreStubs;
+
+                    public abstract class DbContext
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2018 reports a Ports file naming an Entity Framework Core type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a Ports file naming an Entity Framework Core type")]
+    public Task ReportsAPortsFileNamingAnEntityFrameworkCoreType() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Spending/Ports/Data/IReceiptStore.cs", """
+                    using Microsoft.EntityFrameworkCore;
+
+                    namespace Claimwick.Spending.Ports.Data;
+
+                    internal interface IReceiptStore
+                    {
+                        void Render({|LS2018:ModelBuilder|} builder);
+                    }
+                    """),
+                ("Stubs.cs", """
+                    namespace Microsoft.EntityFrameworkCore;
+
+                    public sealed class ModelBuilder
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2018 accepts a Ports file naming its own port contract.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 accepts a Ports file naming its own port contract")]
+    public Task AcceptsAPortsFileNamingItsOwnPortContract() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Spending/Ports/ReceiptPdf/IReceiptStore.cs", """
+                    using Claimwick.Spending.Ports.ReceiptPdf;
+
+                    namespace Claimwick.Spending.Ports.ReceiptPdf;
+
+                    internal interface IReceiptStore
+                    {
+                        void Render(IReceiptPdf pdf);
+                    }
+                    """),
+                ("Claimwick.Spending/Ports/ReceiptPdf/IReceiptPdf.cs", """
+                    namespace Claimwick.Spending.Ports.ReceiptPdf;
+
+                    internal interface IReceiptPdf
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

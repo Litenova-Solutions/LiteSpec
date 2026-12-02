@@ -110,7 +110,7 @@ static class Checker
         ScreenChecks.Run,
         UiBlueprintChecks.Run,
         UiDetailLevelChecks.Run,
-        ScreenShowsChecks.Run,
+        UiSlotChecks.Run,
         TokenLimitChecks.Run,
         WriteChecks.Run,
         ResultChecks.Run,

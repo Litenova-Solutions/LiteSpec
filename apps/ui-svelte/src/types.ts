@@ -12,28 +12,56 @@ export type Command = {
   disabled?: boolean | undefined;
 };
 
-export type Column<Row> = {
-  key: keyof Row & string;
+// The value a money cell holds: a decimal amount as text and its ISO 4217
+// currency, drawn by Money.
+export type MoneyValue = { amount: string; currency: string };
+
+// The value a state cell holds: the translated state name and its tone,
+// drawn by StateBadge.
+export type StateValue = { label: Label; tone: "info" | "positive" | "caution" | "destructive" };
+
+// How a column or field draws its value. A date value is an ISO 8601 string
+// drawn by DateTime.
+export type ValueKind = "text" | "money" | "date" | "stateBadge" | "link";
+
+// The keys of Row whose value is a T, so a column's kind matches its data.
+type KeysHolding<Row, T> = { [K in keyof Row & string]: Row[K] extends T ? K : never }[keyof Row & string];
+
+type ColumnCommon<Row> = {
   label: Label;
-  as?: "text" | "money" | "date" | "stateBadge" | "link" | undefined;
   align?: "start" | "end" | undefined;
   cell?: import("svelte").Snippet<[Row]> | undefined;
 };
 
-export type Filter = {
-  key: string;
-  label: Label;
-  options?: { value: string; label: Label }[] | undefined;
-  kind: "select" | "search" | "date";
-};
+export type Column<Row> = ColumnCommon<Row> &
+  (
+    | { key: keyof Row & string; as?: "text" | "link" | undefined }
+    | { key: KeysHolding<Row, MoneyValue>; as: "money" }
+    | { key: KeysHolding<Row, string>; as: "date" }
+    | { key: KeysHolding<Row, StateValue>; as: "stateBadge" }
+  );
+
+// One filter of a list. A select offers its options, an option with an
+// empty value clearing it. A date range is one filter over two values: from
+// under key and to under toKey.
+export type Filter =
+  | { key: string; label: Label; kind: "search" }
+  | { key: string; label: Label; kind: "select"; options: { value: string; label: Label }[] }
+  | { key: string; label: Label; kind: "date" }
+  | { key: string; label: Label; kind: "dateRange"; toKey: string; toLabel: Label };
 
 export type LoadState = "loading" | "error" | "ready";
+
+// The columns of the twelve-column field grid a field spans: a quarter, a
+// third, a half, two thirds or the whole row.
+export type FieldSpan = 3 | 4 | 6 | 8 | 12;
 
 export type Field = {
   key: string;
   label: Label;
   value: unknown;
-  as?: Column<never>["as"] | undefined;
+  as?: ValueKind | undefined;
+  cell?: import("svelte").Snippet | undefined;
 };
 
 export type FieldGroup = {

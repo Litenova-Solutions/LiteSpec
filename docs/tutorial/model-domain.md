@@ -165,6 +165,35 @@ Intent records say what the product promises; Behavior records say how the produ
     Describe every notification with its audience, channel, delivery, and consent rule, and claim each promise it makes from a requirement. This satisfies `litespec/core/edges#describe-every-notification-with-audience-channel-and-consent` and [Edges and Screens](../core/edges.md). Hold every commercial, legal, or varying setting default to a requirement, and keep model invariants in rules. This satisfies `litespec/core/use-cases#tie-every-setting-default-to-a-requirement` and [Domain Model](../core/domain-model.md).
 15. Name the entry points and the external systems. Claimwick has one entry point: the expenses app, a browser the employee signs into with a session. Give each entry point its kind. This satisfies `litespec/core/edges#give-each-entry-point-a-kind`.
 
+    Write one screen record per route under the entry point's `screens/` folder. Name the page type in `pageType`, fill that page type's regions in `slots`, and list in `offers` every use case a slot names. The expense list is a `ListPage` whose `query` slot names the list query, whose `primary` slot names the submit command, and whose `columns` name the output fields the table shows:
+
+    ```yaml
+    type: screen
+    id: screen/claimwick-app.expense-list
+    title: Expense List
+    route: /expenses
+    pageType: ListPage
+    job: The employee scans the list for one expense, opens it to read or act on it, or starts a new one.
+    offers:
+    - use-case/spending.list-expenses
+    - use-case/spending.submit-expense
+    slots:
+      query: use-case/spending.list-expenses
+      primary: use-case/spending.submit-expense
+      filters: [state]
+      columns:
+        - field: submittedAt
+          as: date
+        - field: amount
+          as: money
+        - field: state
+          as: stateBadge
+      rowOpens: screen/claimwick-app.expense-record
+      empty: The list is empty. Start a new expense to submit your first receipt.
+    ```
+
+    A standard page type carries no `why`; a screen on a non-standard page type states in `why` why no standard page type fits, and a one-screen custom layout carries its `width` and `regions` in `custom`. [The Claimwick Screen](../example/the-screen.md) shows both shapes. This satisfies `litespec/core/ui-page-types#fill-only-regions-the-page-type-defines` and `litespec/core/ui-page-types#state-why-for-each-non-standard-page-type`.
+
     Declare every operation on an outside system with its timeout, retries, and response, and route erasure through an operation. The payout bank declares the data it holds, the expense ledger of each expense, in `processes`. This satisfies `litespec/core/edges#describe-every-external-system-operation` and `litespec/core/access#declare-erasure-for-every-external-system`.
 
     Declare retention on every data class with its period, start, basis, purpose, enforcement, and exceptions.

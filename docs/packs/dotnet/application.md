@@ -40,17 +40,19 @@ A validator checks structural input, such as an empty title or a malformed ident
 
 A query handler projects through the configured read context, applying filter, scope, ordering, and limit before materialization. A Marten project uses `IQuerySession`; an EF Core project uses the project's read-only `IReadDbContext`, backed by `DbContext`. EF Core value converters translate typed identifiers and value objects inside LINQ queries, while raw SQL binds their underlying values. The handler takes no repository and stages, stores, deletes, or dispatches nothing. A read that writes makes retries and caching unsafe: repeating the query would repeat the write. An audited read is the pipeline work, not the handler. Read models the module keeps locally live in the top-level `ReadModels/` folder, and reporting queries read them instead of aggregate repositories.
 
-### Models and Definitions Inside Use Case Folders
+### Inputs, Outputs, and Definitions Inside Use Case Folders
 
-An Application use-case folder holds the message, the result, the handler, the validator when the message has structural rules, the optional parser and mapping, and the pipeline definition classes. An optional `{Message}Parser` with its `Parsed{UseCase}` shape turns raw primitives into Domain values beside the handler, and an optional `{UseCase}Mappings` class holds non-trivial outbound result projections.
+An Application use-case folder holds the message, the result, the handler, the validator when the message has structural rules, the optional parser and mapping, and the pipeline definition classes in `Definitions/`. An optional `{Message}Parser` with its `Parsed{UseCase}` shape turns raw primitives into Domain values beside the handler, and an optional `{UseCase}Mappings` class holds non-trivial outbound result projections. Flat message and result sub-types beside the handler, nested DTO records inside messages and results, and invented flat helpers are not allowed: every part lives in `Inputs/` or `Outputs/`.
 
-Complex sub-types of the message, the parsed shape, or the result live in an optional `Models/` subfolder with one top-level type per file and namespaces ending in `.Models`, and the pipeline definition classes live in an optional `Definitions/` subfolder with one file per definition and namespaces ending in `.Definitions`, including the `{Message}HoldDefinition` when the record declares cross-aggregate guards. The matching `Contracts/` and `WebApi/` use-case folders hold an optional `Models/` subfolder with the same one-file-per-type shape.
+Complex sub-types of the message and the parsed shape live in an `Inputs/` subfolder with one top-level type per file and namespaces ending in `.Inputs`, and complex sub-types of the result live in an `Outputs/` subfolder with one top-level type per file and namespaces ending in `.Outputs`, each subfolder created only when it holds a part. Each holds files only until past 10 files, when one level of concept subfolders groups them further.
 
-In Claimwick, the list-expenses result item lives as one file in the use-case `Models/` subfolder, and the reimburse-expense authorization, audit, tenancy, and idempotency definitions live as four files in its `Definitions/` subfolder.
+The pipeline definition classes live in an optional `Definitions/` subfolder with one file per definition and namespaces ending in `.Definitions`, including the `{Message}HoldDefinition` when the record declares cross-aggregate guards. The matching `Contracts/` use-case folder holds `Inputs/` and `Outputs/` subfolders when it holds their parts, and the matching `WebApi/` use-case folder holds `Requests/` and `Responses/` subfolders when it holds their parts, with the same one-file-per-type shape.
+
+In Claimwick, the list-expenses result item lives as one file in the use-case `Outputs/` subfolder, its parsed cursor lives as one file in `Inputs/`, and the reimburse-expense authorization, audit, tenancy, and idempotency definitions live as four files in its `Definitions/` subfolder.
 
 ### Parse Raw Input Beside the Handler
 
-A message that carries raw primitives the handler must not parse itself carries an optional parser beside the message: `ICommandParser<TCommand, TParsed>` for a command and `IQueryParser<TQuery, TParsed>` for a query, each checked as an `IMessageParser<TMessage, TParsed>` implementation. The parser turns the raw input into the `Parsed{UseCase}` shape, with complex sub-types in `Models/`, and the handler takes the parsed shape through `IParsedMessage<TParsed>` instead of parsing the raw message itself. The parser is strictly pure and structural: zero repositories, read contexts, mediators, rulebooks, or ports, and no invariant decisions. A message that needs no parsing carries no parser.
+A message that carries raw primitives the handler must not parse itself carries an optional parser beside the message: `ICommandParser<TCommand, TParsed>` for a command and `IQueryParser<TQuery, TParsed>` for a query, each checked as an `IMessageParser<TMessage, TParsed>` implementation. The parser turns the raw input into the `Parsed{UseCase}` shape, with complex sub-types in `Inputs/`, and the handler takes the parsed shape through `IParsedMessage<TParsed>` instead of parsing the raw message itself. The parser is strictly pure and structural: zero repositories, read contexts, mediators, rulebooks, or ports, and no invariant decisions. A message that needs no parsing carries no parser.
 
 ```csharp
 internal sealed class ListExpensesQueryParser
@@ -94,7 +96,7 @@ In Claimwick, the close-period command carries its hold definition with an exclu
 
 ### Keep Read Models in a Top-Level Layer
 
-A read model lives as an optional first-class layer in the top-level `ReadModels/` folder of the module that declares it, created only in modules that declare a read model. `Application/` keeps only behavior and use-case slices. A read model holds only its flat document, its optional composite key, and its pure projections:
+A read model lives as an optional first-class layer in the top-level `ReadModels/` folder of the module that declares it, created only in modules that declare a read model. `Application/` keeps only behavior and use-case slices. A read model holds only its flat document, its optional composite key, its `Models/` sub-types when it holds them, its pure projections in `Projections/` when it follows a source event, and its optional reader:
 
 ```text
 Modules/Claimwick.Reporting/
@@ -147,16 +149,16 @@ A module-wide check that reads Domain policies and module options lives in `Appl
 
 ### Reactions and Their Entry Points
 
-A reaction answers a domain event of its own module, a module event, or an inbound integration event in one class that carries one mark naming its reaction record, and it sends at most one command. The class sits in the `Application/` folder of the use case it runs, or in the `Application/Notifications/` or `Application/ExternalSystems/` folder of the notification it sends or the system it calls. It honors the record `reads`, its idempotency, and its `onFailure`, and it writes no aggregate directly: a reaction that needs a write sends one command.
+A reaction answers a domain event of its own module, a module event, or an inbound integration event in one class that carries one mark naming its reaction record, and it sends at most one command. The class sits in the `Application/Reactions/On{Fact}/` folder named for the fact it answers, whatever the reaction answers: a local handler, a cross-module outbound handler, a notification send, or an external-system call. It honors the record `reads`, its idempotency, and its `onFailure`, and it writes no aggregate directly: a reaction that needs a write sends one command.
 
 Each handler subscribes by implementing its event-handler interface for one event type. The reaction record states the facts its handlers answer in `triggeredBy`, so a handler subscribed to an event the record omits answers a fact nobody reviewed, while a named trigger with no subscribed handler is a promise the code does not keep. The check resolves each subscribed type through the event own mark, so the mark on the event class is the link the reader follows. Under per-handler delivery, each handler gets its own envelope, so one failing handler retries alone, and the subscriber name keeps envelopes reaching the handler after the class is renamed. LiteBus validates the names at composition.
 
 ```csharp
-// Lending/Notifications/LoanDue/SendDueNoticeOnLoanBorrowedHandler.cs
-/// <implements>reaction/lending.send-due-notice-on-loan-borrowed</implements>
-internal sealed class SendDueNoticeOnLoanBorrowedHandler
+// Spending/Application/Reactions/OnExpenseSubmitted/SendApproverRemindersOnExpenseSubmittedHandler.cs
+/// <implements>reaction/spending.send-approver-reminders-on-expense-submitted</implements>
+internal sealed class SendApproverRemindersOnExpenseSubmittedHandler
 {
-    // Answers domain-event/loan.loan-borrowed by sending notification/lending.loan-due.
+    // Answers domain-event/expense.submitted by sending the approval reminder.
 }
 ```
 
@@ -175,13 +177,13 @@ A handler whose effect the caller reads when the command returns, such as a read
 
 ### Jobs That Resume
 
-A scheduled or one-off job runs as one hosted operation carrying one mark naming its job record. It sits in the `Application/` folder of the use case it runs, or in the `Application/Notifications/` or `Application/ExternalSystems/` folder of the notification it sends or the system it calls. It registers on the declared WebApi or Worker execution host and honors its record selection, batch size, lease, and cursor, so a restart resumes where the last run stopped instead of reprocessing or skipping items. It sends its one command once per selected item, and records its evidence where the record states.
+A scheduled or one-off job runs as one hosted operation carrying one mark naming its job record. It sits in its own `Application/Jobs/{Job}/` folder with its `{Job}Job.cs`, `{Job}Schedule.cs`, and optional `{Job}Selection.cs`. It registers on the declared WebApi or Worker execution host and honors its record selection, batch size, lease, and cursor, so a restart resumes where the last run stopped instead of reprocessing or skipping items. It sends its one command once per selected item, and records its evidence where the record states.
 
 ```csharp
 /// <implements>job/spending.erase-expired-personal-data</implements>
 internal sealed class EraseExpiredPersonalDataHost
 {
-    // Lives in Spending/Application/Expenses/ErasePersonalData/.
+    // Lives in Spending/Application/Jobs/EraseExpiredPersonalData/.
     // Selects the expired expenses and sends one erase command per expense, resuming from its cursor.
 }
 ```
@@ -391,7 +393,7 @@ The settings carry the identity the nested command runs as, so its access check 
 
 **Checked by:** `dotnet build` reports `LS2034` for an event handler running a nested use case without explicit mediation settings.
 
-### Keep Nested Types in Models and Definitions Folders
+### Keep Nested Types in Inputs, Outputs, and Definitions Folders
 
 **ID:** `litespec/packs/dotnet/application#keep-nested-types-in-models-and-definitions-folders`
 
@@ -399,20 +401,20 @@ The settings carry the identity the nested command runs as, so its access check 
 
 **Applies to:** artifact: use-case
 
-**Statement:** A use case MUST hold every complex message, parsed-input, or result sub-type in an optional `Models/` subfolder and every pipeline definition class, including the hold definition, in an optional `Definitions/` subfolder, with one top-level type per file and no nested DTO records.
+**Statement:** A use case MUST hold every complex message or parsed-input sub-type in an `Inputs/` subfolder, every complex result sub-type in an `Outputs/` subfolder, and every pipeline definition class, including the hold definition, in an optional `Definitions/` subfolder, with one top-level type per file and no nested DTO records, each subfolder created only when it holds a part.
 
-**Rationale:** A nested record hides a type the reviewer never opens: the message file grows while the sub-type answers to no record of its own. One file per type puts each sub-type where the use-case layout says it lives, and the `.Models` and `.Definitions` namespaces mirror the folders holding them. The closed set of two subfolders keeps every use-case folder shaped alike, so a reviewer finds the definitions and the sub-types in the same place each time.
+**Rationale:** A nested record hides a type the reviewer never opens: the message file grows while the sub-type answers to no record of its own. One file per type puts each sub-type where the use-case layout says it lives, and the `.Inputs`, `.Outputs`, and `.Definitions` namespaces mirror the folders holding them. The closed set of part subfolders keeps every use-case folder shaped alike, so a reviewer finds the definitions and the sub-types in the same place each time.
 
-**Example:** Claimwick list-expenses keeps its result item as one file in its `Models/` subfolder, and reimburse-expense keeps its four pipeline definitions as one file each in its `Definitions/` subfolder:
+**Example:** Claimwick list-expenses keeps its result item as one file in its `Outputs/` subfolder, and reimburse-expense keeps its four pipeline definitions as one file each in its `Definitions/` subfolder:
 
 ```text
-Application/Expenses/ListExpenses/Models/ListExpensesQueryResultItem.cs
-Application/Expenses/ReimburseExpense/Definitions/ReimburseExpenseCommandIdempotencyDefinition.cs
+Application/UseCases/Expenses/ListExpenses/Outputs/ListExpensesQueryResultItem.cs
+Application/UseCases/Expenses/ReimburseExpense/Definitions/ReimburseExpenseCommandIdempotencyDefinition.cs
 ```
 
-The result item declares namespace `Claimwick.Spending.Application.Expenses.ListExpenses.Models`, and each definition declares the matching `.Definitions` namespace.
+The result item declares namespace `Claimwick.Spending.Application.UseCases.Expenses.ListExpenses.Outputs`, and each definition declares the matching `.Definitions` namespace.
 
-**Reviewed for:** Does every use-case folder hold its complex sub-types in `Models/` and its pipeline definitions in `Definitions/`, with one top-level type per file and no nested DTO records? Look at each use-case folder and its namespaces.
+**Reviewed for:** Does every use-case folder hold its complex message sub-types in `Inputs/`, its complex result sub-types in `Outputs/`, and its pipeline definitions in `Definitions/`, with one top-level type per file and no nested DTO records? Look at each use-case folder and its namespaces.
 
 ### Declare Each Pipeline Position Beside Its Message
 
@@ -476,7 +478,7 @@ public ApproveExpenseCommandHandler(IExpenseRepository expenseRepository, IExecu
 }
 ```
 
-**Reviewed for:** Does any handler read a static ambient context or the system clock directly? Look at the constructor parameters and clock reads in each handler body.
+**Checked by:** `dotnet build` reports `LS2044` for a read of `AmbientExecutionContext.Current` in Application or WebApi.
 
 ### Write Validators Only for Messages with Structural Rules
 

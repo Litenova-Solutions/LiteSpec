@@ -18,10 +18,17 @@ export type ExpenseRow = {
   currency: string;
   state: string;
   submittedAt: string;
+  hasReceipt: boolean;
 };
 
 export type ListExpensesResponse = {
   expenses: ExpenseRow[];
+};
+
+export type ListExpensesData = {
+  query?: {
+    state?: "Submitted" | "Approved" | "Refused" | "Reimbursed" | "Erased";
+  };
 };
 
 export type ApproveExpenseData = {

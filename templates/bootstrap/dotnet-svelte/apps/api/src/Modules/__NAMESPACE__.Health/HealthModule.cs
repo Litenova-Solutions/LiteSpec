@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
-using __NAMESPACE__.Health.Application.HealthChecks.RecordCheckIn;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn;
 using __NAMESPACE__.Health.Domain.HealthChecks;
 using __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 using __NAMESPACE__.Health.Domain.HealthChecks.Events;

@@ -27,11 +27,11 @@ public sealed class PlacementCheckTests
         var placed = findings.Where(finding => finding.Code == "code-placement-drift").ToList();
 
         Assert.Equal(6, placed.Count);
-        Assert.Single(placed, finding => finding.Message == "Handler 'BorrowCopyCommandHandler' sits in folder 'Holds', but marks 'use-case/lending.borrow-copy', so it belongs in 'Lending/Application/Loans/BorrowCopy/'.");
+        Assert.Single(placed, finding => finding.Message == "Handler 'BorrowCopyCommandHandler' sits in folder 'BorrowCopy', but marks 'use-case/lending.borrow-copy', so it belongs in 'Lending/Application/UseCases/Loans/BorrowCopy/'.");
         Assert.Single(placed, finding => finding.Message == "Handler 'BorrowCopyRetryHandler' declares namespace 'Library.Billing.BorrowCopy', but 'use-case/lending.borrow-copy' places it under 'Library.Lending.Loans.BorrowCopy'.");
         Assert.Single(placed, finding => finding.Message == "Test 'BorrowCopyScenarios.Borrowing_an_available_copy_succeeds' sits in folder 'Holds', but marks 'scenario/borrow-copy.borrowing-an-available-copy-succeeds', so it belongs in 'Lending/Loans/BorrowCopy/'.");
         Assert.Single(placed, finding => finding.Message == "Folder 'apps/api/src/Modules/Library.Lending/Archive' names no module folder.");
-        Assert.Single(placed, finding => finding.Message == "Folder 'apps/api/src/Modules/Library.Lending/Application/Holds/BorrowCopy' names no use case of aggregate 'Holds'.");
+        Assert.Single(placed, finding => finding.Message == "Folder 'apps/api/src/Modules/Library.Lending/Application/UseCases/Holds/BorrowCopy' names no use case of aggregate 'Holds'.");
         Assert.Single(placed, finding => finding.Message == "Folder 'apps/api/tests/Library.Acceptance.Tests/Lending/Holds/BorrowCopy' names no use case of aggregate 'Holds'.");
         Assert.All(placed, finding => Assert.EndsWith(".", finding.Message));
     }
@@ -43,7 +43,7 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
         model.Code.Elements.Add(Element(CodeKind.Handler, "BorrowCopyCommandHandler", file, "use-case/lending.borrow-copy"));
 
         Assert.Empty(Run(model));
@@ -62,7 +62,7 @@ public sealed class PlacementCheckTests
         var placed = Run(model);
 
         var finding = Assert.Single(placed);
-        Assert.Equal("Handler 'BorrowCopyCommandHandler' sits in folder 'Holds', but marks 'use-case/lending.borrow-copy', so it belongs in 'Lending/Application/Loans/BorrowCopy/'.", finding.Message);
+        Assert.Equal("Handler 'BorrowCopyCommandHandler' sits in folder 'BorrowCopy', but marks 'use-case/lending.borrow-copy', so it belongs in 'Lending/Application/UseCases/Loans/BorrowCopy/'.", finding.Message);
         Assert.Equal("use-case/lending.borrow-copy", finding.Subject);
     }
 
@@ -73,7 +73,7 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
         WriteCode(file, "Library.Billing.BorrowCopy", "BorrowCopyCommandHandler");
         model.Code.Elements.Add(Element(CodeKind.Handler, "BorrowCopyCommandHandler", file, "use-case/lending.borrow-copy"));
 
@@ -91,8 +91,8 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
-        WriteCode(file, "Library.Lending.Application.Loans.BorrowCopy", "BorrowCopyCommandHandler");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
+        WriteCode(file, "Library.Lending.Application.UseCases.Loans.BorrowCopy", "BorrowCopyCommandHandler");
         model.Code.Elements.Add(Element(CodeKind.Handler, "BorrowCopyCommandHandler", file, "use-case/lending.borrow-copy"));
 
         Assert.Empty(Run(model));
@@ -264,7 +264,7 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Domain", "Loans"));
-        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "Loans", "BorrowCopy"));
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "UseCases", "Loans", "BorrowCopy"));
 
         Assert.Empty(Run(model));
     }
@@ -276,8 +276,8 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
-        WriteCode(file, "Library.Lending.Application.Loans.BorrowCopy", "BorrowCopyCommandHandler");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
+        WriteCode(file, "Library.Lending.Application.UseCases.Loans.BorrowCopy", "BorrowCopyCommandHandler");
         model.Code.Elements.Add(Element(CodeKind.Handler, "BorrowCopyCommandHandler", file, "use-case/lending.borrow-copy"));
 
         Assert.Empty(Run(model));
@@ -290,15 +290,15 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "BorrowCopy", "BorrowCopyEndpoint.cs");
-        WriteCode(file, "Library.Lending.Application.Loans.BorrowCopy", "BorrowCopyEndpoint");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyEndpoint.cs");
+        WriteCode(file, "Library.Lending.Application.UseCases.Loans.BorrowCopy", "BorrowCopyEndpoint");
         model.Code.Elements.Add(Element(CodeKind.Endpoint, "BorrowCopyEndpoint", file, "use-case/lending.borrow-copy"));
 
         var finding = Assert.Single(Run(model));
-        Assert.Contains("BorrowCopyEndpoint.cs' is a transport type, which sits in WebApi/, not Application/.", finding.Message);
+        Assert.Contains("BorrowCopyEndpoint.cs' is a transport type, which sits in WebApi/ or Mcp/, not Application/.", finding.Message);
     }
 
-    /// <summary>A reaction that only sends a notification, in the Application Notifications folder of that notification, reports nothing.</summary>
+    /// <summary>A reaction that only sends a notification, in the Application Reactions folder of the fact it answers, reports nothing.</summary>
     /// <proves>litespec/workspace/naming#place-each-trigger-with-what-it-runs</proves>
     [Fact]
     public void ModuleLayoutSendOnlyReactionInNotificationFolderReportsNothing()
@@ -306,14 +306,14 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         model.Records.Add(WithEffects(Rec(RecordTypes.Reaction, "reaction/lending.notify-reader", "lending/reaction/notify-reader", temp.Path), """[{"sends": "notification/lending.loan-due"}]"""));
-        var file = ProductFile(temp.Path, "Lending", "Application", "Notifications", "LoanDue", "NotifyReaderOnLoanBorrowedHandler.cs");
-        WriteCode(file, "Library.Lending.Application.Notifications.LoanDue", "NotifyReaderOnLoanBorrowedHandler");
-        model.Code.Elements.Add(Element(CodeKind.EventHandler, "NotifyReaderOnLoanBorrowedHandler", file, "reaction/lending.notify-reader"));
+        var file = ProductFile(temp.Path, "Lending", "Application", "Reactions", "OnLoanDue", "NotifyReaderOnLoanDueHandler.cs");
+        WriteCode(file, "Library.Lending.Application.Reactions.OnLoanDue", "NotifyReaderOnLoanDueHandler");
+        model.Code.Elements.Add(Element(CodeKind.EventHandler, "NotifyReaderOnLoanDueHandler", file, "reaction/lending.notify-reader"));
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A reaction that runs a use case, in an Application Notifications folder, reports the use case folder it belongs in.</summary>
+    /// <summary>A reaction that runs a use case, in an Application Notifications folder, reports the Reactions folder its trigger names.</summary>
     /// <proves>litespec/workspace/naming#place-each-trigger-with-what-it-runs</proves>
     [Fact]
     public void ModuleLayoutRunningReactionInNotificationFolderReportsTriggerDrift()
@@ -327,12 +327,12 @@ public sealed class PlacementCheckTests
 
         var placed = Run(model);
 
-        // The Notifications folder also names no notification, since the reaction now runs a use case.
+        // The Notifications folder also sits directly in Application/, since reactions sit in 'Reactions/'.
         Assert.Equal(2, placed.Count);
-        Assert.Contains(placed, finding => finding.Message == "Event handler 'NotifyReaderOnLoanBorrowedHandler' sits in folder 'LoanDue', but its trigger 'reaction/lending.notify-reader' belongs in 'Lending/Application/Loans/BorrowCopy'.");
+        Assert.Contains(placed, finding => finding.Message == "Event handler 'NotifyReaderOnLoanBorrowedHandler' sits in folder 'LoanDue', but its trigger 'reaction/lending.notify-reader' belongs in 'Lending/Application/Reactions/OnBorrowCopy'.");
     }
 
-    /// <summary>A job that runs a use case, in that use case's Application folder, reports nothing.</summary>
+    /// <summary>A job in its Application Jobs folder reports nothing.</summary>
     /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
     [Fact]
     public void ModuleLayoutJobInItsUseCaseApplicationFolderReportsNothing()
@@ -340,14 +340,15 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         model.Records.Add(WithEffects(Rec(RecordTypes.Job, "job/lending.erase-expired", "lending/job/erase-expired", temp.Path), """[{"runs": "use-case/lending.borrow-copy"}]"""));
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "BorrowCopy", "EraseExpiredLoansJob.cs");
-        WriteCode(file, "Library.Lending.Application.Loans.BorrowCopy", "EraseExpiredLoansJob");
-        model.Code.Elements.Add(Element(CodeKind.Job, "EraseExpiredLoansJob", file, "job/lending.erase-expired"));
+        var file = ProductFile(temp.Path, "Lending", "Application", "Jobs", "EraseExpired", "EraseExpiredJob.cs");
+        WriteCode(file, "Library.Lending.Application.Jobs.EraseExpired", "EraseExpiredJob");
+        WriteCode(ProductFile(temp.Path, "Lending", "Application", "Jobs", "EraseExpired", "EraseExpiredSchedule.cs"), "Library.Lending.Application.Jobs.EraseExpired", "EraseExpiredSchedule");
+        model.Code.Elements.Add(Element(CodeKind.Job, "EraseExpiredJob", file, "job/lending.erase-expired"));
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A job in a module Jobs folder reports the use case Application folder it belongs in, and the Jobs folder that names no module folder.</summary>
+    /// <summary>A job in a module Jobs folder reports the Application Jobs folder it belongs in, and the Jobs folder that names no module folder.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
     public void ModuleLayoutJobInJobsFolderReportsTriggerDrift()
@@ -362,7 +363,7 @@ public sealed class PlacementCheckTests
         var placed = Run(model);
 
         Assert.Equal(2, placed.Count);
-        Assert.Contains(placed, finding => finding.Message == "Job 'EraseExpiredLoansJob' sits in folder 'EraseExpiredLoans', but its trigger 'job/lending.erase-expired' belongs in 'Lending/Application/Loans/BorrowCopy'.");
+        Assert.Contains(placed, finding => finding.Message == "Job 'EraseExpiredLoansJob' sits in folder 'EraseExpiredLoans', but its trigger 'job/lending.erase-expired' belongs in 'Lending/Application/Jobs/EraseExpired'.");
         Assert.Contains(placed, finding => finding.Message.EndsWith("Lending/Jobs' names no module folder.", StringComparison.Ordinal));
     }
 
@@ -391,18 +392,18 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "WebApi", "LoanResponseModel.cs");
-        WriteCode(file, "Library.Lending.Domain.Loans.WebApi", "LoanResponseModel");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "WebApi", "LoanResponse.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans.WebApi", "LoanResponse");
 
         var placed = Run(model);
 
         // The response model is also a transport model outside its use case folder.
         Assert.Equal(2, placed.Count);
-        Assert.Contains(placed, finding => finding.Message == "Folder 'apps/api/src/Library.Modules/Lending/Domain/Loans/WebApi' names no Domain grouping folder; an aggregate holds States/, Entities/, Values/, Snapshots/, Policies/, Events/, Exceptions/ and UseCases/.");
-        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/Domain/Loans/WebApi/LoanResponseModel.cs' holds a message, result or transport model outside a use case folder.");
+        Assert.Contains(placed, finding => finding.Message == "Folder 'apps/api/src/Library.Modules/Lending/Domain/Loans/WebApi' names no Domain grouping folder; an aggregate holds States/, Entities/, Values/, Events/, Exceptions/ and UseCases/.");
+        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/Domain/Loans/WebApi/LoanResponse.cs' holds a message, result or transport model outside a use case folder.");
     }
 
-    /// <summary>A read-model projection in its Application read-models folder reports nothing.</summary>
+    /// <summary>A read-model projection in its Projections folder beside its read-model document reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</proves>
     [Fact]
     public void ModuleLayoutReadModelProjectionInReadModelsFolderReportsNothing()
@@ -410,8 +411,9 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         model.Records.Add(Rec("read-model", "read-model/lending.reimbursed-expense", "lending/read-model/reimbursed-expense", temp.Path));
-        var file = ProductFile(temp.Path, "Lending", "ReadModels", "ReimbursedExpenses", "ReimbursedExpenseOnLoanBorrowedProjection.cs");
-        WriteCode(file, "Library.Lending.ReadModels.ReimbursedExpenses", "ReimbursedExpenseOnLoanBorrowedProjection");
+        var file = ProductFile(temp.Path, "Lending", "ReadModels", "ReimbursedExpenses", "Projections", "ReimbursedExpenseOnLoanBorrowedProjection.cs");
+        WriteCode(file, "Library.Lending.ReadModels.ReimbursedExpenses.Projections", "ReimbursedExpenseOnLoanBorrowedProjection");
+        WriteCode(ProductFile(temp.Path, "Lending", "ReadModels", "ReimbursedExpenses", "ReimbursedExpense.cs"), "Library.Lending.ReadModels.ReimbursedExpenses", "ReimbursedExpense");
         model.Code.Elements.Add(Element(CodeKind.Technical, "ReimbursedExpenseOnLoanBorrowedProjection", file, "read-model/lending.reimbursed-expense"));
 
         Assert.Empty(Run(model));
@@ -430,7 +432,7 @@ public sealed class PlacementCheckTests
 
         var placed = Run(model);
 
-        Assert.Contains(placed, finding => finding.Message == "Technical class 'ReimbursedExpenseOnLoanBorrowedProjection' sits in folder 'Projections', but marks 'read-model/lending.reimbursed-expense', so it belongs in 'Lending/ReadModels/ReimbursedExpenses/'.");
+        Assert.Contains(placed, finding => finding.Message == "Technical class 'ReimbursedExpenseOnLoanBorrowedProjection' sits in folder 'Projections', but marks 'read-model/lending.reimbursed-expense', so it belongs in 'Lending/ReadModels/ReimbursedExpenses/' or 'Lending/Infrastructure/Persistence/ReadModels/ReimbursedExpenses/'.");
     }
 
     /// <summary>A command in its use case's Application folder reports nothing.</summary>
@@ -440,8 +442,8 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "BorrowCopy", "BorrowCopyCommand.cs");
-        WriteCode(file, "Library.Lending.Application.Loans.BorrowCopy", "BorrowCopyCommand");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommand.cs");
+        WriteCode(file, "Library.Lending.Application.UseCases.Loans.BorrowCopy", "BorrowCopyCommand");
 
         Assert.Empty(Run(model));
     }
@@ -457,7 +459,7 @@ public sealed class PlacementCheckTests
         WriteCode(file, "Library.Lending.Domain.Loans", "BorrowCopyCommand");
 
         var finding = Assert.Single(Run(model));
-        Assert.Equal("File 'apps/api/src/Library.Modules/Lending/Domain/Loans/BorrowCopyCommand.cs' holds a message, result or transport model outside a use case folder; it belongs in 'Lending/Application/Loans/BorrowCopy'.", finding.Message);
+        Assert.Equal("File 'apps/api/src/Library.Modules/Lending/Domain/Loans/BorrowCopyCommand.cs' holds a message, result or transport model outside a use case folder; it belongs in 'Lending/Application/UseCases/Loans/BorrowCopy'.", finding.Message);
     }
 
     /// <summary>A handler in its plural aggregate folder reports nothing.</summary>
@@ -467,8 +469,8 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
-        WriteCode(file, "Library.Lending.Application.Loans.BorrowCopy", "BorrowCopyCommandHandler");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
+        WriteCode(file, "Library.Lending.Application.UseCases.Loans.BorrowCopy", "BorrowCopyCommandHandler");
         model.Code.Elements.Add(Element(CodeKind.Handler, "BorrowCopyCommandHandler", file, "use-case/lending.borrow-copy"));
 
         Assert.Empty(Run(model));
@@ -489,10 +491,10 @@ public sealed class PlacementCheckTests
         var finding = Assert.Single(placed);
         Assert.Equal("code-placement-drift", finding.Code);
         Assert.Equal("use-case/lending.borrow-copy", finding.Subject);
-        Assert.Contains("Lending/Application/Loans/BorrowCopy/", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Lending/Application/UseCases/Loans/BorrowCopy/", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A module-level use case flat under its layer reports nothing.</summary>
+    /// <summary>A module-level use case in its UseCases folder reports nothing.</summary>
     /// <proves>litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case</proves>
     [Fact]
     public void ModuleLevelHandlerFlatUnderItsLayerReportsNothing()
@@ -500,8 +502,8 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         model.Records.Add(Rec(RecordTypes.UseCase, "use-case/lending.read-health", "lending/use-case/read-health", temp.Path));
-        var file = ProductFile(temp.Path, "Lending", "Application", "ReadHealth", "ReadHealthQueryHandler.cs");
-        WriteCode(file, "Library.Lending.Application.ReadHealth", "ReadHealthQueryHandler");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "ReadHealth", "ReadHealthQueryHandler.cs");
+        WriteCode(file, "Library.Lending.Application.UseCases.ReadHealth", "ReadHealthQueryHandler");
         model.Code.Elements.Add(Element(CodeKind.Handler, "ReadHealthQueryHandler", file, "use-case/lending.read-health"));
 
         Assert.Empty(Run(model));
@@ -524,15 +526,15 @@ public sealed class PlacementCheckTests
         Assert.Contains("names no declared aggregate", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A file directly in an Application aggregate folder reports that the folder holds only use case folders.</summary>
+    /// <summary>A file directly in a UseCases aggregate folder reports that the folder holds only use case folders.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
     public void FileDirectlyInApplicationAggregateFolderReportsPlacementDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "LoansHelper.cs");
-        WriteCode(file, "Library.Lending.Application.Loans", "LoansHelper");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "LoansHelper.cs");
+        WriteCode(file, "Library.Lending.Application.UseCases.Loans", "LoansHelper");
 
         var placed = Run(model);
 
@@ -548,14 +550,14 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "BorrowCopy", "BorrowCopyCommand.cs");
-        WriteCode(file, "Library.Lending.Application.BorrowCopy", "BorrowCopyCommand");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "BorrowCopy", "BorrowCopyCommand.cs");
+        WriteCode(file, "Library.Lending.Application.UseCases.BorrowCopy", "BorrowCopyCommand");
 
         var placed = Run(model);
 
         var finding = Assert.Single(placed);
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("aggregate folder 'Loans/'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("aggregate folder 'UseCases/Loans/'", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A folder under an aggregate folder that names no use case of that aggregate reports the aggregate.</summary>
@@ -565,8 +567,8 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "StrayCase", "StrayCaseNotes.cs");
-        WriteCode(file, "Library.Lending.Application.Loans.StrayCase", "StrayCaseNotes");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "StrayCase", "StrayCaseNotes.cs");
+        WriteCode(file, "Library.Lending.Application.UseCases.Loans.StrayCase", "StrayCaseNotes");
 
         var placed = Run(model);
 
@@ -726,10 +728,10 @@ public sealed class PlacementCheckTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A type a signature names only two levels in reports: the check follows one level, not further.</summary>
+    /// <summary>A type a signature names two levels in stays: the port folder holds every type its signatures reach, directly or through another type in it.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</proves>
     [Fact]
-    public void TypeNamedTwoLevelsIntoSignaturesReportsPlacementDrift()
+    public void TypeNamedTwoLevelsIntoSignaturesReportsNothing()
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
@@ -742,18 +744,12 @@ public sealed class PlacementCheckTests
         WriteSource(
             ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "Models", "PackRate.cs"),
             "namespace Library.Lending.Ports.CountryPack.Models;\n\npublic sealed record PackRate(string CountryCode, Currency Amount);\n");
-        var deep = ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "Models", "Currency.cs");
-        WriteSource(deep, "namespace Library.Lending.Ports.CountryPack.Models;\n\npublic sealed record Currency(string Code);\n");
+        WriteSource(ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "Models", "Currency.cs"), "namespace Library.Lending.Ports.CountryPack.Models;\n\npublic sealed record Currency(string Code);\n");
         WriteSource(
             ProductFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "CountryPackAdapter.cs"),
             "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CountryPackAdapter\n{\n}\n");
 
-        var placed = Run(model);
-
-        var finding = Assert.Single(placed);
-        Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Equal(deep, finding.Path);
-        Assert.Contains("'Currency'", finding.Message, StringComparison.Ordinal);
+        Assert.Empty(Run(model));
     }
 
     /// <summary>An extension block in a port folder names no type, so the port folder still reports nothing.</summary>
@@ -803,14 +799,15 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         model.Records.Add(Rec(RecordTypes.ExternalSystem, "external-system/text-gateway", "text-gateway", temp.Path));
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "BorrowCopy", "ITextGateway.cs");
-        WriteSource(file, "namespace Library.Lending.Application.Loans.BorrowCopy;\n\npublic interface ITextGateway\n{\n}\n");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "ITextGateway.cs");
+        WriteSource(file, "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;\n\npublic interface ITextGateway\n{\n}\n");
         model.Code.Elements.Add(Element(CodeKind.Port, "ITextGateway", file, "external-system/text-gateway"));
 
-        var finding = Assert.Single(Run(model));
+        var placed = Run(model);
 
-        Assert.Equal("Port 'ITextGateway' sits in folder 'BorrowCopy', but marks 'external-system/text-gateway', so it belongs in 'Lending/Ports/TextGateway/'.", finding.Message);
-        Assert.Equal("external-system/text-gateway", finding.Subject);
+        Assert.Equal(2, placed.Count);
+        var port = Assert.Single(placed, finding => finding.Subject == "external-system/text-gateway");
+        Assert.Equal("Port 'ITextGateway' sits in folder 'BorrowCopy', but marks 'external-system/text-gateway', so it belongs in 'Lending/Ports/TextGateway/'.", port.Message);
     }
 
     /// <summary>An adapter in an ExternalSystems folder reports the Infrastructure folder it belongs in.</summary>
@@ -1201,7 +1198,7 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
         WriteCode(file, "Library.Lending.Domain.Loans.BorrowCopy", "BorrowCopyCommandHandler");
         model.Code.Elements.Add(Element(CodeKind.Handler, "BorrowCopyCommandHandler", file, "use-case/lending.borrow-copy"));
 
@@ -1217,8 +1214,8 @@ public sealed class PlacementCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
-        WriteCode(file, "Library.Lending.Application.Loans.BorrowCopy", "BorrowCopyCommandHandler");
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
+        WriteCode(file, "Library.Lending.Application.UseCases.Loans.BorrowCopy", "BorrowCopyCommandHandler");
         model.Code.Elements.Add(Element(CodeKind.Handler, "BorrowCopyCommandHandler", file, "use-case/lending.borrow-copy"));
 
         Assert.Empty(Run(model));

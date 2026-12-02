@@ -8,7 +8,7 @@ using Record = LiteSpec.Cli.Model.Records.Record;
 namespace LiteSpec.Cli.Tests.Model.Screens;
 
 /// <summary>
-///     The WorkPage mode budget and browser navigation detail levels, each proved on a
+///     The decision branch budget and browser navigation detail levels, each proved on a
 ///     small model that holds one passing, one failing and one boundary case.
 /// </summary>
 /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
@@ -78,10 +78,10 @@ public sealed class UiBlueprintModeAndDetailLevelTests
         Assert.Contains("2 commands", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A non-WorkPage screen declaring modes reports record-invalid.</summary>
-    /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
+    /// <summary>A ListPage screen filling a modes slot reports screen-slot-unknown.</summary>
+    /// <proves>litespec/core/ui-page-types#fill-only-regions-the-page-type-defines</proves>
     [Fact]
-    public void NonWorkPageScreenWithModesReportsRecordInvalid()
+    public void ModesSlotOnListPageReportsSlotUnknown()
     {
         using var temp = TestCli.Temp("ui-blueprint-modes");
         var model = BaseModel(temp.Path);
@@ -89,9 +89,9 @@ public sealed class UiBlueprintModeAndDetailLevelTests
         model.Records.Add(Screen(
             "screen/app.expense-decision", "ListPage", commands, GroupsJson(Mode("Decide", commands))));
 
-        var finding = Assert.Single(WithInvalidContaining(model, "declares modes"));
+        var finding = Assert.Single(WithCode(model, "screen-slot-unknown"));
 
-        Assert.Contains("not 'WorkPage'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("modes", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A RecordPage may name the commands each record state allows in modes.</summary>
@@ -108,10 +108,10 @@ public sealed class UiBlueprintModeAndDetailLevelTests
         Assert.Empty(WithInvalidContaining(model, "declares modes"));
     }
 
-    /// <summary>A WorkPage mode naming a use case the screen does not offer reports record-invalid.</summary>
-    /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
+    /// <summary>A WorkPage mode naming a use case the screen does not offer reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
     [Fact]
-    public void ModeNamingAnUnofferedUseCaseReportsRecordInvalid()
+    public void ModeNamingAnUnofferedUseCaseReportsSlotUnresolved()
     {
         using var temp = TestCli.Temp("ui-blueprint-modes");
         var model = BaseModel(temp.Path);
@@ -120,8 +120,9 @@ public sealed class UiBlueprintModeAndDetailLevelTests
         model.Records.Add(Screen(
             "screen/app.expense-decision", "WorkPage", offered, GroupsJson(Mode("Decide", unoffered))));
 
-        var finding = Assert.Single(WithInvalidContaining(model, "does not offer"));
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
 
+        Assert.Contains("does not offer", finding.Message, StringComparison.Ordinal);
         Assert.Contains("use-case/lending.unoffered-1", finding.Message, StringComparison.Ordinal);
     }
 
@@ -354,11 +355,17 @@ public sealed class UiBlueprintModeAndDetailLevelTests
 
     static Record Screen(string id, string pageType, IReadOnlyList<string> offers, string? modes = null)
     {
+        var slots = pageType switch
+        {
+            "WorkPage" => "{\"decision\":" + (modes ?? "[]") + "}",
+            "RecordPage" => "{\"modes\":" + (modes ?? "[]") + "}",
+            _ => modes is null ? "{}" : "{\"modes\":" + modes + "}",
+        };
         var fields = "{\"entryPoint\":\"entry-point/app\",\"route\":\"/loans\",\"offers\":"
             + JsonSerializer.Serialize(offers)
             + ",\"job\":\"The reader handles one loan.\",\"pageType\":" + JsonSerializer.Serialize(pageType)
             + ",\"states\":[{\"name\":\"Ready\",\"shows\":\"The loan is ready.\"}]"
-            + (modes is null ? "" : ",\"modes\":" + modes) + "}";
+            + ",\"slots\":" + slots + "}";
 
         return Rec("screen", id, fields, "");
     }

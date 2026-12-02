@@ -189,6 +189,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `cursor` field.</summary>
     public const string Cursor = "cursor";
 
+    /// <summary>Gets the name of the `custom` field: the local layout a screen composes when its page type is custom.</summary>
+    public const string Custom = "custom";
+
     /// <summary>Gets the name of the `data` field.</summary>
     public const string Data = "data";
 
@@ -695,6 +698,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `skippedWhen` field.</summary>
     public const string SkippedWhen = "skippedWhen";
 
+    /// <summary>Gets the name of the `slots` field: the page type regions a screen fills, by region name.</summary>
+    public const string Slots = "slots";
+
     /// <summary>Gets the name of the `source` field.</summary>
     public const string Source = "source";
 
@@ -833,6 +839,9 @@ public static class RecordFields
 
     /// <summary>Gets the name of the `when` field.</summary>
     public const string When = "when";
+
+    /// <summary>Gets the name of the `why` field: why a screen uses no standard page type.</summary>
+    public const string Why = "why";
 
     /// <summary>Gets the name of the `within` field.</summary>
     public const string Within = "within";
@@ -980,9 +989,6 @@ public static class RecordFields
 
     /// <summary>Gets the name of the `explanations` field.</summary>
     public const string Explanations = "explanations";
-
-    /// <summary>Gets the name of the `primaryAction` field.</summary>
-    public const string PrimaryAction = "primaryAction";
 
     /// <summary>Gets the name of the `leadsTo` field.</summary>
     public const string LeadsTo = "leadsTo";
@@ -1191,7 +1197,4 @@ public static class RecordFields
 
     /// <summary>Gets the name of the `tabs` field: the tab names the screen shows.</summary>
     public const string Tabs = "tabs";
-
-    /// <summary>Gets the name of the `wizardSteps` field: the step names of a wizard screen.</summary>
-    public const string WizardSteps = "wizardSteps";
 }

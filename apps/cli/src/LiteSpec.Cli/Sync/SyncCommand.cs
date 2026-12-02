@@ -20,8 +20,9 @@ static class SyncCommand
 
         Writes the pure data the records determine: the refusal codes, permission ids,
         domain event decisions, closed value sets and module wiring each module already
-        gets, and the refusal, permission and capability tables of each frontend with a
-        client. With --check it writes nothing and exits 1 when any file would change.
+        gets, the refusal, permission and capability tables of each frontend with a
+        client, and the generated routes, navigation and tokens of each Svelte frontend.
+        With --check it writes nothing and exits 1 when any file would change.
 
           --root      The consumer repository to read. Defaults to the working directory.
           --check     Write nothing; list each file that would change and exit 1 when any would.

@@ -34,7 +34,7 @@ stackConfig:
     platform: apps/api/src/Claimwick.Platform
     webapi:
     - apps/api/src/Hosts/Claimwick.WebApi
-    templateStore: apps/api/src/Modules/Claimwick.Spending/Application/Notifications/ApprovalReminder/MessageTemplates.cs
+    templateStore: apps/api/src/Modules/Claimwick.Spending/Infrastructure/MailRelay/Parts/MailRelayMessengerTemplates.cs
 sync:
 - kind: refusal-codes
   stack: dotnet
@@ -65,13 +65,10 @@ ui:
   package:
     name: '@claimwick/ui'
     path: packages/ui
-    componentsJson: packages/ui/components.json
-    primitives: packages/ui/src/components
     tokens: packages/ui/src/styles/tokens.css
-    sourceLock: packages/ui/ui-source-lock.yaml
     designContract: packages/ui/DESIGN.md
     publicExports:
-    - '@claimwick/ui/expenses'
+    - '@claimwick/ui/tokens.css'
 verify:
   baseUrl: http://localhost:5000
   signIn:

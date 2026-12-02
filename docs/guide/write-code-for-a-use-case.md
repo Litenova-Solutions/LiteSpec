@@ -57,7 +57,7 @@ Start with:
 
    | Element | Goes In | Mark | Checked By |
    |:---|:---|:---|:---|
-   | Reaction handler class | The `Application/{Aggregates}/{UseCase}/` folder when the reaction runs a use case; otherwise the `Application/Notifications/<Name>/` folder when it sends a notification, or `Application/ExternalSystems/<Name>/` when it calls one | `implements` naming `reaction/<module>.<name>` | See the [finding table](../tools/model.md) |
+   | Reaction handler class | The `Application/Reactions/On{Fact}/` folder named for the fact it answers | `implements` naming `reaction/<module>.<name>` | See the [finding table](../tools/model.md) |
    | Scheduled job | The `Application/{Aggregates}/{UseCase}/` folder of the use case the job runs | `implements` naming `job/<module>.<name>` | See the [finding table](../tools/model.md) |
 
    Place the published contract messages and the ports with their adapters:
@@ -75,7 +75,7 @@ Start with:
    |:---|:---|:---|:---|
    | Public query sent to another module | The handler, reaction, or job that sends it | None; the `queries` edge on the sending record places it | See the [finding table](../tools/model.md) |
    | Public command sent to another module | The reaction or job that sends it | None; the `commands` edge on the sending record places it | See the [finding table](../tools/model.md) |
-   | Read-model reader or projection | The `Application/ReadModels/<ReadModelPlural>/` folder | `implements` naming `read-model/<module>.<name>` | See the [finding table](../tools/model.md) |
+   | Read-model reader or projection | The top-level `ReadModels/<ReadModelPlural>/` folder | `implements` naming `read-model/<module>.<name>` | See the [finding table](../tools/model.md) |
    | Test | The test suite for its boundary, mirroring the module tree | `proves` naming `scenario/<use-case>.<name>` | See the [finding table](../tools/model.md) |
 
    The table lists no screens: whether a browser reaches a use case depends on the deployment.

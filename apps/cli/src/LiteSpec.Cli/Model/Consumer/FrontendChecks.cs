@@ -12,7 +12,7 @@ namespace LiteSpec.Cli.Model.Consumer;
 ///     the project names.
 /// </summary>
 /// <follows>litespec/core/scope#select-a-size-a-shape-and-stacks</follows>
-/// <follows>litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives</follows>
+/// <follows>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</follows>
 static class FrontendChecks
 {
     /// <summary>The platforms whose frontends compose the shared UI package.</summary>
@@ -91,7 +91,7 @@ static class FrontendChecks
             var packageName = JsonValues.PropString(package, "name") ?? "(unnamed)";
             var label = $"ui.package '{packageName}'";
 
-            foreach (var key in new[] { "path", "componentsJson", "primitives", "tokens", "sourceLock", "designContract" })
+            foreach (var key in new[] { "path", "tokens", "designContract" })
             {
                 if (package is not null && package.TryGetPropertyValue(key, out var configured) && JsonValues.AsString(configured) is string configuredPath)
                 {

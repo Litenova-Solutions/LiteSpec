@@ -6,7 +6,7 @@ namespace LiteSpec.Cli.Tests.Review;
 /// <summary>Proves <c>litespec ui review</c> lists the changed routes and writes the review packet.</summary>
 public sealed class UiReviewCommandTests
 {
-    /// <summary>A changed route without a baseline exits 1 and the packet holds every section with the geometry checklist.</summary>
+    /// <summary>A changed route without a baseline exits 1 and the packet holds every section with the review checklist.</summary>
     /// <proves>litespec/core/model#organize-the-book-by-the-record-layers</proves>
     [Fact]
     public void ChangedRouteWithoutBaselineExits1AndPacketHoldsEverySection()
@@ -31,8 +31,8 @@ public sealed class UiReviewCommandTests
         Assert.Contains("/expenses", text);
         Assert.Contains("## Baselines", text);
         Assert.Contains("no baseline PNG", text);
-        Assert.Contains("## Geometry Checklist", text);
-        Assert.Contains("Edge alignment", text);
+        Assert.Contains("## Review Checklist", text);
+        Assert.Contains("Single-job focus", text);
         Assert.Contains("## Diffs", text);
         Assert.Contains("/expenses", output.ToString());
     }

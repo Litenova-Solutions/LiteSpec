@@ -6,14 +6,6 @@ route: /expenses/new
 offers:
 - use-case/spending.submit-expense
 - use-case/spending.list-expenses
-primaryAction: use-case/spending.submit-expense
-fieldSources:
-- field: amount
-  from: use-case/spending.submit-expense
-- field: currency
-  from: use-case/spending.submit-expense
-- field: receipt
-  from: use-case/spending.submit-expense
 serves:
 - step/submit-and-reimburse.submit-expense
 fulfills:
@@ -27,6 +19,15 @@ leadsTo:
 - screen/claimwick-app.expense-record
 job: The employee enters the amount and currency, attaches the receipt, and submits. An expense above EUR 25.00 needs its receipt attached before it can be submitted.
 pageType: FormPage
+slots:
+  command: use-case/spending.submit-expense
+  sections:
+  - title: Expense
+    fields:
+    - field: amount
+    - field: currency
+    - field: receipt
+  cancelTo: screen/claimwick-app.expense-list
 states:
 - name: Working
   shows: The submit action shows it is working and takes no second press.

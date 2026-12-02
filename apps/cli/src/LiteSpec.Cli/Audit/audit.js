@@ -32,7 +32,27 @@
   const policy = config.policy && typeof config.policy === 'object' ? config.policy : null;
   const levels = policy && policy.levels && typeof policy.levels === 'object' ? policy.levels : {};
   const levelOf = (id) => (typeof levels[id] === 'string' ? levels[id] : 'block');
-  const sensorOn = (id) => levelOf(id) !== 'off';
+  // Two sensor sets: the consumer set runs by default exactly the sensors the specification
+  // lists (overlap, contrast, one h1, visible focus, focus after navigation, Escape dismissal,
+  // layout shift, locale, console errors, failed requests, raw identifiers, raw i18n keys,
+  // duplicate status text, casing, narrow text, and axe-core), and the gallery set runs every
+  // sensor against the package gallery. Checks that read no level run in both sets; each
+  // sensorOn gate below runs in the gallery set and only for its members in the consumer set.
+  // Every drawing check carries a gallery-only sensor, so the consumer set never runs one.
+  const sensorSet = config.sensors === 'gallery' ? 'gallery' : 'consumer';
+  const consumerSensors = new Set([
+    'overlap',
+    'buttonContrast',
+    'routeStability',
+    'rawIdentifierLeak',
+    'navigationFocusContinuity',
+    'casingConsistency',
+    'textWrapsPerCharacter',
+    'repeatedStatusText',
+    'visibleFocus',
+    'axeCore',
+  ]);
+  const sensorOn = (id) => levelOf(id) !== 'off' && (sensorSet === 'gallery' || consumerSensors.has(id));
 
   const contractPrimary = (config.primarySelector && config.primarySelector !== '[data-variant=primary]' ? config.primarySelector : null)
     || '[data-variant=primary],button[type=submit]';
@@ -63,13 +83,10 @@
   const copyAcronyms = Array.isArray(copyPolicy.acronyms) ? copyPolicy.acronyms : [];
   const copyProperNouns = Array.isArray(copyPolicy.properNouns) ? copyPolicy.properNouns : [];
   const copyLocales = copyPolicy.locales && typeof copyPolicy.locales === 'object' ? copyPolicy.locales : {};
-  const actionPolicy = policy && policy.actions && typeof policy.actions === 'object' ? policy.actions : {};
-  const destructiveVerbs = Array.isArray(actionPolicy.destructiveVerbs) && actionPolicy.destructiveVerbs.length > 0
-    ? actionPolicy.destructiveVerbs
-    : ['delete', 'remove', 'discard', 'revoke', 'reverse', 'dispose', 'close', 'archive', 'cancel'];
-  const destructiveSelector = typeof actionPolicy.destructiveSelector === 'string' && actionPolicy.destructiveSelector.length > 0
-    ? actionPolicy.destructiveSelector
-    : null;
+  // Destructive tone is fixed by the LiteSpec UI package, so the sensor reads the base
+  // verbs and the semantic fallback, never a project knob.
+  const destructiveVerbs = ['delete', 'remove', 'discard', 'revoke', 'reverse', 'dispose', 'close', 'archive', 'cancel'];
+  const destructiveSelector = null;
   const breadcrumbPolicy = policy && policy.breadcrumbs && typeof policy.breadcrumbs === 'object' ? policy.breadcrumbs : {};
   const breadcrumbMode = breadcrumbPolicy.mode || 'rooted-at-home';
   const breadcrumbIncludeActiveTab = breadcrumbPolicy.includeActiveTab === undefined
@@ -837,111 +854,119 @@
   };
 
   // A box inside an ancestor box: the inner surface draws its own border.
-  for (const element of document.querySelectorAll('*')) {
-    if (!isBox(element) || nestingIgnored(element)) {
-      continue;
-    }
-
-    let ancestor = element.parentElement;
-
-    while (ancestor && ancestor.tagName !== 'BODY' && ancestor.tagName !== 'HTML') {
-      if (isBox(ancestor) && !nestingIgnored(ancestor)) {
-        report('surface-nesting-invalid', selectorOf(element), 'A surface inside another surface draws its own border.');
-        break;
+  if (sensorOn('surfaceNesting')) {
+    for (const element of document.querySelectorAll('*')) {
+      if (!isBox(element) || nestingIgnored(element)) {
+        continue;
       }
 
-      ancestor = ancestor.parentElement;
+      let ancestor = element.parentElement;
+
+      while (ancestor && ancestor.tagName !== 'BODY' && ancestor.tagName !== 'HTML') {
+        if (isBox(ancestor) && !nestingIgnored(ancestor)) {
+          report('surface-nesting-invalid', selectorOf(element), 'A surface inside another surface draws its own border.', 'surfaceNesting');
+          break;
+        }
+
+        ancestor = ancestor.parentElement;
+      }
     }
   }
 
   // A header, a marked surface, or a padded rounded box that shares its fill with the
   // surface behind it while drawing no border of its own.
-  const contrastCandidates = new Set(document.querySelectorAll('thead,[data-surface]'));
+  if (sensorOn('surfaceContrast')) {
+    const contrastCandidates = new Set(document.querySelectorAll('thead,[data-surface]'));
 
-  for (const element of document.querySelectorAll('*')) {
-    if (visible(element) && paddingOf(element) > 0 && radiusOf(element) > 0) {
-      contrastCandidates.add(element);
-    }
-  }
-
-  for (const element of contrastCandidates) {
-    if (!visible(element)) {
-      continue;
+    for (const element of document.querySelectorAll('*')) {
+      if (visible(element) && paddingOf(element) > 0 && radiusOf(element) > 0) {
+        contrastCandidates.add(element);
+      }
     }
 
-    const behind = nearestBackground(element);
+    for (const element of contrastCandidates) {
+      if (!visible(element)) {
+        continue;
+      }
 
-    if (behind === null) {
-      continue;
-    }
+      const behind = nearestBackground(element);
 
-    // A header reads its fill from itself, its first row or its first cell; any other
-    // candidate without a fill of its own draws no surface and is skipped.
-    const filled = element.tagName === 'THEAD'
-      ? [element, element.querySelector('tr'), element.querySelector('th,td')].find((node) => node && hasBackground(node))
-      : (hasBackground(element) ? element : null);
+      if (behind === null) {
+        continue;
+      }
 
-    if (!filled || element.matches('a,button,[role="button"],[data-variant]')) {
-      continue;
-    }
+      // A header reads its fill from itself, its first row or its first cell; any other
+      // candidate without a fill of its own draws no surface and is skipped.
+      const filled = element.tagName === 'THEAD'
+        ? [element, element.querySelector('tr'), element.querySelector('th,td')].find((node) => node && hasBackground(node))
+        : (hasBackground(element) ? element : null);
 
-    const own = backgroundOf(filled);
+      if (!filled || element.matches('a,button,[role="button"],[data-variant]')) {
+        continue;
+      }
 
-    if (own === behind && !hasBorder(element)) {
-      report('surface-contrast-failed', selectorOf(element), 'A surface shares its fill with the surface behind it.');
+      const own = backgroundOf(filled);
+
+      if (own === behind && !hasBorder(element)) {
+        report('surface-contrast-failed', selectorOf(element), 'A surface shares its fill with the surface behind it.', 'surfaceContrast');
+      }
     }
   }
 
   // A field whose nearest filled ancestor is the page itself.
-  for (const field of document.querySelectorAll('input,select,textarea')) {
-    if ((field.tagName === 'INPUT' && field.type === 'hidden') || !visible(field)) {
-      continue;
-    }
+  if (sensorOn('fieldSurface')) {
+    for (const field of document.querySelectorAll('input,select,textarea')) {
+      if ((field.tagName === 'INPUT' && field.type === 'hidden') || !visible(field)) {
+        continue;
+      }
 
-    let filled = field.parentElement;
+      let filled = field.parentElement;
 
-    while (filled && !hasBackground(filled)) {
-      filled = filled.parentElement;
-    }
+      while (filled && !hasBackground(filled)) {
+        filled = filled.parentElement;
+      }
 
-    // A control in the page header (a period switcher, a search box) belongs to the header.
-    if (field.closest('header,[role="search"],[role="toolbar"]')) {
-      continue;
-    }
+      // A control in the page header (a period switcher, a search box) belongs to the header.
+      if (field.closest('header,[role="search"],[role="toolbar"]')) {
+        continue;
+      }
 
-    if (filled && (filled.tagName === 'BODY' || filled.tagName === 'HTML' || filled.tagName === 'MAIN')) {
-      report('field-surface-missing', selectorOf(field), 'A field sits on the page background.');
+      if (filled && (filled.tagName === 'BODY' || filled.tagName === 'HTML' || filled.tagName === 'MAIN')) {
+        report('field-surface-missing', selectorOf(field), 'A field sits on the page background.', 'fieldSurface');
+      }
     }
   }
 
   // A short-valued field that spans the form: a code or short entry, a date, or a number.
-  for (const field of document.querySelectorAll('input')) {
-    if (!visible(field) || field.type === 'hidden') {
-      continue;
-    }
+  if (sensorOn('fieldWidth')) {
+    for (const field of document.querySelectorAll('input')) {
+      if (!visible(field) || field.type === 'hidden') {
+        continue;
+      }
 
-    const limit = parseInt(field.getAttribute('maxlength') || '', 10);
-    const short = (Number.isFinite(limit) && limit <= 10)
-      || field.type === 'date'
-      || field.type === 'number'
-      || field.getAttribute('inputmode') === 'decimal'
-      || field.getAttribute('inputmode') === 'numeric';
+      const limit = parseInt(field.getAttribute('maxlength') || '', 10);
+      const short = (Number.isFinite(limit) && limit <= 10)
+        || field.type === 'date'
+        || field.type === 'number'
+        || field.getAttribute('inputmode') === 'decimal'
+        || field.getAttribute('inputmode') === 'numeric';
 
-    if (!short) {
-      continue;
-    }
+      if (!short) {
+        continue;
+      }
 
-    const form = field.closest('form');
+      const form = field.closest('form');
 
-    if (!form) {
-      continue;
-    }
+      if (!form) {
+        continue;
+      }
 
-    const width = field.getBoundingClientRect().width;
-    const formWidth = form.getBoundingClientRect().width;
+      const width = field.getBoundingClientRect().width;
+      const formWidth = form.getBoundingClientRect().width;
 
-    if (width > 320 && formWidth > 0 && width > 0.6 * formWidth) {
-      report('field-width-invalid', selectorOf(field), 'A short field spans the form.');
+      if (width > 320 && formWidth > 0 && width > 0.6 * formWidth) {
+        report('field-width-invalid', selectorOf(field), 'A short field spans the form.', 'fieldWidth');
+      }
     }
   }
 
@@ -950,44 +975,46 @@
   const controlSelector = 'button,input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),select,[role="button"],a[data-variant]';
   const buttonHeightReported = new Set();
 
-  for (const group of document.querySelectorAll('*')) {
-    if (!(group instanceof Element)) {
-      continue;
-    }
-
-    const style = getComputedStyle(group);
-
-    if ((style.display !== 'flex' && style.display !== 'inline-flex') || style.flexDirection !== 'row') {
-      continue;
-    }
-
-    const buttons = Array.from(group.children)
-      .filter((child) => child instanceof Element && child.matches(buttonSelector) && visible(child));
-
-    if (buttons.length < 2) {
-      continue;
-    }
-
-    if (new Set(buttons.map((button) => button.offsetHeight)).size > 1) {
-      buttonHeightReported.add(group);
-      report('action-group-invalid', selectorOf(group), 'Actions in one group have different sizes.');
-    }
-
-    if (style.flexWrap !== 'nowrap') {
-      const rows = new Map();
-
-      for (const button of buttons) {
-        const row = rows.get(button.offsetTop) || [];
-        row.push(button);
-        rows.set(button.offsetTop, row);
+  if (sensorOn('actionGroup')) {
+    for (const group of document.querySelectorAll('*')) {
+      if (!(group instanceof Element)) {
+        continue;
       }
 
-      if (rows.size > 1) {
-        const tops = Array.from(rows.keys()).sort((left, right) => left - right);
-        const last = rows.get(tops[tops.length - 1]) || [];
+      const style = getComputedStyle(group);
 
-        if (last.length === 1 && tops.slice(0, -1).some((top) => (rows.get(top) || []).length >= 2)) {
-          report('action-group-invalid', selectorOf(group), 'An action group strands one action on its own row.');
+      if ((style.display !== 'flex' && style.display !== 'inline-flex') || style.flexDirection !== 'row') {
+        continue;
+      }
+
+      const buttons = Array.from(group.children)
+        .filter((child) => child instanceof Element && child.matches(buttonSelector) && visible(child));
+
+      if (buttons.length < 2) {
+        continue;
+      }
+
+      if (new Set(buttons.map((button) => button.offsetHeight)).size > 1) {
+        buttonHeightReported.add(group);
+        report('action-group-invalid', selectorOf(group), 'Actions in one group have different sizes.', 'actionGroup');
+      }
+
+      if (style.flexWrap !== 'nowrap') {
+        const rows = new Map();
+
+        for (const button of buttons) {
+          const row = rows.get(button.offsetTop) || [];
+          row.push(button);
+          rows.set(button.offsetTop, row);
+        }
+
+        if (rows.size > 1) {
+          const tops = Array.from(rows.keys()).sort((left, right) => left - right);
+          const last = rows.get(tops[tops.length - 1]) || [];
+
+          if (last.length === 1 && tops.slice(0, -1).some((top) => (rows.get(top) || []).length >= 2)) {
+            report('action-group-invalid', selectorOf(group), 'An action group strands one action on its own row.', 'actionGroup');
+          }
         }
       }
     }
@@ -997,90 +1024,94 @@
   const controlGroupSeen = new Set();
   const controlContainers = document.querySelectorAll('[data-action-bar],[data-field-row],[data-slot="action-bar"],[data-slot="field-row"],.action-bar,.field-row,form [class*="flex"],form [class*="grid"]');
 
-  for (const group of controlContainers) {
-    if (!(group instanceof Element) || !visible(group) || controlGroupSeen.has(group) || group.closest('table,nav')) {
-      continue;
-    }
-
-    controlGroupSeen.add(group);
-    const controls = [];
-
-    for (const child of Array.from(group.children)) {
-      if (!(child instanceof Element) || !visible(child)) {
+  if (sensorOn('controlUniformity')) {
+    for (const group of controlContainers) {
+      if (!(group instanceof Element) || !visible(group) || controlGroupSeen.has(group) || group.closest('table,nav')) {
         continue;
       }
 
-      if (child.matches(controlSelector)) {
-        controls.push(child);
-      } else {
-        const nested = Array.from(child.querySelectorAll(controlSelector)).filter(visible);
+      controlGroupSeen.add(group);
+      const controls = [];
 
-        if (nested.length === 1) {
-          controls.push(nested[0]);
+      for (const child of Array.from(group.children)) {
+        if (!(child instanceof Element) || !visible(child)) {
+          continue;
+        }
+
+        if (child.matches(controlSelector)) {
+          controls.push(child);
+        } else {
+          const nested = Array.from(child.querySelectorAll(controlSelector)).filter(visible);
+
+          if (nested.length === 1) {
+            controls.push(nested[0]);
+          }
         }
       }
-    }
 
-    if (controls.length < 2) {
-      continue;
-    }
+      if (controls.length < 2) {
+        continue;
+      }
 
-    // Group controls on the same visual row (vertical projection overlaps). A field drawn by a
-    // wrapper around it, such as an amount with its currency beside it, is measured by the wrapper
-    // that draws its boundary, the box a person sees.
-    const rows = [];
-    const drawnBox = (control) => {
-      const parent = control.parentElement;
+      // Group controls on the same visual row (vertical projection overlaps). A field drawn by a
+      // wrapper around it, such as an amount with its currency beside it, is measured by the wrapper
+      // that draws its boundary, the box a person sees.
+      const rows = [];
+      const drawnBox = (control) => {
+        const parent = control.parentElement;
 
-      return parent && !hasBorder(control) && hasBorder(parent) && parent.matches(':has(> input, > select, > textarea)')
-        ? parent
-        : control;
-    };
+        return parent && !hasBorder(control) && hasBorder(parent) && parent.matches(':has(> input, > select, > textarea)')
+          ? parent
+          : control;
+      };
 
-    for (const control of controls) {
-      const rect = drawnBox(control).getBoundingClientRect();
-      let placed = false;
+      for (const control of controls) {
+        const rect = drawnBox(control).getBoundingClientRect();
+        let placed = false;
+
+        for (const row of rows) {
+          const ref = row[0].rect;
+
+          if (Math.min(rect.bottom, ref.bottom) > Math.max(rect.top, ref.top)) {
+            row.push({ el: control, rect });
+            placed = true;
+            break;
+          }
+        }
+
+        if (!placed) {
+          rows.push([{ el: control, rect }]);
+        }
+      }
 
       for (const row of rows) {
-        const ref = row[0].rect;
+        if (row.length < 2) {
+          continue;
+        }
 
-        if (Math.min(rect.bottom, ref.bottom) > Math.max(rect.top, ref.top)) {
-          row.push({ el: control, rect });
-          placed = true;
+        const heights = row.map((item) => item.rect.height);
+        const centers = row.map((item) => item.rect.top + item.rect.height / 2);
+        const heightDiff = Math.max.apply(null, heights) - Math.min.apply(null, heights);
+        const centerDiff = Math.max.apply(null, centers) - Math.min.apply(null, centers);
+        const allDirectButtons = row.every((item) => item.el.parentElement === group && item.el.matches(buttonSelector));
+
+        if (heightDiff > 0.5 && !(allDirectButtons && buttonHeightReported.has(group))) {
+          report(
+            'control-uniformity-invalid',
+            selectorOf(group),
+            'Controls in one row differ in height by ' + Math.round(heightDiff) + 'px.',
+            'controlUniformity');
           break;
         }
-      }
 
-      if (!placed) {
-        rows.push([{ el: control, rect }]);
-      }
-    }
-
-    for (const row of rows) {
-      if (row.length < 2) {
-        continue;
-      }
-
-      const heights = row.map((item) => item.rect.height);
-      const centers = row.map((item) => item.rect.top + item.rect.height / 2);
-      const heightDiff = Math.max.apply(null, heights) - Math.min.apply(null, heights);
-      const centerDiff = Math.max.apply(null, centers) - Math.min.apply(null, centers);
-      const allDirectButtons = row.every((item) => item.el.parentElement === group && item.el.matches(buttonSelector));
-
-      if (heightDiff > 0.5 && !(allDirectButtons && buttonHeightReported.has(group))) {
-        report(
-          'control-uniformity-invalid',
-          selectorOf(group),
-          'Controls in one row differ in height by ' + Math.round(heightDiff) + 'px.');
-        break;
-      }
-
-      if (centerDiff > 1) {
-        report(
-          'control-uniformity-invalid',
-          selectorOf(group),
-          'Controls in one row misalign vertically by ' + centerDiff.toFixed(1) + 'px.');
-        break;
+        if (centerDiff > 1) {
+          report(
+            'control-uniformity-invalid',
+            selectorOf(group),
+            'Controls in one row misalign vertically by ' + centerDiff.toFixed(1) + 'px.',
+            'controlUniformity');
+          break;
+        }
       }
     }
   }
@@ -1095,8 +1126,8 @@
     throw new Error("The primary selector '" + primarySelector + "' is not valid CSS: " + error.message);
   }
 
-  if (primaries.length > 1) {
-    report('primary-action-duplicate', selectorOf(scope), 'The view shows ' + primaries.length + ' primary actions.');
+  if (sensorOn('primaryAction') && primaries.length > 1) {
+    report('primary-action-duplicate', selectorOf(scope), 'The view shows ' + primaries.length + ' primary actions.', 'primaryAction');
   }
 
   // A column whose body cells mostly parse as numbers or money but aligns to the start.
@@ -1106,43 +1137,46 @@
   // A bare run of digits is an identifier (an account code, a year) and reads from the start.
   const measured = (text) => money.test(text) && /[A-Z]{3}|[$\u20AC\u00A3\u00A5\u20B9%]|[.,][0-9]/.test(text);
 
-  for (const table of document.querySelectorAll('table')) {
-    if (!visible(table)) {
-      continue;
-    }
-
-    const rows = Array.from(table.querySelectorAll('tr'))
-      .filter((row) => !row.closest('thead') && !row.closest('tfoot'));
-
-    const widths = rows.map(
-      (row) => Array.from(row.cells).filter((cell) => cell.tagName === 'TD').length);
-    const columns = widths.length === 0 ? 0 : Math.max.apply(null, widths);
-
-    for (let column = 0; column < columns; column++) {
-      const cells = [];
-
-      for (const row of rows) {
-        const data = Array.from(row.cells).filter((cell) => cell.tagName === 'TD');
-
-        if (data[column]) {
-          cells.push(data[column]);
-        }
-      }
-
-      if (cells.length === 0) {
+  if (sensorOn('columnAlignment')) {
+    for (const table of document.querySelectorAll('table')) {
+      if (!visible(table)) {
         continue;
       }
 
-      const numeric = cells.filter((cell) => measured((cell.innerText || '').trim()));
+      const rows = Array.from(table.querySelectorAll('tr'))
+        .filter((row) => !row.closest('thead') && !row.closest('tfoot'));
 
-      if (numeric.length > cells.length / 2) {
-        const align = getComputedStyle(numeric[0]).textAlign;
+      const widths = rows.map(
+        (row) => Array.from(row.cells).filter((cell) => cell.tagName === 'TD').length);
+      const columns = widths.length === 0 ? 0 : Math.max.apply(null, widths);
 
-        if (align === 'start' || align === 'left') {
-          report(
-            'column-alignment-invalid',
-            selectorOf(table) + ' td:nth-child(' + (column + 1) + ')',
-            'A numeric column aligns to the start.');
+      for (let column = 0; column < columns; column++) {
+        const cells = [];
+
+        for (const row of rows) {
+          const data = Array.from(row.cells).filter((cell) => cell.tagName === 'TD');
+
+          if (data[column]) {
+            cells.push(data[column]);
+          }
+        }
+
+        if (cells.length === 0) {
+          continue;
+        }
+
+        const numeric = cells.filter((cell) => measured((cell.innerText || '').trim()));
+
+        if (numeric.length > cells.length / 2) {
+          const align = getComputedStyle(numeric[0]).textAlign;
+
+          if (align === 'start' || align === 'left') {
+            report(
+              'column-alignment-invalid',
+              selectorOf(table) + ' td:nth-child(' + (column + 1) + ')',
+              'A numeric column aligns to the start.',
+              'columnAlignment');
+          }
         }
       }
     }
@@ -1195,20 +1229,22 @@
   }
 
   // A tab label that wraps, or a tab list that wraps to two rows.
-  for (const list of document.querySelectorAll('[role="tablist"]')) {
-    if (!visible(list)) {
-      continue;
-    }
+  if (sensorOn('tabLabels')) {
+    for (const list of document.querySelectorAll('[role="tablist"]')) {
+      if (!visible(list)) {
+        continue;
+      }
 
-    const tabs = Array.from(list.querySelectorAll('[role="tab"]')).filter(visible);
+      const tabs = Array.from(list.querySelectorAll('[role="tab"]')).filter(visible);
 
-    if (new Set(tabs.map((tab) => tab.offsetTop)).size > 1) {
-      report('tab-label-invalid', selectorOf(list), 'A tab list wraps to two rows.');
-    }
+      if (new Set(tabs.map((tab) => tab.offsetTop)).size > 1) {
+        report('tab-label-invalid', selectorOf(list), 'A tab list wraps to two rows.', 'tabLabels');
+      }
 
-    for (const tab of tabs) {
-      if (tab.scrollHeight > tab.clientHeight + 1) {
-        report('tab-label-invalid', selectorOf(tab), 'A tab label wraps.');
+      for (const tab of tabs) {
+        if (tab.scrollHeight > tab.clientHeight + 1) {
+          report('tab-label-invalid', selectorOf(tab), 'A tab label wraps.', 'tabLabels');
+        }
       }
     }
   }
@@ -1289,7 +1325,7 @@
   }
 
   // Sensor 1: Column edge alignment (top-level sections stacked in a column share left and right edges within 1px).
-  if (mainEl && visible(mainEl)) {
+  if (sensorOn('columnEdges') && mainEl && visible(mainEl)) {
     let sectionParent = mainEl;
 
     for (let depth = 0; depth < 2; depth++) {
@@ -1357,14 +1393,15 @@
           report(
             'column-edge-misaligned',
             selectorOf(b.el),
-            'Top-level section misaligns on its ' + edge + ' edge by ' + diff + 'px.');
+            'Top-level section misaligns on its ' + edge + ' edge by ' + diff + 'px.',
+            'columnEdges');
         }
       }
     }
   }
 
   // Sensor 3: Grid symmetry (desktop >= 1024px multi-column MetricGrid or card grids without orphan trailing cell).
-  if (window.innerWidth >= 1024) {
+  if (sensorOn('gridSymmetry') && window.innerWidth >= 1024) {
     const gridCandidates = new Set(document.querySelectorAll('[data-metric-grid],[data-card-grid],[data-slot="metric-grid"]'));
 
     for (const el of document.querySelectorAll('*')) {
@@ -1428,7 +1465,8 @@
           report(
             'grid-symmetry-invalid',
             selectorOf(grid),
-            'A multi-column grid leaves an orphan trailing cell on its last row.');
+            'A multi-column grid leaves an orphan trailing cell on its last row.',
+            'gridSymmetry');
         }
       }
     }
@@ -1439,7 +1477,7 @@
   // the full width, or a list filter, is not a focused form.
   const isFormPageType = detectedPageType === 'FormPage' || detectedPageType === 'SettingsPage';
 
-  if (window.innerWidth >= 768 && isFormPageType) {
+  if (sensorOn('formWidth') && window.innerWidth >= 768 && isFormPageType) {
     const formScope = mainEl || document.body;
 
     if (formScope) {
@@ -1460,7 +1498,8 @@
           report(
             'form-width-exceeded',
             selectorOf(form),
-            'Main form container is ' + Math.round(formWidth) + 'px wide; keep it within 720px.');
+            'Main form container is ' + Math.round(formWidth) + 'px wide; keep it within 720px.',
+            'formWidth');
         }
       }
     }
@@ -1474,7 +1513,7 @@
     || detectedPageType === 'ReportPage'
     || (!detectedPageType && hasLargeTable);
 
-  if (window.innerWidth >= 1280 && !isListOrReport) {
+  if (sensorOn('verticalBloat') && window.innerWidth >= 1280 && !isListOrReport) {
     const scrollHeight = document.documentElement.scrollHeight;
     const maxAllowed = window.innerHeight * 2.2;
 
@@ -1482,7 +1521,8 @@
       report(
         'vertical-bloat-exceeded',
         selectorOf(mainEl || document.body),
-        'Page height is ' + Math.round(scrollHeight) + 'px; keep non-list screens within 2.2x viewport height.');
+        'Page height is ' + Math.round(scrollHeight) + 'px; keep non-list screens within 2.2x viewport height.',
+        'verticalBloat');
     }
 
     if (mainEl && visible(mainEl)) {
@@ -1531,14 +1571,15 @@
           report(
             'vertical-bloat-exceeded',
             selectorOf(mainEl),
-            'Main region whitespace ratio is ' + Math.round(whitespaceRatio * 100) + '%; keep tall screens dense and focused.');
+            'Main region whitespace ratio is ' + Math.round(whitespaceRatio * 100) + '%; keep tall screens dense and focused.',
+            'verticalBloat');
         }
       }
     }
   }
 
   // Sensor 6: Surface count per viewport/region (<= 3 on standard page types, <= 5 on HomePage and ReportPage).
-  if (scope) {
+  if (sensorOn('surfaceCount') && scope) {
     const surfaceNodes = [];
 
     for (const el of scope.querySelectorAll('*')) {
@@ -2745,6 +2786,74 @@
           'A ' + target.role.slice(0, -1) + ' label breaks ' + wanted + ' casing: "' + excerpt + '".',
           'casingConsistency');
       }
+    }
+  }
+
+  // Sensor visibleFocus: every keyboard-focusable element shows an outline, ring or
+  // shadow change while focused.
+  if (sensorOn('visibleFocus')) {
+    const focusables = Array.from(
+      document.querySelectorAll('a[href],button,input,select,textarea,[tabindex]'))
+      .filter((el) => visible(el)
+        && !el.hasAttribute('disabled')
+        && el.getAttribute('aria-disabled') !== 'true'
+        && el.getAttribute('tabindex') !== '-1'
+        && (el.tagName !== 'INPUT' || el.type !== 'hidden'));
+    const focusedBefore = document.activeElement;
+    const focusKey = (style) => [
+      style.outlineStyle, style.outlineWidth, style.outlineColor,
+      style.outlineOffset, style.boxShadow].join('|');
+
+    for (const target of focusables) {
+      let before = null;
+
+      try {
+        before = focusKey(getComputedStyle(target));
+      } catch (error) {
+        continue;
+      }
+
+      try {
+        target.focus({ preventScroll: true });
+      } catch (error) {
+        try {
+          target.focus();
+        } catch (ignored) {
+          continue;
+        }
+      }
+
+      let after = null;
+
+      try {
+        after = focusKey(getComputedStyle(target));
+      } catch (error) {
+        after = null;
+      }
+
+      try {
+        target.blur();
+      } catch (error) {
+        // A target that cannot blur keeps focus until the next target focuses.
+      }
+
+      if (after !== null && after === before) {
+        report(
+          'focus-visible-missing',
+          selectorOf(target),
+          'A focusable element shows no outline, ring or shadow change while focused.',
+          'visibleFocus');
+      }
+    }
+
+    try {
+      if (focusedBefore && typeof focusedBefore.focus === 'function') {
+        focusedBefore.focus({ preventScroll: true });
+      } else if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+    } catch (error) {
+      // Restoring the prior focus never breaks the audit.
     }
   }
 

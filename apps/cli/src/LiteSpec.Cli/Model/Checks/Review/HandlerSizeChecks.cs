@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Model.Checks.Review;
 
-/// <summary>The handler size and complexity signal: a handler class keeps its folder small, one method keeps one step, and branching stays flat enough to read.</summary>
+/// <summary>The handler size and complexity signal: a handler class keeps its folder small, one method keeps one step, branching stays flat enough to read, and any other production class past two hundred lines splits.</summary>
 /// <follows>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</follows>
 internal static class HandlerSizeChecks
 {
@@ -29,7 +29,7 @@ internal static class HandlerSizeChecks
     /// </summary>
     internal const int MaxComplexity = 15;
 
-    /// <summary>Reports each handler class and method past its budget, in file order.</summary>
+    /// <summary>Reports each handler class and method past its budget, and each other production class past the same line budget, in file order.</summary>
     /// <param name="model">The loaded project model that holds the consumer configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
@@ -41,21 +41,22 @@ internal static class HandlerSizeChecks
 
         foreach (var source in ReviewSources.Trees(model.Config))
         {
-            foreach (var handler in source.Tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+            foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
             {
-                var name = handler.Identifier.ValueText;
+                var name = declared.Identifier.ValueText;
+
+                if (GeneratedCode.HasGeneratedCodeAttribute(declared) || GeneratedCode.IsMigration(declared) || IsVariantSetTable(source.File))
+                {
+                    continue;
+                }
 
                 if (!name.EndsWith("Handler", StringComparison.Ordinal))
                 {
+                    ReportOversizeClass(source, declared, findings);
                     continue;
                 }
 
-                if (GeneratedCode.HasGeneratedCodeAttribute(handler) || GeneratedCode.IsMigration(handler))
-                {
-                    continue;
-                }
-
-                var lines = LinesOf(source, handler);
+                var lines = LinesOf(source, declared);
 
                 if (lines > MaxHandlerLines)
                 {
@@ -63,16 +64,86 @@ internal static class HandlerSizeChecks
                         "handler-size-limit",
                         $"Handler '{name}' spans {lines} lines; split the use case folder so the handler keeps {MaxHandlerLines} or fewer.",
                         source.File,
-                        LineOf(source, handler.Identifier),
+                        LineOf(source, declared.Identifier),
                         null));
                 }
 
-                foreach (var method in handler.Members.OfType<MethodDeclarationSyntax>())
+                foreach (var method in declared.Members.OfType<MethodDeclarationSyntax>())
                 {
                     CheckMethod(source, name, method, findings);
                 }
             }
         }
+    }
+
+    /// <summary>Reports one production class outside the handlers past the line budget.</summary>
+    /// <param name="source">The file with its parsed tree.</param>
+    /// <param name="declared">The class declaration.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void ReportOversizeClass(ReviewSources.ReviewSource source, ClassDeclarationSyntax declared, List<Finding> findings)
+    {
+        var name = declared.Identifier.ValueText;
+        var lines = LinesOf(source, declared);
+
+        if (lines <= MaxHandlerLines)
+        {
+            return;
+        }
+
+        findings.Add(new Finding(
+            "class-size-limit",
+            $"Class '{name}' spans {lines} lines; split the type so the class keeps {MaxHandlerLines} or fewer.",
+            source.File,
+            LineOf(source, declared.Identifier),
+            null));
+    }
+
+    /// <summary>Whether the file holds a variant set data table: a file in a variant set project under a Rulebooks folder.</summary>
+    /// <param name="file">The file path.</param>
+    /// <returns>True when a Rulebooks folder holds the file in a three-segment product, area and variant project.</returns>
+    private static bool IsVariantSetTable(string file)
+    {
+        var segments = file.Split('/', '\\');
+
+        for (var index = 0; index + 2 < segments.Length; index++)
+        {
+            if (!segments[index].Equals("Rulebooks", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            return IsSetProjectName(segments[index + 1]);
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the folder names a variant set project: three non-empty dot-separated segments, never a Contracts project.</summary>
+    /// <param name="project">The project folder name.</param>
+    /// <returns>True when the name holds a product, an area and a variant segment.</returns>
+    private static bool IsSetProjectName(string project)
+    {
+        if (project.EndsWith(".Contracts", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var parts = project.Split('.');
+
+        if (parts.Length != 3)
+        {
+            return false;
+        }
+
+        foreach (var part in parts)
+        {
+            if (part.Length == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Reports one handler method past the method line or complexity budget.</summary>

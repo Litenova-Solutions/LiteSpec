@@ -213,6 +213,35 @@ public sealed class I18nDictionaryChecksTests
         Assert.DoesNotContain(report.Problems, problem => problem.Code.StartsWith("ui-i18n-", StringComparison.Ordinal));
     }
 
+    /// <summary>A locale file whose table stays local and leaves the file through an exported alias still supplies its keys, and an absent key still reports.</summary>
+    /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
+    [Fact(DisplayName = "a local dictionary table exported through an alias supplies its keys")]
+    public void LocalTableExportedThroughAliasSuppliesKeys()
+    {
+        using var root = CreateFrontend(["en"]);
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/en/frame.ts", """
+            const frameEn = {
+              "screen.home.title": "Home",
+            } as const;
+
+            export type FrameKey = keyof typeof frameEn;
+            export const words: Record<string, string> = frameEn;
+            """);
+        WriteFile(root.Path, "apps/web/src/routes/+page.svelte", """
+            <script lang="ts">
+              import { useLanguage } from "#lib/app/i18n/language.svelte.ts";
+              const language = useLanguage();
+            </script>
+            <h1>{language.text("screen.home.title")}</h1>
+            <p>{language.text("screen.home.missing")}</p>
+            """);
+
+        var report = UiValidator.Validate(root.Path);
+
+        var finding = Assert.Single(report.Problems, problem => problem.Code == "ui-i18n-key-unknown");
+        Assert.Contains("screen.home.missing", finding.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Widened template-literal key types in dictionary helpers report ui-i18n-key-wide.</summary>
     /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
     [Fact(DisplayName = "widened template key types report ui-i18n-key-wide")]

@@ -5,17 +5,19 @@ summary: Ava opens the list to find the check-in from this morning, newest first
 route: /check-ins
 offers:
 - use-case/health.read-check-ins
-fieldSources:
-- field: checkInId
-  from: use-case/health.read-check-ins
-- field: state
-  from: use-case/health.read-check-ins
 fulfills:
 - requirement/ui-text-contrast
 leadsTo:
 - screen/__SCOPE__-app.check-in-detail
 job: Ava scans the recorded check-ins to find the one from this morning and opens it.
 pageType: ListPage
+slots:
+  query: use-case/health.read-check-ins
+  columns:
+  - field: state
+    as: stateBadge
+  rowOpens: screen/__SCOPE__-app.check-in-detail
+  empty: The list says no check-in is recorded yet.
 states:
 - name: Loading
   shows: The rows show as placeholders while the check-ins load.

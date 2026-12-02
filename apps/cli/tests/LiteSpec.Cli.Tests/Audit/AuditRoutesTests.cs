@@ -123,4 +123,38 @@ public sealed class AuditRoutesTests
         Assert.Null(routes);
         Assert.Equal($"Routes file '{file}' entry 2 needs a path.", error);
     }
+
+    /// <summary>Collection reads the declared page type of every screen route, including routes with parameters.</summary>
+    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    [Fact(DisplayName = "collection reads the declared page type of every screen route, including routes with parameters")]
+    public void CollectsPageTypesForEveryRouteIncludingParameters()
+    {
+        var config = ConsumerConfig.Load(Root);
+        var records = RecordReader.Read(config).Records;
+
+        var pageTypes = AuditRoutes.CollectPageTypes(records);
+
+        Assert.Equal(5, pageTypes.Count);
+        Assert.Equal("ListPage", pageTypes["/expenses"]);
+        Assert.Equal("FormPage", pageTypes["/expenses/new"]);
+        Assert.Equal("RecordPage", pageTypes["/expenses/{expenseId}"]);
+        Assert.Equal("WorkPage", pageTypes["/expenses/{expenseId}/decision"]);
+        Assert.Equal("FormPage", pageTypes["/expenses/{expenseId}/erasure"]);
+    }
+
+    /// <summary>A routes file declares the page type of every route it lists.</summary>
+    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    [Fact(DisplayName = "a routes file declares the page type of every route it lists")]
+    public void ReadsPageTypesFromRoutesFile()
+    {
+        using var folder = TestCli.Temp("audit-routes");
+        var file = Path.Combine(folder.Path, "routes.yaml");
+        File.WriteAllText(file, "- path: /expenses\n  pageType: ListPage\n- path: /expenses/{expenseId}\n  pageType: RecordPage\n");
+
+        var pageTypes = AuditRoutes.ReadPageTypes(file);
+
+        Assert.Equal(2, pageTypes.Count);
+        Assert.Equal("ListPage", pageTypes["/expenses"]);
+        Assert.Equal("RecordPage", pageTypes["/expenses/{expenseId}"]);
+    }
 }

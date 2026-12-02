@@ -26,6 +26,9 @@ The Role Suffixes table on the shared [Naming and Code Style](../../workspace/na
 | Parsed input | `Parsed{UseCase}` | `ParsedListExpenses` |
 | Use-case mappings | `{UseCase}Mappings` | `ListExpensesMappings` |
 | Hold definition | `{Message}HoldDefinition` | `ClosePeriodCommandHoldDefinition` |
+| MCP tool | `{UseCase}McpTool` | `ReimburseExpenseMcpTool` |
+| MCP tool input | `{UseCase}McpToolInput` | `ReimburseExpenseMcpToolInput` |
+| MCP tool output | `{UseCase}McpToolOutput` | `ReimburseExpenseMcpToolOutput` |
 | Read-model document | `{ReadModel}` | `ReimbursedExpense` |
 | Read-model key | `{ReadModel}Key` | `ReimbursedExpenseKey` |
 | Read-model reader interface | `I{ReadModel}Reader` | `IReimbursedExpenseReader` |
@@ -71,7 +74,7 @@ The Role Suffixes table on the shared [Naming and Code Style](../../workspace/na
 
 **Rationale:** File-scoped namespaces, braces on every body, explicit access modifiers, and sealed concrete classes change diff readability rather than behavior. One shared setting removes the debate from every review and keeps generated and hand-written code consistent.
 
-**Checked by:** `dotnet build` reports `LS3004` for a concrete class with no derived type that is not sealed.
+**Checked by:** `dotnet build` reports `LS3004` for a concrete class with no derived type that is not sealed, `LS3006` for a member or record past its parameter budget, `LS3007` for a member past its nullable parameter budget, and `LS3008` for a member declaring more than one boolean parameter.
 
 ### Name Every Event Type by Its Kind
 
@@ -95,15 +98,15 @@ The Role Suffixes table on the shared [Naming and Code Style](../../workspace/na
 
 **Strength:** default
 
-**Default:** No folder is named `Shared`, `Common`, `Util`, `Utils`, `Helpers`, or `Misc`, and no type carries one of those names or ends in `Helper`, `Manager`, `Util`, or `Utils`, outside the declared shared kernel.
+**Default:** No folder or type is named exactly `Shared`, `Common`, `Util`, `Utils`, `Helpers`, `Misc`, or `Manager`, no project or folder is named `Providers`, and no type in `Domain/` ends in `Queries`, outside the declared shared kernel.
 
 **Replacement:** A project names its shared kernel project in `stackConfig.dotnet.sharedKernel` and keeps every other folder and type named for its reason.
 
 **Rationale:** A folder named `Shared` or a type ending in `Manager` states no reason in its name, and each such name collects unrelated code. The shared kernel project is the one declared exception, named in one place, so the exception stays visible instead of spreading.
 
-**Example:** The declared shared kernel project passes; `Billing/Helpers/` and `OrderManager` outside it are reported.
+**Example:** The declared shared kernel project passes; `Billing/Helpers/` and `OrderManager` outside it are reported, as are a `Providers/` project folder and an `ExpenseQueries` type in `Domain/`.
 
-**Checked by:** `litespec model review` reports `name-reason-missing` (level R) for a folder or type named for the absence of a reason outside the declared shared kernel.
+**Checked by:** `litespec model review` reports `name-reason-missing` (level S) for a folder or type named for the absence of a reason outside the declared shared kernel.
 
 ## Reference Example
 

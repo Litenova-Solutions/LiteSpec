@@ -6,7 +6,7 @@ namespace LiteSpec.Cli.Tests.Consumer;
 public sealed partial class ConsumerValidatorTests
 {
     /// <summary>Controlled frontend without its shared package.</summary>
-    /// <proves>litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
     [Fact(DisplayName = "controlled frontend without its shared package")]
     public void ControlledFrontendWithoutItsSharedPackage()
     {
@@ -21,7 +21,7 @@ public sealed partial class ConsumerValidatorTests
     }
 
     /// <summary>Frontend outside the controlled contract stays quiet.</summary>
-    /// <proves>litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
     [Fact(DisplayName = "frontend outside the controlled contract stays quiet")]
     public void FrontendOutsideTheControlledContractStaysQuiet()
     {
@@ -36,7 +36,7 @@ public sealed partial class ConsumerValidatorTests
     }
 
     /// <summary>Child validator findings merge with their prefix.</summary>
-    /// <proves>litespec/packs/svelte/ui-primitives#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
     [Fact(DisplayName = "child validator findings merge with their prefix")]
     public void ChildValidatorFindingsMergeWithTheirPrefix()
     {
@@ -58,19 +58,13 @@ public sealed partial class ConsumerValidatorTests
             {
                 ["name"] = "fixture-ui",
                 ["path"] = "packages/ui",
-                ["componentsJson"] = "packages/ui/components.json",
-                ["primitives"] = "packages/ui/src",
                 ["tokens"] = "packages/ui/tokens.css",
-                ["sourceLock"] = "packages/ui/lock.json",
                 ["designContract"] = "packages/ui/DESIGN.md",
                 ["publicExports"] = new JsonArray("fixture-ui"),
             } };
         });
         ConsumerFixture.WriteFile(folder.Path, "apps/web/package.json", "{}\n");
-        ConsumerFixture.WriteFile(folder.Path, "packages/ui/components.json", "{}\n");
-        Directory.CreateDirectory(Path.Combine(folder.Path, "packages", "ui", "src"));
         ConsumerFixture.WriteFile(folder.Path, "packages/ui/tokens.css", string.Empty);
-        ConsumerFixture.WriteFile(folder.Path, "packages/ui/lock.json", "{}\n");
         ConsumerFixture.WriteFile(folder.Path, "packages/ui/DESIGN.md", "# Design\n");
         AssertProblem(RunConsumer(folder.Path), "controlled UI:");
     }

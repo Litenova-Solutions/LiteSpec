@@ -49,7 +49,7 @@ A .NET endpoint binds route and query identifiers directly to their typed identi
 
 ### Transport Files Sit with Their Use Case
 
-Each `WebApi/{Aggregates}/{UseCase}/` folder holds its endpoint with its transport sub-models in `Models/`, so the Claimwick submit folder holds its endpoint with its request and response in `Models/` in a `Models` namespace with one top-level type per file. An MCP tool adapter lives in the sibling `Mcp/{Aggregates}/{UseCase}/` folder with shared plumbing in `Platform/Mcp/`, so the Claimwick reimburse tool adapter sits beside its HTTP endpoint with no tool code in `WebApi/`. No endpoint carries an empty per-endpoint marker interface for discovery, and `WebApi/` lists no `Domain/` type.
+Each `WebApi/{Aggregates}/{UseCase}/` folder holds only its endpoint with its optional request and response, so the Claimwick submit folder holds its endpoint with its transport sub-models in the `Requests/` and `Responses/` subfolders when it holds them, with one top-level type per file. A tool adapter lives in the sibling `Mcp/{Aggregates}/{UseCase}/` folder with its optional `Inputs/` and `Outputs/` subfolders and shared plumbing in `Platform/Mcp/`, so the Claimwick reimburse tool adapter sits beside its HTTP endpoint with no tool code in `WebApi/`. No endpoint carries an empty per-endpoint marker interface for discovery, and `WebApi/` lists no `Domain/` or `Rulebooks/` type.
 
 ### OpenAPI Transformers Publish Strict Schemas
 
@@ -142,7 +142,7 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Example:** The Claimwick expense route binds `expenseId` to `ExpenseId`. A malformed value answers 400 at binding, and the handler receives only a valid `ExpenseId`.
 
-**Reviewed for:** Does every route and query identifier bind through `IParsable<TId>` with no raw `Guid` parameter? Look at each endpoint signature beside its route template.
+**Checked by:** `dotnet build` reports `LS2057` for an endpoint handler method binding a route or query identifier as a raw `Guid`.
 
 ### Bind Session and Workspace with a Shared Parameter Binder
 
@@ -158,7 +158,7 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Example:** The Claimwick approval endpoint receives the verified session and workspace from the shared binder. The handler checks the approval rule against those values with no claim code in the endpoint.
 
-**Reviewed for:** Does every endpoint receive the verified session and workspace from the shared binder with no claim extraction in the endpoint? Look at each endpoint signature and the binder or filter beside the route group.
+**Checked by:** `dotnet build` reports `LS2058` for an endpoint reading the session or claims by hand instead of binding the shared parameter binder.
 
 ### Return Typed Results from Each Endpoint
 
@@ -174,7 +174,7 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Example:** The Claimwick read endpoint declares `Ok` with its response model and `NotFound` with its problem detail. A missing expense answers 404 with the shape the signature states.
 
-**Reviewed for:** Does every endpoint return compile-time `TypedResults` with no untyped result call? Look at each endpoint return type beside its route handler.
+**Checked by:** `dotnet build` reports `LS2059` for an endpoint handler returning an untyped result instead of compile-time `TypedResults`.
 
 ### Keep Domain Types Out of WebApi
 
@@ -190,11 +190,11 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Example:** The Claimwick submit endpoint maps its request to the submit command, dispatches it, and maps the command result to the response. It lists no Domain expense type.
 
-**Checked by:** `dotnet build` reports `LS2018` for a WebApi type naming a Domain type.
+**Checked by:** `dotnet build` reports `LS2018` for a WebApi type naming a Domain type or a Rulebooks type.
 
-### Place MCP Tool Adapters Beside WebApi
+### Place MCP Tool Adapters in the Mcp Folder
 
-**ID:** `litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi`
+**ID:** `litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder`
 
 **Strength:** required
 
@@ -206,23 +206,23 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Example:** The Claimwick reimburse tool adapter lives in `Mcp/Expenses/ReimburseExpense/` while its HTTP endpoint stays in `WebApi/Expenses/ReimburseExpense/`. Shared tool plumbing lives in `Platform/Mcp/`.
 
-**Reviewed for:** Does every MCP adapter live in `Mcp/{Aggregates}/{UseCase}/` with shared plumbing in `Platform/Mcp/` and no tool code in `WebApi/`? Look at each module beside its `WebApi/` folders.
+**Checked by:** `dotnet build` reports `LS2056` for an `IMcpTool` class or a `*Mcp*` transport type under `WebApi/`.
 
-### Keep Endpoint Models in Models Folders
+### Keep Endpoint Models in Requests and Responses Folders
 
-**ID:** `litespec/packs/dotnet/api#keep-endpoint-models-in-models-folders`
+**ID:** `litespec/packs/dotnet/api#keep-endpoint-models-in-requests-and-responses-folders`
 
 **Strength:** required
 
 **Applies to:** artifact: endpoint
 
-**Statement:** Each `WebApi/{Aggregates}/{UseCase}/` folder MUST hold its endpoint with its transport sub-models in `Models/` with one top-level type per file in a namespace ending in `Models`.
+**Statement:** Each `WebApi/{Aggregates}/{UseCase}/` folder MUST hold only `{UseCase}Endpoint.cs` with the optional `{UseCase}Request.cs` and `{UseCase}Response.cs`, keeping every transport sub-model in the `Requests/` and `Responses/` subfolders with one top-level type per file in a namespace ending in `Requests` or `Responses`, each subfolder created only when it holds a part.
 
-**Rationale:** A loose sub-model beside the endpoint hides its owner, so two use cases grow same-named files that collide in review. A `Models/` folder shows what the endpoint carries, so each file holds one type and the namespace tracks its folder.
+**Rationale:** A loose sub-model beside the endpoint hides its owner, so two use cases grow same-named files that collide in review. A `Requests/` and `Responses/` pair shows what the endpoint carries, so each file holds one type and the namespace tracks its folder.
 
-**Example:** The Claimwick submit folder holds its endpoint with its request and response in `Models/` under the submit use case `Models` namespace. Each file holds one top-level type.
+**Example:** The Claimwick submit folder holds its endpoint with its optional request and response, its request parts in `Requests/` under the submit use case `Requests` namespace, and its response parts in `Responses/`. Each file holds one top-level type.
 
-**Reviewed for:** Does every `WebApi/{Aggregates}/{UseCase}/` folder hold only its endpoint with sub-models in `Models/` with one top-level type per file? Look at each use case WebApi folder.
+**Reviewed for:** Does every `WebApi/{Aggregates}/{UseCase}/` folder hold only its endpoint with sub-models in `Requests/` and `Responses/` with one top-level type per file? Look at each use case WebApi folder.
 
 ### Refuse Empty Endpoint Marker Interfaces
 

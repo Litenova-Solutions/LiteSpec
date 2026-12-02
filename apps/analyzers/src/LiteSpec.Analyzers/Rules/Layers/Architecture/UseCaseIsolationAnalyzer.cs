@@ -11,7 +11,8 @@ namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
 /// <summary>
 ///     LS2019: a use case folder names no type of another use case folder, the message and result of another use case
-///     included, except the command a reaction or job sends from a catch for the use case it runs on refusal.
+///     included, except the command or query message a handler in Application Reactions or Application Jobs names to send,
+///     and except the command a reaction or job sends from a catch for the use case it runs on refusal.
 /// </summary>
 /// <follows>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -62,6 +63,11 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (IsTriggerMessageSend(node, type))
+        {
+            return;
+        }
+
         if (IsRefusalRun(node, type, context.SemanticModel, context.CancellationToken))
         {
             return;
@@ -69,6 +75,28 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
 
         context.ReportDiagnostic(Diagnostic.Create(
             Descriptors.LS2019, node.Identifier.GetLocation(), name, CodeMap.FolderName(other)));
+    }
+
+    /// <summary>
+    ///     Returns true when a handler in Application Reactions or Application Jobs names the command or query
+    ///     message of another use case to send through its mediator: the message type is the contract the trigger
+    ///     runs, while the handler and validator of that use case stay private to it.
+    /// </summary>
+    /// <param name="node">The name under inspection.</param>
+    /// <param name="type">The type the name resolves to.</param>
+    /// <returns>True when a trigger file names another use case message to send; otherwise false.</returns>
+    private static bool IsTriggerMessageSend(SimpleNameSyntax node, INamedTypeSymbol type)
+    {
+        if (!type.Name.EndsWith("Command", StringComparison.Ordinal)
+            && !type.Name.EndsWith("Query", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var path = node.SyntaxTree.FilePath.Replace('\\', '/');
+
+        return path.Contains("/Application/Reactions/", StringComparison.Ordinal)
+            || path.Contains("/Application/Jobs/", StringComparison.Ordinal);
     }
 
     /// <summary>

@@ -429,6 +429,21 @@ export function parseBookRecord(id: string, raw: unknown): BookRecord {
     }
   }
 
+  const regionsValue = raw["regions"];
+  let regions: BookRecord["regions"];
+  if (regionsValue !== undefined) {
+    if (Array.isArray(regionsValue) === false) fail(what + " needs a regions list");
+    regions = [];
+    for (const item of regionsValue) {
+      if (isRecord(item) === false) fail(what + " needs region objects");
+      regions.push({
+        name: reqString(item, "name", what),
+        holds: reqString(item, "holds", what),
+        required: optBoolean(item, "required", what) ?? false,
+      });
+    }
+  }
+
   const capturesValue = raw["captures"];
   let captures: BookRecord["captures"];
   if (capturesValue !== undefined) {
@@ -535,6 +550,7 @@ export function parseBookRecord(id: string, raw: unknown): BookRecord {
     fieldsHtml,
     requires: optStringArray(raw, "requires", what),
     calls: optStringArray(raw, "calls", what),
+    regions,
     route,
     steps,
     stepServers: optStringArrayRecord(raw, "stepServers", what),

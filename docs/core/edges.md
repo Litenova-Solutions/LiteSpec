@@ -338,13 +338,13 @@ Its `summary` states what the system does for the product and who operates it. I
 
 **Applies to:** artifact: record:screen
 
-**Statement:** A screen's `offers` MUST name every use case the route's own calls reach, by client call or by navigation to a marked endpoint route, and no use case neither the route nor its layouts reach.
+**Statement:** A screen's `offers` MUST name every use case the route's own calls reach, by client call or by navigation to a marked endpoint route, and no use case that neither the route, its layouts, nor a screen the route links to reaches.
 
-**Rationale:** `offers` is the recorded promise of what a person starts on the page, and the calls are what the page actually does. Where the two differ, the page either gained a capability nobody recorded or the record promises one the page dropped. Comparing them on every run keeps the record honest without anyone re-reading the page. A layout read serves every screen under it, so holding every screen to those reads repeats one frame read on each screen record. The layout call still counts as reached, so the entry point use cases stay covered and a screen offering one reports no drift.
+**Rationale:** `offers` is the recorded promise of what a person starts on the page, and the calls are what the page actually does. Where the two differ, the page gained a capability nobody recorded or the record promises one the page dropped, and comparing them on every run catches it without anyone re-reading the page. A layout call counts as reached for every screen under the layout, so the entry point use cases stay covered without repeating the frame read on each screen record. A link to another screen reaches the use cases that screen offers: a list offers the command its primary action opens on a form screen, and the form screen runs it.
 
-**Example:** Claimwick's expense list offers `use-case/spending.list-expenses`, and its route calls `ListExpenses` through the generated client. The root layout's session read counts as reached for every screen under it, but no screen offers it.
+**Example:** Claimwick's expense list offers `use-case/spending.list-expenses`, and its route calls `ListExpenses` through the generated client. Its primary action links to `/expenses/new`, whose screen offers `use-case/spending.submit-expense`, so the list offers that use case too. The root layout's session read counts as reached for every screen under it, but no screen offers it.
 
-**Checked by:** `litespec model check` reports `screen-offers-drift` (level S) for a screen whose `offers` miss a use case its route's own calls reach, or name a use case neither its route nor its layouts reach, naming each use case on one side only.
+**Checked by:** `litespec model check` reports `screen-offers-drift` (level S) for a screen whose `offers` miss a use case its route's own calls reach, or name a use case that neither its route, its layouts, nor a screen its route links to reaches, naming each use case on one side only.
 
 ### Limit Each Screen to Steps Its Use Cases Serve
 

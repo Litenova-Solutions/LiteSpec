@@ -13,10 +13,10 @@ Domain folders hold the business model: aggregates with their state records, chi
 
 ```csharp
 // Modules/Claimwick.Spending/Domain/Expenses/
-Expense.cs  IExpenseRepository.cs  States/  Entities/  Values/  Snapshots/  Policies/  Events/  Exceptions/  UseCases/
+Expense.cs  IExpenseRepository.cs  States/  Entities/  Values/  Events/  Exceptions/  UseCases/
 ```
 
-The Expense aggregate shows the shape: the root file beside its repository interface, groupings for states, entities, values, snapshots, policies, events, and exceptions, and one folder per use case under `UseCases/`. Each child of `UseCases/` takes the exact PascalCase name of one declared use case of the aggregate and holds `{Root}.{UseCase}.cs` plus the inputs only that use case reads, matching `Application/` and `WebApi/` one to one. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder. `Parts/` and `Facts/` are not allowed under a `Domain/` aggregate. Domain reads narrow rulebook interfaces directly instead of copying rule rows into per-aggregate copies. Application reaches the aggregate through that root and its repository, and through nothing else.
+The Expense aggregate shows the shape: the root file beside its repository interface, groupings for states, entities, values, events, and exceptions, and one folder per use case under `UseCases/`. Each child of `UseCases/` takes the exact PascalCase name of one declared use case of the aggregate and holds `{Root}.{UseCase}.cs` plus the inputs only that use case reads, matching `Application/` and `WebApi/` one to one. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder. `Parts/`, `Facts/`, `Snapshots/`, and `Policies/` are not allowed under a `Domain/` aggregate. Domain reads the rulebook model lookups directly instead of copying rule rows into per-aggregate copies. Application reaches the aggregate through that root and its repository, and through nothing else.
 
 ### Aggregates and State Records
 
@@ -115,10 +115,12 @@ A post title validates at creation: empty text and text past 200 characters each
 
 An aggregate constructor takes 6 to 8 cohesive domain concepts at most, and a root method takes 3 to 4 parameters at most: identity, one nested value-object input when more than 3 concepts are needed, a compact shared context object when one applies, and timestamp values. A flat positional record past 6 fields decomposes into nested value objects.
 
-Some calculations span concepts with no natural aggregate owner, such as pricing an order from its lines. A stateless domain service in `Policies/` holds that calculation with no persistence, messaging, logging, clock, authorization, or provider call. The service accepts and returns Domain values and carries a mark naming the rule it computes. The root calls the service inside its own method, or Application passes the service's plain result into a root method as an input. Cross-aggregate reporting and query shaping live in Application read models instead of Domain.
+Some calculations span concepts with no natural aggregate owner, such as pricing an order from its lines. A stateless domain service in the module's `Domain/Services/` folder holds that calculation with no persistence, messaging, logging, clock, authorization, or provider call. The service accepts and returns Domain values and carries a mark naming the rule it computes. The root calls the service inside its own method, or Application passes the service's plain result into a root method as an input. Cross-aggregate reporting and query shaping live in Application read models instead of Domain.
+
+Each behavior has one home: an invariant of one aggregate lives on its root or in its `Values/`; an act of one use case lives in `UseCases/{UseCase}/`; a rare stateless calculation spanning aggregates lives in `Domain/Services/`; a dated static constant lives in `Domain/Rulebooks/` or in a top-level `Rulebooks/` model with no interfaces and no dependency injection.
 
 ```csharp
-// Policies/OrderPricingDomainService.cs
+// Domain/Services/OrderPricingDomainService.cs
 public sealed class OrderPricingDomainService
 {
     public Money CalculateTotal(
@@ -252,13 +254,13 @@ public sealed class OrderLine : Entity<OrderLineId>
 
 **Applies to:** artifact: value-object
 
-**Statement:** A domain service MUST be a stateless sealed class in `Policies/` holding only a calculation that spans aggregates with no owning aggregate, accepting and returning Domain values.
+**Statement:** A domain service MUST be a stateless sealed class in the module's `Domain/Services/` folder holding only a calculation that spans aggregates with no owning aggregate, accepting and returning Domain values.
 
 **Rationale:** A calculation with no natural aggregate owner still belongs somewhere explicit. The stateless service holds that calculation apart from aggregates, with no persistence, messaging, logging, clock, authorization, or provider call. A calculation one aggregate owns stays in that aggregate root instead. The service carries a mark naming its rule, and the builder links it to the rule it computes. This provision binds `litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules` for .NET.
 
-**Example:** An order pricing service in `Policies/` takes the lines and returns the total, and the order root calls it inside `Order.ConfirmPrice`. Application passes the lines and hands the returned `Money` to `Order.ConfirmPrice` as an input. The service itself holds no repository, clock, logger, or provider client, and returns no order line.
+**Example:** An order pricing service in `Domain/Services/` takes the lines and returns the total, and the order root calls it inside `Order.ConfirmPrice`. Application passes the lines and hands the returned `Money` to `Order.ConfirmPrice` as an input. The service itself holds no repository, clock, logger, or provider client, and returns no order line.
 
-**Reviewed for:** Does every domain service live in `Policies/`, stay stateless, take only Domain values, and avoid provider calls? Check each domain service in `Policies/`.
+**Reviewed for:** Does every domain service live in `Domain/Services/`, stay stateless, take only Domain values, and avoid provider calls? Check each domain service in `Domain/Services/`.
 
 ### Keep Static Helper Classes Out of Domain
 
@@ -270,11 +272,11 @@ public sealed class OrderLine : Entity<OrderLineId>
 
 **Statement:** Domain code MUST hold no class whose declared members are all static, whether a `static class` or a class that declares only static members, unless every member is an extension method.
 
-**Rationale:** A procedural `static class` in Domain hides a concept that needs a home: a single-value check belongs on its value object, a constant bag belongs in a closed set or a rulebook constant, and a multi-concept rule belongs in a `Policies/` service. An extension-method class adds no state and only adapts an existing type at its boundary, so it stays the one allowed form. A class that only gains a constructor around the same static members is the same procedural helper, so it counts too: a policy class carries its rule in instance methods. This provision binds `litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules` for .NET. Settled by [decision/0128-domain-use-case-folders-and-rulebooks](decision/0128-domain-use-case-folders-and-rulebooks).
+**Rationale:** A procedural `static class` in Domain hides a concept that needs a home: a single-value check belongs on its value object, a constant bag belongs in a closed set or a rulebook constant, and a multi-concept rule belongs in a `Domain/Services/` service. An extension-method class adds no state and only adapts an existing type at its boundary, so it stays the one allowed form. A class that only gains a constructor around the same static members is the same procedural helper, so it counts too: a service class carries its rule in instance methods. This provision binds `litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules` for .NET. Settled by [decision/0128-domain-use-case-folders-and-rulebooks](decision/0128-domain-use-case-folders-and-rulebooks).
 
-**Example:** In Claimwick, the receipt total check lives as a method on the `Money` value object in `Values/`, the receipt categorization rule lives as a stateless sealed class in `Policies/`, and a `Money` formatting helper lives as an extension-method class that only adapts it for display.
+**Example:** In Claimwick, the receipt total check lives as a method on the `Money` value object in `Values/`, the receipt categorization rule lives as a stateless sealed class in `Domain/Services/`, and a `Money` formatting helper lives as an extension-method class that only adapts it for display.
 
-**Checked by:** `dotnet build` reports `LS1018` for a class in Domain whose declared members, constructors and nested types aside, are all static, unless they are all extension methods or the class derives from another type.
+**Checked by:** `dotnet build` reports `LS1018` for a class in Domain whose declared members, constructors and nested types aside, are all static, unless they are all extension methods or the class derives from another type, `LS1020` for a `new` of a stateless class in Domain or Application that only calls a procedure on it, and `LS1021` for a public static method on an aggregate root that returns or throws a Domain exception or delegates to a `Domain/Services/` type.
 
 ### Keep Asynchronous Reads Out of Domain
 
@@ -738,4 +740,4 @@ public sealed partial class Expense
 }
 ```
 
-**Reviewed for:** Does any root file hold more than one business action, run past 500 lines without following this layout, or keep a loose marked partial outside `UseCases/` once `UseCases/` exists? Look at each root file beside its actions.
+**Reviewed for:** Does any root file hold more than one business action, run past 500 lines without following this layout, or keep a loose `{Root}.*.cs` partial outside `UseCases/` once `UseCases/` exists? Look at each root file beside its actions.

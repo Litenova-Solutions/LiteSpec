@@ -1,0 +1,951 @@
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Screens;
+using LiteSpec.Model;
+
+namespace LiteSpec.Cli.Sync.Screens;
+
+/// <summary>
+///     The slot lookups every page type route renderer shares: the screen-wide values, the
+///     value records several page types read, and the query, address and column derivations
+///     one slot object reads. Each page type keeps its own slot record with its own
+///     <c>From</c>; no lookup lives in two files.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+internal static class ScreenSlotLookup
+{
+    /// <summary>One list column of a generated route: the output field, how the table draws it, and its label.</summary>
+    /// <param name="Field">The query output field the column shows.</param>
+    /// <param name="As">How the table draws the value: text, money, date, stateBadge, link or cell.</param>
+    /// <param name="Label">The literal label, or null to read it from the dictionary.</param>
+    public sealed record SlotColumn(string Field, string As, string? Label);
+
+    /// <summary>One output field of a generated field group: the field name with how the page renders it.</summary>
+    /// <param name="Field">The query output field the group shows.</param>
+    /// <param name="As">How the page renders the value: text, money, date, stateBadge, link or cell, or null for the inferred shape.</param>
+    public sealed record SlotField(string Field, string? As);
+
+    /// <summary>Whether one as value names a product cell component.</summary>
+    /// <param name="asValue">The slot as value, or null.</param>
+    /// <returns>True for a cell value naming a component.</returns>
+    internal static bool IsCell(string? asValue) =>
+        asValue is { Length: > 0 } named && named.StartsWith("cell:", StringComparison.Ordinal);
+
+    /// <summary>The component name of one cell as value, without the cell prefix.</summary>
+    /// <param name="asValue">The slot as value naming a product cell component.</param>
+    /// <returns>The component name.</returns>
+    internal static string CellName(string asValue) => asValue.Substring("cell:".Length);
+
+    /// <summary>The as value of one slot field entry, or null when the entry states none.</summary>
+    /// <param name="entry">The slot column or field group entry.</param>
+    /// <returns>The named render kind, or null.</returns>
+    internal static string? AsOf(JsonElement entry) =>
+        entry.ValueKind == JsonValueKind.Object
+        && entry.TryGetProperty("as", out var asValue)
+        && asValue.ValueKind == JsonValueKind.String
+        && asValue.GetString() is { Length: > 0 } named
+            ? named
+            : null;
+
+    /// <summary>One list filter of a generated route: a plain select filter, or a date range over two values.</summary>
+    /// <param name="Key">The filter value key.</param>
+    /// <param name="ToKey">The range end key, or null for a plain filter.</param>
+    public sealed record SlotFilter(string Key, string? ToKey);
+
+    /// <summary>One named saved view of a list route: the dictionary key of the view.</summary>
+    /// <param name="Key">The camelCase view name, which the dictionary keys carry.</param>
+    public sealed record SlotView(string Key);
+
+    /// <summary>One metric tile of a home route: the query that answers it and the field it shows.</summary>
+    /// <param name="QueryModule">The module the query lives in.</param>
+    /// <param name="QueryOptions">The query options helper name.</param>
+    /// <param name="Field">The query output field the tile shows.</param>
+    /// <param name="Label">The literal label, or null to read it from the dictionary.</param>
+    public sealed record SlotMetric(string QueryModule, string QueryOptions, string Field, string? Label);
+
+    /// <summary>One titled work list of a home route, with the list names the list route reads.</summary>
+    /// <param name="Key">The kebab-case title, which the dictionary keys carry.</param>
+    /// <param name="QueryModule">The module the query lives in.</param>
+    /// <param name="QueryOptions">The query options helper name.</param>
+    /// <param name="RowType">The row type the list draws.</param>
+    /// <param name="Mapper">The helper that maps the query items to rows.</param>
+    /// <param name="Items">The PascalCase collection field of the query result.</param>
+    /// <param name="Columns">The columns in slot order.</param>
+    /// <param name="RowHref">The row address expression.</param>
+    /// <param name="RowKey">The stable row key field.</param>
+    public sealed record SlotWorkList(
+        string Key,
+        string QueryModule,
+        string QueryOptions,
+        string RowType,
+        string Mapper,
+        string Items,
+        IReadOnlyList<SlotColumn> Columns,
+        string RowHref,
+        string RowKey);
+
+    /// <summary>One series of a chart: the output field it draws and its label.</summary>
+    /// <param name="Field">The query output field the series draws.</param>
+    /// <param name="Label">The literal label, or null to read it from the dictionary.</param>
+    public sealed record SlotChartSeries(string Field, string? Label);
+
+    /// <summary>One chart of a route: the query that answers its rows, the category field, and the series.</summary>
+    /// <param name="QueryModule">The module the query lives in.</param>
+    /// <param name="QueryOptions">The query options helper name.</param>
+    /// <param name="Items">The PascalCase collection field of the query result.</param>
+    /// <param name="Category">The first query output field no series draws, which labels each point.</param>
+    /// <param name="Series">The series in slot order.</param>
+    public sealed record SlotChart(
+        string QueryModule,
+        string QueryOptions,
+        string Items,
+        string Category,
+        IReadOnlyList<SlotChartSeries> Series);
+
+    /// <summary>One onboarding step of a home route: the screen name and the route it opens.</summary>
+    /// <param name="Key">The name part of the step screen id, which the dictionary keys carry.</param>
+    /// <param name="Href">The step screen route, or # when the step names no routed screen.</param>
+    public sealed record SlotOnboardingStep(string Key, string Href);
+
+    /// <summary>One titled field group of a form route.</summary>
+    /// <param name="Title">The group title.</param>
+    /// <param name="Fields">The command input fields in slot order.</param>
+    public sealed record SlotSection(string Title, IReadOnlyList<string> Fields);
+
+    /// <summary>One collection field a form route edits as lines.</summary>
+    /// <param name="Field">The command input field holding the lines.</param>
+    /// <param name="Columns">The line columns in slot order.</param>
+    public sealed record SlotLines(string Field, IReadOnlyList<SlotColumn> Columns);
+
+    /// <summary>One named alternative of a form route, running its own command over its own sections.</summary>
+    /// <param name="Value">The camelCase command name, which the variant control carries.</param>
+    /// <param name="Label">The literal variant label.</param>
+    /// <param name="CommandModule">The module the command lives in.</param>
+    /// <param name="CommandMethod">The command helper name.</param>
+    /// <param name="Sections">The field groups the variant shows.</param>
+    /// <param name="CommandInputs">The caller inputs of the variant command.</param>
+    public sealed record SlotVariant(
+        string Value,
+        string Label,
+        string CommandModule,
+        string CommandMethod,
+        IReadOnlyList<SlotSection> Sections,
+        IReadOnlyList<SlotCommandInput> CommandInputs);
+
+    /// <summary>One caller input of a command a generated route runs: its name, whether the route creates its idempotency key value, and the address parameter supplying it.</summary>
+    /// <param name="Name">The command input name.</param>
+    /// <param name="Mint">True for an input named in the use case idempotency key no route parameter and no field supplies.</param>
+    /// <param name="PageParam">The address parameter supplying the input, or null when the caller types it or the route creates it.</param>
+    public sealed record SlotCommandInput(string Name, bool Mint, string? PageParam = null);
+
+    /// <summary>The idempotency key inputs of one command use case: every placeholder the key template names.</summary>
+    /// <param name="command">The command use case record, or null when the slot names none the model holds.</param>
+    /// <returns>The key input names, or empty when the command carries no key.</returns>
+    internal static IReadOnlySet<string> IdempotencyKeysOf(Record? command)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+
+        if (command?.Raw.ValueKind != JsonValueKind.Object
+            || !command.Raw.TryGetProperty(RecordFields.Idempotency, out var idempotency)
+            || idempotency.ValueKind != JsonValueKind.Object
+            || !idempotency.TryGetProperty(RecordFields.Key, out var template)
+            || template.ValueKind != JsonValueKind.String
+            || template.GetString() is not { Length: > 0 } text)
+        {
+            return keys;
+        }
+
+        var rest = text;
+
+        while (rest.Length > 0)
+        {
+            var open = rest.IndexOf('{');
+            var close = open >= 0 ? rest.IndexOf('}', open + 1) : -1;
+
+            if (open < 0 || close < 0)
+            {
+                break;
+            }
+
+            var name = rest.Substring(open + 1, close - open - 1).Trim();
+
+            if (name.Length > 0)
+            {
+                keys.Add(name);
+            }
+
+            rest = rest.Substring(close + 1);
+        }
+
+        return keys;
+    }
+
+    /// <summary>The caller inputs of one command a generated route runs: each required caller input with its address parameter or its created key value.</summary>
+    /// <param name="command">The command use case record, or null when the slot names none the model holds.</param>
+    /// <param name="routeParameters">The screen route address parameters, which supply an input value.</param>
+    /// <param name="fieldNames">Every section field of the screen, which supplies an input value.</param>
+    /// <param name="screenId">The screen record id, for the failure message.</param>
+    /// <param name="commandId">The command use case id the slot runs, for the failure message.</param>
+    /// <param name="region">The slots region the command fills, for the failure message.</param>
+    /// <returns>The caller inputs in input order, omitting each optional input nothing supplies.</returns>
+    internal static List<SlotCommandInput> CommandInputsOf(
+        Record? command,
+        IReadOnlyList<string> routeParameters,
+        IReadOnlyCollection<string> fieldNames,
+        string screenId,
+        string commandId,
+        string region)
+    {
+        var inputs = new List<SlotCommandInput>();
+
+        if (command?.Raw.ValueKind != JsonValueKind.Object
+            || !command.Raw.TryGetProperty(RecordFields.Inputs, out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return inputs;
+        }
+
+        var keys = IdempotencyKeysOf(command);
+
+        foreach (var entry in listed.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || TextOf(entry, RecordFields.Name) is not { Length: > 0 } name
+                || !string.Equals(TextOf(entry, "origin"), "caller", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var required = true;
+
+            if (entry.TryGetProperty("required", out var flag))
+            {
+                if (flag.ValueKind == JsonValueKind.False)
+                {
+                    required = false;
+                }
+            }
+
+            if (SuppliedParamOf(name, routeParameters) is { } supplier)
+            {
+                inputs.Add(new SlotCommandInput(name, false, supplier));
+                continue;
+            }
+
+            if (fieldNames.Contains(name, StringComparer.Ordinal))
+            {
+                inputs.Add(new SlotCommandInput(name, false, null));
+                continue;
+            }
+
+            if (keys.Contains(name, StringComparer.Ordinal))
+            {
+                inputs.Add(new SlotCommandInput(name, true, null));
+                continue;
+            }
+
+            if (!required)
+            {
+                continue;
+            }
+
+            throw new InvalidOperationException(
+                $"Screen '{screenId}' runs command '{commandId}' in '{region}' with input '{name}' no route parameter and no field supplies.");
+        }
+
+        return inputs;
+    }
+
+    /// <summary>One record command of a generated route: the use case id with the link target or the supplied inputs that run it in place.</summary>
+    /// <param name="Command">The command use case id the slot runs.</param>
+    /// <param name="Key">The camelCase command name the dictionary keys carry.</param>
+    /// <param name="Module">The module the command lives in.</param>
+    /// <param name="Method">The command helper name.</param>
+    /// <param name="Href">The link target route, or null when the route runs the command in place.</param>
+    /// <param name="Inputs">The caller inputs of the command, each supplied by an address parameter.</param>
+    public sealed record SlotRecordCommand(
+        string Command,
+        string Key,
+        string Module,
+        string Method,
+        string? Href,
+        IReadOnlyList<SlotCommandInput> Inputs);
+
+    /// <summary>One named mode of a record route, with the commands the mode offers.</summary>
+    /// <param name="Key">The mode name as authored, which the active mode matches.</param>
+    /// <param name="Label">The literal mode label, or null to read it from the dictionary.</param>
+    /// <param name="Commands">The commands the mode offers in slot order.</param>
+    public sealed record SlotRecordMode(
+        string Key,
+        string? Label,
+        IReadOnlyList<SlotRecordCommand> Commands);
+
+    /// <summary>One named tab of a record route, with the field groups the tab shows.</summary>
+    /// <param name="Key">The tab name as authored, which the address parameter matches.</param>
+    /// <param name="Label">The literal tab label, or null to read it from the dictionary.</param>
+    /// <param name="Sections">The field groups the tab shows.</param>
+    public sealed record SlotRecordTab(
+        string Key,
+        string? Label,
+        IReadOnlyList<SlotFieldGroup> Sections);
+
+    /// <summary>One titled field group of a generated output region: the title with the output fields it shows.</summary>
+    /// <param name="Title">The group title.</param>
+    /// <param name="Fields">The output fields with how the page renders each.</param>
+    public sealed record SlotFieldGroup(string Title, IReadOnlyList<SlotField> Fields);
+
+    /// <summary>The screen name: the part of the screen id after the last dot, which the dictionary keys carry.</summary>
+    /// <param name="id">The screen record id, such as screen/claimwick-app.expense-list.</param>
+    /// <returns>The name part, such as expense-list.</returns>
+    internal static string NameOf(string id) =>
+        id.LastIndexOf('.') >= 0 ? id[(id.LastIndexOf('.') + 1)..] : id;
+
+    /// <summary>The slots object of a screen record, or an empty object when the screen states none.</summary>
+    /// <param name="screen">The screen record.</param>
+    /// <returns>The slots object.</returns>
+    internal static JsonElement SlotsOf(Record screen) =>
+        screen.Raw.ValueKind == JsonValueKind.Object
+        && screen.Raw.TryGetProperty(RecordFields.Slots, out var slots)
+        && slots.ValueKind == JsonValueKind.Object
+            ? slots
+            : new JsonElement();
+
+    /// <summary>The string a node holds under a key, or null.</summary>
+    /// <param name="node">The slots object or slot entry.</param>
+    /// <param name="key">The region name.</param>
+    /// <returns>The string value, or null.</returns>
+    internal static string? TextOf(JsonElement node, string key) =>
+        node.ValueKind == JsonValueKind.Object
+        && node.TryGetProperty(key, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    /// <summary>The literal label a slot entry holds, or null to read it from the dictionary.</summary>
+    /// <param name="node">The slot entry.</param>
+    /// <returns>The label value, or null.</returns>
+    internal static string? LabelOf(JsonElement node) =>
+        node.ValueKind == JsonValueKind.Object
+        && node.TryGetProperty("label", out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    /// <summary>The locale a generated route reads its dictionary in: the first language of the screen's entry point, or English.</summary>
+    /// <param name="screen">The screen record.</param>
+    /// <param name="model">The built project model holding the entry point records.</param>
+    /// <returns>The locale folder name.</returns>
+    internal static string LocaleOf(Record screen, ProjectModel model)
+    {
+        if (FrontendRecords.EntryPointOf(screen) is { } point
+            && model.ById.TryGetValue(point, out var entry))
+        {
+            foreach (var language in entry.Strings(RecordFields.Languages))
+            {
+                return language;
+            }
+        }
+
+        return "en";
+    }
+
+    /// <summary>The query use case record one slot id names, or null when the slot names none the model holds.</summary>
+    /// <param name="query">The query use case id a slot names, or null when the slot names none.</param>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <returns>The query use case record, or null.</returns>
+    internal static Record? QueryRecordOf(string? query, ProjectModel model)
+    {
+        if (query is not null && model.ById.TryGetValue(query, out var useCase))
+        {
+            return useCase;
+        }
+
+        return null;
+    }
+
+    /// <summary>One caller-set query input of a generated route: the input name with the closed choices it offers, or null when the input takes free text.</summary>
+    /// <param name="Name">The query input name.</param>
+    /// <param name="Choices">The closed choice values, or null when the input takes free text.</param>
+    public sealed record SlotQueryInput(string Name, IReadOnlyList<string>? Choices);
+
+    /// <summary>The query names one slot id reads: the module and options helper, the row helpers, the record helper, the aggregate and the items.</summary>
+    /// <param name="query">The query use case id a slot names, or null when the slot names none.</param>
+    /// <param name="record">The query use case record, or null when the slot names none the model holds.</param>
+    /// <returns>The module and helper names with the aggregate and items the row helpers read.</returns>
+    internal static (string Module, string Options, string RowType, string Mapper, string RecordMapper, string Aggregate, string Items) QueryNamesOf(
+        string? query,
+        Record? record)
+    {
+        var useCaseName = query is not null && Identifiers.TrySplit(query, out _, out _, out var named) ? Naming.Pascal(named) : "";
+        var module = query is not null && Identifiers.TrySplit(query, out _, out var home, out _) && home is { Length: > 0 }
+            ? home
+            : "";
+        var aggregate = AggregateOf(record);
+        var items = ItemsOf(record, aggregate);
+
+        return (
+            module,
+            Camel(useCaseName) + "QueryOptions",
+            useCaseName + "Row",
+            "to" + useCaseName + "Rows",
+            "to" + useCaseName + "Record",
+            aggregate,
+            items);
+    }
+
+    /// <summary>The caller-set inputs of one query use case: every input with a caller origin, in input order, with the closed choices each offers.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
+    /// <returns>The caller inputs in input order.</returns>
+    internal static List<SlotQueryInput> QueryInputsOf(Record? query)
+    {
+        var inputs = new List<SlotQueryInput>();
+
+        if (query?.Raw.ValueKind != JsonValueKind.Object
+            || !query.Raw.TryGetProperty(RecordFields.Inputs, out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return inputs;
+        }
+
+        foreach (var entry in listed.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || TextOf(entry, RecordFields.Name) is not { Length: > 0 } name
+                || !string.Equals(TextOf(entry, "origin"), "caller", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            IReadOnlyList<string>? choices = null;
+
+            if (entry.TryGetProperty(RecordFields.Choices, out var raw)
+                && raw.ValueKind == JsonValueKind.Array)
+            {
+                var values = new List<string>();
+
+                foreach (var choice in raw.EnumerateArray())
+                {
+                    if (choice.ValueKind == JsonValueKind.String
+                        && choice.GetString() is { Length: > 0 } value
+                        && !values.Contains(value, StringComparer.Ordinal))
+                    {
+                        values.Add(value);
+                    }
+                }
+
+                if (values.Count > 0)
+                {
+                    choices = values;
+                }
+            }
+
+            inputs.Add(new SlotQueryInput(name, choices));
+        }
+
+        return inputs;
+    }
+
+    /// <summary>The command use case record one slot id names, or null when the slot names none the model holds.</summary>
+    /// <param name="command">The command use case id a slot names, or null when the slot names none.</param>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <returns>The command use case record, or null.</returns>
+    internal static Record? CommandRecordOf(string? command, ProjectModel model)
+    {
+        if (command is not null && model.ById.TryGetValue(command, out var useCase))
+        {
+            return useCase;
+        }
+
+        return null;
+    }
+
+    /// <summary>The command names one slot id reads: the module and the command helper.</summary>
+    /// <param name="command">The command use case id a slot names, or null when the slot names none.</param>
+    /// <returns>The module and the command helper name.</returns>
+    internal static (string Module, string Method) CommandOf(string? command)
+    {
+        if (command is null || !Identifiers.TrySplit(command, out _, out var home, out var name))
+        {
+            return ("", "");
+        }
+
+        return (
+            home ?? "",
+            Camel(Naming.Pascal(name)) + "Command");
+    }
+
+    /// <summary>The PascalCase aggregate the query reads first, which the row helper names carry, or the query module.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none.</param>
+    /// <returns>The aggregate name in PascalCase.</returns>
+    internal static string AggregateOf(Record? query)
+    {
+        if (query is not null)
+        {
+            foreach (var read in query.Ids(RecordFields.Reads))
+            {
+                if (Identifiers.TrySplit(read, out var prefix, out _, out var name)
+                    && prefix == RecordTypes.Aggregate
+                    && name.Length > 0)
+                {
+                    return Naming.Pascal(name);
+                }
+            }
+        }
+
+        return "Rows";
+    }
+
+    /// <summary>The PascalCase rows item the filter helpers carry: the collection wrapper field, or the aggregate plural.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none.</param>
+    /// <param name="aggregate">The PascalCase aggregate name.</param>
+    /// <returns>The item name in PascalCase.</returns>
+    internal static string ItemsOf(Record? query, string aggregate)
+    {
+        if (query is not null
+            && query.Raw.ValueKind == JsonValueKind.Object
+            && query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
+        {
+            var wrapper = WrapperField(outputs);
+
+            if (wrapper is { Length: > 0 })
+            {
+                return Naming.Pascal(wrapper);
+            }
+        }
+
+        return Naming.PluralPascal(Naming.Kebab(aggregate));
+    }
+
+    /// <summary>The collection wrapper field: the first outputs field holding items with fields, read from its own name.</summary>
+    /// <param name="outputs">The use case outputs node.</param>
+    /// <returns>The wrapper field name, or null.</returns>
+    internal static string? WrapperField(JsonElement outputs)
+    {
+        if (outputs.ValueKind == JsonValueKind.Object
+            && outputs.TryGetProperty(RecordFields.Name, out var name)
+            && name.ValueKind == JsonValueKind.String
+            && name.GetString() is { Length: > 0 } field
+            && outputs.TryGetProperty("items", out var items)
+            && items.ValueKind == JsonValueKind.Object
+            && items.TryGetProperty(RecordFields.Fields, out var fields)
+            && fields.ValueKind == JsonValueKind.Array)
+        {
+            return field;
+        }
+
+        if (outputs.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in outputs.EnumerateObject())
+            {
+                var found = WrapperField(property.Value);
+
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+        }
+        else if (outputs.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in outputs.EnumerateArray())
+            {
+                var found = WrapperField(entry);
+
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The category field of a chart query: the first output field that is neither the collection wrapper nor a series field.</summary>
+    /// <param name="query">The chart query use case record, or null when the slot names none.</param>
+    /// <param name="series">The series fields the chart draws.</param>
+    /// <returns>The category field name, or id when no other output field qualifies.</returns>
+    internal static string ChartCategoryOf(Record? query, IReadOnlyList<string> series)
+    {
+        if (query?.Raw.ValueKind == JsonValueKind.Object
+            && query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
+        {
+            var wrapper = WrapperField(outputs);
+            var uniques = new List<string>();
+            var names = new List<string>();
+            CollectOutputFields(outputs, uniques, names);
+
+            foreach (var candidate in uniques.Concat(names))
+            {
+                if (!string.Equals(candidate, wrapper, StringComparison.Ordinal)
+                    && !series.Contains(candidate, StringComparer.Ordinal))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return "id";
+    }
+
+    /// <summary>The route of the screen the primary command opens: the first screen the screen leads to that offers it.</summary>
+    /// <param name="screen">The screen record holding the leads-to screens.</param>
+    /// <param name="slots">The slots object holding the primary command.</param>
+    /// <param name="model">The built project model holding the screen records.</param>
+    /// <returns>The route, or null when no screen the screen leads to offers the primary command.</returns>
+    internal static string? PrimaryHrefOf(Record screen, JsonElement slots, ProjectModel model)
+    {
+        if (TextOf(slots, "primary") is not { } primary)
+        {
+            return null;
+        }
+
+        return CommandHrefOf(screen, primary, model);
+    }
+
+    /// <summary>The address of the command a group runs: the route of the first screen the screen leads to that offers the command.</summary>
+    /// <param name="screen">The screen record holding the leads-to screens.</param>
+    /// <param name="command">The command use case id the slot runs.</param>
+    /// <param name="model">The built project model holding the screen records.</param>
+    /// <returns>The route, or null when no screen the screen leads to offers the command.</returns>
+    internal static string? CommandHrefOf(Record screen, string command, ProjectModel model)
+    {
+        foreach (var target in screen.Ids(RecordFields.LeadsTo))
+        {
+            if (model.ById.TryGetValue(target, out var record)
+                && record.Ids(RecordFields.Offers).Contains(command, StringComparer.Ordinal)
+                && record.Field(RecordFields.Route) is { Length: > 0 } route)
+            {
+                return route;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The list filters of one slots array: a plain name reads as a select filter, a range as a date range.</summary>
+    /// <param name="slots">The slots object.</param>
+    /// <param name="key">The slots key holding the filter array.</param>
+    /// <returns>The filters in slot order.</returns>
+    internal static List<SlotFilter> FiltersOf(JsonElement slots, string key)
+    {
+        var filters = new List<SlotFilter>();
+
+        if (slots.ValueKind != JsonValueKind.Object
+            || !slots.TryGetProperty(key, out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return filters;
+        }
+
+        foreach (var entry in listed.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 } name)
+            {
+                filters.Add(new SlotFilter(name, null));
+            }
+            else if (entry.ValueKind == JsonValueKind.Object
+                && entry.TryGetProperty(RecordFields.Range, out var range)
+                && range.ValueKind == JsonValueKind.Object
+                && range.TryGetProperty(RecordFields.From, out var from)
+                && from.ValueKind == JsonValueKind.String
+                && from.GetString() is { Length: > 0 } fromName
+                && range.TryGetProperty(RecordFields.To, out var to)
+                && to.ValueKind == JsonValueKind.String
+                && to.GetString() is { Length: > 0 } toName)
+            {
+                filters.Add(new SlotFilter(fromName, toName));
+            }
+        }
+
+        return filters;
+    }
+
+    /// <summary>The columns of one slot node: a plain name reads as text, an entry carries its field, kind and label.</summary>
+    /// <param name="node">The slots object or slot entry holding the columns array.</param>
+    /// <returns>The columns in slot order.</returns>
+    internal static List<SlotColumn> ColumnsOf(JsonElement node)
+    {
+        var columns = new List<SlotColumn>();
+
+        if (node.ValueKind != JsonValueKind.Object
+            || !node.TryGetProperty("columns", out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return columns;
+        }
+
+        foreach (var entry in listed.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 } name)
+            {
+                columns.Add(new SlotColumn(name, "text", null));
+            }
+            else if (entry.ValueKind == JsonValueKind.Object
+                && entry.TryGetProperty(RecordFields.Field, out var field)
+                && field.ValueKind == JsonValueKind.String
+                && field.GetString() is { Length: > 0 } fieldName)
+            {
+                var kind = entry.TryGetProperty("as", out var asValue)
+                    && asValue.ValueKind == JsonValueKind.String
+                    && asValue.GetString() is { Length: > 0 } named
+                        ? named
+                        : "text";
+                var label = LabelOf(entry);
+
+                columns.Add(new SlotColumn(fieldName, kind, label));
+            }
+        }
+
+        return columns;
+    }
+
+    /// <summary>The output fields of one field group entry: a plain name reads with the inferred shape, an entry carries its field and render kind.</summary>
+    /// <param name="entry">The field group entry holding the fields array.</param>
+    /// <returns>The fields in slot order.</returns>
+    internal static List<SlotField> FieldsOf(JsonElement entry)
+    {
+        var fields = new List<SlotField>();
+
+        if (entry.ValueKind != JsonValueKind.Object
+            || !entry.TryGetProperty(RecordFields.Fields, out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return fields;
+        }
+
+        foreach (var field in listed.EnumerateArray())
+        {
+            if (field.ValueKind == JsonValueKind.String && field.GetString() is { Length: > 0 } name)
+            {
+                fields.Add(new SlotField(name, null));
+            }
+            else if (field.ValueKind == JsonValueKind.Object
+                && field.TryGetProperty(RecordFields.Field, out var named)
+                && named.ValueKind == JsonValueKind.String
+                && named.GetString() is { Length: > 0 } fieldName)
+            {
+                fields.Add(new SlotField(fieldName, AsOf(field)));
+            }
+        }
+
+        return fields;
+    }
+
+    /// <summary>The route of the screen a slot entry opens, or null when the entry names no screen with a route.</summary>
+    /// <param name="node">The slot entry holding the row target screen.</param>
+    /// <param name="model">The built project model holding the screen records.</param>
+    /// <returns>The route, or null.</returns>
+    internal static string? RowOpensRouteOf(JsonElement node, ProjectModel model)
+    {
+        if (TextOf(node, "rowOpens") is not { } target
+            || !model.ById.TryGetValue(target, out var record))
+        {
+            return null;
+        }
+
+        return record.Field(RecordFields.Route) is { Length: > 0 } route ? route : null;
+    }
+
+    /// <summary>The row address of a generated route: the row target route with each parameter reading its row field.</summary>
+    /// <param name="route">The route of the screen the row opens.</param>
+    /// <param name="query">The query use case record, or null when the slot names none.</param>
+    /// <returns>The address expression and the stable row key field.</returns>
+    internal static (string Href, string Key) RowAddressOf(string route, Record? query)
+    {
+
+        var uniques = new List<string>();
+        var names = new List<string>();
+
+        if (query?.Raw.ValueKind == JsonValueKind.Object
+            && query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
+        {
+            CollectOutputFields(outputs, uniques, names);
+        }
+
+        var parameters = ScreenRouteRenderers.RouteParameters(route);
+        var key = parameters.Count > 0
+            ? RowFieldOf(parameters[0], uniques, names)
+            : uniques.Count > 0 ? uniques[0] : names.Count > 0 ? names[0] : "id";
+        var built = new System.Text.StringBuilder();
+        var rest = route;
+
+        while (rest.Length > 0)
+        {
+            var open = rest.IndexOf('{');
+
+            if (open < 0)
+            {
+                built.Append(EscapeTemplate(rest));
+                break;
+            }
+
+            var close = rest.IndexOf('}', open + 1);
+
+            if (close < 0)
+            {
+                built.Append(EscapeTemplate(rest));
+                break;
+            }
+
+            built.Append(EscapeTemplate(rest.Substring(0, open)));
+            built.Append("${row.");
+            built.Append(RowFieldOf(rest.Substring(open + 1, close - open - 1), uniques, names));
+            built.Append('}');
+            rest = rest.Substring(close + 1);
+        }
+
+        return ("`" + built.ToString() + "`", key);
+    }
+
+    /// <summary>The stable row key field of one group query: the first unique output field, the first named field, or id.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none.</param>
+    /// <returns>The row key field name.</returns>
+    internal static string RowKeyOf(Record? query)
+    {
+        var uniques = new List<string>();
+        var names = new List<string>();
+
+        if (query?.Raw.ValueKind == JsonValueKind.Object
+            && query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
+        {
+            CollectOutputFields(outputs, uniques, names);
+        }
+
+        if (uniques.Count > 0)
+        {
+            return uniques[0];
+        }
+
+        return names.Count > 0 ? names[0] : "id";
+    }
+
+    /// <summary>The row field one address parameter reads: the output field it names, or the parameter name itself.</summary>
+    /// <param name="parameter">The address parameter name.</param>
+    /// <param name="uniques">The unique output keys, in document order.</param>
+    /// <param name="names">The output field names, in document order.</param>
+    /// <returns>The field name the row reads.</returns>
+    internal static string RowFieldOf(string parameter, List<string> uniques, List<string> names)
+    {
+        foreach (var candidate in uniques.Concat(names))
+        {
+            if (string.Equals(candidate, parameter, StringComparison.OrdinalIgnoreCase))
+            {
+                return candidate;
+            }
+        }
+
+        if (uniques.Count > 0)
+        {
+            return uniques[0];
+        }
+
+        return names.Count > 0 ? names[0] : parameter;
+    }
+
+    /// <summary>The address parameter supplying one identifier input: the parameter naming the input, with or without its identifier suffix.</summary>
+    /// <param name="inputName">The command input name.</param>
+    /// <param name="routeParameters">The screen route address parameters.</param>
+    /// <returns>The supplying parameter name, or null when the caller types the input.</returns>
+    internal static string? SuppliedParamOf(string inputName, IReadOnlyList<string> routeParameters)
+    {
+        foreach (var parameter in routeParameters)
+        {
+            if (string.Equals(parameter, inputName, StringComparison.OrdinalIgnoreCase))
+            {
+                return parameter;
+            }
+        }
+
+        foreach (var parameter in routeParameters)
+        {
+            if (string.Equals(parameter, inputName + "Id", StringComparison.OrdinalIgnoreCase))
+            {
+                return parameter;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Escapes an address literal for a Svelte template string.</summary>
+    /// <param name="text">The address text.</param>
+    /// <returns>The escaped text.</returns>
+    internal static string EscapeTemplate(string text) =>
+        text.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("`", "\\`", StringComparison.Ordinal)
+            .Replace("${", "\\${", StringComparison.Ordinal);
+
+    /// <summary>Collects the output field names of a use case record: every unique key first, then every named field.</summary>
+    /// <param name="node">The record node to search.</param>
+    /// <param name="uniques">The unique keys found, in document order.</param>
+    /// <param name="names">The field names found, in document order.</param>
+    internal static void CollectOutputFields(JsonElement node, List<string> uniques, List<string> names)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in node.EnumerateObject())
+            {
+                if (property.NameEquals(RecordFields.Unique) && property.Value.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var entry in property.Value.EnumerateArray())
+                    {
+                        if (entry.ValueKind == JsonValueKind.String
+                            && entry.GetString() is { Length: > 0 } key
+                            && !uniques.Contains(key, StringComparer.Ordinal))
+                        {
+                            uniques.Add(key);
+                        }
+                    }
+                }
+                else if (property.NameEquals(RecordFields.Name) && property.Value.ValueKind == JsonValueKind.String)
+                {
+                    if (property.Value.GetString() is { Length: > 0 } name
+                        && !names.Contains(name, StringComparer.Ordinal))
+                    {
+                        names.Add(name);
+                    }
+                }
+
+                CollectOutputFields(property.Value, uniques, names);
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in node.EnumerateArray())
+            {
+                CollectOutputFields(entry, uniques, names);
+            }
+        }
+    }
+
+    /// <summary>The lower-first form of a PascalCase name, for the camelCase module helpers.</summary>
+    /// <param name="name">The PascalCase name.</param>
+    /// <returns>The name with its first letter lowered.</returns>
+    internal static string Camel(string name) =>
+        name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name.Substring(1);
+
+    /// <summary>The camelCase form of a kebab-case group key, for the per-query result and derived names.</summary>
+    /// <param name="name">The kebab-case key.</param>
+    /// <returns>The name in camelCase.</returns>
+    internal static string ToCamel(string name)
+    {
+        var parts = name.Split(['-', '_'], StringSplitOptions.RemoveEmptyEntries);
+
+        if (parts.Length == 0)
+        {
+            return name;
+        }
+
+        var built = new System.Text.StringBuilder(parts[0].ToLowerInvariant());
+
+        for (var index = 1; index < parts.Length; index++)
+        {
+            built.Append(char.ToUpperInvariant(parts[index][0]));
+            built.Append(parts[index].AsSpan(1));
+        }
+
+        return built.ToString();
+    }
+}

@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using LiteSpec.Cli.Book.Outline;
 using LiteSpec.Cli.Book.Output;
 using LiteSpec.Cli.Model.CompletionStages;
+using LiteSpec.Cli.Model.Ui;
 using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Book.Details;
@@ -45,11 +46,13 @@ static class BookRecordDetails
     /// <param name="model">The parsed model.</param>
     /// <param name="outline">The built outline.</param>
     /// <param name="claims">The record layers the project claims.</param>
+    /// <param name="pageTypes">The page types by name, with the project's custom page types added, or null for the LiteSpec set.</param>
     /// <returns>The detail object per record id.</returns>
-    public static IReadOnlyDictionary<string, JsonObject> Build(JsonObject model, BookOutlineResult outline, LayerClaims claims)
+    public static IReadOnlyDictionary<string, JsonObject> Build(JsonObject model, BookOutlineResult outline, LayerClaims claims, IReadOnlyDictionary<string, PageTypeDefinition>? pageTypes = null)
     {
         var implemented = claims.Implementation is not null;
         var proven = claims.Proof is not null;
+        var types = pageTypes ?? PageTypeCatalog.Load();
         var coverage = BookIntentCoverage.Of(model);
         var coverageById = CoverageById(coverage);
         var stepsByFlow = StepsByFlow(coverage);
@@ -111,6 +114,7 @@ static class BookRecordDetails
             {
                 routes.TryGetValue(id, out routeEntry);
                 BookFlowDetail.AddRoute(detail, routeEntry, calls);
+                BookScreenDetail.AddRegions(detail, record, types, type);
             }
 
             var impl = implemented

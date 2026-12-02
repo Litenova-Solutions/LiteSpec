@@ -7,6 +7,7 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Consumer;
+using LiteSpec.Cli.Model.Ui;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 
@@ -70,7 +71,7 @@ static class BookBuild
         BookDecisionDetail.AddDecisionConcerns(store, config);
 
         var generatedOn = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
-        return BookSiteBuilder.Build(store, root, lexicon, FillLinks(linksTemplate, root, CommitOf(root)), config.Layers, generatedOn);
+        return BookSiteBuilder.Build(store, root, lexicon, FillLinks(linksTemplate, root, CommitOf(root)), config.Layers, generatedOn, PageTypeCatalog.ForProject(config));
     }
 
     /// <summary>

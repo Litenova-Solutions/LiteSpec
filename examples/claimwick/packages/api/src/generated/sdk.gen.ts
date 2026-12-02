@@ -7,6 +7,7 @@ import type {
   AttachReceiptResponse,
   ErasePersonalDataData,
   ErasePersonalDataResponse,
+  ListExpensesData,
   ListExpensesResponse,
   RefuseExpenseData,
   RefuseExpenseResponse,
@@ -22,7 +23,7 @@ export const submitExpense = <ThrowOnError extends boolean = false>(options: Opt
     ...options,
   });
 
-export const listExpenses = <ThrowOnError extends boolean = false>(options: Options<never, ThrowOnError> = {}) =>
+export const listExpenses = <ThrowOnError extends boolean = false>(options: Options<ListExpensesData, ThrowOnError> = {}) =>
   (options.client ?? client).get<ListExpensesResponse, unknown, ThrowOnError>({
     url: "/api/expenses",
     ...options,
