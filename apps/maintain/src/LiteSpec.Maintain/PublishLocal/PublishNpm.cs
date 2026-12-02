@@ -184,59 +184,7 @@ static class PublishNpm
     /// <returns>The absolute paths of the files found; folders that cannot be read are skipped.</returns>
     internal static List<string> NpmPackageFiles(string consumer)
     {
-        var found = new List<string>();
-        var waiting = new Stack<string>();
-        waiting.Push(consumer);
-
-        while (waiting.Count > 0)
-        {
-            var folder = waiting.Pop();
-            string[] entries;
-
-            try
-            {
-                entries = Directory.GetFileSystemEntries(folder);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (var entry in entries)
-            {
-                bool folderEntry;
-
-                try
-                {
-                    folderEntry = Directory.Exists(entry);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                if (folderEntry)
-                {
-                    var name = Path.GetFileName(entry);
-
-                    if (name.Equals("node_modules", StringComparison.OrdinalIgnoreCase)
-                        || name.Equals(".git", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    waiting.Push(entry);
-                    continue;
-                }
-
-                if (Path.GetFileName(entry).Equals("package.json", StringComparison.OrdinalIgnoreCase))
-                {
-                    found.Add(entry);
-                }
-            }
-        }
-
-        return found;
+        return SourceTree.Files(consumer, static name => name.Equals("package.json", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Parses a package.json file.</summary>

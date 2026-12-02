@@ -667,51 +667,7 @@ static class PublishLocalCommand
     /// <returns>The absolute paths of the files found; folders that cannot be read are skipped.</returns>
     static List<string> CentralFiles(string consumer)
     {
-        var found = new List<string>();
-        var waiting = new Stack<string>();
-        waiting.Push(consumer);
-
-        while (waiting.Count > 0)
-        {
-            var folder = waiting.Pop();
-            string[] entries;
-
-            try
-            {
-                entries = Directory.GetFileSystemEntries(folder);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (var entry in entries)
-            {
-                bool folderEntry;
-
-                try
-                {
-                    folderEntry = Directory.Exists(entry);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                if (folderEntry)
-                {
-                    waiting.Push(entry);
-                    continue;
-                }
-
-                if (Path.GetFileName(entry).Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase))
-                {
-                    found.Add(entry);
-                }
-            }
-        }
-
-        return found;
+        return SourceTree.Files(consumer, static name => name.Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Every project under the consumer that references the analyzers directly at another version.</summary>
@@ -721,66 +677,25 @@ static class PublishLocalCommand
     static List<(string File, string Pinned)> DirectAnalyzerPins(string consumer, string version)
     {
         var pins = new List<(string File, string Pinned)>();
-        var waiting = new Stack<string>();
-        waiting.Push(consumer);
 
-        while (waiting.Count > 0)
+        foreach (var project in SourceTree.Files(consumer, static name => name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
         {
-            var folder = waiting.Pop();
-            string[] entries;
+            string text;
 
             try
             {
-                entries = Directory.GetFileSystemEntries(folder);
+                text = File.ReadAllText(project);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 continue;
             }
 
-            foreach (var entry in entries)
+            if (PublishLocal.AnalyzerVersionIn(text) is { } pinned && pinned != version)
             {
-                bool folderEntry;
-
-                try
-                {
-                    folderEntry = Directory.Exists(entry);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                if (folderEntry)
-                {
-                    waiting.Push(entry);
-                    continue;
-                }
-
-                if (!Path.GetFileName(entry).EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                string text;
-
-                try
-                {
-                    text = File.ReadAllText(entry);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                if (PublishLocal.AnalyzerVersionIn(text) is { } pinned && pinned != version)
-                {
-                    pins.Add((entry, pinned));
-                }
+                pins.Add((project, pinned));
             }
         }
-
-        pins.Sort((left, right) => string.Compare(left.File, right.File, StringComparison.Ordinal));
 
         return pins;
     }
@@ -829,51 +744,7 @@ static class PublishLocalCommand
     /// <returns>The absolute paths of the files found; folders that cannot be read are skipped.</returns>
     static List<string> LockFiles(string root)
     {
-        var found = new List<string>();
-        var waiting = new Stack<string>();
-        waiting.Push(root);
-
-        while (waiting.Count > 0)
-        {
-            var folder = waiting.Pop();
-            string[] entries;
-
-            try
-            {
-                entries = Directory.GetFileSystemEntries(folder);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (var entry in entries)
-            {
-                bool folderEntry;
-
-                try
-                {
-                    folderEntry = Directory.Exists(entry);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                if (folderEntry)
-                {
-                    waiting.Push(entry);
-                    continue;
-                }
-
-                if (Path.GetFileName(entry).Equals("packages.lock.json", StringComparison.OrdinalIgnoreCase))
-                {
-                    found.Add(entry);
-                }
-            }
-        }
-
-        return found;
+        return SourceTree.Files(root, static name => name.Equals("packages.lock.json", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Packs one project into the feed at the dev version.</summary>
@@ -1052,6 +923,41 @@ static class PublishLocalCommand
         return detail is null ? $" the program exited {run.Status}." : $" {detail}";
     }
 
+    /// <summary>
+    ///     Finds the file that starts a program named without an extension. On Windows a package
+    ///     manager such as pnpm installs only a <c>.cmd</c> shim, which starting the bare name
+    ///     without a shell does not find, so the PATH is searched with each PATHEXT extension.
+    /// </summary>
+    /// <param name="file">The program name or full path.</param>
+    /// <returns>The first matching file on the PATH on Windows, or the name unchanged.</returns>
+    static string ProgramOnPath(string file)
+    {
+        if (!OperatingSystem.IsWindows() || Path.HasExtension(file) || Path.IsPathRooted(file))
+        {
+            return file;
+        }
+
+        var extensions = (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD")
+            .Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var folders = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+
+        foreach (var folder in folders)
+        {
+            foreach (var extension in extensions)
+            {
+                var candidate = Path.Combine(folder.Trim('"'), file + extension.ToLowerInvariant());
+
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return file;
+    }
+
     /// <summary>Runs a program without a shell and captures what it writes.</summary>
     /// <param name="file">The program to start, found on the PATH when it is not a full path.</param>
     /// <param name="args">The arguments, passed one by one without a shell.</param>
@@ -1060,7 +966,7 @@ static class PublishLocalCommand
     /// <returns>The exit status with the captured output and error text. A timeout and a missing program report status 1.</returns>
     static RunResult Run(string file, IReadOnlyList<string> args, string workdir, TimeSpan timeout)
     {
-        var start = new ProcessStartInfo(file)
+        var start = new ProcessStartInfo(ProgramOnPath(file))
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
