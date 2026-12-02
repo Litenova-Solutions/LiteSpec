@@ -302,6 +302,134 @@ public sealed class DuplicateLogicCheckTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>Same Private Helper In Three Handlers Of One Module Reports.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void SamePrivateHelperInThreeHandlersOfOneModuleReports()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", HandlerClass("SubmitExpense", "SubmitExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "RejectExpense"), "RejectExpenseHandler.cs", HandlerClass("RejectExpense", "RejectExpenseHandler", "CappedAverage"));
+
+        var finding = Assert.Single(RunHelpers(model));
+        Assert.Contains("CappedAverage", finding.Message);
+        Assert.Contains("3 handlers", finding.Message);
+        Assert.Contains("Library.Spending", finding.Message);
+        Assert.Contains("SubmitExpenseHandler", finding.Message);
+        Assert.Null(finding.Subject);
+    }
+
+    /// <summary>Same Private Helper In Two Handlers Passes.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void SamePrivateHelperInTwoHandlersPasses()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", HandlerClass("SubmitExpense", "SubmitExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedAverage"));
+
+        Assert.Empty(RunHelpers(model));
+    }
+
+    /// <summary>Same Private Helper Across Modules Passes.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void SamePrivateHelperAcrossModulesPasses()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", HandlerClass("SubmitExpense", "SubmitExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Reporting", "Application", "Reimbursements"), "ReimbursementHandler.cs", HandlerClass("Reimbursements", "ReimbursementHandler", "CappedAverage"));
+
+        Assert.Empty(RunHelpers(model));
+    }
+
+    /// <summary>Same Shape With Different Helper Names Passes.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void SameShapeWithDifferentHelperNamesPasses()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", HandlerClass("SubmitExpense", "SubmitExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedTotal"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "RejectExpense"), "RejectExpenseHandler.cs", HandlerClass("RejectExpense", "RejectExpenseHandler", "CappedMean"));
+
+        Assert.Empty(RunHelpers(model));
+    }
+
+    /// <summary>Same Helper Name With Different Shapes Passes.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void SameHelperNameWithDifferentShapesPasses()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", HandlerClass("SubmitExpense", "SubmitExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "RejectExpense"), "RejectExpenseHandler.cs",
+            HandlerClass("RejectExpense", "RejectExpenseHandler", "CappedAverage").Replace("500m", "400m"));
+
+        Assert.Empty(RunHelpers(model));
+    }
+
+    /// <summary>Public Helper With Same Shape Passes.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void PublicHelperWithSameShapePasses()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs",
+            HandlerClass("SubmitExpense", "SubmitExpenseHandler", "CappedAverage").Replace("private decimal", "public decimal"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs",
+            HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedAverage").Replace("private decimal", "public decimal"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "RejectExpense"), "RejectExpenseHandler.cs",
+            HandlerClass("RejectExpense", "RejectExpenseHandler", "CappedAverage").Replace("private decimal", "public decimal"));
+
+        Assert.Empty(RunHelpers(model));
+    }
+
+    /// <summary>Small Helper In Three Handlers Passes.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void SmallHelperInThreeHandlersPasses()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", SmallHandlerClass("SubmitExpense", "SubmitExpenseHandler", "Doubled"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", SmallHandlerClass("ApproveExpense", "ApproveExpenseHandler", "Doubled"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "RejectExpense"), "RejectExpenseHandler.cs", SmallHandlerClass("RejectExpense", "RejectExpenseHandler", "Doubled"));
+
+        Assert.Empty(RunHelpers(model));
+    }
+
+    /// <summary>Same Helper Outside Handlers Passes.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void SameHelperOutsideHandlersPasses()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseTotals.cs", TotalsHolder("SubmitExpense", "SubmitExpenseTotals", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseTotals.cs", TotalsHolder("ApproveExpense", "ApproveExpenseTotals", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "RejectExpense"), "RejectExpenseTotals.cs", TotalsHolder("RejectExpense", "RejectExpenseTotals", "CappedAverage"));
+
+        Assert.Empty(RunHelpers(model));
+    }
+
     /// <summary>Runs the duplicate logic check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The logic duplicate findings.</returns>
@@ -311,6 +439,17 @@ public sealed class DuplicateLogicCheckTests
         DuplicateLogicChecks.Run(model, findings);
 
         return findings.Where(finding => finding.Code == "logic-duplicate").ToList();
+    }
+
+    /// <summary>Runs the duplicate logic check and keeps its helper findings.</summary>
+    /// <param name="model">The project model to check.</param>
+    /// <returns>The helper duplicate findings.</returns>
+    static List<Finding> RunHelpers(ProjectModel model)
+    {
+        var findings = new List<Finding>();
+        DuplicateLogicChecks.Run(model, findings);
+
+        return findings.Where(finding => finding.Code == "helper-duplicate").ToList();
     }
 
     /// <summary>A model with no records: the check reads backend source only.</summary>
@@ -344,6 +483,72 @@ public sealed class DuplicateLogicCheckTests
             }
         }
         """.Replace("NS", ns).Replace("NAME", name);
+
+    /// <summary>One handler class with a private helper of seven statements.</summary>
+    /// <param name="useCase">The use case folder name.</param>
+    /// <param name="name">The handler class name.</param>
+    /// <param name="helper">The private helper name.</param>
+    /// <returns>The file text.</returns>
+    static string HandlerClass(string useCase, string name, string helper) =>
+        """
+        namespace Library.Spending.Application.Expenses.USECASE;
+
+        public sealed class NAMEHandler
+        {
+            public decimal TotalFor(IReadOnlyList<ExpenseLine> lines, decimal rate)
+            {
+                return HELPER(lines, rate);
+            }
+
+            private decimal HELPER(IReadOnlyList<ExpenseLine> lines, decimal rate)
+            {
+                var total = 0m;
+                var count = 0;
+                foreach (var line in lines)
+                {
+                    total += line.Amount;
+                    count++;
+                }
+                var average = count == 0 ? 0m : total / count;
+                var allowance = average * rate;
+                var capped = Math.Min(allowance, 500m);
+                return capped;
+            }
+        }
+        """.Replace("USECASE", useCase).Replace("NAME", name).Replace("HELPER", helper);
+
+    /// <summary>One handler class with a private helper of two statements.</summary>
+    /// <param name="useCase">The use case folder name.</param>
+    /// <param name="name">The handler class name.</param>
+    /// <param name="helper">The private helper name.</param>
+    /// <returns>The file text.</returns>
+    static string SmallHandlerClass(string useCase, string name, string helper) =>
+        """
+        namespace Library.Spending.Application.Expenses.USECASE;
+
+        public sealed class NAMEHandler
+        {
+            public decimal TotalFor(decimal value)
+            {
+                return HELPER(value);
+            }
+
+            private decimal HELPER(decimal value)
+            {
+                var doubled = value * 2;
+                var rounded = Math.Round(doubled);
+                return rounded;
+            }
+        }
+        """.Replace("USECASE", useCase).Replace("NAME", name).Replace("HELPER", helper);
+
+    /// <summary>One totals holder with a private helper of seven statements, outside any handler.</summary>
+    /// <param name="useCase">The use case folder name.</param>
+    /// <param name="name">The holder class name.</param>
+    /// <param name="helper">The private helper name.</param>
+    /// <returns>The file text.</returns>
+    static string TotalsHolder(string useCase, string name, string helper) =>
+        HandlerClass(useCase, "Totals", helper).Replace("class TotalsHandler", "class " + name);
 
     /// <summary>One sums class with a five- or six-statement body.</summary>
     /// <param name="useCase">The use case folder name.</param>

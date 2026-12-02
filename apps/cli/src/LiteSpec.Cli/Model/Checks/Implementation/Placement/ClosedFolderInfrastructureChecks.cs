@@ -35,9 +35,10 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="portNames">The port folder names under the module Ports folder.</param>
     /// <param name="modules">The declared module names.</param>
+    /// <param name="homes">The declared trigger and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
-    private static void CheckInfrastructureLevel(ConsumerConfig config, string infrastructure, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<string> portNames, List<string> modules, List<Finding> findings)
+    private static void CheckInfrastructureLevel(ConsumerConfig config, string infrastructure, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<string> portNames, List<string> modules, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
     {
         foreach (var child in ChildFolders(infrastructure))
         {
@@ -45,7 +46,7 @@ internal static partial class ClosedFolderChecks
 
             if (string.Equals(name, "Persistence", StringComparison.OrdinalIgnoreCase))
             {
-                CheckPersistenceLevel(config, child, moduleName, aggregates, findings);
+                CheckPersistenceLevel(config, child, moduleName, aggregates, homes, findings);
                 continue;
             }
 
@@ -181,17 +182,24 @@ internal static partial class ClosedFolderChecks
         return names;
     }
 
-    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module, every file directly at the root outside module-wide store or model setup, at any count, every use case message, result or transport model under it, and every adapter file under it. The Persistence root holds only module-wide store or model setup; each aggregate's repository implementation, entity configuration, stored documents and hybrid row mappings sit in its own aggregate folder.</summary>
+    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module and no declared read model of the module under ReadModels, every file directly at the root outside module-wide store or model setup, at any count, every use case message, result or transport model under it, and every adapter file under it. The Persistence root holds only module-wide store or model setup; each aggregate's repository implementation, entity configuration, stored documents and hybrid row mappings sit in its own aggregate folder, and each read model's table mapping, SQL indexes and optional reader or backfill source sit in its own folder under ReadModels.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="persistence">The absolute Persistence folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="homes">The declared trigger and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckPersistenceLevel(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, List<Finding> findings)
+    private static void CheckPersistenceLevel(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
     {
         foreach (var child in ChildFolders(persistence))
         {
             var name = Path.GetFileName(child);
+
+            if (string.Equals(name, "ReadModels", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckPersistenceReadModelsLevel(config, child, moduleName, homes, findings);
+                continue;
+            }
 
             if (aggregates.Count > 0 && !aggregates.Any(aggregate => SameName(moduleName, aggregate.Module) && SameName(name, aggregate.Expected)))
             {
@@ -249,6 +257,39 @@ internal static partial class ClosedFolderChecks
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds an adapter, which sits in its Infrastructure/{{Port}}/ folder, not in Persistence/.", file, 1, null));
             }
+        }
+    }
+
+    /// <summary>
+    ///     Reports every folder under a module Persistence ReadModels folder that names no declared read model of
+    ///     the module, every file directly beside them, and every folder under a named read model folder, which
+    ///     holds files only. Each read model's table mapping, SQL indexes and optional reader or backfill source
+    ///     sit in its own plural folder.
+    /// </summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="readModels">The absolute ReadModels folder under Persistence of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="homes">The declared trigger and read model folders by module, container and folder name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
+    private static void CheckPersistenceReadModelsLevel(ConsumerConfig config, string readModels, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(readModels))
+        {
+            var name = Path.GetFileName(child);
+
+            if (homes.Any(home => SameName(moduleName, home.Module) && string.Equals(home.Container, "ReadModels", StringComparison.OrdinalIgnoreCase) && SameName(name, home.Folder)))
+            {
+                CheckUseCaseFilesOnly(config, child, "read model", findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no read model of module '{moduleName}'.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(readModels))
+        {
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Persistence/ReadModels/, which holds only one folder per read model.", file, 1, null));
         }
     }
 }

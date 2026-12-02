@@ -93,6 +93,7 @@ internal static partial class ClosedFolderChecks
         }
 
         CheckContractsLevel(config, contracts, owner, aggregates, useCases, publicUseCases, facts, findings);
+        CheckContractsPlatformReferences(config, contracts, findings);
     }
 
     /// <summary>Reports every folder under one module that breaks the module level's closed set.</summary>
@@ -157,7 +158,7 @@ internal static partial class ClosedFolderChecks
                 }
                 else if (string.Equals(name, "Infrastructure", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckInfrastructureLevel(config, child, moduleName, aggregates, portNames, modules, findings);
+                    CheckInfrastructureLevel(config, child, moduleName, aggregates, portNames, modules, homes, findings);
                 }
                 else if (string.Equals(name, "WebApi", StringComparison.OrdinalIgnoreCase))
                 {
@@ -166,6 +167,10 @@ internal static partial class ClosedFolderChecks
                 else if (string.Equals(name, "Mcp", StringComparison.OrdinalIgnoreCase))
                 {
                     CheckMcpLevel(config, child, moduleName, aggregates, useCases, findings);
+                }
+                else if (string.Equals(name, "ReadModels", StringComparison.OrdinalIgnoreCase))
+                {
+                    CheckModuleReadModelsLevel(config, child, moduleName, homes, findings);
                 }
 
                 continue;
@@ -179,5 +184,7 @@ internal static partial class ClosedFolderChecks
 
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no module folder.", child, 1, null));
         }
+
+        CheckModuleRootFiles(config, module, moduleName, findings);
     }
 }

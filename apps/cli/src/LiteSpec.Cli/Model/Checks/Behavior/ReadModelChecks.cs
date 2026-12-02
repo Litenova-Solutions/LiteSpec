@@ -7,9 +7,9 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>
-///     The read model checks: each read model field is taken from a published field of a module event or an outbound
-///     integration event, each personal or sensitive field names the event that erases it, each read model is read
-///     by a use case, and each read model is keyed by an aggregate of another module.
+///     The read model checks: each read model field is taken from a published field of a module event, an outbound
+///     integration event or a domain event of its own module, each personal or sensitive field names the event that
+///     erases it, each read model is read by a use case, and each read model is keyed by an aggregate or a composite key.
 /// </summary>
 /// <follows>litespec/core/automation#declare-each-read-model-field-from-a-published-field</follows>
 /// <follows>litespec/core/automation#erase-a-read-model-personal-field-with-its-owner</follows>
@@ -27,7 +27,7 @@ internal static class ReadModelChecks
         {
             CheckSources(model, readModel, findings);
             CheckErasure(readModel, findings);
-            CheckKeyLocal(readModel, findings);
+            CheckKeyShape(readModel, findings);
 
             if (!read.Contains(readModel.Id))
             {
@@ -63,8 +63,8 @@ internal static class ReadModelChecks
     }
 
     /// <summary>
-    ///     Reports each field whose source is not a published field of a module event or an outbound integration event,
-    ///     and each erasedBy or removedBy entry that names no module event or outbound integration event.
+    ///     Reports each field whose source is not a published field of a module event, an outbound integration event
+    ///     or a domain event of the read model's own module, and each erasedBy or removedBy entry that names no such event.
     /// </summary>
     /// <param name="model">The loaded project model that resolves each module event and integration event.</param>
     /// <param name="readModel">The read model record whose fields and removal events are judged.</param>
@@ -81,9 +81,9 @@ internal static class ReadModelChecks
                 var eventId = hash < 0 ? from : from[..hash];
                 var publishedField = hash < 0 ? "" : from[(hash + 1)..];
 
-                if (!IsReadableSource(model, eventId, out var source))
+                if (!IsReadableSource(model, readModel, eventId, out var source))
                 {
-                    findings.Add(SourceFinding(readModel, $"ReadModel '{readModel.Id}' field '{name}' takes from '{from}', which is no module event or outbound integration event."));
+                    findings.Add(SourceFinding(readModel, $"ReadModel '{readModel.Id}' field '{name}' takes from '{from}', which is no module event, domain event of its module or outbound integration event."));
                 }
                 else if (publishedField.Length == 0 || !PublishedNames(source!).Contains(publishedField, StringComparer.Ordinal))
                 {
@@ -91,9 +91,9 @@ internal static class ReadModelChecks
                 }
             }
 
-            if (Str(field, RecordFields.ErasedBy) is { Length: > 0 } erasedBy && !IsReadableSource(model, erasedBy, out _))
+            if (Str(field, RecordFields.ErasedBy) is { Length: > 0 } erasedBy && !IsReadableSource(model, readModel, erasedBy, out _))
             {
-                findings.Add(SourceFinding(readModel, $"ReadModel '{readModel.Id}' field '{name}' is erased by '{erasedBy}', which is no module event or outbound integration event."));
+                findings.Add(SourceFinding(readModel, $"ReadModel '{readModel.Id}' field '{name}' is erased by '{erasedBy}', which is no module event, domain event of its module or outbound integration event."));
             }
         }
 
@@ -106,14 +106,14 @@ internal static class ReadModelChecks
         {
             if (entry.ValueKind == JsonValueKind.String
                 && entry.GetString() is { Length: > 0 } removedBy
-                && !IsReadableSource(model, removedBy, out _))
+                && !IsReadableSource(model, readModel, removedBy, out _))
             {
-                findings.Add(SourceFinding(readModel, $"ReadModel '{readModel.Id}' is removed by '{removedBy}', which is no module event or outbound integration event."));
+                findings.Add(SourceFinding(readModel, $"ReadModel '{readModel.Id}' is removed by '{removedBy}', which is no module event, domain event of its module or outbound integration event."));
             }
         }
     }
 
-    /// <summary>Reports each personal or sensitive field that names no erasedBy module event or integration event.</summary>
+    /// <summary>Reports each personal or sensitive field that names no erasedBy module event, domain event or integration event.</summary>
     /// <param name="readModel">The read model record whose fields are judged.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckErasure(Record readModel, List<Finding> findings)
@@ -129,34 +129,67 @@ internal static class ReadModelChecks
 
             findings.Add(new Finding(
                 "read-model-erasure-missing",
-                $"ReadModel '{readModel.Id}' field '{Str(field, RecordFields.Name)}' is {classification} and names no erasedBy module event or integration event.",
+                $"ReadModel '{readModel.Id}' field '{Str(field, RecordFields.Name)}' is {classification} and names no erasedBy module event, domain event or integration event.",
                 readModel.File,
                 readModel.Line,
                 SubjectOf(readModel)));
         }
     }
 
-    /// <summary>Reports a read model keyed by an aggregate of its own module, which the module reads directly.</summary>
-    /// <param name="readModel">The read model record whose keyedBy names an aggregate.</param>
+    /// <summary>Reports a read model keyed by neither an aggregate nor a composite key of two or more field names.</summary>
+    /// <param name="readModel">The read model record whose keyedBy names an aggregate or a composite key.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckKeyLocal(Record readModel, List<Finding> findings)
+    private static void CheckKeyShape(Record readModel, List<Finding> findings)
     {
-        if (readModel.Field(RecordFields.KeyedBy) is not { Length: > 0 } keyedBy
-            || !Identifiers.TrySplit(keyedBy, out _, out var keyHome, out _)
-            || keyHome is null
-            || !Identifiers.TrySplit(readModel.Id, out _, out var readModelHome, out _)
-            || keyHome != readModelHome)
+        if (readModel.Field(RecordFields.KeyedBy) is not { Length: > 0 } keyedBy)
+        {
+            return;
+        }
+
+        if (keyedBy.StartsWith('(') ? IsCompositeKey(keyedBy) : IsAggregateKey(keyedBy))
         {
             return;
         }
 
         findings.Add(new Finding(
             "read-model-key-invalid",
-            $"ReadModel '{readModel.Id}' is keyed by '{keyedBy}', an aggregate of its own module.",
+            $"ReadModel '{readModel.Id}' is keyed by '{keyedBy}', which is neither an aggregate nor a composite key of two or more field names.",
             readModel.File,
             readModel.Line,
             SubjectOf(readModel)));
     }
+
+    /// <summary>Whether the key names an aggregate: an aggregate identifier with a module and a name.</summary>
+    /// <param name="keyedBy">The keyedBy value of the read model.</param>
+    /// <returns>True when the key is an aggregate identifier; otherwise false.</returns>
+    private static bool IsAggregateKey(string keyedBy) =>
+        Identifiers.TrySplit(keyedBy, out var prefix, out var home, out var name)
+        && prefix == RecordTypes.Aggregate
+        && home is { Length: > 0 }
+        && name.Length > 0;
+
+    /// <summary>Whether the key is a composite key: two or more field names in parentheses, such as (EntryId, LineIndex).</summary>
+    /// <param name="keyedBy">The keyedBy value of the read model.</param>
+    /// <returns>True when the key names two or more field names in parentheses; otherwise false.</returns>
+    private static bool IsCompositeKey(string keyedBy)
+    {
+        if (!keyedBy.StartsWith('(') || !keyedBy.EndsWith(')'))
+        {
+            return false;
+        }
+
+        var parts = keyedBy[1..^1].Split(',');
+
+        return parts.Length >= 2 && parts.All(part => IsKeyField(part.Trim()));
+    }
+
+    /// <summary>Whether the name is a key field: letters, digits and underscores, opening with a letter or underscore.</summary>
+    /// <param name="field">The trimmed key field name.</param>
+    /// <returns>True when the name is a key field; otherwise false.</returns>
+    private static bool IsKeyField(string field) =>
+        field.Length > 0
+        && (char.IsLetter(field[0]) || field[0] == '_')
+        && field.All(character => char.IsLetterOrDigit(character) || character == '_');
 
     /// <summary>The field entries of a read model, each as its JSON object.</summary>
     /// <param name="readModel">The read model record whose fields array is read.</param>
@@ -175,8 +208,8 @@ internal static class ReadModelChecks
         return fields;
     }
 
-    /// <summary>The published field names of a module event or integration event: the selected fields of a module event, the payload field names of an integration event.</summary>
-    /// <param name="published">The module event or integration event record whose published fields are read.</param>
+    /// <summary>The published field names of a module event, integration event or domain event: the selected fields of a module event, the payload field names of an integration event or domain event.</summary>
+    /// <param name="published">The module event, integration event or domain event record whose published fields are read.</param>
     /// <returns>Each published field name in declared order.</returns>
     private static List<string> PublishedNames(Record published)
     {
@@ -217,17 +250,21 @@ internal static class ReadModelChecks
         return names;
     }
 
-    /// <summary>Whether an identifier names a module event or an outbound integration event, and the record it names.</summary>
+    /// <summary>Whether an identifier names a module event, an outbound integration event or a domain event of the read model's own module, and the record it names.</summary>
     /// <param name="model">The loaded project model that resolves the identifier.</param>
+    /// <param name="readModel">The read model record whose module a domain event must sit in to be readable.</param>
     /// <param name="id">The identifier, with an optional fragment, that the reference names.</param>
-    /// <param name="source">The module event or integration event record when the identifier names one that is readable; otherwise null.</param>
-    /// <returns>True when the identifier names a module event or an outbound integration event; otherwise false.</returns>
-    private static bool IsReadableSource(ProjectModel model, string id, out Record? source)
+    /// <param name="source">The module event, integration event or domain event record when the identifier names one that is readable; otherwise null.</param>
+    /// <returns>True when the identifier names a readable event; otherwise false.</returns>
+    private static bool IsReadableSource(ProjectModel model, Record readModel, string id, out Record? source)
     {
         if (model.ById.TryGetValue(Identifiers.BaseId(id), out var record)
             && (record.Type == RecordTypes.ModuleEvent
                 || (record.Type == RecordTypes.IntegrationEvent
-                    && record.Field(RecordFields.Direction) == "send")))
+                    && record.Field(RecordFields.Direction) == "send")
+                || (record.Type == RecordTypes.DomainEvent
+                    && record.Module is { Length: > 0 } owner
+                    && owner == readModel.Module)))
         {
             source = record;
             return true;

@@ -668,7 +668,7 @@ public static class KindReader
     {
         if (type.Parent is TypeDeclarationSyntax
             || containingProject is null
-            || !ProjectMatches(containingProject, containingLayer, "Application", "Infrastructure", "WebApi", "Worker"))
+            || !ProjectMatches(containingProject, containingLayer, "Application", "ReadModels", "Infrastructure", "WebApi", "Worker"))
         {
             return false;
         }
@@ -713,7 +713,7 @@ public static class KindReader
             || type.IsRecord
             || type.ContainingType is not null
             || containingProject is null
-            || !ProjectMatches(containingProject, containingLayer, "Application", "Infrastructure", "WebApi", "Worker")
+            || !ProjectMatches(containingProject, containingLayer, "Application", "ReadModels", "Infrastructure", "WebApi", "Worker")
             || IsDefinition(type))
         {
             return false;

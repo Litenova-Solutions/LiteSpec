@@ -26,6 +26,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `audience` field.</summary>
     public const string Audience = "audience";
 
+    /// <summary>Gets the name of the `audiences` field.</summary>
+    public const string Audiences = "audiences";
+
     /// <summary>Gets the name of the `admits` field.</summary>
     public const string Admits = "admits";
 
@@ -945,8 +948,14 @@ public static class RecordFields
     /// <summary>Gets the name of the `voice` field.</summary>
     public const string Voice = "voice";
 
-    /// <summary>Gets the name of the `disclosure` field.</summary>
-    public const string Disclosure = "disclosure";
+    /// <summary>Gets the name of the `detailLevels` field.</summary>
+    public const string DetailLevels = "detailLevels";
+
+    /// <summary>Gets the name of the `detailLevelStorage` field.</summary>
+    public const string DetailLevelStorage = "detailLevelStorage";
+
+    /// <summary>Gets the name of the `detailLevel` field.</summary>
+    public const string DetailLevel = "detailLevel";
 
     /// <summary>Gets the name of the `modes` field.</summary>
     public const string Modes = "modes";
@@ -1173,4 +1182,16 @@ public static class RecordFields
 
     /// <summary>Gets the name of the `section` field: the section of a screen.</summary>
     public const string Section = "section";
+
+    /// <summary>Gets the name of the `placement` field: where the screen renders.</summary>
+    public const string Placement = "placement";
+
+    /// <summary>Gets the name of the `parentScreen` field: the screen that owns the screen.</summary>
+    public const string ParentScreen = "parentScreen";
+
+    /// <summary>Gets the name of the `tabs` field: the tab names the screen shows.</summary>
+    public const string Tabs = "tabs";
+
+    /// <summary>Gets the name of the `wizardSteps` field: the step names of a wizard screen.</summary>
+    public const string WizardSteps = "wizardSteps";
 }

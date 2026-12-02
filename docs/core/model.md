@@ -499,13 +499,16 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `grantedTo` | permission | role | is granted to | grants |
 | `audience` | entry point | actor | is used by | uses |
 | `servedContent.fulfills` | entry point | requirement | fulfills | is fulfilled by |
+| `detailLevels.audiences` | entry point | actor | is used by | uses |
 | `host` | screen | screen | opens on | hosts |
 | `offers` | screen | use case | offers | is offered by |
 | `primaryAction` | screen | use case | runs as its primary action | is the primary action of |
 | `fieldSources.from` | screen | use case | shows fields from | provides fields to |
 | `leadsTo` | screen | screen | leads to | is reached from |
+| `basedOn` | screen | decision | is based on | is a basis for |
 | `ruleTable` | screen | rule table | reads values from | provides values to |
 | `modes.offers` | screen | use case | offers | is offered by |
+| `parentScreen` | screen | screen | belongs to | owns |
 | `governs` | rule | aggregate, use case | governs | is governed by |
 | `basedOn` | rule | constraint, research, decision, requirement | is based on | is a basis for |
 | `releasedBy` | rule | use case | is released by | releases |

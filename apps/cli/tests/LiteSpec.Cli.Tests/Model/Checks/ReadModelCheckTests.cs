@@ -187,12 +187,11 @@ public sealed class ReadModelCheckTests
             ReadModel(temp.Path, EmployeeField, keyedBy: "aggregate/reporting.expense"),
             Reader(temp.Path));
 
-        var finding = Assert.Single(ReadModelFindings(model), found => found.Code == "read-model-key-invalid");
-        Assert.Equal("G", finding.Tier);
+        Assert.DoesNotContain(ReadModelFindings(model), found => found.Code == "read-model-key-invalid");
     }
 
     /// <summary>An event handler projection in a module ReadModels folder may carry the read-model mark, which a reaction does not take.</summary>
-    /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-application-read-models-folder</proves>
+    /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</proves>
     [Fact]
     public void ProjectionInAReadModelsFolderMayCarryTheReadModelMark()
     {
@@ -207,7 +206,7 @@ public sealed class ReadModelCheckTests
     }
 
     /// <summary>An event handler outside a module ReadModels folder may not carry the read-model mark: it takes a reaction mark.</summary>
-    /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-application-read-models-folder</proves>
+    /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</proves>
     [Fact]
     public void ProjectionOutsideAReadModelsFolderReportsTheReadModelMark()
     {

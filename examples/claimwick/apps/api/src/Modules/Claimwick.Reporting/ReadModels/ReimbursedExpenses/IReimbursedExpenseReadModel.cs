@@ -1,4 +1,4 @@
-namespace Claimwick.Reporting.Application.ReadModels.ReimbursedExpenses;
+namespace Claimwick.Reporting.ReadModels.ReimbursedExpenses;
 
 /// <summary>Reads the reimbursed expenses that the read model keeps.</summary>
 /// <implements>read-model/reporting.reimbursed-expense</implements>

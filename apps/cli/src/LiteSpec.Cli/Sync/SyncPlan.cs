@@ -70,9 +70,9 @@ static class SyncPlan
     {
         error = null;
 
-        if (target.Kind is not ("refusal-codes" or "permissions" or "event-decisions" or "closed-sets"))
+        if (target.Kind is not ("refusal-codes" or "permissions" or "event-decisions" or "closed-sets" or "module-wiring"))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions or closed-sets.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets or module-wiring.";
             return false;
         }
 
@@ -101,6 +101,7 @@ static class SyncPlan
             "refusal-codes" => RenderRefusalCodesDotnet(model, target),
             "permissions" => RenderPermissionsDotnet(model, target),
             "event-decisions" => RenderEventDecisions(model, target),
+            "module-wiring" => RenderModuleWiring(model, target),
             _ => RenderClosedSets(model, target),
         };
 
@@ -301,6 +302,44 @@ static class SyncPlan
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{name}EventDecisions.cs"),
                 EventDecisionsRenderer.RenderDotnet(module, decisions, SyncNaming.ResolveModule(target.Namespace, module))));
+        }
+
+        return files;
+    }
+
+    /// <summary>Renders one C# wiring file per module holding its refusal map and its message contracts.</summary>
+    /// <param name="model">The built project model holding the refusal sets and the use case records.</param>
+    /// <param name="target">The validated target.</param>
+    /// <returns>The rendered files in module order.</returns>
+    private static List<SyncedFile> RenderModuleWiring(ProjectModel model, SyncTarget target)
+    {
+        var refusals = ByModule(model.RefusalSets.Select(entry => (entry.Module, Entry: entry)))
+            .ToDictionary(group => group.Module, group => group.Entries, StringComparer.Ordinal);
+        var contracts = ByModule(model.Records
+                .Where(record => record.Type == RecordTypes.UseCase && !record.Derived && record.Module is not null)
+                .Select(record => (record.Module!, new ModuleWiringRenderer.WiredUseCase(record.Id, record.Field(RecordFields.Kind) ?? "command"))))
+            .ToDictionary(group => group.Module, group => group.Entries, StringComparer.Ordinal);
+
+        var files = new List<SyncedFile>();
+
+        foreach (var module in refusals.Keys
+            .Union(contracts.Keys, StringComparer.Ordinal)
+            .OrderBy(candidate => candidate, StringComparer.Ordinal))
+        {
+            var entries = refusals.TryGetValue(module, out var held) ? held : [];
+            var uses = contracts.TryGetValue(module, out var named) ? named : [];
+
+            if (entries.Count == 0 && uses.Count == 0)
+            {
+                continue;
+            }
+
+            var folder = DotnetFolder(model.Config.Root, target, module);
+            var name = SyncNaming.ModulePascal(module);
+
+            files.Add(new SyncedFile(
+                Path.Combine(folder, $"{name}ModuleWiring.cs"),
+                ModuleWiringRenderer.RenderDotnet(module, [.. entries], [.. uses], SyncNaming.ResolveModule(target.Namespace, module))));
         }
 
         return files;

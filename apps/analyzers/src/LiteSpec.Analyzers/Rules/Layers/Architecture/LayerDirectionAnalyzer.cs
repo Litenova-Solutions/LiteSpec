@@ -9,11 +9,18 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
-/// <summary>LS2018: an Application, Ports, WebApi or Mcp file names no type outside its layer. A transport Mcp file reads as WebApi.</summary>
+/// <summary>LS2018: an Application, Ports, ReadModels, WebApi or Mcp file names no type outside its layer, and a Domain file names no ReadModels type. A transport Mcp file reads as WebApi.</summary>
 /// <follows>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class LayerDirectionAnalyzer : LayerAnalyzer
 {
+    /// <summary>The simple names of the mediators a ReadModels file never holds.</summary>
+    private static readonly ImmutableHashSet<string> MediatorNames = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "ICommandMediator",
+        "IQueryMediator",
+        "IEventMediator");
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Descriptors.LS2018);
@@ -22,7 +29,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
     /// <param name="layer">The architecture layer the file belongs to.</param>
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
     private protected override bool AppliesTo(ArchitectureLayer layer) =>
-        layer == ArchitectureLayer.Application || layer == ArchitectureLayer.Ports || layer == ArchitectureLayer.WebApi;
+        layer == ArchitectureLayer.Domain || layer == ArchitectureLayer.Application || layer == ArchitectureLayer.Ports || layer == ArchitectureLayer.ReadModels || layer == ArchitectureLayer.WebApi;
 
     /// <summary>
     ///     Registers the analysis actions for the layer direction analyzer rule with the compilation
@@ -49,9 +56,10 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
         }
 
         var source = scope.LayerOf(node.SyntaxTree);
-        if (!References.TryResolve(context, node, type => ViolationOf(type, source, map, context.Compilation) is not null, out var name, out var type)
+        var sourceModule = map.ModuleOf(node.SyntaxTree.FilePath);
+        if (!References.TryResolve(context, node, type => ViolationOf(type, source, sourceModule, map, context.Compilation) is not null, out var name, out var type)
             || type is null
-            || ViolationOf(type, source, map, context.Compilation) is not string reason)
+            || ViolationOf(type, source, sourceModule, map, context.Compilation) is not string reason)
         {
             return;
         }
@@ -69,11 +77,27 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
     /// <summary>Returns why the layer may not name the type, or null when it may.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <param name="source">The architecture layer the file belongs to.</param>
+    /// <param name="sourceModule">The module folder holding the file, or null when no module does.</param>
     /// <param name="map">The architectural home of every source file.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
     /// <returns>The reason clause, or null when the layer may name the type.</returns>
-    private static string? ViolationOf(INamedTypeSymbol type, ArchitectureLayer source, CodeMap map, Compilation compilation)
+    private static string? ViolationOf(INamedTypeSymbol type, ArchitectureLayer source, string? sourceModule, CodeMap map, Compilation compilation)
     {
+        if (source == ArchitectureLayer.Domain)
+        {
+            if (map.ReferencedLayer(type, compilation) == ArchitectureLayer.ReadModels)
+            {
+                return "which lives in the ReadModels layer";
+            }
+
+            return null;
+        }
+
+        if (source == ArchitectureLayer.ReadModels)
+        {
+            return ReadModelsViolationOf(type, sourceModule, map, compilation);
+        }
+
         if (source == ArchitectureLayer.Application)
         {
             if (IsPlatform(type))
@@ -139,6 +163,11 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
         }
 
         var target = map.ReferencedLayer(type, compilation);
+        if (target == ArchitectureLayer.ReadModels)
+        {
+            return "which lives in the ReadModels layer";
+        }
+
         if (target == ArchitectureLayer.Infrastructure || target == ArchitectureLayer.Ports)
         {
             return "which lives in the " + target + " layer";
@@ -150,6 +179,93 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
         }
 
         return null;
+    }
+
+    /// <summary>Returns why a ReadModels file may not name the type, or null when it may. A ReadModels file names Kernel values, Contracts identifiers and consumed events, its own module's Domain events and closed-set values, and LiteBus projection abstractions.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="sourceModule">The module folder holding the file, or null when no module does.</param>
+    /// <param name="map">The architectural home of every source file.</param>
+    /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <returns>The reason clause, or null when the ReadModels file may name the type.</returns>
+    private static string? ReadModelsViolationOf(INamedTypeSymbol type, string? sourceModule, CodeMap map, Compilation compilation)
+    {
+        if (IsPlatform(type) || IsKernel(type, map, compilation) || IsProjectionAbstraction(type))
+        {
+            return null;
+        }
+
+        if (MediatorNames.Contains(type.Name))
+        {
+            return "which is a mediator";
+        }
+
+        if (type.Name.EndsWith("Repository", StringComparison.Ordinal))
+        {
+            return "which is a repository";
+        }
+
+        if (type.Name.Equals("IReadDbContext", StringComparison.Ordinal))
+        {
+            return "which is a read database context";
+        }
+
+        if (type.Name.Equals("HttpContext", StringComparison.Ordinal))
+        {
+            return "which is an HttpContext";
+        }
+
+        if (IsAspNetCore(type.ContainingNamespace))
+        {
+            return "which is an ASP.NET Core type";
+        }
+
+        var target = map.ReferencedLayer(type, compilation);
+        switch (target)
+        {
+            case ArchitectureLayer.None:
+                return null;
+            case ArchitectureLayer.ReadModels:
+            case ArchitectureLayer.Domain:
+                return ReferenceOutsideModule(type, sourceModule, map, compilation, target);
+            case ArchitectureLayer.Application:
+                if (CodeMap.SourceFileOf(type, compilation) is string file && CodeMap.IsContracts(file))
+                {
+                    return null;
+                }
+
+                return "which lives in the Application layer";
+            default:
+                return "which lives in the " + target + " layer";
+        }
+    }
+
+    /// <summary>Returns why a ReadModels file may not name a ReadModels or Domain type outside its own module, or null when the type belongs to the file's module.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="sourceModule">The module folder holding the file, or null when no module does.</param>
+    /// <param name="map">The architectural home of every source file.</param>
+    /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <param name="target">The architecture layer the type belongs to.</param>
+    /// <returns>The reason clause, or null when the type belongs to the file's module.</returns>
+    private static string? ReferenceOutsideModule(INamedTypeSymbol type, string? sourceModule, CodeMap map, Compilation compilation, ArchitectureLayer target)
+    {
+        var home = CodeMap.SourceFileOf(type, compilation) is string file ? map.ModuleOf(file) : null;
+        if (string.Equals(home, sourceModule, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return "which lives in the " + target + " layer of another module";
+    }
+
+    /// <summary>Returns true when the type is a LiteBus projection abstraction; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the namespace starts with LiteBus.Projections.</returns>
+    private static bool IsProjectionAbstraction(INamedTypeSymbol type)
+    {
+        var name = type.ContainingNamespace?.ToDisplayString();
+        return !string.IsNullOrEmpty(name)
+            && (name!.Equals("LiteBus.Projections", StringComparison.Ordinal)
+                || name.StartsWith("LiteBus.Projections.", StringComparison.Ordinal));
     }
 
     /// <summary>Returns true when the type is a stored document of an aggregate: its name ends in Document and the compilation declares the aggregate root; otherwise false.</summary>

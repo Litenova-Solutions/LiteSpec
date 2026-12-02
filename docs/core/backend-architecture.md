@@ -14,19 +14,21 @@ A layer is the role a type plays, regardless of which folder or project holds it
 | Layer | Holds | References |
 |:---|:---|:---|
 | Domain | Aggregates, state records, value objects, domain events, domain exceptions, repository contracts | Domain |
-| Application | Commands, queries, results, handlers, validators, pipeline positions | Domain, Application, Ports |
-| Infrastructure | Repositories, adapters, mappings, module registration | Domain, Application, Infrastructure, Ports |
+| Application | Commands, queries, results, handlers, validators, parsers, mappings, pipeline positions | Domain, Application, Ports, ReadModels |
+| Infrastructure | Repositories, adapters, mappings, module registration | Domain, Application, Infrastructure, Ports, ReadModels |
+| ReadModels | Flat read-model documents, composite keys, reader interfaces, pure projections | Domain events and closed-set value types of its own module, Kernel, Contracts |
 | WebApi | Endpoints, request and response models, transport mappings | Application, WebApi, and from Domain: typed identifiers and Kernel values |
 
-Each module also holds a `Ports/` folder beside the four layer folders with its driven ports, and an `Mcp/` folder beside `WebApi/` with its tool adapters. Application and Infrastructure reference `Ports/`, while Domain, WebApi, and Mcp stay clear of it. The layers deploy together as one modular monolith.
+Each module also holds a `Ports/` folder beside the four layer folders with its driven ports, and an `Mcp/` folder beside `WebApi/` with its tool adapters. A module that declares a read model holds a `ReadModels/` folder beside `Ports/` with one folder per read model, and a module with none holds no such folder. Application and Infrastructure reference `Ports/` and `ReadModels/`, while Domain, WebApi, and Mcp stay clear of both. The layers deploy together as one modular monolith.
 
 | Code in | Stays clear of |
 |:---|:---|
-| Domain | Application, Infrastructure, WebApi, or Mcp types; persistence, web, mediator, logging and dependency injection concerns |
+| Domain | Application, Infrastructure, WebApi, Mcp, or ReadModels/ types; persistence, web, mediator, logging and dependency injection concerns |
 | Application | Infrastructure, WebApi, or Mcp types; host transport types |
-| `Ports/` | Application, Infrastructure, WebApi, or Mcp types |
-| WebApi | Domain types other than typed identifiers and Kernel values; repositories |
-| Mcp | Domain types other than typed identifiers and Kernel values; repositories; tool code in WebApi |
+| `Ports/` | Application, Infrastructure, WebApi, Mcp, or ReadModels/ types |
+| `ReadModels/` | Application, Ports, Infrastructure, WebApi, or Mcp types; repositories, the read context, or mediators |
+| WebApi | Domain types other than typed identifiers and Kernel values; repositories; ReadModels/ types |
+| Mcp | Domain types other than typed identifiers and Kernel values; repositories; ReadModels/ types; tool code in WebApi |
 | A use case folder | Any type in another use case folder |
 | A module | Another module's types outside its `Contracts/`, and any module outside its `dependsOn`; a variant set project |
 | A rulebook model | A module project, and a variant set project |
@@ -40,7 +42,7 @@ Rulebooks code lives in `src/Rulebooks/` beside `src/Modules/`: one project per 
 
 ### The Module Tree
 
-Every module organizes its code as the module tree: one `Contracts/` folder for its public surface, one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, the `Application/`, `WebApi/`, and `Mcp/` layer folders holding one plural aggregate folder with one folder per use case inside it plus one folder per module-level read, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate, `Messaging/`, `Pipeline/`, and one adapter folder per port. A command sits in the aggregate folder its record names: the record tree already groups use cases by aggregate, and the code mirrors the records.
+Every module organizes its code as the module tree: one `Contracts/` folder for its public surface, one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, one `ReadModels/` folder holding one folder per declared read model of the module, the `Application/`, `WebApi/`, and `Mcp/` layer folders holding one plural aggregate folder with one folder per use case inside it plus one folder per module-level read, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate and by read model, `Messaging/`, `Pipeline/`, and one adapter folder per port. A command sits in the aggregate folder its record names: the record tree already groups use cases by aggregate, and the code mirrors the records.
 
 A module publishes its public surface in its `Contracts/` folder: data grouped by aggregate. Each `Contracts/{Aggregates}/` folder holds the identifier another module carries, the types facts or messages of more than one aggregate carry with the aggregate owning the concept, one `On{Fact}/` folder per fact another module consumes, and one folder per public query or public command of that aggregate. Other modules reference nothing outside it.
 
@@ -61,13 +63,15 @@ Spending/
     ReadExpenseDirectory/  a module-level read: no aggregate folder
     Notifications/
       ApprovalReminder/    the reaction that sends the approval reminder
-    ReadModels/
-      ReimbursedExpenses/  a read model of another module's published facts
+  ReadModels/
+    ReimbursedExpenses/    a read model of another module's published facts
   Ports/
     ReceiptPdf/            IReceiptPdf with its signature types in Models/
   Infrastructure/
     Persistence/
       Expenses/            the expense repository with its stored documents and mapping
+      ReadModels/
+        ReimbursedExpenses/  the read-model table mapping and SQL indexes
     Messaging/             the domain-to-module event mapping, audit writers
     Pipeline/              middleware, authorization conditions, authentication handlers
     ReceiptPdf/            the adapter with its wire types in Models/ and its collaborators in Parts/
@@ -79,12 +83,12 @@ Spending/
       SubmitExpense/       tool adapter beside its endpoint
 ```
 
-The tree fixes every type's address: a reader moves from a Domain aggregate to its handler, its domain repository, and its endpoint without a map. Every level defines a closed set of folder names, and the check reports a folder outside the allowed set. Every folder name is a product noun (a module or an aggregate), a business act (a use case), one of the four layers, a record kind the product speaks (`Ports`, `Notifications`, `ExternalSystems`, `ReadModels`), or a grouping from the closed set its place allows.
+The tree fixes every type's address: a reader moves from a Domain aggregate to its handler, its domain repository, and its endpoint without a map. Every level defines a closed set of folder names, and the check reports a folder outside the allowed set. Every folder name is a product noun (a module, an aggregate, or a read model), a business act (a use case), one of the four layers, a driven boundary (`Ports`), a read-model layer (`ReadModels/`), a record kind the product speaks (`Notifications`, `ExternalSystems`), or a grouping from the closed set its place allows.
 
 | Level | Allowed folders |
 |:---|:---|
 | Product root | `Domain/`, `Application/`, `Infrastructure/`, `WebApi/`, one per declared module |
-| Module | `Contracts/`, `Domain/`, `Application/`, `Ports/`, `Infrastructure/`, `WebApi/`, `Mcp/` |
+| Module | `Contracts/`, `Domain/`, `Application/`, `ReadModels/`, `Ports/`, `Infrastructure/`, `WebApi/`, `Mcp/` |
 | Module `Contracts/` | one folder per aggregate with anything public, in the plural, and one folder per public module-level query; no files |
 | Module `Contracts/{Aggregates}/` | the aggregate identifier when another module carries it, the types facts or messages of more than one aggregate carry when the aggregate owns the concept, one `On{Fact}/` folder per fact about the aggregate another module consumes, and one folder per public query or public command of that aggregate; no other files |
 | Module `Contracts/{Aggregates}/On{Fact}/` | the fact type with the types only it carries; no other files |
@@ -101,7 +105,7 @@ The tree fixes every type's address: a reader moves from a Domain aggregate to i
 | Module `Domain/{Aggregates}/Exceptions/` | one exception per refusal rule; files only |
 | Module `Domain/{Aggregates}/UseCases/` | one folder per use case declared under that aggregate, in the exact PascalCase name of the use case; no files |
 | Module `Domain/{Aggregates}/UseCases/{UseCase}/` | the partial root file and the input records only that use case reads; files only |
-| Module `Application/` | one folder per declared aggregate that has use cases, one folder per declared module-level read, `Notifications/`, `ExternalSystems/`, `ReadModels/`, `Settings/` |
+| Module `Application/` | one folder per declared aggregate that has use cases, one folder per declared module-level read, `Notifications/`, `ExternalSystems/`, `Settings/` |
 | Module `Application/{Aggregates}/`, `WebApi/{Aggregates}/`, `Mcp/{Aggregates}/` | one folder per use case declared under that aggregate; no files |
 | Module `Application/Settings/` | the module options class; no other files |
 | Module `Ports/` | one folder per driven port of the module; no files |
@@ -113,19 +117,21 @@ The tree fixes every type's address: a reader moves from a Domain aggregate to i
 | Module `Infrastructure/{Port}/` | the adapter class, its options class `{Adapter}Options.cs`, `Models/`, and `Parts/` when the adapter needs collaborators; several adapters of one port sit side by side |
 | Module `Infrastructure/{Port}/Models/` | the external system's wire types: requests, responses, file records |
 | Module `Infrastructure/{Port}/Parts/` | the collaborators the adapter calls |
-| Module `Infrastructure/Persistence/` | module-wide store setup, and one folder per aggregate with a repository; no other files |
+| Module `Infrastructure/Persistence/` | module-wide store setup, one folder per aggregate with a repository, and one `ReadModels/` folder when the module declares read models; no other files |
 | Module `Infrastructure/Persistence/{Aggregates}/` | the aggregate's repository implementation, stored documents, and mapping |
+| Module `Infrastructure/Persistence/ReadModels/{Plural}/` | the read-model table mapping, SQL indexes, and the optional reader implementation and backfill source; files only |
 | Module `WebApi/` | the aggregate use case folders and module-level read folders of use cases reached over HTTP |
 | Module `WebApi/{Aggregates}/{UseCase}/Models/` | the transport sub-models of that use case, one top-level type per file; files only |
 | Module `Mcp/` | the aggregate use case folders and module-level read folders of tools reached through MCP |
 | Module `Mcp/{Aggregates}/{UseCase}/` | the tool adapter serving that use case; files only; no tool code in `WebApi/` |
-| Module `Application/{Aggregates}/{UseCase}/Models/` and each module-level read `Models/` | the message and result sub-types of that use case, one top-level type per file; files only |
-| Module `Application/{Aggregates}/{UseCase}/Definitions/` and each module-level read `Definitions/` | the pipeline definition classes of that use case, one top-level type per file; files only |
+| Module `Application/{Aggregates}/{UseCase}/Models/` and each module-level read `Models/` | the message, parsed-input, and result sub-types of that use case, one top-level type per file; files only |
+| Module `Application/{Aggregates}/{UseCase}/Definitions/` and each module-level read `Definitions/` | the pipeline definition classes of that use case, including the hold definition when the record declares guards, one top-level type per file; files only |
 | Module `Contracts/{Aggregates}/{UseCase}/Models/` and each public module-level query `Models/` | the public message and result sub-types of that use case, one top-level type per file; files only |
 | Module `Application/Notifications/` | one per notification a reaction or job of the module sends |
 | Module `Application/ExternalSystems/` | one per external system a reaction or job of the module calls |
-| Module `Application/ReadModels/` | one per declared read model of the module |
-| Each use case folder holding its message, handler, validator, definitions, and result, and each folder under `Notifications/`, `ExternalSystems/`, `ReadModels/` and `Settings/` | Files only, except `Models/` and `Definitions/` subfolders where the rows above allow them |
+| Module `ReadModels/` | one folder per declared read model of the module, in the plural; created only in modules that declare a read model; no files |
+| Module `ReadModels/{Plural}/` | the flat read-model document, the optional composite key, the optional reader interface, and one projection per source event; files only |
+| Each use case folder holding its message, result, handler, validator, parser, mapping, and definitions, and each folder under `Notifications/`, `ExternalSystems/`, and `Settings/` | Files only, except `Models/` and `Definitions/` subfolders where the rows above allow them |
 
 A `Domain/{Aggregates}/` folder groups into `States/`, `Entities/`, `Values/`, `Snapshots/`, `Policies/`, `Events/`, `Exceptions/`, and `UseCases/` with one folder per use case; a `Domain/{Aggregates}/UseCases/` folder holds no files; an `Application/` use-case folder groups its sub-types into `Models/` and its pipeline definitions into `Definitions/`; a `Contracts/` or `WebApi/` use-case folder groups its sub-models into `Models/`; a `Ports/{Port}/` folder groups its signature types into `Models/`; an `Infrastructure/{Port}/` folder groups its wire types into `Models/` and the collaborators its adapter calls into `Parts/`; an `Infrastructure/Pipeline/` folder past 20 files groups into one folder per protocol. No folder groups by caller, and no folder carries the name `Commands`, `Queries`, or `Handlers`.
 
@@ -161,7 +167,7 @@ A module is downstream of the modules it depends on, and upstream of the modules
 
 Commands and queries flow upstream, and facts flow downstream. A downstream module sends an upstream module's public queries and public commands and reacts to its facts. An upstream module sends no query, command, or reaction to a downstream module: with downstream work finished, the downstream module calls its public command. In the Claimwick product, the reporting module sits downstream of the spending module. Reporting sends spending's public read-expense query and spending's public commands through the mediator, and follows spending's published facts. Spending sends nothing to reporting and answers no reporting fact.
 
-Across modules, each read takes one of three paths. A module that takes another module's current value asks the provider's public query from its handler, reaction, or job, with a declared `queries` edge. A module that reshapes another module's data and keeps it locally holds its own read model of it, built from the owner's published module events. A screen that shows another module's data calls the owner's own query. A module loads the other module's aggregate or repository in no case.
+Across modules, each read takes one of three paths. A module that takes another module's current value asks the provider's public query from its handler, reaction, or job, with a declared `queries` edge. A module that reshapes another module's data and keeps it locally holds its own read model of it in its `ReadModels/` folder, built from the owner's published module events. A view no single module owns lives in a dedicated read-only module that subscribes only to published facts and that no other module references. A screen that shows another module's data calls the owner's own query. A module loads the other module's aggregate or repository in no case.
 
 A command changes the aggregates of its own module. An act on an upstream module's aggregate runs as that module's public command, sent by the caller's reaction or job through the mediator: the owning module runs its own handler through its own pipeline and enforces its own invariants, with the caller declaring the send as `effects.commands` naming the owner's public command use case. An act on a downstream module's aggregate runs as a reaction to the fact the command raised. A reaction to another module's fact subscribes to the published module event, not to the domain event behind it. A fact from outside the product arrives as an inbound integration event.
 
@@ -251,7 +257,7 @@ In the Claimwick product, no architecture test repeats the checks that report an
 
 **Applies to:** artifact: any
 
-**Statement:** Every module MUST organize its code as the module tree with one `Contracts/` folder, one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, the `Application/`, `WebApi/`, and `Mcp/` layer folders holding one plural aggregate folder with one folder per use case inside it plus one folder per module-level read, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate, `Messaging/`, `Pipeline/`, and one adapter folder per port, using only the folder names its level allows.
+**Statement:** Every module MUST organize its code as the module tree with one `Contracts/` folder, one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, one `ReadModels/` folder holding one folder per declared read model of the module, the `Application/`, `WebApi/`, and `Mcp/` layer folders holding one plural aggregate folder with one folder per use case inside it plus one folder per module-level read, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate and by read model, `Messaging/`, `Pipeline/`, and one adapter folder per port, using only the folder names its level allows.
 
 **Rationale:** One plural folder per declared aggregate under `Domain/`, one folder per driven port under `Ports/` with its adapter in `Infrastructure/`, `Messaging/` with the module's message pipeline pieces, one folder per aggregate under `Persistence/`, `Pipeline/` with the module's HTTP pipeline pieces, and one plural aggregate folder with one folder per use case inside each layer that serves it fix every type's address: a reader moves from a Domain aggregate to its handler, its repository, its endpoint, and its tool adapter without a map. The closed folder names at each level keep that reading exact, because a folder outside the allowed set is reported and no second organization grows beside the tree.
 
@@ -278,6 +284,8 @@ Spending/
     ReadExpenseDirectory/     a module-level read: no aggregate folder
     Notifications/
       ApprovalReminder/       the reaction that only sends the approval reminder
+  ReadModels/
+    ReimbursedExpenses/       a read model of another module's published facts, in the plural
   Ports/
     ReceiptPdf/               IReceiptPdf with its signature types in Models/
   Infrastructure/

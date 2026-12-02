@@ -378,6 +378,37 @@ public sealed class SyncCommandTests
         Assert.Equal(2, unknown.Status);
     }
 
+    /// <summary>Sync writes one module wiring file per module with its refusal map and its message contracts.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncWritesModuleWiring()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendGenerate(temp.Path, """
+            sync:
+            - kind: module-wiring
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        var file = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingModuleWiring.cs");
+        Assert.True(File.Exists(file), "module wiring file");
+
+        var text = File.ReadAllText(file);
+        Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
+        Assert.Contains("public static class LendingModuleWiring", text);
+        Assert.Contains("[\"lending.copy-not-available\"] = LendingRefusalCodes.CopyNotAvailable,", text);
+        Assert.Contains("new MessageContract(\"use-case/lending.borrow-copy\", \"command\"),", text);
+        Assert.Contains("public static IServiceCollection AddLendingMessageContracts(this IServiceCollection services)", text);
+        Assert.Contains("public static void AddLendingRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)", text);
+        Assert.Contains("LendingModuleWiring.cs", result.Stdout);
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+    }
+
     /// <summary>Appends a generate block to the fixture project file.</summary>
     /// <param name="root">The prepared fixture folder.</param>
     /// <param name="yaml">The generate block YAML.</param>

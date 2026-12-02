@@ -2,7 +2,7 @@ using Claimwick.Spending.Contracts.Expenses.OnExpenseReimbursed;
 using LiteBus.Events.Abstractions;
 using Marten;
 
-namespace Claimwick.Reporting.Application.ReadModels.ReimbursedExpenses;
+namespace Claimwick.Reporting.ReadModels.ReimbursedExpenses;
 
 /// <summary>Adds each reimbursed expense to the read model when the spending module announces it.</summary>
 /// <implements>read-model/reporting.reimbursed-expense</implements>

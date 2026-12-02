@@ -188,6 +188,7 @@ properties:
           - permissions
           - event-decisions
           - closed-sets
+          - module-wiring
         stack:
           description: 'The stack the target writes for: dotnet or android write C#, svelte writes TypeScript. Event decisions and closed sets need a .NET stack.'
           type: string
@@ -304,6 +305,467 @@ properties:
           offers:
             type: integer
             minimum: 1
+      archetypes:
+        description: 'The archetypes the screens may follow: whether the baseline set applies, and the custom archetypes the project adds.'
+        type: object
+        additionalProperties: false
+        properties:
+          baseline:
+            description: 'Whether the baseline archetypes apply. Defaults to true.'
+            type: boolean
+            default: true
+          custom:
+            description: The custom archetypes the project adds, each with a name ending in Page.
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - name
+              properties:
+                name:
+                  description: The archetype name, in PascalCase ending in Page.
+                  type: string
+                  pattern: '^[A-Z][A-Za-z0-9]*Page$'
+                maxWidth:
+                  description: The width the archetype composes at.
+                  enum:
+                  - narrow
+                  - form
+                  - page
+                  - full
+                maxSections:
+                  description: The most sections a screen of this archetype holds.
+                  type: integer
+                  minimum: 1
+                slots:
+                  description: The slot names the archetype fills.
+                  type: array
+                  items:
+                    type: string
+                    minLength: 1
+                allowNestedSurfaces:
+                  description: Whether screens of this archetype may nest surfaces.
+                  type: boolean
+      breadcrumbs:
+        description: How screens show the path back to the start of their entry point.
+        type: object
+        additionalProperties: false
+        properties:
+          mode:
+            description: 'Where the breadcrumb trail starts: at the entry-point start, at the section start, as a back link only, or hidden.'
+            enum:
+            - rooted-at-home
+            - section-only
+            - back-link
+            - off
+            default: rooted-at-home
+          includeActiveTab:
+            description: 'Whether the trail names the active tab. Defaults to true.'
+            type: boolean
+            default: true
+      motion:
+        description: 'The motion style the screens animate with: minimal, restrained, expressive, or none to animate nothing. Defaults to the verification preset value.'
+        type: object
+        additionalProperties: false
+        properties:
+          style:
+            description: 'The motion style the screens animate with.'
+            type: string
+            enum:
+            - minimal
+            - restrained
+            - expressive
+            - none
+            default: restrained
+      surfaces:
+        description: 'The surface style the screens compose with: carded, canvas or hybrid. Defaults to the verification preset value.'
+        type: object
+        additionalProperties: false
+        properties:
+          style:
+            description: 'The surface style the screens compose with.'
+            type: string
+            enum:
+            - carded
+            - canvas
+            - hybrid
+            default: carded
+      header:
+        description: 'The header anatomy the screens compose with: where the primary action sits, whether every action stays on the right at one height, and how many labelled actions a header holds. Defaults to the verification preset values.'
+        type: object
+        additionalProperties: false
+        properties:
+          primaryPosition:
+            description: 'Where the primary action sits: rightmost, leftmost, or any position.'
+            type: string
+            enum:
+            - rightmost
+            - leftmost
+            - any
+            default: rightmost
+          actionsOnlyRight:
+            description: 'Whether every header action stays on the right. Defaults to true.'
+            type: boolean
+            default: true
+          uniformActionHeight:
+            description: 'Whether every header action keeps one height. Defaults to true.'
+            type: boolean
+            default: true
+          maxActions:
+            description: 'The most labelled actions a header holds. Defaults to 3.'
+            type: integer
+            minimum: 1
+            default: 3
+      overlays:
+        description: 'The dialog button order the screens compose with. Defaults to the verification preset value.'
+        type: object
+        additionalProperties: false
+        properties:
+          buttonOrder:
+            description: 'The dialog button order: Cancel on the left, on the right, or any order.'
+            type: string
+            enum:
+            - cancel-left
+            - cancel-right
+            - any
+            default: cancel-left
+      actions:
+        description: 'The destructive vocabulary the checks read: the verbs the project states merged with the built-in base verbs, and the selector that marks a destructive control.'
+        type: object
+        additionalProperties: false
+        properties:
+          destructiveVerbs:
+            description: 'The destructive verbs the project states, merged with the built-in base verbs.'
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              minLength: 1
+          destructiveSelector:
+            description: 'The selector that marks a destructive control, such as [data-variant=danger].'
+            type: string
+            minLength: 1
+      selectors:
+        description: 'The CSS selectors the browser audit reads when the semantic lookup misses.'
+        type: object
+        additionalProperties: false
+        properties:
+          primary:
+            description: 'The selector that marks a primary control, such as [data-variant=primary].'
+            type: string
+            minLength: 1
+          danger:
+            description: 'The selector that marks a destructive control, such as [data-variant=danger].'
+            type: string
+            minLength: 1
+          headerActions:
+            description: 'The selector that marks the header actions cluster, such as [data-header-actions].'
+            type: string
+            minLength: 1
+          tableFooter:
+            description: 'The selector that marks a table footer, such as [data-table-footer].'
+            type: string
+            minLength: 1
+          surface:
+            description: 'The selector that marks a surface, such as [data-surface].'
+            type: string
+            minLength: 1
+          statusBadge:
+            description: 'The selector that marks a status badge, such as [data-state-badge].'
+            type: string
+            minLength: 1
+      copy:
+        description: 'Capitalization rules for interface labels across every screen, with optional overrides per label role or locale and the acronyms and proper nouns the casing check keeps.'
+        type: object
+        additionalProperties: false
+        properties:
+          casing:
+            description: 'Casing style for titles, headings, tabs, navigation items and buttons: sentence-case, title-case, or none to check nothing.'
+            type: string
+            enum:
+            - title-case
+            - sentence-case
+            - none
+            default: sentence-case
+          buttons:
+            description: 'Casing style for buttons, or the base casing when omitted.'
+            type: string
+            enum:
+            - title-case
+            - sentence-case
+            - none
+          headings:
+            description: 'Casing style for headings, or the base casing when omitted.'
+            type: string
+            enum:
+            - title-case
+            - sentence-case
+            - none
+          tabs:
+            description: 'Casing style for tabs, or the base casing when omitted.'
+            type: string
+            enum:
+            - title-case
+            - sentence-case
+            - none
+          breadcrumbs:
+            description: 'Casing style for breadcrumb items, or the base casing when omitted.'
+            type: string
+            enum:
+            - title-case
+            - sentence-case
+            - none
+          acronyms:
+            description: 'The acronyms the casing check keeps as stated, such as PDF and API.'
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              minLength: 1
+          properNouns:
+            description: 'Proper nouns and product names the casing check keeps as stated in sentence-case and title-case labels.'
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              minLength: 1
+          locales:
+            description: 'Per-locale casing overrides keyed by BCP 47 language tag.'
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties: false
+              properties:
+                casing:
+                  description: 'Casing style for this locale: sentence-case, title-case, or none.'
+                  type: string
+                  enum:
+                  - title-case
+                  - sentence-case
+                  - none
+      verification:
+        description: The density profile, the selected UI preset, and the sensor levels the route checks read.
+        type: object
+        additionalProperties: false
+        properties:
+          preset:
+            description: 'The named UI policy the project selects: b2b-saas, consumer, editorial, developer-tool or custom. Defaults to custom, which reads every sensor at the profile default level.'
+            type: string
+            enum:
+            - b2b-saas
+            - consumer
+            - editorial
+            - developer-tool
+            - custom
+            default: custom
+          profile:
+            description: 'The density profile the checks read: compact, standard, spacious or custom. Defaults to standard.'
+            enum:
+            - compact
+            - standard
+            - spacious
+            - custom
+            default: standard
+          checks:
+            description: The level of each geometry sensor, and the header action cap.
+            type: object
+            additionalProperties: false
+            properties:
+              overlap:
+                enum:
+                - block
+                - warn
+                - off
+              svgLabelCollision:
+                enum:
+                - block
+                - warn
+                - off
+              overflowX:
+                enum:
+                - block
+                - warn
+                - off
+              buttonContrast:
+                enum:
+                - block
+                - warn
+                - off
+              minControlGap:
+                enum:
+                - block
+                - warn
+                - off
+              cardInCard:
+                enum:
+                - block
+                - warn
+                - off
+              formGridParity:
+                enum:
+                - block
+                - warn
+                - off
+              radiusConsistency:
+                enum:
+                - block
+                - warn
+                - off
+              breadcrumbContract:
+                enum:
+                - block
+                - warn
+                - off
+              documentPreview:
+                enum:
+                - block
+                - warn
+                - off
+              headerActionCap:
+                description: The level of the header action cap, or the level with the most actions a header holds.
+                anyOf:
+                - enum:
+                  - block
+                  - warn
+                  - off
+                - type: object
+                  additionalProperties: false
+                  required:
+                  - level
+                  properties:
+                    level:
+                      enum:
+                      - block
+                      - warn
+                      - off
+                    maxActions:
+                      description: The most actions a header holds before the check reports.
+                      type: integer
+                      minimum: 1
+              cursorPointer:
+                enum:
+                - block
+                - warn
+                - off
+              noDoubleBorders:
+                enum:
+                - block
+                - warn
+                - off
+              noTableBottomGap:
+                enum:
+                - block
+                - warn
+                - off
+              tabLayoutJump:
+                enum:
+                - block
+                - warn
+                - off
+              noUncardedContent:
+                enum:
+                - block
+                - warn
+                - off
+              destructiveActionTone:
+                enum:
+                - block
+                - warn
+                - off
+              overlayButtonOrder:
+                enum:
+                - block
+                - warn
+                - off
+              headerAnatomy:
+                enum:
+                - block
+                - warn
+                - off
+              casingConsistency:
+                enum:
+                - block
+                - warn
+                - off
+              routeStability:
+                description: The level of the route stability check, or the level with the most layout shift one navigation allows.
+                anyOf:
+                - enum:
+                  - block
+                  - warn
+                  - off
+                - type: object
+                  additionalProperties: false
+                  required:
+                  - level
+                  properties:
+                    level:
+                      enum:
+                      - block
+                      - warn
+                      - off
+                    maxShift:
+                      description: The most layout shift one navigation allows before the check reports. Defaults to 0.02.
+                      type: number
+                      minimum: 0
+              headerGeometry:
+                enum:
+                - block
+                - warn
+                - off
+              surfaceCount:
+                enum:
+                - block
+                - warn
+                - off
+              loadingFrameStability:
+                enum:
+                - block
+                - warn
+                - off
+              rawIdentifierLeak:
+                enum:
+                - block
+                - warn
+                - off
+              amountTypographyConsistency:
+                enum:
+                - block
+                - warn
+                - off
+              duplicateMetricOrAction:
+                enum:
+                - block
+                - warn
+                - off
+              navigationFocusContinuity:
+                enum:
+                - block
+                - warn
+                - off
+              textWrapsPerCharacter:
+                enum:
+                - block
+                - warn
+                - off
+              repeatedStatusText:
+                enum:
+                - block
+                - warn
+                - off
+              sideBySideTopEdge:
+                enum:
+                - block
+                - warn
+                - off
+          exceptRoutes:
+            description: The route slugs the checks skip, each naming one waived route.
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              minLength: 1
   proof:
     description: How the model builder confirms proof claims for this project.
     type: object

@@ -644,4 +644,312 @@ public sealed class LayerDirectionAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 reports a ReadModels file naming an Application type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a ReadModels file naming an Application type")]
+    public Task ReportsAReadModelsFileNamingAnApplicationType() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/ReadModels/ExpenseSummaries/ExpenseSummaryProjection.cs", """
+                    using Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    namespace Claimwick.Spending.ReadModels.ExpenseSummaries;
+
+                    internal sealed class ExpenseSummaryProjection
+                    {
+                        internal void Describe({|LS2018:SubmitExpenseCommand|} command)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommand.cs", """
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommand
+                    {
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Contracts/Identifiers/ExpenseId.cs", """
+                    namespace Claimwick.Spending;
+
+                    internal readonly record struct ExpenseId(System.Guid Value);
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 reports a ReadModels file naming Infrastructure and Ports types.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a ReadModels file naming Infrastructure and Ports types")]
+    public Task ReportsAReadModelsFileNamingInfrastructureAndPorts() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/ReadModels/ExpenseSummaries/ExpenseSummaryProjection.cs", """
+                    using Claimwick.Spending.Infrastructure.Persistence;
+                    using Claimwick.Spending.Ports.ReceiptPdf;
+
+                    namespace Claimwick.Spending.ReadModels.ExpenseSummaries;
+
+                    internal sealed class ExpenseSummaryProjection
+                    {
+                        internal void Describe({|LS2018:ExpenseStore|} store, {|LS2018:IReceiptPdf|} pdf)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Infrastructure/Persistence/ExpenseStore.cs", """
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class ExpenseStore
+                    {
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Ports/ReceiptPdf/IReceiptPdf.cs", """
+                    namespace Claimwick.Spending.Ports.ReceiptPdf;
+
+                    internal interface IReceiptPdf
+                    {
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Contracts/Identifiers/ExpenseId.cs", """
+                    namespace Claimwick.Spending;
+
+                    internal readonly record struct ExpenseId(System.Guid Value);
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 reports a ReadModels file naming a repository, a read context and a mediator.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a ReadModels file naming a repository, a read context and a mediator")]
+    public Task ReportsAReadModelsFileNamingARepositoryAReadContextAndAMediator() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/ReadModels/ExpenseSummaries/ExpenseSummaryProjection.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Ports.Data;
+                    using Shop.Mediation;
+
+                    namespace Claimwick.Spending.ReadModels.ExpenseSummaries;
+
+                    internal sealed class ExpenseSummaryProjection
+                    {
+                        internal void Describe({|LS2018:IExpenseRepository|} repositories, {|LS2018:IReadDbContext|} context, {|LS2018:IQueryMediator|} mediator)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Domain/Expenses/IExpenseRepository.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    internal interface IExpenseRepository
+                    {
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Ports/Data/IReadDbContext.cs", """
+                    namespace Claimwick.Spending.Ports.Data;
+
+                    internal interface IReadDbContext
+                    {
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Ports/Mediation/IQueryMediator.cs", """
+                    namespace Shop.Mediation;
+
+                    internal interface IQueryMediator
+                    {
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Contracts/Identifiers/ExpenseId.cs", """
+                    namespace Claimwick.Spending;
+
+                    internal readonly record struct ExpenseId(System.Guid Value);
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 reports a ReadModels file naming another module's Domain type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a ReadModels file naming another module's Domain type")]
+    public Task ReportsAReadModelsFileNamingAnotherModulesDomainType() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/ReadModels/ExpenseSummaries/ExpenseSummaryProjection.cs", """
+                    using Claimwick.Billing.Domain.Ledger;
+
+                    namespace Claimwick.Spending.ReadModels.ExpenseSummaries;
+
+                    internal sealed class ExpenseSummaryProjection
+                    {
+                        internal void Describe({|LS2018:LedgerEntry|} entry)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Billing/Domain/Ledger/LedgerEntry.cs", """
+                    namespace Claimwick.Billing.Domain.Ledger;
+
+                    internal sealed class LedgerEntry
+                    {
+                    }
+                    """),
+                ("Claimwick.Modules/Billing/Contracts/Identifiers/LedgerId.cs", """
+                    namespace Claimwick.Billing;
+
+                    internal readonly record struct LedgerId(System.Guid Value);
+                    """),
+                ("Claimwick.Modules/Spending/Contracts/Identifiers/ExpenseId.cs", """
+                    namespace Claimwick.Spending;
+
+                    internal readonly record struct ExpenseId(System.Guid Value);
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 accepts a ReadModels file naming Contracts, own Domain, Kernel and projection types.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 accepts a ReadModels file naming Contracts, own Domain, Kernel and projection types")]
+    public Task AcceptsAReadModelsFileNamingContractsDomainAndProjections() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/ReadModels/ExpenseSummaries/ExpenseSummary.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.ReadModels.ExpenseSummaries;
+
+                    internal sealed class ExpenseSummary
+                    {
+                        internal ExpenseId Id { get; set; }
+
+                        internal Claimwick.Money Total { get; set; }
+
+                        internal ExpenseSubmittedDomainEvent? LastEvent { get; set; }
+
+                        internal LiteBus.Projections.IProjectionMarker? Marker { get; set; }
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Contracts/Identifiers/ExpenseId.cs", """
+                    namespace Claimwick.Spending;
+
+                    internal readonly record struct ExpenseId(System.Guid Value);
+                    """),
+                ("Claimwick.Modules/Spending/Domain/Expenses/ExpenseSubmittedDomainEvent.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    internal sealed class ExpenseSubmittedDomainEvent
+                    {
+                    }
+                    """),
+                ("Claimwick.Modules/Composition/Domain/Money.cs", """
+                    namespace Claimwick;
+
+                    internal readonly record struct Money(decimal Amount);
+                    """),
+                ("Stubs.cs", """
+                    namespace LiteBus.Projections;
+
+                    internal interface IProjectionMarker
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 reports a Domain file naming a ReadModels type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a Domain file naming a ReadModels type")]
+    public Task ReportsADomainFileNamingAReadModelsType() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/Domain/Expenses/Expense.cs", """
+                    using Claimwick.Spending.ReadModels.ExpenseSummaries;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    internal sealed class Expense
+                    {
+                        internal {|LS2018:ExpenseSummary|} Summarize() => null!;
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/ReadModels/ExpenseSummaries/ExpenseSummary.cs", """
+                    namespace Claimwick.Spending.ReadModels.ExpenseSummaries;
+
+                    internal sealed class ExpenseSummary
+                    {
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Contracts/Identifiers/ExpenseId.cs", """
+                    namespace Claimwick.Spending;
+
+                    internal readonly record struct ExpenseId(System.Guid Value);
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2018 reports a WebApi file naming a ReadModels type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a WebApi file naming a ReadModels type")]
+    public Task ReportsAWebApiFileNamingAReadModelsType() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Spending/WebApi/Expenses/ReadSummary/ReadSummaryEndpoint.cs", """
+                    using Claimwick.Spending.ReadModels.ExpenseSummaries;
+
+                    namespace Claimwick.Spending.WebApi.Expenses.ReadSummary;
+
+                    internal sealed class ReadSummaryEndpoint
+                    {
+                        internal void Describe({|LS2018:ExpenseSummary|} summary)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/ReadModels/ExpenseSummaries/ExpenseSummary.cs", """
+                    namespace Claimwick.Spending.ReadModels.ExpenseSummaries;
+
+                    internal sealed class ExpenseSummary
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Contracts/Identifiers/ExpenseId.cs", """
+                    namespace Claimwick.Spending;
+
+                    internal readonly record struct ExpenseId(System.Guid Value);
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2018 accepts an Application file naming a ReadModels type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 accepts an Application file naming a ReadModels type")]
+    public Task AcceptsAnApplicationFileNamingAReadModelsType() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Claimwick.Spending/Application/Expenses/ReadSummary/ReadSummaryQueryHandler.cs", """
+                    using Claimwick.Spending.ReadModels.ExpenseSummaries;
+
+                    namespace Claimwick.Spending.Application.Expenses.ReadSummary;
+
+                    internal sealed class ReadSummaryQueryHandler
+                    {
+                        internal ExpenseSummary Handle() => null!;
+                    }
+                    """),
+                ("Claimwick.Spending/ReadModels/ExpenseSummaries/ExpenseSummary.cs", """
+                    namespace Claimwick.Spending.ReadModels.ExpenseSummaries;
+
+                    internal sealed class ExpenseSummary
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

@@ -401,4 +401,80 @@ public sealed class HandlerAuthorizationAnalyzerTests
                 }
             }
             """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS2012 reports a command handler throwing a message denied exception.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</proves>
+    [Fact(DisplayName = "LS2012 reports a command handler throwing a message denied exception")]
+    public Task ReportsACommandHandlerThrowingAMessageDeniedException() =>
+        Verify.AnalyzerAsync<HandlerAuthorizationAnalyzer>("""
+            using System;
+
+            namespace Shop.Loans;
+
+            public sealed class LiteBusMessageDeniedException : Exception { }
+
+            public sealed record RenewLoanCommand(Guid LoanId);
+
+            internal sealed class RenewLoanCommandHandler
+            {
+                public void Handle(RenewLoanCommand command)
+                {
+                    throw new {|LS2012:LiteBusMessageDeniedException|}();
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2012 reports a query handler throwing a message denied exception.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</proves>
+    [Fact(DisplayName = "LS2012 reports a query handler throwing a message denied exception")]
+    public Task ReportsAQueryHandlerThrowingAMessageDeniedException() =>
+        Verify.AnalyzerAsync<HandlerAuthorizationAnalyzer>("""
+            using System;
+
+            namespace Shop.Loans;
+
+            public interface IQueryHandler<TQuery, TResult> { }
+
+            public sealed class LiteBusMessageDeniedException : Exception
+            {
+                public LiteBusMessageDeniedException(string message) : base(message) { }
+            }
+
+            public sealed record ListLoansQuery(Guid ReaderId);
+
+            internal sealed class ListLoansReader : IQueryHandler<ListLoansQuery, int>
+            {
+                public int Handle(ListLoansQuery query)
+                {
+                    throw new {|LS2012:LiteBusMessageDeniedException|}("Denied.");
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2012 accepts a message denied exception thrown in an event handler.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</proves>
+    [Fact(DisplayName = "LS2012 accepts a message denied exception thrown in an event handler")]
+    public Task AcceptsAMessageDeniedExceptionThrownInAnEventHandler() =>
+        Verify.AnalyzerAsync<HandlerAuthorizationAnalyzer>("""
+            using System;
+
+            namespace Shop.Loans;
+
+            public interface IEventHandler<TEvent> { }
+
+            public sealed class LiteBusMessageDeniedException : Exception { }
+
+            public sealed record LoanBorrowedEvent(Guid LoanId);
+
+            internal sealed class SendDueNoticeOnLoanBorrowedHandler : IEventHandler<LoanBorrowedEvent>
+            {
+                public void Handle(LoanBorrowedEvent fact)
+                {
+                    throw new LiteBusMessageDeniedException();
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
 }

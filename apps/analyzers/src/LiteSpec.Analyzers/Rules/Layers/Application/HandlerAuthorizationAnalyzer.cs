@@ -148,7 +148,8 @@ public sealed class HandlerAuthorizationAnalyzer : LayerAnalyzer
     private static bool IsAccessException(ITypeSymbol type) =>
         type.Name.EndsWith("ForbiddenException", StringComparison.Ordinal)
         || type.Name.EndsWith("UnauthorizedException", StringComparison.Ordinal)
-        || type.Name.EndsWith("AccessDeniedException", StringComparison.Ordinal);
+        || type.Name.EndsWith("AccessDeniedException", StringComparison.Ordinal)
+        || type.Name.Equals("LiteBusMessageDeniedException", StringComparison.Ordinal);
 
     /// <summary>Returns true when the type is authorization guard; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

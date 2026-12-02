@@ -205,6 +205,7 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | npm | `@fontsource-variable/inter` | `5.x` |
 | npm | `@fontsource-variable/source-serif-4` | `5.x` |
 | npm | `@hey-api/openapi-ts` | `0.x` |
+| npm | `@internationalized/date` | `3.x` |
 | npm | `@lucide/svelte` | `1.x` |
 | npm | `@modelcontextprotocol/server` | `2.x` |
 | npm | `@playwright/test` | `1.x` |
@@ -241,6 +242,7 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | npm | `svelte-check` | `4.x` |
 | npm | `svelte-i18n` | `4.x` |
 | npm | `tailwind-merge` | `3.x` |
+| npm | `tailwind-variants` | `4.x` |
 | npm | `tailwindcss` | `4.x` |
 | npm | `tw-animate-css` | `1.x` |
 | npm | `typescript` | `6.x` |

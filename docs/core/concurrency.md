@@ -42,6 +42,25 @@ A completed retry reproduces the stored statuses and headers instead of the live
 
 Outside effects that travel past a process failure use [Durable Delivery](outbox.md).
 
+### Read the Cheapest Current Copy
+
+A read that needs another module's data takes the cheapest path that stays current enough, stopping at the first step that fits:
+
+1. Same module, flat indexed write table, no heavy historical rollup: a direct query over the read context.
+2. Independent widgets from different modules on one screen: screen composition calling each owner query.
+3. One or two live scalar checks from an upstream module where zero lag is legally required: a live Contracts query through the query mediator.
+4. Cross-module joins or matching, pagination over nested aggregate children, or fast rollups over years of history: an event-driven read model in `ReadModels/`, kept current by projections with immediate dispatch for interactive screens, placed in the owning module's `ReadModels/` folder or in a dedicated read-only module when no single domain module owns the view.
+
+Each step up pays more: a direct query reads current state with no copy to keep current, while a read model lags by up to its declared freshness. A read model where a direct query fits copies state the product must then maintain; a direct cross-module query where a read model fits turns one screen into many round trips. The Claimwick reimbursed-expenses list reads its reporting read model filled from the spending expense-reimbursed event, while a reimbursement command checks the current expense through the spending public read-expense query because the money decision needs zero lag.
+
+### Coordinate Shared State with Three Reference Patterns
+
+Three patterns cover the coordination cases that recur across products:
+
+1. Context-heavy synchronous command: the parser turns raw input into Domain values, the hold definition guards the shared state, sibling aggregate repositories load the records the decision needs, and a pure Domain policy decides. The Claimwick close-period command parses its raw period text, takes an exclusive hold over the spending period, and a Domain policy decides the close from the loaded expenses.
+2. Set-wide invariant command: a register or coordinator aggregate holding versioned state when one owner can serialize the set, or a shared or exclusive hold when the set spans owners. The Claimwick close-period command over one spending period takes an exclusive hold over that period, while a recurring multi-module pay run serializes through a coordinator aggregate holding the run state and version.
+3. Composite analytical screen: a materialized read model keeps the joined rows, the query parser turns raw cursors and filters into values, an optional mapping shapes the result, and the screen composes each owner query for the live parts. The Claimwick reimbursed-expenses screen pages its reporting read model and composes the spending public query for the live totals.
+
 ## Standards
 
 ### Document Write Conflict Behavior

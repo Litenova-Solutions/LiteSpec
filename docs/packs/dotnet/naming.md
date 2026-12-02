@@ -10,18 +10,26 @@ This page states how C# code is named and styled in a .NET backend. It is for de
 
 ### Files and Style
 
-A C# file carries the exact name of its primary type, so a reader and a tool find the type by the path. Two top-level types in one file break that lookup and merge their histories in review. Only a small private or file-scoped nested type stays with its owner; anything bigger gets its own file under its own name.
+A C# file carries the exact name of its primary type, so a reader and a tool find the type by the path. Two top-level types in one file break that lookup and merge their histories in review. Only a small private or file-scoped nested type stays with its owner; anything bigger gets its own file under its own name. Use-case companion files take the message or use-case name with their role: parsers, parsed shapes, mappings, and hold definitions sit beside the message, and read-model files sit in `ReadModels/{Plural}/`.
 
 A method taking a cancellation token places it last and names it `cancellationToken`. Callers then pass cancellation without reading the signature. File-scoped namespaces, braces on every body, explicit access modifiers, and sealed concrete classes keep diffs readable across every project.
 
 ### C# Role Names
 
-The Role Suffixes table on the shared [Naming and Code Style](../../workspace/naming.md) page lists the suffixes for handlers, endpoints, reactions, and jobs. The table below adds the C#-specific names: the repository interface carries the `I` prefix, options classes carry the `Options` suffix, and each module project carries one entry type. Mapping classes use `ApiMappings` instead of the context-dependent `Mappings` suffix.
+The Role Suffixes table on the shared [Naming and Code Style](../../workspace/naming.md) page lists the suffixes for handlers, endpoints, reactions, and jobs. The table below adds the C#-specific names: the repository interface carries the `I` prefix, options classes carry the `Options` suffix, and each module project carries one entry type. Transport mapping classes use `ApiMappings` instead of the context-dependent `Mappings` suffix, while outbound result projections beside the handler use `{UseCase}Mappings`.
 
 | Role | Pattern | Example |
 |:---|:---|:---|
 | Repository interface | `I{Aggregate}Repository` | `IPostRepository` |
 | API mapping class | `{UseCase}ApiMappings` | `CreateDraftApiMappings` |
+| Message parser | `{Message}Parser` | `ListExpensesQueryParser` |
+| Parsed input | `Parsed{UseCase}` | `ParsedListExpenses` |
+| Use-case mappings | `{UseCase}Mappings` | `ListExpensesMappings` |
+| Hold definition | `{Message}HoldDefinition` | `ClosePeriodCommandHoldDefinition` |
+| Read-model document | `{ReadModel}` | `ReimbursedExpense` |
+| Read-model key | `{ReadModel}Key` | `ReimbursedExpenseKey` |
+| Read-model reader interface | `I{ReadModel}Reader` | `IReimbursedExpenseReader` |
+| Read-model projection | `{ReadModel}On{Fact}Projection` | `ReimbursedExpenseOnExpenseReimbursedProjection` |
 | Options class | `{ConfigurationPurpose}Options` | `EmailOptions` |
 | Module entry type | `{Module}Module` | `SpendingModule` |
 

@@ -1,6 +1,6 @@
 using Marten;
 
-namespace Claimwick.Reporting.Application.ReadModels.ReimbursedExpenses;
+namespace Claimwick.Reporting.ReadModels.ReimbursedExpenses;
 
 /// <summary>Reads the reimbursed expenses from the read session.</summary>
 /// <implements>read-model/reporting.reimbursed-expense</implements>

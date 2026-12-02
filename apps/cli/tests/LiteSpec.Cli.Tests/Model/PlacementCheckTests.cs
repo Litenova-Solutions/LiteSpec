@@ -403,22 +403,22 @@ public sealed class PlacementCheckTests
     }
 
     /// <summary>A read-model projection in its Application read-models folder reports nothing.</summary>
-    /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-application-read-models-folder</proves>
+    /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</proves>
     [Fact]
     public void ModuleLayoutReadModelProjectionInReadModelsFolderReportsNothing()
     {
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         model.Records.Add(Rec("read-model", "read-model/lending.reimbursed-expense", "lending/read-model/reimbursed-expense", temp.Path));
-        var file = ProductFile(temp.Path, "Lending", "Application", "ReadModels", "ReimbursedExpenses", "ReimbursedExpenseOnLoanBorrowedProjection.cs");
-        WriteCode(file, "Library.Lending.Application.ReadModels.ReimbursedExpenses", "ReimbursedExpenseOnLoanBorrowedProjection");
+        var file = ProductFile(temp.Path, "Lending", "ReadModels", "ReimbursedExpenses", "ReimbursedExpenseOnLoanBorrowedProjection.cs");
+        WriteCode(file, "Library.Lending.ReadModels.ReimbursedExpenses", "ReimbursedExpenseOnLoanBorrowedProjection");
         model.Code.Elements.Add(Element(CodeKind.Technical, "ReimbursedExpenseOnLoanBorrowedProjection", file, "read-model/lending.reimbursed-expense"));
 
         Assert.Empty(Run(model));
     }
 
     /// <summary>A read-model projection outside its read model's ReadModels folder reports the folder the read model takes.</summary>
-    /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-application-read-models-folder</proves>
+    /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</proves>
     [Fact]
     public void ModuleLayoutReadModelProjectionOutsideReadModelsFolderReportsPlacementDrift()
     {
@@ -430,7 +430,7 @@ public sealed class PlacementCheckTests
 
         var placed = Run(model);
 
-        Assert.Contains(placed, finding => finding.Message == "Technical class 'ReimbursedExpenseOnLoanBorrowedProjection' sits in folder 'Projections', but marks 'read-model/lending.reimbursed-expense', so it belongs in 'Lending/Application/ReadModels/ReimbursedExpenses/'.");
+        Assert.Contains(placed, finding => finding.Message == "Technical class 'ReimbursedExpenseOnLoanBorrowedProjection' sits in folder 'Projections', but marks 'read-model/lending.reimbursed-expense', so it belongs in 'Lending/ReadModels/ReimbursedExpenses/'.");
     }
 
     /// <summary>A command in its use case's Application folder reports nothing.</summary>

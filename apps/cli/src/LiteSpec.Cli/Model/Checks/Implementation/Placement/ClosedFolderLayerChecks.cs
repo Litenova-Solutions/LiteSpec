@@ -75,7 +75,7 @@ internal static partial class ClosedFolderChecks
         {
             if (owned.Count > 0)
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only one folder per aggregate and use case, Notifications, ExternalSystems, ReadModels, Settings and Startup.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only one folder per aggregate and use case, Notifications, ExternalSystems, Settings and Startup.", file, 1, null));
             }
         }
     }
@@ -332,7 +332,8 @@ internal static partial class ClosedFolderChecks
     /// <summary>
     ///     Reports every folder under a module Notifications, ExternalSystems or ReadModels folder that names no declared
     ///     record of its kind, every file directly beside them, and every file or folder under a named child, which
-    ///     holds files only.
+    ///     holds files only. Notifications and ExternalSystems sit under Application; ReadModels sits at the module
+    ///     root beside Ports.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="container">The absolute Notifications, ExternalSystems or ReadModels folder of one module.</param>

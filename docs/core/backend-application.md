@@ -24,13 +24,15 @@ Spending/
 
 ### How Use Cases Fill Their Folders
 
-Each command or query lives in one folder inside the plural aggregate folder of its aggregate, with its message, result, validator, handler, mapping, and pipeline-read definitions together. A module-level read drops the aggregate segment and sits directly in Application. The matching WebApi folder holds the endpoint with its request and response models when the use case answers over HTTP, and a use case with no WebApi folder answers through events or jobs instead. Complex message or result sub-types live in an optional `Models/` subfolder with one top-level type per file, and the pipeline definition classes live in an optional `Definitions/` subfolder. The matching `Contracts/` and `WebApi/` use-case folders hold an optional `Models/` subfolder with the same one-file-per-type shape.
+Each command or query lives in one folder inside the plural aggregate folder of its aggregate, with its message, result, validator, handler, optional parser, mapping, and pipeline-read definitions together. A module-level read drops the aggregate segment and sits directly in Application. The matching WebApi folder holds the endpoint with its request and response models when the use case answers over HTTP, and a use case with no WebApi folder answers through events or jobs instead.
+
+Complex message, parsed-input, or result sub-types live in an optional `Models/` subfolder with one top-level type per file, and the pipeline definition classes live in an optional `Definitions/` subfolder, with the hold definition beside commands that guard shared state. The matching `Contracts/` and `WebApi/` use-case folders hold an optional `Models/` subfolder with the same one-file-per-type shape.
 
 Commands, queries, results, and validation errors travel as immutable values. Primitives cross the boundary while the handler rebuilds each value object, and domain-to-result projection stays in Application with transport mapping in WebApi and view models in the frontend. A command that starts a large artifact records the request and answers at once, while a job builds the file and the requester reads the finished file back.
 
 ### How Commands Move Through the Pipeline
 
-Commands and queries travel through two separate Application-facing entry points, one for the write path and one for the read path, with each stack pinning the library behind its entry points. Each message carries a value or an exemption for every pipeline position the baseline and the selected extensions need, starting with authorization from the access on the message, with the audit extension adding its own position. A command needing exclusive access carries its hold beside the message with its key and its patience, taken after validation and released on completion, with a timeout ending as a conflict.
+Commands and queries travel through two separate Application-facing entry points, one for the write path and one for the read path, with each stack pinning the library behind its entry points. Each message carries a value or an exemption for every pipeline position the baseline and the selected extensions need, starting with authorization from the access on the message, with the audit extension adding its own position. A command needing exclusive access carries its hold definition beside the message with its key and its patience, taken after validation and released on completion, with a timeout ending as a conflict. The definition names the shared state the command guards and the patience the pipeline waits before refusing.
 
 A command passes validation, authorization, idempotency, audit, timestamp, holds, the handler, commit, and fault classification in a fixed order, with one commit after the handler. The handler loads or creates one aggregate, calls one domain method, stages it through its repository, and returns the result. Each domain event the act raises leaves the commit as a module event or an outbound integration event through the one staging step, built from the domain event alone.
 
@@ -38,7 +40,7 @@ Each setting reaches handlers through a typed options value the host validates a
 
 ### How Input Checks Share the Work
 
-Validators parse each value object in the input, so handler construction meets values instead of raw strings. The Claimwick invite-member validator parses the mail address into its value object, and the handler takes that value directly. Queries carrying paging, filters, or ranges carry a query validator running in the same pipeline step as command validators.
+Validators parse each value object in the input, so handler construction meets values instead of raw strings. The Claimwick invite-member validator parses the mail address into its value object, and the handler takes that value directly. A message that parses raw primitives into Domain values carries an optional pure parser beside the handler: the Claimwick list-expenses parser turns the raw page token into its pagination cursor value, and the handler reads the parsed cursor. Queries carrying paging, filters, or ranges carry a query validator running in the same pipeline step as command validators.
 
 Each validator reports structural problems as validity findings, with each finding carrying a member, a code, and a caller-safe message. The pipeline runs every validator and merges the findings, so the caller learns the whole form in one answer. Findings carry no transport status, because Application answers no transport.
 
@@ -85,7 +87,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: any
 
-**Statement:** Each command or query MUST own one folder named for its use case inside the plural aggregate folder of its aggregate in the `Application/` folder of its module, or directly in the `Application/` folder when its record is a module-level read, holding its message, result, validator, handler, mapping, and definition of pipeline-read values, with complex sub-types in an optional `Models/` subfolder and pipeline definition classes in an optional `Definitions/` subfolder, one top-level type per file.
+**Statement:** Each command or query MUST own one folder named for its use case inside the plural aggregate folder of its aggregate in the `Application/` folder of its module, or directly in the `Application/` folder when its record is a module-level read, holding its message, result, validator, handler, optional parser, mapping, and definition of pipeline-read values, with complex sub-types in an optional `Models/` subfolder and pipeline definition classes in an optional `Definitions/` subfolder, one top-level type per file.
 
 **Rationale:** Scattered behavior turns one change into edits across many folders, and review misses one of them. One folder per use case keeps the message, the checks, the handling, and the mapping together, so a reviewer judges the whole behavior from that folder.
 
@@ -124,6 +126,24 @@ Work over many records runs as a job that selects the records and sends one comm
 **Example:** The Claimwick submit-expense validator rejects an empty expense identifier or an empty employee identifier and accepts every well-formed pair. Domain decides the receipt rule and rejects a receipt-less expense above the threshold with `result/submit-expense.receipt-missing`, carrying the stable code `spending.receipt-missing`.
 
 **Reviewed for:** Does every validator check structural input only, leaving aggregate state to Domain? Look at each validator body.
+
+### Parse Raw Input with a Pure Message Parser
+
+**ID:** `litespec/core/backend-application#parse-raw-input-with-a-pure-message-parser`
+
+**Strength:** advisory
+
+**Applies to:** artifact: command-handler, query-handler
+
+**Statement:** A use case that parses raw primitives into Domain values SHOULD carry a pure parser beside its handler that turns the message into its parsed shape, leaving stores, ports, and invariants to the handler and Domain.
+
+**Deviation:** Omit a parser when a message carries only typed values or primitives that need no conversion.
+
+**Rationale:** Raw strings, page tokens, and filter text are structural concerns: parsing them beside the message keeps the handler reading values instead of text. A parser that reads a store or calls a port judges state the record left to Domain, and a parsing rule copied per caller drifts the way a copied domain rule does.
+
+**Example:** The Claimwick list-expenses parser turns the raw page token into its pagination cursor value, and the handler reads the parsed cursor without touching the raw token.
+
+**Reviewed for:** Does any parser read a store, call a port, or judge aggregate state, and does any handler parse raw primitives its parser should own? Look at each parser beside its handler.
 
 ### Enforce Target Authorization in the Pipeline
 
@@ -231,7 +251,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: query-handler
 
-**Statement:** A query handler MUST project directly to its result from its own module's store and the read models in `Application/ReadModels/`, without loading an aggregate.
+**Statement:** A query handler MUST project directly to its result from its own module's store and the top-level `ReadModels/` of its module, without loading an aggregate.
 
 **Rationale:** A read path enforces no invariant, so loading an aggregate for presentation pays for enforcement no read needs and ties the read shape to the write model. Projecting directly keeps reads on the read boundary, with the command and query split behind it.
 
@@ -254,6 +274,24 @@ Work over many records runs as a job that selects the records and sends one comm
 **Example:** The Claimwick list-expenses query projects its rows and stages nothing. A retry of the query repeats the same read with no new state.
 
 **Reviewed for:** Does any query handler stage, store, delete, or dispatch? Look at each query handler body.
+
+### Project Non-Trivial Results with a Pure Use Case Mapping
+
+**ID:** `litespec/core/backend-application#project-non-trivial-results-with-a-pure-use-case-mapping`
+
+**Strength:** advisory
+
+**Applies to:** artifact: command-handler, query-handler
+
+**Statement:** A use case with a non-trivial outbound result projection SHOULD carry a pure mapping beside its handler that turns loaded state into the result, leaving simple one-line constructions inline in the handler.
+
+**Deviation:** Keep simple one-line result constructions inline in the handler.
+
+**Rationale:** A long projection inside the handler buries the load, call, and stage steps under formatting code that changes for presentation reasons. A pure mapping beside the handler keeps the projection with the use case it serves and the handler at its steps.
+
+**Example:** The Claimwick list-expenses mapping turns each stored row into its result item, and the handler returns the mapped rows without formatting them itself.
+
+**Reviewed for:** Does any handler carry a long result projection its mapping should own, and does any mapping read a store, call a port, or throw a Domain refusal? Look at each mapping beside its handler.
 
 ### Declare Every Port in the Module Ports Folder
 
@@ -537,7 +575,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: any
 
-**Default:** Place each use case in one folder per layer that serves it, inside the plural aggregate folder of its aggregate, with a module-level read dropping the aggregate segment in each: `Application/{Aggregates}/{UseCase}/` with its message, result, handler, validator, pipeline definitions, own steps and triggers, an optional `Models/` subfolder for complex sub-types, and an optional `Definitions/` subfolder for pipeline definition classes, with one top-level type per file and no nested DTO records; `Contracts/{Aggregates}/{UseCase}/` and `Contracts/{ModuleQuery}/` may hold an optional `Models/` subfolder with the same shape; and `WebApi/{Aggregates}/{UseCase}/` with its endpoint and transport models when it has an endpoint, plus an optional `Models/` subfolder; place every port of the module in its own `Ports/{Port}/` folder with its adapter in `Infrastructure/{Port}/`.
+**Default:** Place each use case in one folder per serving layer inside its plural aggregate folder (dropping the aggregate segment for module-level reads): `Application/{Aggregates}/{UseCase}/` holds the message, result, handler, validator, optional parser, mapping, definitions, steps, and triggers, with optional `Models/` and `Definitions/` subfolders (one top-level type per file, no nested DTO records); `Contracts/{Aggregates}/{UseCase}/`, `Contracts/{ModuleQuery}/`, and `WebApi/{Aggregates}/{UseCase}/` follow the same optional `Models/` shape; each port lives in `Ports/{Port}/` with its adapter in `Infrastructure/{Port}/`, and each read model lives in `ReadModels/{Plural}/`.
 
 **Replacement:** A project names its own Application folder layout in its documentation.
 
@@ -555,7 +593,7 @@ Work over many records runs as a job that selects the records and sends one comm
       Posts/                              Post, PostState, and the post repository contract
     Application/
       Posts/
-        CreateDraft/                      Command, Result, Handler, Validator, mapping
+        CreateDraft/                      Command, Result, Handler, Validator, Parser, mapping
           Definitions/                    one file per pipeline definition class
           Models/                         one file per complex sub-type
         GetPost/
@@ -593,8 +631,8 @@ Work over many records runs as a job that selects the records and sends one comm
         RestrictAccount/
       Consents/
         GrantConsent/
-      ReadModels/
-        OrderHistories/                   a read model of another module's published facts
+    ReadModels/
+      OrderHistories/                     a read model of another module's published facts
     WebApi/
       CustomerAccounts/
         RestrictAccount/

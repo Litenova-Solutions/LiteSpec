@@ -242,6 +242,56 @@ public sealed class SyncRendererTests
         Assert.Equal("a &amp; &lt;b&gt;", SyncNaming.EscapeXml("a & <b>"));
     }
 
+    /// <summary>Module wiring renders a refusal map pointing at the refusal constants with the message contracts in identifier order.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ModuleWiringRendersRefusalMapAndMessageContracts()
+    {
+        var entries = new List<RefusalEntry>
+        {
+            new("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans"),
+            new("lending", "lending.copy-not-available", "The copy is on loan.", "refusals.yaml", "loans"),
+        };
+        var uses = new List<ModuleWiringRenderer.WiredUseCase>
+        {
+            new("use-case/lending.list-loans", "query"),
+            new("use-case/lending.borrow-copy", "command"),
+        };
+
+        var text = ModuleWiringRenderer.RenderDotnet("lending", entries, uses, "Library.Lending");
+
+        Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
+        Assert.Contains("using Microsoft.Extensions.DependencyInjection;", text);
+        Assert.Contains("namespace Library.Lending;", text);
+        Assert.Contains("public static class LendingModuleWiring", text);
+        Assert.Contains("[\"lending.copy-not-available\"] = LendingRefusalCodes.CopyNotAvailable,", text);
+        Assert.Contains("[\"lending.loan-not-active\"] = LendingRefusalCodes.LoanNotActive,", text);
+        Assert.Contains("new MessageContract(\"use-case/lending.borrow-copy\", \"command\"),", text);
+        Assert.Contains("new MessageContract(\"use-case/lending.list-loans\", \"query\"),", text);
+        Assert.Contains("public static void AddLendingRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)", text);
+        Assert.Contains("public static IServiceCollection AddLendingMessageContracts(this IServiceCollection services)", text);
+        Assert.True(
+            text.IndexOf("CopyNotAvailable", StringComparison.Ordinal) < text.IndexOf("LoanNotActive", StringComparison.Ordinal),
+            "Refusals order by code.");
+        Assert.True(
+            text.IndexOf("use-case/lending.borrow-copy", StringComparison.Ordinal) < text.IndexOf("use-case/lending.list-loans", StringComparison.Ordinal),
+            "Contracts order by identifier.");
+    }
+
+    /// <summary>Module wiring renders empty tables when a module states no refusal and no use case.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ModuleWiringRendersEmptyTables()
+    {
+        var text = ModuleWiringRenderer.RenderDotnet("lending", [], [], "Library.Lending");
+
+        Assert.Contains("public static class LendingModuleWiring", text);
+        Assert.Contains("RefusalMap", text);
+        Assert.Contains("MessageContracts", text);
+        Assert.DoesNotContain("LendingRefusalCodes.", text);
+        Assert.DoesNotContain("new MessageContract(", text);
+    }
+
     /// <summary>Reads the rendered decision word by event id from the dictionary entries of a synced table.</summary>
     /// <param name="text">The synced table text.</param>
     /// <returns>The decision word by event identifier.</returns>

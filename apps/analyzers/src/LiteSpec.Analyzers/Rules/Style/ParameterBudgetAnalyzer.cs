@@ -1,0 +1,186 @@
+using System;
+using System.Collections.Immutable;
+using LiteSpec.Analyzers.LayerMap;
+using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace LiteSpec.Analyzers.Rules.Style;
+
+/// <summary>LS3006: a method or non-DI constructor takes at most 5 parameters, a record at most 6.</summary>
+/// <follows>litespec/packs/dotnet/naming#keep-implementation-style-consistent</follows>
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
+{
+    /// <summary>The maximum parameters a method or non-DI constructor takes, excluding CancellationToken.</summary>
+    private const int MaxMethodParameters = 5;
+
+    /// <summary>The maximum positional parameters a record declares.</summary>
+    private const int MaxRecordParameters = 6;
+
+    /// <inheritdoc />
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
+        ImmutableArray.Create(Descriptors.LS3006);
+
+    /// <summary>Returns true when this analyzer applies to the layer; otherwise false.</summary>
+    /// <param name="layer">The architecture layer the file belongs to.</param>
+    /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
+    private protected override bool AppliesTo(ArchitectureLayer layer) =>
+        layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test;
+
+    /// <summary>
+    ///     Registers the analysis actions for the parameter budget analyzer rule with the compilation
+    ///     context.
+    /// </summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    private protected override void Register(CompilationStartAnalysisContext context)
+    {
+        var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
+        var cancellationToken = context.Compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
+        context.RegisterSymbolAction(
+            c => AnalyzeMethod(c, scope, cancellationToken), SymbolKind.Method);
+        context.RegisterSyntaxNodeAction(
+            c => AnalyzeRecord(c, scope),
+            SyntaxKind.RecordDeclaration,
+            SyntaxKind.RecordStructDeclaration);
+    }
+
+    /// <summary>Analyzes the method.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    /// <param name="cancellationToken">The cancellation token type supplied for the check, or null when the compilation does not provide it.</param>
+    private static void AnalyzeMethod(SymbolAnalysisContext context, FileScope scope, INamedTypeSymbol? cancellationToken)
+    {
+        if (!scope.AppliesTo(context.Symbol))
+        {
+            return;
+        }
+
+        var method = (IMethodSymbol)context.Symbol;
+        if (method.MethodKind != MethodKind.Ordinary && method.MethodKind != MethodKind.Constructor)
+        {
+            return;
+        }
+
+        if (method.IsImplicitlyDeclared || method.DeclaringSyntaxReferences.Length == 0)
+        {
+            return;
+        }
+
+        if (method.MethodKind == MethodKind.Constructor &&
+            method.DeclaringSyntaxReferences[0].GetSyntax() is RecordDeclarationSyntax)
+        {
+            return;
+        }
+
+        if (method.MethodKind == MethodKind.Constructor && IsDependencyConstructor(method, cancellationToken))
+        {
+            return;
+        }
+
+        var count = CountParameters(method, cancellationToken);
+        if (count <= MaxMethodParameters)
+        {
+            return;
+        }
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            Descriptors.LS3006, method.Locations[0], DisplayName(method), count, MaxMethodParameters));
+    }
+
+    /// <summary>Analyzes the record.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    private static void AnalyzeRecord(SyntaxNodeAnalysisContext context, FileScope scope)
+    {
+        if (!scope.AppliesTo(context.Node.SyntaxTree))
+        {
+            return;
+        }
+
+        if (context.Node is not TypeDeclarationSyntax record || record.ParameterList is null)
+        {
+            return;
+        }
+
+        var count = record.ParameterList.Parameters.Count;
+        if (count <= MaxRecordParameters)
+        {
+            return;
+        }
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            Descriptors.LS3006,
+            record.Identifier.GetLocation(),
+            record.Identifier.ValueText,
+            count,
+            MaxRecordParameters));
+    }
+
+    /// <summary>Returns the display name.</summary>
+    /// <param name="method">The method under inspection.</param>
+    /// <returns>The display name as text.</returns>
+    private static string DisplayName(IMethodSymbol method) =>
+        method.MethodKind == MethodKind.Constructor ? method.ContainingType.Name : method.Name;
+
+    /// <summary>Counts the parameters.</summary>
+    /// <param name="method">The method under inspection.</param>
+    /// <param name="cancellationToken">The cancellation token type supplied for the check, or null when the compilation does not provide it.</param>
+    /// <returns>The parameters.</returns>
+    private static int CountParameters(IMethodSymbol method, INamedTypeSymbol? cancellationToken)
+    {
+        var count = 0;
+        foreach (var parameter in method.Parameters)
+        {
+            if (!IsCancellationToken(parameter.Type, cancellationToken))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>Returns true when the method is dependency constructor; otherwise false.</summary>
+    /// <param name="method">The method under inspection.</param>
+    /// <param name="cancellationToken">The cancellation token type supplied for the check, or null when the compilation does not provide it.</param>
+    /// <returns>True when the method is dependency constructor; otherwise false.</returns>
+    private static bool IsDependencyConstructor(IMethodSymbol method, INamedTypeSymbol? cancellationToken)
+    {
+        foreach (var parameter in method.Parameters)
+        {
+            if (IsCancellationToken(parameter.Type, cancellationToken))
+            {
+                continue;
+            }
+
+            if (parameter.Type.TypeKind != TypeKind.Interface)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Returns true when the type is the cancellation token; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="cancellationToken">The cancellation token type supplied for the check, or null when the compilation does not provide it.</param>
+    /// <returns>True when the type is the cancellation token; otherwise false.</returns>
+    private static bool IsCancellationToken(ITypeSymbol? type, INamedTypeSymbol? cancellationToken)
+    {
+        if (type is null)
+        {
+            return false;
+        }
+
+        if (cancellationToken is not null)
+        {
+            return SymbolEqualityComparer.Default.Equals(type, cancellationToken);
+        }
+
+        return type.Name.Equals("CancellationToken", StringComparison.Ordinal);
+    }
+}

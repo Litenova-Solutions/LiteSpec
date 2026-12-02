@@ -53,10 +53,10 @@ internal static partial class ClosedFolderChecks
     /// <summary>The file count past which a folder groups into its allowed grouping folders.</summary>
     const int UngroupedFileLimit = 20;
 
-    /// <summary>Fixed folders at a module project root, whatever its aggregates, use cases, ports, triggers and read models declare: the layers, and the agent tool adapters beside the HTTP endpoints.</summary>
+    /// <summary>Fixed folders at a module project root, whatever its aggregates, use cases, ports, triggers and read models declare: the layers, with the optional read models beside Domain and Ports, and the agent tool adapters beside the HTTP endpoints.</summary>
     static readonly HashSet<string> ModuleFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Ports", "Infrastructure", "WebApi", "Mcp",
+        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi", "Mcp",
     };
 
     /// <summary>Fixed folders under one aggregate in Domain: its states, child entities, values, cross-aggregate snapshots, policies, events, refusals, and the use case folders under UseCases.</summary>
@@ -68,7 +68,7 @@ internal static partial class ClosedFolderChecks
     /// <summary>Fixed folders under a module Application folder besides its use case folders: its trigger homes, its settings and its startup validators.</summary>
     static readonly HashSet<string> ApplicationFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Notifications", "ExternalSystems", "ReadModels", "Settings", "Startup",
+        "Notifications", "ExternalSystems", "Settings", "Startup",
     };
 
     /// <summary>Fixed folders under a module Infrastructure folder besides its adapter folders: its persistence, its message pipeline pieces and its HTTP pipeline pieces.</summary>
@@ -86,7 +86,7 @@ internal static partial class ClosedFolderChecks
     /// <summary>Fixed folders under a layer folder that hold no use case: the trigger homes, persistence, settings and startup validators.</summary>
     static readonly HashSet<string> FixedLayerFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Notifications", "ExternalSystems", "ReadModels", "Persistence", "Settings", "Startup",
+        "Notifications", "ExternalSystems", "Persistence", "Settings", "Startup",
     };
 
     /// <summary>The file name suffixes of transport types, which sit in a use case WebApi folder and no other.</summary>

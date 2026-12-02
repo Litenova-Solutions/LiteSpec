@@ -565,8 +565,9 @@ internal static class BackendPlacementChecks
     }
 
     /// <summary>
-    ///     Reports the folder a read model projection or reader misses: the Application ReadModels folder named for the read model's plural,
-    ///     <c>Application/ReadModels/&lt;ReadModelPlural&gt;/</c>, which holds files only. A read model in another module folder is reported too.
+    ///     Reports the folder a read model projection or reader misses: the module ReadModels folder named for the read model's plural,
+    ///     <c>ReadModels/&lt;ReadModelPlural&gt;/</c> at the module root beside Ports, which holds files only.
+    ///     A read model in another module folder is reported too.
     /// </summary>
     /// <param name="model">The loaded project model whose configuration names the module roots.</param>
     /// <param name="element">The marked code element that carries the read model mark.</param>
@@ -574,7 +575,7 @@ internal static class BackendPlacementChecks
     /// <param name="readModel">The marked read model record.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <returns>True when the folder was reported, so the namespace stays silent for the same mark.</returns>
-    /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-application-read-models-folder</follows>
+    /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</follows>
     private static bool CheckReadModelPlacement(ProjectModel model, MarkedElement element, CodeMark mark, Record readModel, List<Finding> findings)
     {
         var path = PathOf(readModel);
@@ -596,15 +597,14 @@ internal static class BackendPlacementChecks
         var folders = raw[..^1];
         var plural = ReadModelFolderOf(path.Name);
 
-        if (folders.Length >= 4
-            && string.Equals(folders[^3], "Application", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(folders[^2], "ReadModels", StringComparison.OrdinalIgnoreCase)
-            && SameName(folders[^1], plural))
+        if (folders.Length == 3
+            && string.Equals(folders[1], "ReadModels", StringComparison.OrdinalIgnoreCase)
+            && SameName(folders[2], plural))
         {
             return false;
         }
 
-        findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{raw[0]}/Application/ReadModels/{plural}/'.", mark.File, mark.Line, mark.RecordId));
+        findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{raw[0]}/ReadModels/{plural}/'.", mark.File, mark.Line, mark.RecordId));
         return true;
     }
 
@@ -698,7 +698,7 @@ internal static class BackendPlacementChecks
     /// <summary>The layer folders a namespace states after its module: the top folder of the file in its module.</summary>
     static readonly HashSet<string> NamespaceLayers = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Ports", "Infrastructure", "WebApi",
+        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi",
     };
 
     /// <summary>Reports the backend namespace that names another path than the marked record's folder path, or that names another layer than the file's top folder.</summary>

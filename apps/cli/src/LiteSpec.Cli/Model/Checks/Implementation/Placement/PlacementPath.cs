@@ -101,7 +101,7 @@ internal readonly record struct PlacementPath(string? Module, string? Aggregate,
     /// <summary>The folder name a read model takes under its module ReadModels folder: the PascalCase plural of the read model name.</summary>
     /// <param name="name">The read model name segment of its identifier, such as reimbursed-expense.</param>
     /// <returns>The plural folder name, such as ReimbursedExpenses.</returns>
-    /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-application-read-models-folder</follows>
+    /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</follows>
     internal static string ReadModelFolderOf(string name)
     {
         var pascal = Naming.Pascal(name);

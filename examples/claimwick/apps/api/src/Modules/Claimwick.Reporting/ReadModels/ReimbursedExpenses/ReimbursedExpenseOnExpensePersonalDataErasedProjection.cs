@@ -2,7 +2,7 @@ using Claimwick.Spending.Contracts.Expenses.OnExpensePersonalDataErased;
 using LiteBus.Events.Abstractions;
 using Marten;
 
-namespace Claimwick.Reporting.Application.ReadModels.ReimbursedExpenses;
+namespace Claimwick.Reporting.ReadModels.ReimbursedExpenses;
 
 /// <summary>Clears the employee of a reimbursed expense when the spending module erases its personal data.</summary>
 /// <implements>read-model/reporting.reimbursed-expense</implements>

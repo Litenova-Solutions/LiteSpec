@@ -38,13 +38,108 @@ In Claimwick, approving an expense sends `ApproveExpenseCommand` through `IComma
 
 A validator checks structural input, such as an empty title or a malformed identifier, before Domain runs. Each finding names the input member, a stable reason code, and a caller-safe message, with no HTTP status. The pipeline runs every validator for the message and merges the findings, so the caller learns about all input problems in one answer instead of fixing them one round trip at a time. Validity values come from the pinned mediator abstractions, so every project reports the same shape. A message with no structural rules carries no validator.
 
-A query handler projects through the configured read context, applying filter, scope, ordering, and limit before materialization. A Marten project uses `IQuerySession`; an EF Core project uses the project's read-only `IReadDbContext`, backed by `DbContext`. EF Core value converters translate typed identifiers and value objects inside LINQ queries, while raw SQL binds their underlying values. The handler takes no repository and stages, stores, deletes, or dispatches nothing. A read that writes makes retries and caching unsafe: repeating the query would repeat the write. An audited read is the pipeline work, not the handler. Read models the module keeps locally live in `Application/ReadModels/` and reporting queries read them instead of aggregate repositories.
+A query handler projects through the configured read context, applying filter, scope, ordering, and limit before materialization. A Marten project uses `IQuerySession`; an EF Core project uses the project's read-only `IReadDbContext`, backed by `DbContext`. EF Core value converters translate typed identifiers and value objects inside LINQ queries, while raw SQL binds their underlying values. The handler takes no repository and stages, stores, deletes, or dispatches nothing. A read that writes makes retries and caching unsafe: repeating the query would repeat the write. An audited read is the pipeline work, not the handler. Read models the module keeps locally live in the top-level `ReadModels/` folder, and reporting queries read them instead of aggregate repositories.
 
 ### Models and Definitions Inside Use Case Folders
 
-An Application use-case folder holds the message, the result, the handler, the validator when the message has structural rules, and the pipeline definition classes. Complex sub-types of the message or result live in an optional `Models/` subfolder with one top-level type per file and namespaces ending in `.Models`, and the pipeline definition classes live in an optional `Definitions/` subfolder with one file per definition and namespaces ending in `.Definitions`. The matching `Contracts/` and `WebApi/` use-case folders hold an optional `Models/` subfolder with the same one-file-per-type shape.
+An Application use-case folder holds the message, the result, the handler, the validator when the message has structural rules, the optional parser and mapping, and the pipeline definition classes. An optional `{Message}Parser` with its `Parsed{UseCase}` shape turns raw primitives into Domain values beside the handler, and an optional `{UseCase}Mappings` class holds non-trivial outbound result projections.
+
+Complex sub-types of the message, the parsed shape, or the result live in an optional `Models/` subfolder with one top-level type per file and namespaces ending in `.Models`, and the pipeline definition classes live in an optional `Definitions/` subfolder with one file per definition and namespaces ending in `.Definitions`, including the `{Message}HoldDefinition` when the record declares cross-aggregate guards. The matching `Contracts/` and `WebApi/` use-case folders hold an optional `Models/` subfolder with the same one-file-per-type shape.
 
 In Claimwick, the list-expenses result item lives as one file in the use-case `Models/` subfolder, and the reimburse-expense authorization, audit, tenancy, and idempotency definitions live as four files in its `Definitions/` subfolder.
+
+### Parse Raw Input Beside the Handler
+
+A message that carries raw primitives the handler must not parse itself carries an optional parser beside the message: `ICommandParser<TCommand, TParsed>` for a command and `IQueryParser<TQuery, TParsed>` for a query, each checked as an `IMessageParser<TMessage, TParsed>` implementation. The parser turns the raw input into the `Parsed{UseCase}` shape, with complex sub-types in `Models/`, and the handler takes the parsed shape through `IParsedMessage<TParsed>` instead of parsing the raw message itself. The parser is strictly pure and structural: zero repositories, read contexts, mediators, rulebooks, or ports, and no invariant decisions. A message that needs no parsing carries no parser.
+
+```csharp
+internal sealed class ListExpensesQueryParser
+    : IQueryParser<ListExpensesQuery, ParsedListExpenses>
+{
+    public ParsedListExpenses Parse(ListExpensesQuery query) =>
+        new(ExpenseCursor.Parse(query.PageToken), ExpenseFilters.Parse(query.FilterText));
+}
+```
+
+In Claimwick, the list-expenses parser turns the raw page token and filter text into the pagination cursor and filter values, and the handler pages the store with the parsed cursor without touching the raw text.
+
+### Map Non-Trivial Results Beside the Handler
+
+An outbound result projection that runs past a few lines lives in an optional `{UseCase}Mappings` class beside the handler instead of in the handler body or in the message pipeline. The mapping is strictly pure and synchronous: zero task returns, zero repository, session, or mediator parameters, zero rulebook calls, and zero Domain refusal throws. Simple one-line result constructions stay inline in `HandleAsync`.
+
+```csharp
+internal static class ListExpensesMappings
+{
+    public static ListExpensesQueryResultItem Map(ExpenseRow row) =>
+        new(row.ExpenseId, row.EmployeeId, row.Amount, row.Status);
+}
+```
+
+In Claimwick, the list-expenses mapping turns each stored row into its result item, and the handler returns the mapped rows without formatting them itself.
+
+### Guard Shared State with a Hold Definition
+
+A command that guards cross-aggregate state carries its `{Message}HoldDefinition` class in the `Definitions/` subfolder beside the message. The definition names the shared state the command guards and the patience the pipeline waits, taken after validation and released on completion, with a timeout ending as a conflict. A shared hold lets readers overlap, while an exclusive hold serializes writers over the guarded state.
+
+```csharp
+internal sealed class ClosePeriodCommandHoldDefinition : IHoldDefinition<ClosePeriodCommand>
+{
+    public HoldSpecification Hold => HoldSpecification.Exclusive(
+        key: $"spending-period:{Period.Code}",
+        patience: TimeSpan.FromSeconds(30));
+}
+```
+
+In Claimwick, the close-period command carries its hold definition with an exclusive hold over the spending period, so two closes of the same period serialize instead of interleaving.
+
+### Keep Read Models in a Top-Level Layer
+
+A read model lives as an optional first-class layer in the top-level `ReadModels/` folder of the module that declares it, created only in modules that declare a read model. `Application/` keeps only behavior and use-case slices. A read model holds only its flat document, its optional composite key, and its pure projections:
+
+```text
+Modules/Claimwick.Reporting/
+  Domain/                                      write model: aggregates, value objects, invariants, domain events
+  ReadModels/                                  read model: created only when the module declares read models
+    ReimbursedExpenses/
+      ReimbursedExpense.cs                     flat read-model document, query-shaped, no invariants
+      ReimbursedExpenseKey.cs                  optional composite key record, omit for one typed id
+      IReimbursedExpenseReader.cs              optional narrow interface, only when store-specific SQL is needed
+      ReimbursedExpenseOnExpenseReimbursedProjection.cs  pure projection, zero store or input-output calls
+  Ports/                                       driven boundaries: interfaces with Models/
+  Application/                                 use cases: commands, queries, reactions, jobs, startup checks
+  Infrastructure/
+    Persistence/
+      ReadModels/
+        ReimbursedExpenses/
+          ReimbursedExpenseConfiguration.cs    table, key, and SQL indexes
+          ReimbursedExpenseReader.cs           optional implementation of the reader interface
+          ReimbursedExpenseBackfillSource.cs   optional rebuild source for backfills
+  WebApi/                                      HTTP endpoints
+  Mcp/                                         MCP tools
+```
+
+Two-tier placement decides the home. A view with one owning module lives in that module's `ReadModels/` folder, fed by its own domain events or by upstream Contracts events. A view with no single domain owner, such as a workspace dashboard, an accountant overview, a global search, or an executive report spanning modules, lives in a dedicated read-only module with `ReadModels/`, `Application/`, `Infrastructure/`, and `WebApi/` and no `Domain/`, subscribing only to published facts and referenced by no other module.
+
+Layer references stay strict: `ReadModels/` references the Kernel, Contracts identifiers, its own module `Domain/` events and closed-set value types, and the projection abstractions, and never `Application/`, `Ports/`, `Infrastructure/`, `WebApi/`, `Mcp/`, repositories, the read context, or mediators. `Domain/` never references `ReadModels/`. `Application/` reads `ReadModels/` directly through the read context, or through the optional reader interface only when store-specific SQL is required. `Infrastructure/` owns the table mappings, SQL indexes, and optional readers and backfill sources. `WebApi/` and `Mcp/` reach read models only through `Application/` messages and results, never directly. The read-model record cites each source field in `from`, whether a cross-module module event or a same-module domain event, and declares composite or natural keys in `keyedBy` beside single-identifier keys.
+
+### Choose the Cheapest Current Read
+
+A read that needs another module's data takes the cheapest path that stays current enough, stopping at the first step that fits:
+
+1. Same module, flat indexed write table, no heavy historical rollup: a direct query over `IReadDbContext`.
+2. Independent widgets from different modules on one screen: screen composition calling each owner query.
+3. One or two live scalar checks from an upstream module where zero lag is legally required: a live Contracts query through `IQueryMediator`.
+4. Cross-module joins or matching, SQL pagination over nested aggregate children, or fast rollups over years of history: an event-driven read model in `ReadModels/` with the projection library, carrying `[DispatchImmediately]` for interactive screens, placed in the owning module's `ReadModels/` folder or in a dedicated read-only module when no single domain module owns the view.
+
+In Claimwick, the reimbursed-expenses list reads its reporting read model filled from the spending expense-reimbursed event, while a reimbursement command checks the current expense through the spending public read-expense query because the money decision needs zero lag.
+
+### Build on Three Reference Patterns
+
+Three patterns cover the coordination cases that recur across products:
+
+1. Context-heavy synchronous command: `ICommandParser<TCommand, TParsed>` plus the hold definition plus ordinary sibling aggregate repositories plus a pure Domain policy decider plus a thin handler reading `IParsedMessage<TParsed>`. In Claimwick, the close-period command parses its raw period text, takes an exclusive hold over the spending period, loads the period expenses through their repositories, and a Domain policy decides the close.
+2. Set-wide invariant command: a register or coordinator aggregate holding versioned state when one owner can serialize the set, or a shared or exclusive hold when the set spans owners. In Claimwick, the close-period command over one spending period takes an exclusive hold over that period, while a recurring multi-module pay run serializes through a coordinator aggregate holding the run state and version.
+3. Composite analytical screen: a materialized `ReadModels/` view with the projection library plus `IQueryParser` for cursor and filter parsing plus the optional `{UseCase}Mappings` plus screen composition from owner queries. In Claimwick, the reimbursed-expenses screen pages its reporting read model, parses its page token through its query parser, shapes rows through its mapping, and composes the spending public query for the live totals.
 
 ### Module Startup Validation
 
@@ -304,7 +399,7 @@ The settings carry the identity the nested command runs as, so its access check 
 
 **Applies to:** artifact: use-case
 
-**Statement:** A use case MUST hold every complex message or result sub-type in an optional `Models/` subfolder and every pipeline definition class in an optional `Definitions/` subfolder, with one top-level type per file and no nested DTO records.
+**Statement:** A use case MUST hold every complex message, parsed-input, or result sub-type in an optional `Models/` subfolder and every pipeline definition class, including the hold definition, in an optional `Definitions/` subfolder, with one top-level type per file and no nested DTO records.
 
 **Rationale:** A nested record hides a type the reviewer never opens: the message file grows while the sub-type answers to no record of its own. One file per type puts each sub-type where the use-case layout says it lives, and the `.Models` and `.Definitions` namespaces mirror the folders holding them. The closed set of two subfolders keeps every use-case folder shaped alike, so a reviewer finds the definitions and the sub-types in the same place each time.
 
@@ -342,6 +437,22 @@ internal sealed class RenameBookCommandIdempotencyDefinition : IIdempotencyDefin
 ```
 
 **Reviewed for:** Does every message carry its authorization, audit, tenancy, and idempotency definitions beside it, each on its typed interface with no raw message definition? Look at each use-case `Application/Definitions/` folder beside its message.
+
+### Declare Each Hold Beside Its Guarded Command
+
+**ID:** `litespec/packs/dotnet/application#declare-each-hold-beside-its-guarded-command`
+
+**Strength:** required
+
+**Applies to:** artifact: command-handler; when: concurrency
+
+**Statement:** A command whose record declares cross-aggregate guards MUST carry its `{Message}HoldDefinition` class in the `Definitions/` subfolder of its use case folder, naming the shared state the command guards and the patience the pipeline waits before the wait ends as a conflict.
+
+**Rationale:** A guard with no definition hides the coordination beside the handler: the handler takes a lock the record never names, with a key and a patience no review sees. One hold definition per guarded command names the guarded state and the patience in the folder the use-case layout fixes, so the pipeline takes the hold after validation and releases it on completion. This provision binds `litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage` for .NET, where the guarded wait is pipeline work.
+
+**Example:** The Claimwick close-period command carries `ClosePeriodCommandHoldDefinition` with an exclusive hold over the spending period, so two closes of the same period serialize instead of interleaving.
+
+**Checked by:** `litespec model check` reports `definition-missing` for a command declaring `consistency.guards` with no matching `{Message}HoldDefinition` in its use-case `Definitions/` folder.
 
 ### Inject the Execution Context Instead of Reading Ambient State
 
@@ -383,6 +494,51 @@ public ApproveExpenseCommandHandler(IExpenseRepository expenseRepository, IExecu
 
 **Reviewed for:** Does every validator check structural input, with no empty validator on a message with no structural rules? Look at each validator beside its message.
 
+### Parse Raw Input with a Pure Message Parser
+
+**ID:** `litespec/packs/dotnet/application#parse-raw-input-with-a-pure-message-parser`
+
+**Strength:** advisory
+
+**Applies to:** artifact: command-handler, query-handler
+
+**Statement:** A use case that parses raw primitives into Domain values SHOULD carry a `{Message}Parser` beside its handler implementing `ICommandParser<TCommand, TParsed>` or `IQueryParser<TQuery, TParsed>` with the parsed shape in `Parsed{UseCase}`, keeping the parser free of repositories, read contexts, mediators, rulebooks, and ports, with no invariant decisions.
+
+**Deviation:** Omit a parser when a message carries only typed values or primitives that need no conversion.
+
+**Rationale:** Raw strings, page tokens, and filter text are structural concerns: parsing them beside the message keeps the handler reading values instead of text. A parser that reads a store or calls a port judges state the record left to Domain, and a parsing rule copied per caller drifts the way a copied domain rule does.
+
+**Example:** The Claimwick list-expenses query carries `ListExpensesQueryParser` turning the raw page token and filter text into the parsed cursor and filter values, and the handler pages the store with the parsed cursor:
+
+```csharp
+internal sealed class ListExpensesQueryParser
+    : IQueryParser<ListExpensesQuery, ParsedListExpenses>
+{
+    public ParsedListExpenses Parse(ListExpensesQuery query) =>
+        new(ExpenseCursor.Parse(query.PageToken), ExpenseFilters.Parse(query.FilterText));
+}
+```
+
+**Checked by:** `dotnet build` reports `LS2050` for a parser that names a repository, read context, mediator, rulebook, or port.
+
+### Project Non-Trivial Results with a Pure Use Case Mapping
+
+**ID:** `litespec/packs/dotnet/application#project-non-trivial-results-with-a-pure-use-case-mapping`
+
+**Strength:** advisory
+
+**Applies to:** artifact: command-handler, query-handler
+
+**Statement:** A use case with a non-trivial outbound result projection SHOULD carry a `{UseCase}Mappings` class beside its handler that turns loaded state into the result, keeping outbound mapping out of the handler body and out of the message pipeline, with the mapping free of task returns, store, session, and mediator parameters, and Domain refusal throws.
+
+**Deviation:** Keep simple one-line result constructions inline in the handler.
+
+**Rationale:** A long projection inside the handler buries the load, call, and stage steps under formatting code that changes for presentation reasons. A pure mapping beside the handler keeps the projection with the use case it serves and the handler at its steps, while the pipeline stays free of result shaping.
+
+**Example:** The Claimwick list-expenses query carries `ListExpensesMappings` turning each stored row into its result item, and the handler returns the mapped rows without formatting them itself.
+
+**Checked by:** `dotnet build` reports `LS2049` for a `{UseCase}Mappings` class that declares a task return, takes a repository, session, or mediator parameter, or throws a Domain exception.
+
 ### Stage Aggregates Through Single-Capability Repository Verbs
 
 **ID:** `litespec/packs/dotnet/application#stage-aggregates-through-single-capability-repository-verbs`
@@ -391,7 +547,7 @@ public ApproveExpenseCommandHandler(IExpenseRepository expenseRepository, IExecu
 
 **Applies to:** artifact: command-handler
 
-**Statement:** A handler MUST load through throwing `GetByIdAsync`, read absence-normal rows through nullable `FindBy...Async`, stage through `void Store` and `void Remove`, and erase tenant scope through `EraseWorkspaceAsync`, keeping reporting projections in `Application/ReadModels/` and non-aggregate work behind dedicated ports.
+**Statement:** A handler MUST load through throwing `GetByIdAsync`, read absence-normal rows through nullable `FindBy...Async`, stage through `void Store` and `void Remove`, and erase tenant scope through `EraseWorkspaceAsync`, keeping reporting projections in the top-level `ReadModels/` and non-aggregate work behind dedicated ports.
 
 **Rationale:** One verb per job keeps every repository shaped alike: the throwing load serves commands continuing past the read, the nullable find serves lookups where absence is normal, and the void stage marks the unit of work without async ceremony. Reporting queries and file stores leave aggregate repositories, so the aggregate surface holds one capability. Identifiers on every verb are typed ID structs, and caller-caused failures surface as validator findings or Domain refusals instead of raw invalid-operation throws.
 

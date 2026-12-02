@@ -1,4 +1,4 @@
-using Claimwick.Reporting.Application.ReadModels.ReimbursedExpenses;
+using Claimwick.Reporting.ReadModels.ReimbursedExpenses;
 using Claimwick.Spending.Contracts.Expenses.ReadExpense;
 using LiteBus.Queries.Abstractions;
 

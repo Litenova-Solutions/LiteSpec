@@ -1,0 +1,307 @@
+using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace LiteSpec.Cli.Model.Checks.Review;
+
+/// <summary>The handler size and complexity signal: a handler class keeps its folder small, one method keeps one step, and branching stays flat enough to read.</summary>
+/// <follows>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</follows>
+internal static class HandlerSizeChecks
+{
+    /// <summary>
+    ///     The most lines one handler class spans: a handler past two hundred lines carries steps
+    ///     that belong in named helpers, collaborators or the use case folder beside it.
+    /// </summary>
+    internal const int MaxHandlerLines = 200;
+
+    /// <summary>
+    ///     The most lines one handler method spans: a method past fifty lines carries more than one
+    ///     step, so a step moves to a named helper the handler calls.
+    /// </summary>
+    internal const int MaxMethodLines = 50;
+
+    /// <summary>
+    ///     The highest cognitive complexity one handler method reaches: a method past fifteen
+    ///     branch points nests decisions a reader cannot hold at once, so a branch moves to a
+    ///     named helper the handler calls. Direct self-recursion counts one.
+    /// </summary>
+    internal const int MaxComplexity = 15;
+
+    /// <summary>Reports each handler class and method past its budget, in file order.</summary>
+    /// <param name="model">The loaded project model that holds the consumer configuration.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    internal static void Run(ProjectModel model, List<Finding> findings)
+    {
+        if (!model.Config.Layers.Covers("handler-size-limit", model.Config.Extensions))
+        {
+            return;
+        }
+
+        foreach (var source in ReviewSources.Trees(model.Config))
+        {
+            foreach (var handler in source.Tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+            {
+                var name = handler.Identifier.ValueText;
+
+                if (!name.EndsWith("Handler", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (GeneratedCode.HasGeneratedCodeAttribute(handler) || GeneratedCode.IsMigration(handler))
+                {
+                    continue;
+                }
+
+                var lines = LinesOf(source, handler);
+
+                if (lines > MaxHandlerLines)
+                {
+                    findings.Add(new Finding(
+                        "handler-size-limit",
+                        $"Handler '{name}' spans {lines} lines; split the use case folder so the handler keeps {MaxHandlerLines} or fewer.",
+                        source.File,
+                        LineOf(source, handler.Identifier),
+                        null));
+                }
+
+                foreach (var method in handler.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    CheckMethod(source, name, method, findings);
+                }
+            }
+        }
+    }
+
+    /// <summary>Reports one handler method past the method line or complexity budget.</summary>
+    /// <param name="source">The file with its parsed tree.</param>
+    /// <param name="handler">The name of the handler class holding the method.</param>
+    /// <param name="method">The method declaration.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckMethod(ReviewSources.ReviewSource source, string handler, MethodDeclarationSyntax method, List<Finding> findings)
+    {
+        var name = handler + "." + method.Identifier.ValueText;
+        var line = LineOf(source, method.Identifier);
+        var lines = LinesOf(source, method);
+
+        if (lines > MaxMethodLines)
+        {
+            findings.Add(new Finding(
+                "handler-size-limit",
+                $"Method '{name}' spans {lines} lines; move a step of the method to a named helper the handler calls.",
+                source.File,
+                line,
+                null));
+        }
+
+        var complexity = ComplexityOf(method);
+
+        if (complexity > MaxComplexity)
+        {
+            findings.Add(new Finding(
+                "handler-size-limit",
+                $"Method '{name}' reaches cognitive complexity {complexity}; flatten a branch of the method into a named helper the handler calls.",
+                source.File,
+                line,
+                null));
+        }
+    }
+
+    /// <summary>The cognitive complexity of one method: one for each branch, loop, catch, ternary, switch, goto and logical run, plus the nesting each sits in, plus one for direct self-recursion. Lambdas and local functions nest their bodies one deeper without adding their own point.</summary>
+    /// <param name="method">The method declaration.</param>
+    /// <returns>The complexity score of the method body, or zero when the method declares no body.</returns>
+    private static int ComplexityOf(MethodDeclarationSyntax method)
+    {
+        var body = (SyntaxNode?)method.Body ?? method.ExpressionBody;
+
+        if (body is null)
+        {
+            return 0;
+        }
+
+        var score = 0;
+        Visit(body, 0, ref score);
+
+        if (Recurses(method, body))
+        {
+            score++;
+        }
+
+        return score;
+    }
+
+    /// <summary>Adds the branch points of one node and its children at the nesting they sit in.</summary>
+    /// <param name="node">The node under test.</param>
+    /// <param name="nesting">How many branching ancestors the node sits in.</param>
+    /// <param name="score">The running complexity score.</param>
+    private static void Visit(SyntaxNode node, int nesting, ref int score)
+    {
+        switch (node)
+        {
+            case IfStatementSyntax ifNode:
+                score += 1 + nesting;
+                Visit(ifNode.Condition, nesting, ref score);
+                Visit(ifNode.Statement, nesting + 1, ref score);
+
+                if (ifNode.Else is not null)
+                {
+                    Visit(ifNode.Else, nesting, ref score);
+                }
+
+                return;
+
+            case ElseClauseSyntax elseNode:
+                if (elseNode.Statement is IfStatementSyntax elseIf)
+                {
+                    score += 1 + nesting;
+                    Visit(elseIf.Condition, nesting, ref score);
+                    Visit(elseIf.Statement, nesting + 1, ref score);
+
+                    if (elseIf.Else is not null)
+                    {
+                        Visit(elseIf.Else, nesting, ref score);
+                    }
+                }
+                else
+                {
+                    score += 1;
+                    Visit(elseNode.Statement, nesting + 1, ref score);
+                }
+
+                return;
+
+            case ConditionalExpressionSyntax conditional:
+                score += 1 + nesting;
+                Visit(conditional.Condition, nesting, ref score);
+                Visit(conditional.WhenTrue, nesting + 1, ref score);
+                Visit(conditional.WhenFalse, nesting + 1, ref score);
+                return;
+
+            case SwitchStatementSyntax switchNode:
+                score += 1 + nesting;
+                Visit(switchNode.Expression, nesting, ref score);
+
+                foreach (var section in switchNode.Sections)
+                {
+                    Visit(section, nesting + 1, ref score);
+                }
+
+                return;
+
+            case SwitchExpressionSyntax switchExpression:
+                score += 1 + nesting;
+                Visit(switchExpression.GoverningExpression, nesting, ref score);
+
+                foreach (var arm in switchExpression.Arms)
+                {
+                    Visit(arm, nesting + 1, ref score);
+                }
+
+                return;
+
+            case ForStatementSyntax forNode:
+                score += 1 + nesting;
+                VisitChildren(forNode, nesting + 1, ref score);
+                return;
+
+            case ForEachStatementSyntax forEach:
+                score += 1 + nesting;
+                VisitChildren(forEach, nesting + 1, ref score);
+                return;
+
+            case ForEachVariableStatementSyntax forEachVariable:
+                score += 1 + nesting;
+                VisitChildren(forEachVariable, nesting + 1, ref score);
+                return;
+
+            case WhileStatementSyntax whileNode:
+                score += 1 + nesting;
+                VisitChildren(whileNode, nesting + 1, ref score);
+                return;
+
+            case DoStatementSyntax doNode:
+                score += 1 + nesting;
+                VisitChildren(doNode, nesting + 1, ref score);
+                return;
+
+            case CatchClauseSyntax catchNode:
+                score += 1 + nesting;
+                VisitChildren(catchNode, nesting + 1, ref score);
+                return;
+
+            case AnonymousFunctionExpressionSyntax:
+            case LocalFunctionStatementSyntax:
+                VisitChildren(node, nesting + 1, ref score);
+                return;
+
+            case GotoStatementSyntax:
+                score += 1;
+                return;
+
+            case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.LogicalAndExpression) || binary.IsKind(SyntaxKind.LogicalOrExpression):
+                if (binary.Parent is not BinaryExpressionSyntax parent
+                    || (!parent.IsKind(SyntaxKind.LogicalAndExpression) && !parent.IsKind(SyntaxKind.LogicalOrExpression))
+                    || parent.Kind() != binary.Kind())
+                {
+                    score += 1;
+                }
+
+                VisitChildren(node, nesting, ref score);
+                return;
+
+            default:
+                VisitChildren(node, nesting, ref score);
+                return;
+        }
+    }
+
+    /// <summary>Adds the branch points of each child of one node at the nesting they sit in.</summary>
+    /// <param name="node">The node whose children are visited.</param>
+    /// <param name="nesting">How many branching ancestors the children sit in.</param>
+    /// <param name="score">The running complexity score.</param>
+    private static void VisitChildren(SyntaxNode node, int nesting, ref int score)
+    {
+        foreach (var child in node.ChildNodes())
+        {
+            Visit(child, nesting, ref score);
+        }
+    }
+
+    /// <summary>Whether the method calls itself by its own name, qualified or not.</summary>
+    /// <param name="method">The method declaration whose name is sought.</param>
+    /// <param name="body">The method body.</param>
+    /// <returns>True when the body invokes the method itself.</returns>
+    private static bool Recurses(MethodDeclarationSyntax method, SyntaxNode body)
+    {
+        var name = method.Identifier.ValueText;
+
+        if (name.Length == 0)
+        {
+            return false;
+        }
+
+        return body.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(call =>
+            (call.Expression is IdentifierNameSyntax identifier && identifier.Identifier.ValueText.Equals(name, StringComparison.Ordinal))
+            || (call.Expression is MemberAccessExpressionSyntax access && access.Name.Identifier.ValueText.Equals(name, StringComparison.Ordinal)));
+    }
+
+    /// <summary>The lines one declaration spans, from its first to its last line.</summary>
+    /// <param name="source">The file with its parsed tree.</param>
+    /// <param name="node">The declaration.</param>
+    /// <returns>The 1-based line count the declaration spans.</returns>
+    private static int LinesOf(ReviewSources.ReviewSource source, SyntaxNode node)
+    {
+        var span = source.Tree.GetLineSpan(node.Span);
+
+        return span.EndLinePosition.Line - span.StartLinePosition.Line + 1;
+    }
+
+    /// <summary>The 1-based line of one declaration name.</summary>
+    /// <param name="source">The file with its parsed tree.</param>
+    /// <param name="name">The declaration name token.</param>
+    /// <returns>The 1-based line of the name.</returns>
+    private static int LineOf(ReviewSources.ReviewSource source, SyntaxToken name) =>
+        source.Tree.GetLineSpan(name.Span).StartLinePosition.Line + 1;
+}

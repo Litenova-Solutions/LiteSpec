@@ -1,4 +1,4 @@
-using Claimwick.Reporting.Application.ReadModels.ReimbursedExpenses;
+using Claimwick.Reporting.ReadModels.ReimbursedExpenses;
 
 namespace Claimwick.Reporting.Application.ListReimbursedExpenses;
 

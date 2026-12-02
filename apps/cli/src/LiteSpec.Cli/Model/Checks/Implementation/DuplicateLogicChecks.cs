@@ -1,5 +1,5 @@
 using System.Text;
-using LiteSpec.Cli.Files;
+using LiteSpec.Cli.Model.Checks.Review;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Model;
@@ -7,10 +7,11 @@ using LiteSpec.Model.Roslyn;
 using LiteSpec.Standards;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
-/// <summary>The duplicate-logic check: one rule, calculation or projection keeps one home instead of living as a copy in two slices.</summary>
+/// <summary>The duplicate-logic check: one rule, calculation or projection keeps one home instead of living as a copy in two slices, and a private helper repeated across the handlers of one module keeps one home instead of living under each handler.</summary>
 /// <follows>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</follows>
 /// <follows>litespec/packs/dotnet/application#call-shared-logic-instead-of-copying-it</follows>
 internal static class DuplicateLogicChecks
@@ -31,37 +32,91 @@ internal static class DuplicateLogicChecks
     internal const int MinTokens = 80;
 
     /// <summary>
+    ///     The fewest handlers sharing one private helper that still report: a helper repeated
+    ///     across three handlers of one module has outgrown its handler and owes the module a
+    ///     shared home.
+    /// </summary>
+    internal const int MinHandlers = 3;
+
+    /// <summary>
     ///     Reports each method or local-function body of at least the threshold size whose normalized
     ///     text repeats in two or more different folders: the same logic lives in two slices, so one
     ///     rule keeps two homes. Same-file and same-folder repeats are not reported. Generated code
-    ///     and test projects are left out.
+    ///     and test projects are left out. Also reports each private helper whose name and normalized
+    ///     shape repeat across three or more handlers of one module.
     /// </summary>
     /// <param name="model">The loaded project model that holds the consumer configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
-        if (!model.Config.Layers.Covers("logic-duplicate", model.Config.Extensions))
+        var duplicates = model.Config.Layers.Covers("logic-duplicate", model.Config.Extensions);
+        var helpers = model.Config.Layers.Covers("helper-duplicate", model.Config.Extensions);
+
+        if (!duplicates && !helpers)
         {
             return;
         }
 
-        var bodies = ReadBodies(model.Config);
+        var (bodies, helperBodies) = ReadBodies(model.Config);
 
-        foreach (var group in bodies.GroupBy(entry => entry.Hash, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal))
+        if (duplicates)
+        {
+            foreach (var group in bodies.GroupBy(entry => entry.Hash, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal))
+            {
+                var places = group.OrderBy(entry => entry.File, StringComparer.Ordinal).ThenBy(entry => entry.Line).ToList();
+
+                if (places.Select(entry => entry.Folder).Distinct(StringComparer.Ordinal).Count() < 2)
+                {
+                    continue;
+                }
+
+                var first = places[0];
+                var listed = string.Join(", ", places.Select(entry => PlaceOf(model.Config.Root, entry)));
+
+                findings.Add(new Finding(
+                    "logic-duplicate",
+                    $"The same method body appears in {places.Count} folders ({listed}); move the logic to its one home (the aggregate, a domain service, or the rulebook model) and call it from each slice.",
+                    first.File,
+                    first.Line,
+                    null));
+            }
+        }
+
+        if (helpers)
+        {
+            ReportHelperDuplicates(model, helperBodies, findings);
+        }
+    }
+
+    /// <summary>Reports each private helper whose name and normalized shape repeat across three or more handlers of one module, in module and name order.</summary>
+    /// <param name="model">The loaded project model that holds the consumer root.</param>
+    /// <param name="helperBodies">Each private handler helper of at least the threshold size.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void ReportHelperDuplicates(ProjectModel model, List<HelperBody> helperBodies, List<Finding> findings)
+    {
+        var groups = helperBodies
+            .GroupBy(entry => (entry.Module, entry.Name, entry.Hash))
+            .OrderBy(group => group.Key.Module, StringComparer.Ordinal)
+            .ThenBy(group => group.Key.Name, StringComparer.Ordinal)
+            .ThenBy(group => group.Key.Hash, StringComparer.Ordinal);
+
+        foreach (var group in groups)
         {
             var places = group.OrderBy(entry => entry.File, StringComparer.Ordinal).ThenBy(entry => entry.Line).ToList();
+            var handlers = places.Select(entry => (entry.File, entry.Type)).Distinct().Count();
 
-            if (places.Select(entry => entry.Folder).Distinct(StringComparer.Ordinal).Count() < 2)
+            if (handlers < MinHandlers)
             {
                 continue;
             }
 
             var first = places[0];
-            var listed = string.Join(", ", places.Select(entry => PlaceOf(model.Config.Root, entry)));
+            var module = PathText.Relative(model.Config.Root, first.Module);
+            var listed = string.Join(", ", places.Select(entry => "'" + entry.Type + "' at '" + PathText.Relative(model.Config.Root, entry.File) + ":" + entry.Line + "'"));
 
             findings.Add(new Finding(
-                "logic-duplicate",
-                $"The same method body appears in {places.Count} folders ({listed}); move the logic to its one home (the aggregate, a domain service, or the rulebook model) and call it from each slice.",
+                "helper-duplicate",
+                $"Private helper '{first.Name}' repeats in {handlers} handlers of module '{module}' ({listed}); move it to its one home (the aggregate, a domain service, or the rulebook model) and call it from each handler.",
                 first.File,
                 first.Line,
                 null));
@@ -77,28 +132,45 @@ internal static class DuplicateLogicChecks
     /// <param name="Line">The 1-based line of the declaration name.</param>
     sealed record ComparedBody(string Hash, string Name, string Type, string File, string Folder, int Line);
 
-    /// <summary>Every compared body of the backend: each method and local-function body of at least the threshold size that is not generated and sits outside the test projects.</summary>
+    /// <summary>One private handler helper: its hash with the handler and module where it sits.</summary>
+    /// <param name="Hash">The sixteen-hex-character hash of the normalized body text.</param>
+    /// <param name="Name">The simple name of the helper method.</param>
+    /// <param name="Type">The simple name of the handler type holding the helper.</param>
+    /// <param name="File">The file holding the helper.</param>
+    /// <param name="Module">The module project root holding the file.</param>
+    /// <param name="Line">The 1-based line of the declaration name.</param>
+    sealed record HelperBody(string Hash, string Name, string Type, string File, string Module, int Line);
+
+    /// <summary>Every compared body and private handler helper of the backend: each method and local-function body of at least the threshold size that is not generated and sits outside the test projects.</summary>
     /// <param name="config">The consumer configuration naming the source roots.</param>
-    /// <returns>Each compared body in file order.</returns>
-    private static List<ComparedBody> ReadBodies(ConsumerConfig config)
+    /// <returns>Each compared body and each private handler helper, in file order.</returns>
+    private static (List<ComparedBody> Bodies, List<HelperBody> Helpers) ReadBodies(ConsumerConfig config)
     {
-        var files = BackendFiles(config);
+        var files = ReviewSources.BackendFiles(config);
 
         // Each file reads and parses on its own, so the files run in parallel into one slot each,
         // and the slots join in file order, which keeps the findings stable between runs.
-        var read = new List<ComparedBody>[files.Count];
+        var bodies = new List<ComparedBody>[files.Count];
+        var helpers = new List<HelperBody>[files.Count];
 
-        Parallel.For(0, files.Count, index => read[index] = BodiesOf(files[index]));
+        Parallel.For(0, files.Count, index =>
+        {
+            var read = BodiesAndHelpersOf(config, files[index]);
+            bodies[index] = read.Bodies;
+            helpers[index] = read.Helpers;
+        });
 
-        return [.. read.SelectMany(own => own)];
+        return ([.. bodies.SelectMany(own => own)], [.. helpers.SelectMany(own => own)]);
     }
 
-    /// <summary>Reads the compared method bodies of one backend file.</summary>
+    /// <summary>Reads the compared method bodies and the private handler helpers of one backend file.</summary>
+    /// <param name="config">The consumer configuration naming the module projects.</param>
     /// <param name="file">The absolute path of the file.</param>
-    /// <returns>The bodies long enough to compare, or none when the file cannot be read or parsed or is generated.</returns>
-    private static List<ComparedBody> BodiesOf(string file)
+    /// <returns>The bodies long enough to compare with the private handler helpers among them, or none when the file cannot be read or parsed or is generated.</returns>
+    private static (List<ComparedBody> Bodies, List<HelperBody> Helpers) BodiesAndHelpersOf(ConsumerConfig config, string file)
     {
         var bodies = new List<ComparedBody>();
+        var helpers = new List<HelperBody>();
         string text;
 
         try
@@ -107,22 +179,29 @@ internal static class DuplicateLogicChecks
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return bodies;
+            return (bodies, helpers);
         }
 
-        if (HasAutoGeneratedMarker(text))
+        if (ReviewSources.HasAutoGeneratedMarker(text))
         {
-            return bodies;
+            return (bodies, helpers);
         }
 
         var tree = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview), file);
 
         if (tree.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
         {
-            return bodies;
+            return (bodies, helpers);
         }
 
         var folder = Path.GetDirectoryName(file) ?? file;
+        var module = SourceRoots.ModuleProjectOf(config, file);
+        HashSet<(string Type, string Name)>? privates = null;
+
+        if (module is not null)
+        {
+            privates = PrivateHandlerMethods(tree.GetRoot());
+        }
 
         foreach (var body in MethodBodies.Read(tree))
         {
@@ -131,71 +210,61 @@ internal static class DuplicateLogicChecks
                 continue;
             }
 
-            bodies.Add(new ComparedBody(HashOf(body.Normalized), body.Name, body.Type, file, folder, body.Line));
+            var hash = HashOf(body.Normalized);
+            bodies.Add(new ComparedBody(hash, body.Name, body.Type, file, folder, body.Line));
+
+            if (module is not null && privates?.Contains((body.Type, body.Name)) == true)
+            {
+                helpers.Add(new HelperBody(hash, body.Name, body.Type, file, module, body.Line));
+            }
         }
 
-        return bodies;
+        return (bodies, helpers);
     }
 
-    /// <summary>Every backend C# file the check compares, outside the test projects and generated file names, in ordinal path order.</summary>
-    /// <param name="config">The consumer configuration naming the source roots.</param>
-    /// <returns>Each compared file in ordinal path order.</returns>
-    private static List<string> BackendFiles(ConsumerConfig config)
+    /// <summary>Every private method of the handler classes of one tree, by holding type and name.</summary>
+    /// <param name="root">The tree root.</param>
+    /// <returns>Each private handler method as its holding type with its name.</returns>
+    private static HashSet<(string Type, string Name)> PrivateHandlerMethods(SyntaxNode root)
     {
-        var files = new List<string>();
+        var found = new HashSet<(string Type, string Name)>();
 
-        foreach (var root in SourceRoots.BackendRoots(config))
+        foreach (var type in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
         {
-            foreach (var file in SourceTree.Files(root, ".cs"))
+            var holder = type.Identifier.ValueText;
+
+            if (!holder.EndsWith("Handler", StringComparison.Ordinal))
             {
-                if (GeneratedCode.IsGeneratedFileName(file) || UnderTestRoots(config, file))
+                continue;
+            }
+
+            foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (!IsPrivate(method))
                 {
                     continue;
                 }
 
-                files.Add(file);
+                var name = method.Identifier.ValueText;
+
+                if (name.Length > 0)
+                {
+                    found.Add((holder, name));
+                }
             }
         }
 
-        files.Sort(StringComparer.Ordinal);
-
-        return files;
+        return found;
     }
 
-    /// <summary>Whether the file sits under a configured test root.</summary>
-    /// <param name="config">The consumer configuration naming the test roots.</param>
-    /// <param name="file">The file path.</param>
-    /// <returns>True when the file sits under a test root.</returns>
-    private static bool UnderTestRoots(ConsumerConfig config, string file) =>
-        config.TestRoots.Any(root => SourceRoots.IsUnder(root, file));
-
-    /// <summary>Whether an auto-generated marker sits on one of the first two lines, as the shared generated-code reader judges.</summary>
-    /// <param name="text">The file text.</param>
-    /// <returns>True when one of the first two lines carries the marker.</returns>
-    private static bool HasAutoGeneratedMarker(string text)
-    {
-        var start = 0;
-
-        for (var line = 0; line < 2; line++)
-        {
-            var end = text.IndexOf('\n', start);
-            var current = end < 0 ? text.Substring(start) : text.Substring(start, end - start);
-
-            if (current.Contains("<auto-generated", StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            if (end < 0)
-            {
-                return false;
-            }
-
-            start = end + 1;
-        }
-
-        return false;
-    }
+    /// <summary>Whether the method reads as private: it states no public, protected or internal access.</summary>
+    /// <param name="method">The method declaration.</param>
+    /// <returns>True when the method is private, stated or by default.</returns>
+    private static bool IsPrivate(MethodDeclarationSyntax method) =>
+        method.Modifiers.All(modifier =>
+            !modifier.IsKind(SyntaxKind.PublicKeyword)
+            && !modifier.IsKind(SyntaxKind.ProtectedKeyword)
+            && !modifier.IsKind(SyntaxKind.InternalKeyword));
 
     /// <summary>The hash of a normalized body: its sixteen-hex-character SHA-256, as the test-method hash reads.</summary>
     /// <param name="normalized">The normalized body text.</param>
