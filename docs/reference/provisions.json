@@ -13912,7 +13912,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A frontend MUST hold every locale dictionary in \u0060src/lib/app/i18n/\u0060, in one folder per locale (\u0060src/lib/app/i18n/\u003Clocale\u003E/\u0060) holding one file per module or frame area, with no other dictionary home and no dictionary file over about 250 lines.",
+      "statement": "A frontend MUST hold every locale dictionary in \u0060src/lib/app/i18n/\u0060, in one folder per locale (\u0060src/lib/app/i18n/\u003Clocale\u003E/\u0060) holding one file per module or frame area and, when the frontend keeps screen words apart, one \u0060screens/\u0060 folder with one file per screen record, with no other dictionary home and no dictionary file over about 250 lines.",
       "rationale": "Scattered dictionaries force each author to guess which home holds a sentence, and each extra home holds another copy of the same fill and fallback rules. One folder per locale gives each sentence one home, and one file per module keeps every file short enough to review and lets the key check compare the same file across locales.",
       "example": "The Claimwick web frontend holds \u0060src/lib/app/i18n/en/spending.ts\u0060 and \u0060src/lib/app/i18n/nl/spending.ts\u0060, and the expense form reads its required-field sentence from the spending file of the reader\u0027s locale."
     },

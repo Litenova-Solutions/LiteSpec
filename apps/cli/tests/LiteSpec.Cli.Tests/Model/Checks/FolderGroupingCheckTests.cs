@@ -1112,6 +1112,38 @@ public sealed class FolderGroupingCheckTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>A locale folder may hold one screens folder with one dictionary file per screen.</summary>
+    /// <proves>litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale</proves>
+    [Fact]
+    public void ScreenDictionaryFolderInLocalePasses()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "i18n", "en", "spending.ts"), "export {};\n");
+        WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "i18n", "en", "screens", "expense-list.ts"), "export {};\n");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A locale subfolder other than screens, and a folder inside screens, each report drift.</summary>
+    /// <proves>litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale</proves>
+    [Fact]
+    public void OtherLocaleSubfoldersReportDrift()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        var locale = Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "i18n", "en");
+        WriteSource(Path.Combine(locale, "spending", "expenses.ts"), "export {};\n");
+        WriteSource(Path.Combine(locale, "screens", "spending", "expense-list.ts"), "export {};\n");
+
+        var findings = Run(model);
+
+        Assert.Equal(2, findings.Count);
+        Assert.All(findings, finding => Assert.Equal("code-placement-drift", finding.Code));
+        Assert.Contains(findings, finding => finding.Path == Path.Combine(locale, "spending"));
+        Assert.Contains(findings, finding => finding.Path == Path.Combine(locale, "screens", "spending"));
+    }
+
     /// <summary>A folder under i18n that names no locale reports drift.</summary>
     /// <proves>litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale</proves>
     [Fact]

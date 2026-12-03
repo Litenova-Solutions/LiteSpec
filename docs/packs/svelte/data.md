@@ -147,7 +147,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: any
 
-**Statement:** A frontend MUST hold every locale dictionary in `src/lib/app/i18n/`, in one folder per locale (`src/lib/app/i18n/<locale>/`) holding one file per module or frame area, with no other dictionary home and no dictionary file over about 250 lines.
+**Statement:** A frontend MUST hold every locale dictionary in `src/lib/app/i18n/`, in one folder per locale (`src/lib/app/i18n/<locale>/`) holding one file per module or frame area and, when the frontend keeps screen words apart, one `screens/` folder with one file per screen record, with no other dictionary home and no dictionary file over about 250 lines.
 
 **Rationale:** Scattered dictionaries force each author to guess which home holds a sentence, and each extra home holds another copy of the same fill and fallback rules. One folder per locale gives each sentence one home, and one file per module keeps every file short enough to review and lets the key check compare the same file across locales.
 

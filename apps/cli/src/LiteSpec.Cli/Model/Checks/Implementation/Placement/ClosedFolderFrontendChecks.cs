@@ -195,7 +195,12 @@ internal static partial class ClosedFolderChecks
         CheckUngrouped(config, components, children, "group them into fields/, overlays/, layout/, data/, values/ or feedback/", findings);
     }
 
-    /// <summary>Reports every folder under the frame <c>i18n/</c> folder that names no locale, and every subfolder of a locale folder: the dictionaries sit in one folder per locale, files only.</summary>
+    /// <summary>
+    ///     Reports every folder under the frame <c>i18n/</c> folder that names no locale, every subfolder of a locale
+    ///     folder other than <c>screens/</c>, and every subfolder of a locale's <c>screens/</c> folder: the dictionaries
+    ///     sit in one folder per locale, with one file per module or frame area and one file per screen under
+    ///     <c>screens/</c>.
+    /// </summary>
     /// <param name="config">The consumer configuration the check reads.</param>
     /// <param name="i18n">The absolute <c>i18n/</c> folder.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -210,9 +215,21 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            CheckUseCaseFilesOnly(config, child, "locale", findings);
+            foreach (var folder in ChildFolders(child))
+            {
+                if (Path.GetFileName(folder) == ScreenDictionaryFolder)
+                {
+                    CheckUseCaseFilesOnly(config, folder, "screen dictionary folder", findings);
+                    continue;
+                }
+
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, folder)}' sits in locale '{Path.GetFileName(child)}', which holds files and one {ScreenDictionaryFolder}/ folder only.", folder, 1, null));
+            }
         }
     }
+
+    /// <summary>The one folder a locale folder may hold: one dictionary file per screen record.</summary>
+    private const string ScreenDictionaryFolder = "screens";
 
     /// <summary>Returns true when the folder name is a language tag: two or three lowercase letters, optionally a hyphen and a two-letter uppercase region.</summary>
     /// <param name="name">The folder name.</param>
