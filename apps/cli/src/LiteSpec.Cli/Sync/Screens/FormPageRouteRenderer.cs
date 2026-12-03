@@ -131,7 +131,7 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
 
         if (screen.Variants.Count > 0)
         {
-            lines.Add("  let kind = $state<string | null>(null);");
+            lines.Add("  let chosenVariant = $state<string | null>(null);");
             lines.Add("");
         }
 
@@ -511,8 +511,8 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
             "  variants={{",
             "    label: screen.variants.label,",
             "    baseLabel: screen.variants.base,",
-            "    value: kind,",
-            "    onSelect: (value: string | null) => (kind = value),",
+            "    value: chosenVariant,",
+            "    onSelect: (value: string | null) => (chosenVariant = value),",
             "    options: [",
         };
 

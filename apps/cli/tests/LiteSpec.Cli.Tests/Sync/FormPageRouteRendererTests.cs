@@ -105,6 +105,32 @@ public sealed class FormPageRouteRendererTests
         Assert.Throws<InvalidOperationException>(() => FormPageRouteRenderer.Render(screen, FormPageType(), Frontend()));
     }
 
+    /// <summary>A variant field named like the variant switcher keeps one state of its own, because the switcher holds a name no command input takes.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void VariantFieldNamedKindKeepsOneState()
+    {
+        var screen = Slots(
+            sections: [new ScreenSlotLookup.SlotSection("Expense", ["amount"])],
+            variants:
+            [
+                new ScreenSlotLookup.SlotVariant(
+                    "SubmitMileage",
+                    "Mileage claim",
+                    "spending",
+                    "submitMileageCommand",
+                    [new ScreenSlotLookup.SlotSection("Trip", ["kind", "distance"])],
+                    [new ScreenSlotLookup.SlotCommandInput("kind", false), new ScreenSlotLookup.SlotCommandInput("distance", false)]),
+            ],
+            inputs: [new ScreenSlotLookup.SlotCommandInput("amount", false)]);
+
+        var rendered = FormPageRouteRenderer.Render(screen, FormPageType(), Frontend());
+
+        Assert.Single(rendered.Svelte.Split('\n'), line => line.TrimStart().StartsWith("let kind ", StringComparison.Ordinal));
+        Assert.Contains("let chosenVariant = $state<string | null>(null);", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("value: chosenVariant,", rendered.Svelte, StringComparison.Ordinal);
+    }
+
     /// <summary>Collection lines and kind variants render beside the base sections, with one submit per command.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
