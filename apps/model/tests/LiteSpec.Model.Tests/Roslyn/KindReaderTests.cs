@@ -589,6 +589,22 @@ public sealed class KindReaderTests
         Assert.Equal(CodeKind.Technical, KindReader.KindOf(type, KindContext.Empty, project));
     }
 
+    /// <summary>A top-level class with a method in a module Mcp folder is technical: a tool adapter carries the mark of the use case it serves.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "A top-level class with a method in a module Mcp folder is technical")]
+    public void ClassWithMethodInModuleMcpFolderIsTechnical()
+    {
+        var type = TestTrees.First<ClassDeclarationSyntax>("""
+            internal sealed class BorrowCopyMcpTool
+            {
+                public Task ExecuteAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+            }
+            """);
+
+        Assert.Equal(CodeKind.Technical, KindReader.KindOf(type, KindContext.Empty, "Library.Lending", "Mcp"));
+        Assert.Null(KindReader.KindOf(type, KindContext.Empty, "Library.Lending"));
+    }
+
     /// <summary>A class outside the outer layers is not technical.</summary>
     /// <param name="project">The project name that names the layer.</param>
     /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>

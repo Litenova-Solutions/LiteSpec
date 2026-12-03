@@ -21,7 +21,7 @@ static class ElementKindCorrection
     private const string ModuleEventPrefix = "module-event/";
 
     /// <summary>The short project names of the outer layers that hold technical classes.</summary>
-    static readonly string[] OuterLayerProjects = ["Application", "ReadModels", "Infrastructure", "WebApi", "Worker"];
+    static readonly string[] OuterLayerProjects = ["Application", "ReadModels", "Infrastructure", "WebApi", "Mcp", "Worker"];
 
     /// <summary>
     ///     Corrects the kinds the shared kind reader assigned from simple names, using the

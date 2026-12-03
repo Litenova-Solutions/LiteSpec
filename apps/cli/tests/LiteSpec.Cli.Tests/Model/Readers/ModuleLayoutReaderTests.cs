@@ -93,6 +93,7 @@ public sealed class ModuleLayoutReaderTests
         Assert.Equal("Domain", SourceRoots.LayerOf(config, ProductFile(temp.Path, "Lending", "Domain", "Loans", "LoanPricing.cs")));
         Assert.Equal("Application", SourceRoots.LayerOf(config, ProductFile(temp.Path, "Lending", "Application", "BorrowCopy", "BorrowCopyCommandHandler.cs")));
         Assert.Equal("WebApi", SourceRoots.LayerOf(config, ProductFile(temp.Path, "Lending", "WebApi", "BorrowCopy", "BorrowCopyEndpoint.cs")));
+        Assert.Equal("Mcp", SourceRoots.LayerOf(config, ProductFile(temp.Path, "Lending", "Mcp", "Loans", "BorrowCopy", "BorrowCopyMcpTool.cs")));
         Assert.Equal("Infrastructure", SourceRoots.LayerOf(config, ProductFile(temp.Path, "Lending", "Infrastructure", "Persistence", "LoanStore.cs")));
         Assert.Equal("WebApi", SourceRoots.LayerOf(config, Path.Combine(temp.Path, "apps", "api", "src", "Library.WebApi", "Protocol", "SignOutEndpoint.cs")));
     }

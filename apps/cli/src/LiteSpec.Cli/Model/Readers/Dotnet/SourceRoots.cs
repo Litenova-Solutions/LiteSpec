@@ -157,8 +157,19 @@ static class SourceRoots
             ArchitectureLayer.WebApi => "WebApi",
             ArchitectureLayer.Worker => "Worker",
             ArchitectureLayer.Test => "Test",
+            _ when IsInModuleMcpFolder(PathText.Relative(root, file)) => "Mcp",
             _ => null,
         };
+    }
+
+    /// <summary>Whether a file that no other layer folder claims sits in a module <c>Mcp/</c> folder, the layer of MCP tool adapters.</summary>
+    /// <param name="relative">The file path relative to its backend root.</param>
+    /// <returns>True when a folder on the path is named <c>Mcp</c>; otherwise false.</returns>
+    private static bool IsInModuleMcpFolder(string relative)
+    {
+        var segments = relative.Split('/', '\\');
+
+        return segments.Take(segments.Length - 1).Contains("Mcp", StringComparer.Ordinal);
     }
 
     /// <summary>

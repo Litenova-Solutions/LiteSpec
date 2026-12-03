@@ -97,6 +97,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - `ListPage` gains an `export` region holding a command, as `ReportPage` has, so a list such as the library product's loan list can export the loans of a period. A generated list route runs the export in place and supplies its inputs from a route parameter, a filter or range value, the idempotency key, or a query input the module helper fills; sync fails on an input none of them supplies.
 - `LS2019` lets a reaction or job name the `Inputs/` rows of the command or query it sends, since a message cannot be sent without them; the handler, validator and `Outputs/` rows of that use case stay private to it.
 - Placement checks read a declared aggregate or part named like a message (`*Request`) as a Domain type, count the cases of a closed set a port returns as port types, and read the use case below an aggregate folder in `Application/UseCases/` as the home of a shared Domain service consumer.
+- The model reads a module `Mcp/` folder as the Mcp layer, so an MCP tool adapter there is a technical class that carries the `implements` mark of the use case it serves, as an endpoint in `WebApi/` does.
 - A team may approve one offline visual mockup before the golden screens (Stage 1.5), and the Svelte pack documents `CommandPalette`, `ChartCard` and `RuleExplainer` as product composites.
 
 <!-- generated:provision-diff -->
