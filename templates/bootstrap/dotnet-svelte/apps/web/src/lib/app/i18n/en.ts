@@ -37,7 +37,7 @@ export const words = {
       title: "Health check-ins",
       description: "The __PROJECT__ sample tracks health check-ins through three screens.",
       workLists: {
-        "recent-check-ins": {
+        recentCheckIns: {
           title: "Recent check-ins",
           columns: {
             recordedAt: "Recorded",

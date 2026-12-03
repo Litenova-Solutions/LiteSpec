@@ -3,7 +3,7 @@
   // workspace areas, the general facet with its workspace fields, the
   // approval threshold table with row links, and the notification level
   // table with plain rows.
-  import { SettingsPage } from "@litespec/ui-svelte";
+  import { SettingsPage, columnsGroup } from "@litespec/ui-svelte";
   import type { Column, MoneyValue } from "@litespec/ui-svelte";
 
   type Threshold = {
@@ -63,7 +63,7 @@
       state: "ready",
       errorText: "The workspace settings failed to load.",
     },
-    {
+    columnsGroup({
       kind: "columns",
       key: "thresholds",
       title: "Approval thresholds",
@@ -74,8 +74,8 @@
       rowHref: (row: Threshold) => `#threshold-${row.level.toLowerCase().replace(" ", "-")}`,
       state: "ready",
       errorText: "The approval thresholds failed to load.",
-    },
-    {
+    }),
+    columnsGroup({
       kind: "columns",
       key: "levels",
       title: "Notification levels",
@@ -85,6 +85,6 @@
       rowKey: (row: Threshold) => row.level,
       state: "ready",
       errorText: "The notification levels failed to load.",
-    },
+    }),
   ]}
 />

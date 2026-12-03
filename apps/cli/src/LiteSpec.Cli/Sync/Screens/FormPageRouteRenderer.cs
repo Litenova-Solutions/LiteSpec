@@ -583,7 +583,7 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
 
         var entries = inputs.Select(input =>
             input.PageParam is not null
-                ? $"{input.Name}: page.params.{input.PageParam}"
+                ? $"{input.Name}: page.params.{input.PageParam} ?? \"\""
                 : input.Mint
                     ? $"{input.Name}: crypto.randomUUID()"
                     : screen.Lines is not null && string.Equals(input.Name, screen.Lines.Field, StringComparison.Ordinal)

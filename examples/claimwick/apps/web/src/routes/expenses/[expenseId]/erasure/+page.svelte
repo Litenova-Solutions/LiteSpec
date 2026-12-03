@@ -25,7 +25,7 @@
     submitting = true;
     failed = false;
     try {
-      await erasePersonalDataCommand({ expense: page.params.expenseId });
+      await erasePersonalDataCommand({ expense: page.params.expenseId ?? "" });
       await goto(resolve("/expenses/[expenseId]", { expenseId: page.params.expenseId ?? "" }));
     } catch {
       failed = true;

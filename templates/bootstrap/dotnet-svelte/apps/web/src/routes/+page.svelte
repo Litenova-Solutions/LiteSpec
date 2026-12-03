@@ -7,7 +7,7 @@
 
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { HomePage } from "@litespec/ui-svelte";
+  import { HomePage, workList } from "@litespec/ui-svelte";
   import type { Column } from "@litespec/ui-svelte";
   import {
     listCheckInsQueryOptions,
@@ -22,8 +22,8 @@
   const listCheckIns = createQuery(() => listCheckInsQueryOptions());
   const recentCheckIns = $derived(toListCheckInsRows(listCheckIns.data?.checkIns ?? []));
   const recentCheckInsColumns: Column<ListCheckInsRow>[] = [
-    { key: "recordedAt", label: screen.workLists["recent-check-ins"].columns.recordedAt, as: "date" },
-    { key: "state", label: screen.workLists["recent-check-ins"].columns.state, as: "stateBadge" },
+    { key: "recordedAt", label: screen.workLists.recentCheckIns.columns.recordedAt, as: "date" },
+    { key: "state", label: screen.workLists.recentCheckIns.columns.state, as: "stateBadge" },
   ];
 </script>
 
@@ -36,17 +36,17 @@
   title={screen.title}
   description={screen.description}
   workLists={[
-    {
+    workList({
       key: "recent-check-ins",
-      title: screen.workLists["recent-check-ins"].title,
+      title: screen.workLists.recentCheckIns.title,
       columns: recentCheckInsColumns,
       rows: recentCheckIns,
       rowKey: (row) => row.checkInId,
       rowHref: (row) => `/check-ins`,
       state: listCheckIns.isPending ? "loading" : listCheckIns.isError ? "error" : "ready",
-      empty: screen.workLists["recent-check-ins"].empty,
-      errorText: screen.workLists["recent-check-ins"].failed,
+      empty: screen.workLists.recentCheckIns.empty,
+      errorText: screen.workLists.recentCheckIns.failed,
       onRetry: () => void listCheckIns.refetch(),
-    },
+    }),
   ]}
 />

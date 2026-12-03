@@ -30,6 +30,17 @@ public sealed class RouteAddressTests
         Assert.Contains("await goto(resolve(\"/expenses/[expenseId]\", { expenseId: page.params.expenseId ?? \"\" }));", rendered.Svelte, StringComparison.Ordinal);
     }
 
+    /// <summary>A row address parameter reads the row field that names it with its identifier suffix, and a parameter named exactly keeps its own field.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RowAddressParameterReadsItsIdentifierField()
+    {
+        Assert.Equal("statementId", ScreenSlotLookup.RowFieldOf("statement", ["bankLine"], ["statementId", "bankLine"]));
+        Assert.Equal("bankLine", ScreenSlotLookup.RowFieldOf("bankLine", ["bankLine"], ["statementId", "bankLine"]));
+        Assert.Equal("expense", ScreenSlotLookup.RowFieldOf("expenseId", [], ["expense"]));
+        Assert.Equal("bankLine", ScreenSlotLookup.RowFieldOf("period", ["bankLine"], ["bankLine"]));
+    }
+
     /// <summary>A cancel target needing a parameter the current route lacks fails loudly naming the screen, the target and the parameter.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

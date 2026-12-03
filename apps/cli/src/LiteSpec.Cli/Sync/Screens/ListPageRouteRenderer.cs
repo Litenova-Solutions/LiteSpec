@@ -418,7 +418,7 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
     static string ExportInput(ListSlots.SlotListExport export) =>
         "{ " + string.Join(", ", export.Inputs.Select(input =>
             input.Mint ? $"{input.Name}: crypto.randomUUID()"
-            : input.PageParam is { } parameter ? $"{input.Name}: page.params.{parameter}"
+            : input.PageParam is { } parameter ? $"{input.Name}: page.params.{parameter} ?? \"\""
             : $"{input.Name}: {input.Name}Filter ?? undefined")) + " }";
 
     /// <summary>The filter entry lines of one filter list: a select over the input choices, a search over free text, or a date range over two values.</summary>

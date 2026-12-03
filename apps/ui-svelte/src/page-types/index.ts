@@ -28,3 +28,5 @@ export type {
   WizardPageRegions,
   WorkPageRegions,
 } from "../page-types.generated";
+export { workList, columnsGroup } from "./row-tables";
+export type { WorkList, ColumnsGroup, CheckedWorkList, CheckedColumnsGroup } from "./row-tables";

@@ -1036,7 +1036,7 @@ internal static class ScreenSlotLookup
         return names.Count > 0 ? names[0] : "id";
     }
 
-    /// <summary>The row field one address parameter reads: the output field it names, or the parameter name itself.</summary>
+    /// <summary>The row field one address parameter reads: the output field it names, with or without its identifier suffix, or the parameter name itself.</summary>
     /// <param name="parameter">The address parameter name.</param>
     /// <param name="uniques">The unique output keys, in document order.</param>
     /// <param name="names">The output field names, in document order.</param>
@@ -1046,6 +1046,15 @@ internal static class ScreenSlotLookup
         foreach (var candidate in uniques.Concat(names))
         {
             if (string.Equals(candidate, parameter, StringComparison.OrdinalIgnoreCase))
+            {
+                return candidate;
+            }
+        }
+
+        foreach (var candidate in uniques.Concat(names))
+        {
+            if (string.Equals(candidate, parameter + "Id", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(candidate + "Id", parameter, StringComparison.OrdinalIgnoreCase))
             {
                 return candidate;
             }

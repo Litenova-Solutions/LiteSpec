@@ -2,7 +2,7 @@
   // The gallery home page: the HomePage page type with the Claimwick waiting
   // approvals queues, the November period summary in four tiles and one
   // chart, and the first-run onboarding with no operational records.
-  import { HomePage } from "@litespec/ui-svelte";
+  import { HomePage, workList } from "@litespec/ui-svelte";
   import type { Column, MoneyValue, StateValue } from "@litespec/ui-svelte";
 
   type Expense = {
@@ -61,7 +61,7 @@
       { key: "refused", label: "Refused", value: "$9.80" },
     ]}
     workLists={[
-      {
+      workList({
         key: "waiting",
         title: "Waiting for approval",
         description: "Submitted expenses with no decision yet.",
@@ -72,8 +72,8 @@
         state: "ready",
         empty: "No expenses are waiting for approval.",
         errorText: "The waiting approvals failed to load.",
-      },
-      {
+      }),
+      workList({
         key: "paid",
         title: "Paid this month",
         description: "Reimbursed expenses in November 2026.",
@@ -84,7 +84,7 @@
         state: "ready",
         empty: "No expenses were paid this month.",
         errorText: "The paid expenses failed to load.",
-      },
+      }),
     ]}
     summaryChart={{
       title: "Spending by category",
@@ -114,7 +114,7 @@
       { key: "approved", label: "Approved", value: "$0.00" },
     ]}
     workLists={[
-      {
+      workList({
         key: "waiting",
         title: "Waiting for approval",
         columns,
@@ -124,7 +124,7 @@
         state: "ready",
         empty: "No expenses are waiting for approval.",
         errorText: "The waiting approvals failed to load.",
-      },
+      }),
     ]}
   />
 </div>

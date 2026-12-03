@@ -65,7 +65,7 @@ public sealed class HomePageRouteRendererTests
         Assert.Equal("<script module lang=\"ts\">", rendered.Svelte.Split('\n')[1]);
         Assert.Contains("import type { LiteSpecMark } from \"#lib/app/litespec-records.ts\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("export const litespec = { implements: \"screen/library-app.home\" } as const satisfies LiteSpecMark;", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("import { HomePage } from \"@litespec/ui-svelte\";", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("import { HomePage, workList } from \"@litespec/ui-svelte\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("from \"#lib/modules/spending/index.ts\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("from \"#lib/modules/reporting/index.ts\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";", rendered.Svelte, StringComparison.Ordinal);
@@ -83,12 +83,12 @@ public sealed class HomePageRouteRendererTests
         Assert.DoesNotContain("label: \"Approved\"", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("String(expenseTotals.data?.submitted ?? \"\")", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("key: \"waiting-approval\",", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("screen.workLists[\"waiting-approval\"].title", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("screen.workLists[\"waiting-approval\"].columns.submittedAt", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("screen.workLists.waitingApproval.title", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("screen.workLists.waitingApproval.columns.submittedAt", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("rowKey: (row) => row.expenseId,", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("rowHref: (row) => `/expenses/${row.expenseId}`,", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("screen.workLists[\"waiting-approval\"].empty", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("errorText: screen.workLists[\"waiting-approval\"].failed,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("screen.workLists.waitingApproval.empty", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("errorText: screen.workLists.waitingApproval.failed,", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("onRetry: () => void listExpenses.refetch(),", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("summaryChart={{", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("categories: summaryChartRows.map((row) => String(row.month)),", rendered.Svelte, StringComparison.Ordinal);
@@ -97,7 +97,7 @@ public sealed class HomePageRouteRendererTests
         Assert.DoesNotContain("label: \"Meals\"", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("formatValue: (value) => String(value),", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("onboarding={settled && !hasWork ? {", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("screen.onboarding.steps[\"new-expense\"]", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("screen.onboarding.steps.newExpense", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("href: \"/expenses/new\"", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("archetype", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("QueryKey", rendered.TypeScript, StringComparison.Ordinal);

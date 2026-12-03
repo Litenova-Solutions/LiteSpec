@@ -1,13 +1,13 @@
-<script lang="ts" generics="Row extends RowData">
+<script lang="ts">
   // The home page type of the LiteSpec shared UI package: the header, the
   // first-run onboarding with its entry points, the metric row, each waiting
-  // work queue with its table or empty state, and the period summary chart.
+  // work queue with its table or empty state, each built with `workList`, and the period summary chart.
   // The route passes one home region per prop; it never passes layout. The
   // route passes onboarding only when the workspace holds no operational
   // records, and two or four metrics, so no row holds a single trailing
   // tile. A column with a cell snippet renders its own cell.
-  import type { RowData } from "@tanstack/table-core";
-  import type { Column, Href, Label, LoadState, MoneyValue } from "../types";
+  import type { Href, Label, LoadState, MoneyValue } from "../types";
+  import type { CheckedWorkList } from "./row-tables";
   import ChartCard from "../charts/chart-card.svelte";
   import DataTable from "../data/data-table.svelte";
   import EmptyState from "../data/empty-state.svelte";
@@ -21,20 +21,6 @@
     key: string;
     label: Label;
     value: Label | MoneyValue;
-  };
-
-  type WorkList<Row> = {
-    key: string;
-    title: Label;
-    description?: Label | undefined;
-    columns: Column<Row>[];
-    rows: Row[];
-    rowKey: (row: Row) => string;
-    rowHref: (row: Row) => Href;
-    state: LoadState;
-    empty: Label;
-    errorText: Label;
-    onRetry?: (() => void) | undefined;
   };
 
   type SummaryChart = {
@@ -56,16 +42,16 @@
     steps: { key: string; label: Label; href: Href }[];
   };
 
-  type Props<Row> = {
+  type Props = {
     title: Label;
     description?: Label | undefined;
     metrics?: Metric[] | undefined;
-    workLists: WorkList<Row>[];
+    workLists: CheckedWorkList[];
     summaryChart?: SummaryChart | undefined;
     onboarding?: Onboarding | undefined;
   };
 
-  let { title, description, metrics, workLists, summaryChart, onboarding }: Props<Row> = $props();
+  let { title, description, metrics, workLists, summaryChart, onboarding }: Props = $props();
 
   const labels = uiLabels();
 </script>

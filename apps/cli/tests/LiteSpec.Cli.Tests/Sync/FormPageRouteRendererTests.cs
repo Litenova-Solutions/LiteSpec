@@ -86,7 +86,7 @@ public sealed class FormPageRouteRendererTests
         Assert.Contains("const expenseId = page.params.expenseId ?? \"\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("createQuery(() => loadOptions)", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("String(record.data?.amount ?? \"\")", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("await submitExpenseCommand({ expenseId: page.params.expenseId, amount, currency });", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("await submitExpenseCommand({ expenseId: page.params.expenseId ?? \"\", amount, currency });", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("await queryClient.invalidateQueries({ queryKey: loadOptions.queryKey });", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("record.isPending ? \"loading\" : record.isError ? \"error\" : \"ready\"", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("void record.refetch();", rendered.Svelte, StringComparison.Ordinal);

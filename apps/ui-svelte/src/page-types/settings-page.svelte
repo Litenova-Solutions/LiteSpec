@@ -1,12 +1,12 @@
-<script lang="ts" generics="Row extends RowData">
+<script lang="ts">
   // The settings page of the LiteSpec shared UI package: the title, the
   // facet navigation beside the content on a wide screen and above it as a
   // select on a narrow screen, and one section per setting group. The route
   // passes one facet per sub-route with its sibling facets; each group shows
-  // either field groups or a table, never both, with the command that writes
+  // either field groups or a table built with `columnsGroup`, never both, with the command that writes
   // it. A column with a cell snippet renders its own cell.
-  import type { RowData } from "@tanstack/table-core";
-  import type { Column, Command, Field, FieldGroup, Href, Label, LoadState, MoneyValue } from "../types";
+  import type { Command, Field, FieldGroup, Href, Label, LoadState, MoneyValue } from "../types";
+  import type { CheckedColumnsGroup } from "./row-tables";
   import { stateValueOf } from "../values/state-value";
   import DataTable from "../data/data-table.svelte";
   import Button from "../fields/button.svelte";
@@ -38,33 +38,18 @@
     onRetry?: (() => void) | undefined;
   };
 
-  type ColumnsGroup<Row> = {
-    kind: "columns";
-    key: string;
-    title: Label;
-    description?: Label | undefined;
-    columns: Column<Row>[];
-    rows: Row[];
-    rowKey: (row: Row) => string;
-    rowHref?: ((row: Row) => Href) | undefined;
-    command?: Command | undefined;
-    state: LoadState;
-    errorText: Label;
-    onRetry?: (() => void) | undefined;
-  };
+  type SettingsGroup = FieldsGroup | CheckedColumnsGroup;
 
-  type SettingsGroup<Row> = FieldsGroup | ColumnsGroup<Row>;
-
-  type Props<Row> = {
+  type Props = {
     title: Label;
     description?: Label | undefined;
     facet: Label;
     facetsLabel: Label;
     facets: Facet[];
-    groups: SettingsGroup<Row>[];
+    groups: SettingsGroup[];
   };
 
-  let { title, description, facet, facetsLabel, facets, groups }: Props<Row> = $props();
+  let { title, description, facet, facetsLabel, facets, groups }: Props = $props();
 
   const labels = uiLabels();
 

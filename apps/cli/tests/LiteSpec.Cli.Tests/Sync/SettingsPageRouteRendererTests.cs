@@ -36,7 +36,7 @@ public sealed class SettingsPageRouteRendererTests
         Assert.Equal("<script module lang=\"ts\">", rendered.Svelte.Split('\n')[1]);
         Assert.Contains("import type { LiteSpecMark } from \"#lib/app/litespec-records.ts\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("export const litespec = { implements: \"screen/claimwick-app.organization-settings\" } as const satisfies LiteSpecMark;", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("import { SettingsPage } from \"@litespec/ui-svelte\";", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("import { SettingsPage, columnsGroup } from \"@litespec/ui-svelte\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("from \"#lib/modules/spending/index.ts\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("const words = readerWords();", rendered.Svelte, StringComparison.Ordinal);

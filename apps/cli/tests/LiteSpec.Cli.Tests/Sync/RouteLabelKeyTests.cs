@@ -93,7 +93,7 @@ public sealed partial class RouteLabelKeyTests
     {
         var rendered = SettingsPageRouteRenderer.Render(SettingsScreen(withRowHref: true), SettingsType(), Frontend());
 
-        Assert.Contains("rowHref={(row) => `/policies/${row.policyId}`}", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("rowHref: (row) => `/policies/${row.policyId}`,", rendered.Svelte, StringComparison.Ordinal);
     }
 
     /// <summary>Every dictionary key the rendered text reads through the screen value.</summary>
