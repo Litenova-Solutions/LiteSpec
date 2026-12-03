@@ -211,6 +211,32 @@ public sealed class ScreenRouteRendererTests
         Assert.DoesNotContain("exportLoansCommand", rendered.Svelte, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     A screen whose route cannot render lands in the plan's screen errors with its reason,
+    ///     while the route of every other screen still renders, so one unfinished screen does
+    ///     not hold back the routes of the rest.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ScreenThatCannotRenderLeavesTheOtherRoutesInThePlan()
+    {
+        using var temp = TestCli.Temp("list-export-plan");
+        var model = ExportModel(temp.Path, """[{"name":"from","origin":"caller"},{"name":"to","origin":"caller"},{"name":"format","origin":"caller"}]""");
+        model.Records.Add(Rec(
+            "screen",
+            "screen/test-app.reader-list",
+            """{"entryPoint":"entry-point/test-app","route":"/readers","offers":["use-case/test.list-loans"],"serves":[],"leadsTo":[],"job":"The reader checks who borrows.","pageType":"ListPage","slots":{"query":"use-case/test.list-loans","columns":[{"field":"reader"}],"empty":"No readers."},"states":[{"name":"Ready","shows":"The screen shows its ready state."}]}""",
+            temp.Path));
+
+        var plan = LiteSpec.Cli.Sync.SyncPlan.Build(model);
+
+        var failed = Assert.Single(plan.ScreenErrors);
+        Assert.Equal("screen/test-app.loan-list", failed.Screen.Id);
+        Assert.Contains("format", failed.Message, StringComparison.Ordinal);
+        Assert.Contains(plan.Files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("src/routes/readers/+page.svelte", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("src/routes/loans/+page.svelte", StringComparison.Ordinal));
+    }
+
     /// <summary>An export command with an input no filter, route parameter, key or query input supplies fails loudly naming the screen, the command and the input.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

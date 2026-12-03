@@ -28,12 +28,12 @@ static class SyncCommand
           --check     Write nothing; list each file that would change and exit 1 when any would.
           --help      Print this text and exit.
 
-        Exit codes: 0 the files are written, or --check found every file current, 1 a file would change with --check, the records cannot be read, or a file cannot be written, 2 the options are invalid or the project file is missing.
+        Exit codes: 0 the files are written, or --check found every file current, 1 a file would change with --check, the records cannot be read, a file cannot be written, or a screen route cannot render from its records (every other file is still written), 2 the options are invalid or the project file is missing.
         """;
 
     /// <summary>Runs the sync command.</summary>
     /// <param name="args">The command arguments.</param>
-    /// <returns>The exit code: 0 written or current, 1 drift with --check or an unreadable record, 2 usage error or unreadable consumer.</returns>
+    /// <returns>The exit code: 0 written or current, 1 drift with --check, an unreadable record or a screen route that cannot render, 2 usage error or unreadable consumer.</returns>
     public static int Run(string[] args)
     {
         if (args is ["--help"] or ["-h"] or ["help"])
@@ -149,6 +149,18 @@ static class SyncCommand
 
         var total = changed.Count + plan.Deletions.Count;
         CliHost.Out.WriteLine(check ? $"{total} files would change." : $"{total} files rewritten.");
+
+        foreach (var screenError in plan.ScreenErrors)
+        {
+            CliHost.Error.WriteLine($"{PathText.Relative(config.Root, screenError.Screen.File)}: {screenError.Message}");
+        }
+
+        if (plan.ScreenErrors.Count > 0)
+        {
+            CliHost.Error.WriteLine($"{plan.ScreenErrors.Count} screen route(s) not written; every other file is current.");
+            return 1;
+        }
+
         return check && total > 0 ? 1 : 0;
     }
 

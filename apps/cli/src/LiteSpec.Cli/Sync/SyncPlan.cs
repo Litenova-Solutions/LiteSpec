@@ -35,7 +35,13 @@ static class SyncPlan
     /// <param name="Files">The rendered files in target then module order.</param>
     /// <param name="Deletions">The replaced files that exist on disk, in the order of the files that replace them.</param>
     /// <param name="Errors">The target errors, one per invalid target, in target order.</param>
-    public sealed record Plan(IReadOnlyList<SyncedFile> Files, IReadOnlyList<DeletedFile> Deletions, IReadOnlyList<string> Errors);
+    /// <param name="ScreenErrors">The screens whose generated route cannot render from their records, each with its reason, in route order; every other file still renders.</param>
+    public sealed record Plan(IReadOnlyList<SyncedFile> Files, IReadOnlyList<DeletedFile> Deletions, IReadOnlyList<string> Errors, IReadOnlyList<ScreenError> ScreenErrors);
+
+    /// <summary>One screen whose generated route cannot render from its records.</summary>
+    /// <param name="Screen">The screen record.</param>
+    /// <param name="Message">Why the route cannot render, naming the screen and the slot.</param>
+    public sealed record ScreenError(Record Screen, string Message);
 
     /// <summary>Renders every configured target and every frontend client in memory from the built model.</summary>
     /// <param name="model">The built project model the files render from.</param>
@@ -44,6 +50,7 @@ static class SyncPlan
     {
         var files = new List<SyncedFile>();
         var errors = new List<string>();
+        var screenErrors = new List<ScreenError>();
 
         foreach (var target in model.Config.Sync)
         {
@@ -62,9 +69,9 @@ static class SyncPlan
         }
 
         files.AddRange(RenderFrontends(model));
-        files.AddRange(RenderBrowserFrontends(model));
+        files.AddRange(RenderBrowserFrontends(model, screenErrors));
 
-        return new Plan(files, DeletionsOf(files), errors);
+        return new Plan(files, DeletionsOf(files), errors, screenErrors);
     }
 
     /// <summary>Whether the target names a supported kind and stack combination.</summary>
@@ -159,8 +166,9 @@ static class SyncPlan
 
     /// <summary>Renders the generated files of every Svelte frontend: the standard routes, the navigation and the tokens.</summary>
     /// <param name="model">The built project model holding the screens and entry points.</param>
+    /// <param name="screenErrors">The list that receives each screen whose route cannot render.</param>
     /// <returns>The rendered files in frontend then route order.</returns>
-    private static List<SyncedFile> RenderBrowserFrontends(ProjectModel model)
+    private static List<SyncedFile> RenderBrowserFrontends(ProjectModel model, List<ScreenError> screenErrors)
     {
         var files = new List<SyncedFile>();
 
@@ -171,7 +179,7 @@ static class SyncPlan
                 continue;
             }
 
-            files.AddRange(RenderRoutes(model, frontend));
+            files.AddRange(RenderRoutes(model, frontend, screenErrors));
             files.Add(new SyncedFile(
                 Path.Combine(frontend.FrameRoot, "navigation.generated.ts"),
                 RenderNavigation(model, frontend)));
@@ -186,8 +194,9 @@ static class SyncPlan
     /// <summary>Renders one route file pair per generated screen of a frontend.</summary>
     /// <param name="model">The built project model holding the screen records.</param>
     /// <param name="frontend">The frontend the routes belong to.</param>
+    /// <param name="screenErrors">The list that receives each screen whose route cannot render; the other screens still render.</param>
     /// <returns>The rendered files in route then screen order.</returns>
-    private static List<SyncedFile> RenderRoutes(ProjectModel model, FrontendConfig frontend)
+    private static List<SyncedFile> RenderRoutes(ProjectModel model, FrontendConfig frontend, List<ScreenError> screenErrors)
     {
         var files = new List<SyncedFile>();
         var types = PageTypeCatalog.ForProject(model.Config);
@@ -233,7 +242,17 @@ static class SyncPlan
 
             seen[route] = screen.Id;
 
-            var rendered = renderer.Render(screen, model, definition, FrontendInfo.From(frontend));
+            GeneratedRoute rendered;
+
+            try
+            {
+                rendered = renderer.Render(screen, model, definition, FrontendInfo.From(frontend));
+            }
+            catch (InvalidOperationException exception)
+            {
+                screenErrors.Add(new ScreenError(screen, exception.Message));
+                continue;
+            }
 
             files.Add(new SyncedFile(rendered.SvelteAbsolutePath(frontend.Path), rendered.Svelte));
             files.Add(new SyncedFile(rendered.TypeScriptAbsolutePath(frontend.Path), rendered.TypeScript));

@@ -33,6 +33,8 @@ The labels come from `readerWords()` in `#lib/app/i18n/reader-words.svelte.ts`, 
 
 A generated route supplies each command input from the route parameters, the shown fields, the list filters, or the idempotency key: an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run, an input a list `filters` or `moreFilters` entry names travels as the filter's current value, or `undefined` when the reader set none, so the module helper applies the same default the list query applies, an input the screen query also takes is left to the module helper, which supplies it from the same source as the query, and any other input nothing supplies fails sync naming the screen, the command and the input.
 
+A screen whose route cannot render is reported with its file and reason while every other file is still written, and the command exits 1, so one unfinished screen does not hold back the routes of the rest; `litespec model check` reports it as `sync-drift` on the screen record.
+
 The command also writes `src/lib/app/navigation.generated.ts` from the browser entry point's `navigation`, `detailLevels` and `density`, and `src/lib/app/tokens.generated.css` from the consumer's DTCG tokens file, with the token role limits checked by `design-token-limit-failed`.
 
 A C# target with no module holding its kind writes no files, and a TypeScript table with no entries writes no file. Rendering is deterministic: modules, files, and entries order by identifier, so two runs write byte-identical files.

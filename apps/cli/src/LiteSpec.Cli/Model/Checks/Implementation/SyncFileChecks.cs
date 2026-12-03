@@ -39,6 +39,16 @@ internal static class SyncFileChecks
             return;
         }
 
+        foreach (var screenError in plan.ScreenErrors)
+        {
+            findings.Add(new Finding(
+                "sync-drift",
+                $"`litespec sync` cannot render the route of this screen: {screenError.Message}",
+                screenError.Screen.File,
+                screenError.Screen.Line,
+                screenError.Screen.Id));
+        }
+
         foreach (var file in plan.Files)
         {
             var relative = PathText.Relative(model.Config.Root, file.AbsolutePath);
