@@ -87,13 +87,27 @@ internal static partial class ClosedFolderChecks
         return $"Type '{service.Name}' in '{relative}' has no use-case consumer; move it into the use case folder that needs it or delete it.";
     }
 
-    /// <summary>The use case home of a module file: its aggregate and use case folders, or null when the file sits in no use case folder.</summary>
+    /// <summary>
+    ///     The use case home of a module file: its aggregate and use case folders, or null when the file sits in no use
+    ///     case folder. Under <c>Application/UseCases/</c> an aggregate folder groups its use cases, so the home is the
+    ///     use case folder below it; a module use case sits directly in <c>Application/UseCases/</c> and holds its own
+    ///     message file.
+    /// </summary>
     /// <param name="module">The absolute module folder.</param>
     /// <param name="file">The absolute file under the module.</param>
     /// <returns>The use case home, or null when the file sits outside every use case folder.</returns>
     private static string? UseCaseHomeOf(string module, string file)
     {
         var segments = PathText.Relative(module, file).Split('/');
+
+        if (segments.Length >= 4
+            && string.Equals(segments[0], "Application", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(segments[1], "UseCases", StringComparison.OrdinalIgnoreCase))
+        {
+            return IsModuleUseCaseFolder(Path.Combine(module, "Application", "UseCases", segments[2])) || segments.Length == 4
+                ? "Application:UseCases/" + segments[2]
+                : "Application:UseCases/" + segments[2] + "/" + segments[3];
+        }
 
         for (var index = 0; index + 2 < segments.Length; index++)
         {
@@ -112,6 +126,16 @@ internal static partial class ClosedFolderChecks
         }
 
         return null;
+    }
+
+    /// <summary>Whether a folder directly under <c>Application/UseCases/</c> is a module use case: it holds its own command or query message file.</summary>
+    /// <param name="folder">The absolute folder under <c>Application/UseCases/</c>.</param>
+    /// <returns>True when the folder holds <c>{Folder}Command.cs</c> or <c>{Folder}Query.cs</c>; otherwise false.</returns>
+    private static bool IsModuleUseCaseFolder(string folder)
+    {
+        var name = Path.GetFileName(folder);
+
+        return File.Exists(Path.Combine(folder, name + "Command.cs")) || File.Exists(Path.Combine(folder, name + "Query.cs"));
     }
 
     /// <summary>The type names each module file outside Services states anywhere in its text, by file.</summary>

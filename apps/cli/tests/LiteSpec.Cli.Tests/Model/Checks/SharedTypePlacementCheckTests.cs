@@ -58,6 +58,55 @@ public sealed class SharedTypePlacementCheckTests
         Assert.Equal(file, finding.Path);
     }
 
+    /// <summary>A service consumed by two Application use cases grouped under one aggregate folder reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ServiceConsumedByTwoApplicationUseCasesOfOneAggregateReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanFees.cs"), "Library.Lending.Domain.Services", "LoanFees");
+        WriteConsumer(ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs"), "Library.Lending.Application.UseCases.Loans.BorrowCopy");
+        WriteConsumer(ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "ListLoans", "ListLoansQueryHandler.cs"), "Library.Lending.Application.UseCases.Loans.ListLoans");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A service consumed by one Application use case under an aggregate folder reports that it sits wider than its consumer, naming that use case.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ServiceConsumedByOneApplicationUseCaseReportsPlacementWide()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanFees.cs");
+        WriteCode(file, "Library.Lending.Domain.Services", "LoanFees");
+        WriteConsumer(ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs"), "Library.Lending.Application.UseCases.Loans.BorrowCopy");
+        WriteConsumer(ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommandFee.cs"), "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("shared-type-placement-wide", finding.Code);
+        Assert.Contains("Loans/BorrowCopy", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A service consumed by a module use case and an aggregate use case reports nothing: the module use case folder holds its own message.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ServiceConsumedByAModuleUseCaseAndAnAggregateUseCaseReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanFees.cs"), "Library.Lending.Domain.Services", "LoanFees");
+        WriteCode(ProductFile(temp.Path, "Lending", "Application", "UseCases", "ListOverdueLoans", "ListOverdueLoansQuery.cs"), "Library.Lending.Application.UseCases.ListOverdueLoans", "ListOverdueLoansQuery");
+        WriteConsumer(ProductFile(temp.Path, "Lending", "Application", "UseCases", "ListOverdueLoans", "Outputs", "ListOverdueLoansQueryResultLoan.cs"), "Library.Lending.Application.UseCases.ListOverdueLoans.Outputs");
+        WriteConsumer(ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs"), "Library.Lending.Application.UseCases.Loans.BorrowCopy");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>Runs the closed-folder check and keeps the shared-type findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The shared-type findings.</returns>
