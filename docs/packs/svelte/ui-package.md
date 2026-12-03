@@ -13,7 +13,7 @@ The package lives at `apps/ui-svelte/` in the LiteSpec repository and joins `pnp
 
 | Folder | Contents |
 |:---|:---|
-| `src/page-types/` | One component per page type in the page type table below. Props are typed from `src/page-types.generated.ts`. Each renders `data-page-type="<Name>"` on its root. |
+| `src/page-types/` | One component per page type in the page type table below, and the `CustomPage` frame a custom screen composes its regions in. Props are typed from `src/page-types.generated.ts`. Each renders `data-page-type="<Name>"` on its root, and `CustomPage` renders `data-page-type="custom"`. |
 | `src/shell/` | `AppShell` (sidebar groups, header, workspace switcher slot, main region, command palette host), driven by the generated navigation file |
 | `src/layout/` | `Stack`, `Inline` (gap from the token scale only: `xs`, `sm`, `md`, `lg`, `xl`), `FieldGrid`, `FieldCell`, `ActionBar`, `PropertyList`, `MetricGrid`, `Subsection`, `Section` (the one flat surface: heading, description, action, footer), `Disclosure`, `Tabs`, `ActionList` |
 | `src/data/` | `DataTable` on `@tanstack/table-core`, `Pagination`, `FilterBar`, `EmptyState`, `RegionState` (loading, error, forbidden), `LinesEditor`, `SelectionBar`, `Timeline`, `DocumentPreview` |
@@ -79,6 +79,7 @@ The Claimwick expense report fills its `ReportPage` body with a `ChartCard` char
 | `AuthPage` | exception | sign-in frame |
 | `OutcomePage` | exception | confirmation frame |
 | Custom `*Page` | exception | the slots its `ui.pageTypes.custom` entry declares |
+| `CustomPage` | exception | header with the title, the lead sentence and optional actions, then the custom regions the route passes as children, at the width the screen declares |
 
 The table above maps the five standard page types to their page type slots, then the exception page types to theirs. Every exception row needs a reason: a screen using one states in `why` the reason no standard page type fits.
 

@@ -58,6 +58,20 @@ public sealed class RoutePageTypeCheckTests
         Assert.False(RoutePageTypeChecks.ComposesPageType(text, "custom", ["Basket"]));
     }
 
+    /// <summary>A custom route composing the package CustomPage frame as its root passes; one rendering it nested, or not importing it from the package, fails.</summary>
+    /// <proves>litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type</proves>
+    [Fact]
+    public void CustomRouteComposingTheCustomPageFramePasses()
+    {
+        const string framed = "<script>import { CustomPage, Stack } from \"@litespec/ui-svelte\";</script>\n<svelte:head><title>Taxes</title></svelte:head>\n<CustomPage title=\"Taxes\"><Stack /></CustomPage>\n";
+        const string nested = "<script>import { CustomPage, Stack } from \"@litespec/ui-svelte\";</script>\n<Stack><CustomPage title=\"Taxes\" /></Stack>\n";
+        const string unimported = "<script>import Stack from \"$lib/stack.svelte\";</script>\n<CustomPage title=\"Taxes\" />\n";
+
+        Assert.True(RoutePageTypeChecks.ComposesPageType(framed, "custom", []));
+        Assert.False(RoutePageTypeChecks.ComposesPageType(nested, "custom", []));
+        Assert.False(RoutePageTypeChecks.ComposesPageType(unimported, "custom", []));
+    }
+
     /// <summary>A parameterized screen route matches its route file, and a literal route does not match a parameter file.</summary>
     /// <proves>litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type</proves>
     [Fact]

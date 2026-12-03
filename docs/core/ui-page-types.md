@@ -375,7 +375,7 @@ A custom page type that two unlike products declare with the same regions is evi
 
 **Rationale:** A route composing another layout than its screen record splits the reviewed record from the served page. Parameters change the address shape, not the layout, so the same page type covers `/expenses/{id}` and `/expenses`.
 
-**Example:** The `/expenses` route composes `ListPage` from the expense list screen, and an `/expenses/{id}` route composing another type for the same record screen fails the check. A route of a `custom` screen composes when its root element is a component the screen's custom regions name, or carries `data-page-type="custom"` when the route builds its regions from package parts, as a library reading-room seat map does.
+**Example:** The `/expenses` route composes `ListPage` from the expense list screen, and an `/expenses/{id}` route composing another type for the same record screen fails the check. A route of a `custom` screen composes when its root element is the package `CustomPage` frame holding the regions it builds from package parts, or a component the screen's custom regions name, as a library reading-room seat map is.
 
 **Checked by:** `litespec model check` reports `route-page-type-drift` (level S) for a route file that does not compose the page type its screen names, including routes with parameters.
 
