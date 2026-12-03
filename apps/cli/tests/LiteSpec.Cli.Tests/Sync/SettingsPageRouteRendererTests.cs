@@ -102,6 +102,37 @@ public sealed class SettingsPageRouteRendererTests
         Assert.DoesNotContain("listPolicies", rendered.TypeScript, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     A settings area whose sub-navigation sits in the entry point <c>sections</c>, while the
+    ///     sidebar group holds one Settings item, renders the facets of the section, not the sidebar.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FacetsComeFromTheEntryPointSectionHoldingTheScreen()
+    {
+        using var temp = TestCli.Temp("settings-route-sections");
+        var model = SettingsModel(temp.Path);
+        model.Records.RemoveAll(record => record.Id == "entry-point/claimwick-app");
+        model.Records.Add(Rec(
+            "entry-point",
+            "entry-point/claimwick-app",
+            """{"kind":"browser","languages":["en"],"navigation":[{"name":"Workspace","items":[{"label":"Settings","route":"/settings/organization"}]}],"sections":[{"name":"Settings","title":"Settings","items":[{"label":"Organization","screen":"screen/claimwick-app.organization-settings"},{"label":"Policies","screen":"screen/claimwick-app.policy-settings"}]}]}""",
+            temp.Path));
+        var screen = model.ById["screen/claimwick-app.policy-settings"];
+
+        var rendered = SettingsPageRouteRenderer.Render(SettingsSlots.From(screen, model), SettingsType(), Frontend());
+
+        Assert.Contains(
+            "{ key: \"organization\", label: screen.facets.organization, href: \"/settings/organization\", active: false },",
+            rendered.Svelte,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "{ key: \"policies\", label: screen.facets.policies, href: \"/settings/policies\", active: true },",
+            rendered.Svelte,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("/settings/members", rendered.Svelte, StringComparison.Ordinal);
+    }
+
     /// <summary>A facet naming no entry point section item holding the screen fails loudly instead of writing a route with no sub-navigation.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

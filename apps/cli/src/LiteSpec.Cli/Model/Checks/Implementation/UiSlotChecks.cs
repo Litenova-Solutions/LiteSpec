@@ -24,6 +24,9 @@ internal static class UiSlotChecks
     /// <summary>The field holding the query a slot entry reads.</summary>
     private const string QueryField = "query";
 
+    /// <summary>The use case kinds an export region accepts: a query the reader saves, or a command that records the export.</summary>
+    private static readonly string[] ExportKinds = ["query", "command"];
+
     /// <summary>The field holding the regions of an inline custom layout.</summary>
     private const string RegionsField = "regions";
 
@@ -397,6 +400,9 @@ internal static class UiSlotChecks
                 CheckUseCase(model, screen, region, StringOf(value), "command", findings);
                 CheckListPrimaryReached(model, screen, definition, region, StringOf(value), findings);
                 break;
+            case "export":
+                CheckUseCase(model, screen, region, StringOf(value), ExportKinds, findings);
+                break;
             case "commands":
                 foreach (var id in StringsOf(value))
                 {
@@ -517,6 +523,22 @@ internal static class UiSlotChecks
         PageTypeRegion region,
         string? id,
         string expected,
+        List<Finding> findings) =>
+        CheckUseCase(model, screen, region, id, [expected], findings);
+
+    /// <summary>Reports one slot use case that resolves to no offered use case of one of the expected kinds.</summary>
+    /// <param name="model">The loaded project model that holds every use case.</param>
+    /// <param name="screen">The screen record whose slot is read.</param>
+    /// <param name="region">The region whose slot names the use case.</param>
+    /// <param name="id">The use case identifier the slot names, or null when the slot holds none.</param>
+    /// <param name="expected">The use case kinds the region accepts, in the order the finding names them.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckUseCase(
+        ProjectModel model,
+        Record screen,
+        PageTypeRegion region,
+        string? id,
+        IReadOnlyList<string> expected,
         List<Finding> findings)
     {
         if (id is not { Length: > 0 })
@@ -552,11 +574,11 @@ internal static class UiSlotChecks
         }
 
         if (useCase.Field(RecordFields.Kind) is { Length: > 0 } kind
-            && !string.Equals(kind, expected, StringComparison.Ordinal))
+            && !expected.Contains(kind, StringComparer.Ordinal))
         {
             findings.Add(new Finding(
                 "screen-slot-unresolved",
-                $"Screen '{screen.Id}' names use case '{id}' in slot '{region.Name}', which is a {kind} use case, not a {expected} one.",
+                $"Screen '{screen.Id}' names use case '{id}' in slot '{region.Name}', which is a {kind} use case, not a {string.Join(" or ", expected)} one.",
                 screen.File, screen.Line, SubjectOf(screen)));
         }
     }

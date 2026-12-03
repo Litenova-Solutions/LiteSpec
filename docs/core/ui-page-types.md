@@ -66,6 +66,7 @@ Each region definition names what the screen record writes in that slot in `hold
 | `query` | A use case id | An offered query use case of either shape |
 | `command` | A use case id | An offered command use case |
 | `commands` | A list of use case ids | Offered command use cases |
+| `export` | A use case id | An offered query whose result the reader saves, or an offered command that produces and records the export |
 | `field` | One output field name | A field of the region query output |
 | `inputField` | One input field name | An input field of the region query or command |
 | `outputFields` | A list of output fields | Fields of the region query output |
@@ -114,13 +115,13 @@ A `HomePage` answers what needs attention and how things are going, as the Claim
 ### ListPage Regions
 
 A `ListPage` answers which items exist and which one to open, as the Claimwick expense list does at `/expenses`.
-A list that offers one export names its command in `export`, as the library loan list does when it exports the loans of a period.
+A list that offers one export names it in `export`: a query when the reader only saves what it reads, as the Claimwick export of approved expenses for a payout batch is, or a command when producing the export records something, as the library loan list does when it marks the loans of a period reported.
 
 | Region | Holds | Required | Limit | Source | Also |
 |:---|:---|:---|:---|:---|:---|
 | `query` | `listQuery` | `true` | - | - | - |
 | `primary` | `command` | - | max 1 | - | - |
-| `export` | `command` | - | - | - | - |
+| `export` | `export` | - | - | - | - |
 | `views` | `views` | - | max 5 | - | - |
 | `filters` | `inputFields` | - | max 4 | `query` | - |
 | `moreFilters` | `inputFields` | - | max 8 | `query` | - |
@@ -199,7 +200,7 @@ A `ReportPage` answers what happened over one period, as the Claimwick spend rep
 | `body` | `outputFields` | `true` | - | `query` | - |
 | `chart` | `chart` | - | - | - | - |
 | `drill` | `screen` | - | - | - | - |
-| `export` | `command` | - | - | - | - |
+| `export` | `export` | - | - | - | - |
 
 ### AuthPage Regions
 
@@ -235,7 +236,7 @@ A `LandingPage` answers where to start, as the library catalogue start page does
 `why` holds one or two sentences stating why the screen does not use a standard page type, and it stays on non-standard screens only.
 
 `custom` holds `width` and `regions` when `pageType` is `custom`, using the same region format as the definitions file.
-On a screen, `basedOn` carries no page type reason, the `primary`, `export`, and `commands` regions hold the offered commands, and each slot names its fields from the region query or command, with a custom region naming its source in `from`.
+On a screen, `basedOn` carries no page type reason, the `primary` and `commands` regions hold the offered commands, the `export` region holds an offered query or command, and each slot names its fields from the region query or command, with a custom region naming its source in `from`.
 `offers` stays the authored list of use cases the screen offers, and every use case a slot names also appears in `offers`.
 
 The model check reports an unknown slot key, a missing required region, an unresolvable reference or a use case missing from `offers`, a region over its limit, a missing or unexpected `why`, an invalid custom layout, and a route composing another page type than its screen names, while the command limit, reachability, and dead-end checks read the same `slots` for the commands and fields they govern.
@@ -374,7 +375,7 @@ A custom page type that two unlike products declare with the same regions is evi
 
 **Rationale:** A route composing another layout than its screen record splits the reviewed record from the served page. Parameters change the address shape, not the layout, so the same page type covers `/expenses/{id}` and `/expenses`.
 
-**Example:** The `/expenses` route composes `ListPage` from the expense list screen, and an `/expenses/{id}` route composing another type for the same record screen fails the check.
+**Example:** The `/expenses` route composes `ListPage` from the expense list screen, and an `/expenses/{id}` route composing another type for the same record screen fails the check. A route of a `custom` screen composes when its root element is a component the screen's custom regions name, or carries `data-page-type="custom"` when the route builds its regions from package parts, as a library reading-room seat map does.
 
 **Checked by:** `litespec model check` reports `route-page-type-drift` (level S) for a route file that does not compose the page type its screen names, including routes with parameters.
 

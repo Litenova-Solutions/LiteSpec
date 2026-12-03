@@ -189,6 +189,26 @@ public sealed class ScreenRouteRendererTests
             StringComparison.Ordinal);
         Assert.Contains("exportLoansCommand,", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("from \"#lib/modules/test/index.ts\";", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains(").then(() => loans.refetch()) }}", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A list screen whose export names a query renders the export button saving the query answer through the download helper, and reads the list no second time.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ExportQuerySavesTheAnswerWithoutReadingTheListAgain()
+    {
+        using var temp = TestCli.Temp("list-export-query");
+        var model = ExportModel(temp.Path, """[{"name":"from","origin":"caller"},{"name":"to","origin":"caller"}]""", "query");
+        var screen = model.ById["screen/test-app.loan-list"];
+
+        var rendered = ListPageRouteRenderer.Render(ListSlots.From(screen, model), ListPageType(), Frontend());
+
+        Assert.Contains(
+            "export={{ label: screen.export, onSelect: () => void exportLoansDownload({ from: fromFilter ?? undefined, to: toFilter ?? undefined }) }}",
+            rendered.Svelte,
+            StringComparison.Ordinal);
+        Assert.Contains("exportLoansDownload,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("exportLoansCommand", rendered.Svelte, StringComparison.Ordinal);
     }
 
     /// <summary>An export command with an input no filter, route parameter, key or query input supplies fails loudly naming the screen, the command and the input.</summary>
@@ -209,9 +229,10 @@ public sealed class ScreenRouteRendererTests
 
     /// <summary>One project model holding a list screen with a range filter and an export command.</summary>
     /// <param name="root">The temporary project root.</param>
-    /// <param name="commandInputs">The caller inputs of the export command.</param>
+    /// <param name="commandInputs">The caller inputs of the export use case.</param>
+    /// <param name="exportKind">The kind of the export use case: a command that records the export or a query the reader saves.</param>
     /// <returns>The model with the list screen.</returns>
-    static ProjectModel ExportModel(string root, string commandInputs)
+    static ProjectModel ExportModel(string root, string commandInputs, string exportKind = "command")
     {
         if (!File.Exists(Path.Combine(root, ".litespec/project.yaml")))
         {
@@ -244,7 +265,7 @@ public sealed class ScreenRouteRendererTests
         model.Records.Add(Rec(
             "use-case",
             "use-case/test.export-loans",
-            """{"kind":"command","via":["entry-point/test-app"],"inputs":""" + commandInputs + """}""",
+            "{\"kind\":\"" + exportKind + "\",\"via\":[\"entry-point/test-app\"],\"inputs\":" + commandInputs + "}",
             root));
         model.Records.Add(Rec(
             "screen",

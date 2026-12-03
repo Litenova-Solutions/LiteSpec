@@ -115,10 +115,15 @@ internal sealed record SettingsSlots(
             groups);
     }
 
+    /// <summary>The entry point fields that hold sections of navigation items, in the order a facet is looked up.</summary>
+    static readonly string[] SectionFields = ["sections", "navigation"];
+
     /// <summary>
     ///     The entry point section holding the screen: the label and screen of each item in the
-    ///     first navigation section naming the screen. The facet slot names the area, and the
-    ///     section item names the screen, so the section holding the screen answers the facet.
+    ///     first entry point section naming the screen, read from <c>sections</c>, where a multi-facet
+    ///     area keeps its sub-navigation, and then from the <c>navigation</c> groups. The facet slot
+    ///     names the area, and the section item names the screen, so the section holding the
+    ///     screen answers the facet.
     /// </summary>
     /// <param name="screen">The screen record whose section is wanted.</param>
     /// <param name="model">The built project model holding the entry point record.</param>
@@ -128,11 +133,13 @@ internal sealed record SettingsSlots(
     {
         if (FrontendRecords.EntryPointOf(screen) is { } point
             && model.ById.TryGetValue(point, out var entry)
-            && entry.Raw.ValueKind == JsonValueKind.Object
-            && entry.Raw.TryGetProperty("navigation", out var navigation)
-            && navigation.ValueKind == JsonValueKind.Array)
+            && entry.Raw.ValueKind == JsonValueKind.Object)
         {
-            foreach (var section in navigation.EnumerateArray())
+            var sections = SectionFields
+                .Where(name => entry.Raw.TryGetProperty(name, out var listed) && listed.ValueKind == JsonValueKind.Array)
+                .SelectMany(name => entry.Raw.GetProperty(name).EnumerateArray());
+
+            foreach (var section in sections)
             {
                 if (section.ValueKind != JsonValueKind.Object
                     || !section.TryGetProperty("items", out var items)

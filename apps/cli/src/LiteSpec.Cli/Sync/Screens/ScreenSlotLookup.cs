@@ -558,6 +558,21 @@ internal static class ScreenSlotLookup
             Camel(Naming.Pascal(name)) + "Command");
     }
 
+    /// <summary>The download names one export slot id reads: the module and the helper that saves the query answer as a file.</summary>
+    /// <param name="query">The export query use case id a slot names, or null when the slot names none.</param>
+    /// <returns>The module and the download helper name.</returns>
+    internal static (string Module, string Method) DownloadOf(string? query)
+    {
+        if (query is null || !Identifiers.TrySplit(query, out _, out var home, out var name))
+        {
+            return ("", "");
+        }
+
+        return (
+            home ?? "",
+            Camel(Naming.Pascal(name)) + "Download");
+    }
+
     /// <summary>The PascalCase aggregate the query reads first, which the row helper names carry, or the query module.</summary>
     /// <param name="query">The query use case record, or null when the slot names none.</param>
     /// <returns>The aggregate name in PascalCase.</returns>

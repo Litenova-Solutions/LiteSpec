@@ -33,7 +33,7 @@ export type LandingPageRegions = {
 export type ListPageRegions = {
   query: { holds: "listQuery"; required: true };
   primary?: { holds: "command"; max: 1 };
-  export?: { holds: "command" };
+  export?: { holds: "export" };
   views?: { holds: "views"; max: 5 };
   filters?: { holds: "inputFields"; max: 4; of: "query" };
   moreFilters?: { holds: "inputFields"; max: 8; of: "query" };
@@ -67,7 +67,7 @@ export type ReportPageRegions = {
   body: { holds: "outputFields"; required: true; of: "query" };
   chart?: { holds: "chart" };
   drill?: { holds: "screen" };
-  export?: { holds: "command" };
+  export?: { holds: "export" };
 };
 
 export type SettingsPageRegions = {

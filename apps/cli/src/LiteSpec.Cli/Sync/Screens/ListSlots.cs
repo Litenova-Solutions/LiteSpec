@@ -37,15 +37,17 @@ internal sealed record ListSlots(
     ///     One list export of a generated route: the command use case with the supplied inputs
     ///     that run it in place.
     /// </summary>
-    /// <param name="Command">The command use case id the slot runs.</param>
-    /// <param name="Module">The module the command lives in.</param>
-    /// <param name="Method">The command helper name.</param>
-    /// <param name="Inputs">The caller inputs of the command, each supplied by an address parameter, a list filter value or a created key value.</param>
+    /// <param name="Command">The query or command use case id the slot runs.</param>
+    /// <param name="Module">The module the use case lives in.</param>
+    /// <param name="Method">The helper name: the download helper of a query, the command helper of a command.</param>
+    /// <param name="Inputs">The caller inputs of the use case, each supplied by an address parameter, a list filter value or a created key value.</param>
+    /// <param name="Records">True when the export is a command that records something, so the list reads again after it; false for a query the reader only saves.</param>
     internal sealed record SlotListExport(
         string Command,
         string Module,
         string Method,
-        IReadOnlyList<ScreenSlotLookup.SlotCommandInput> Inputs);
+        IReadOnlyList<ScreenSlotLookup.SlotCommandInput> Inputs,
+        bool Records);
 
     /// <summary>
     ///     Resolves the slot values of one list screen against the built model: the module and
@@ -141,8 +143,11 @@ internal sealed record ListSlots(
             return null;
         }
 
-        var (module, method) = ScreenSlotLookup.CommandOf(export);
         var commandRecord = ScreenSlotLookup.CommandRecordOf(export, model);
+        var records = !string.Equals(commandRecord?.Field(RecordFields.Kind), "query", StringComparison.Ordinal);
+        var (module, method) = records
+            ? ScreenSlotLookup.CommandOf(export)
+            : ScreenSlotLookup.DownloadOf(export);
         var route = screen.Field(RecordFields.Route) ?? "";
         var queryInputs = inputs.Select(input => input.Name).ToList();
         var filterNames = filters.Concat(moreFilters)
@@ -157,7 +162,7 @@ internal sealed record ListSlots(
             export,
             "export");
 
-        return new SlotListExport(export, module, method, commandInputs);
+        return new SlotListExport(export, module, method, commandInputs, records);
     }
 
     /// <summary>The named saved views of one list screen: one view per entry with the dictionary key of the view name.</summary>

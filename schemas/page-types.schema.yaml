@@ -109,6 +109,7 @@ $defs:
     - query
     - command
     - commands
+    - export
     - field
     - inputField
     - outputFields

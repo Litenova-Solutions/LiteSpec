@@ -207,6 +207,26 @@ public sealed class UiSlotCheckTests
         Assert.Contains("does not offer", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>An export naming an offered query the reader saves reports no unresolved slot.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void ExportNamingOfferedQueryReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.loans", "/loans",
+            ["use-case/lending.list-loans"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans",
+             "columns":[{"field":"state"}],"empty":"The list holds no loans.",
+             "export":"use-case/lending.list-loans"}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
     /// <summary>A slot naming a use case no record holds reports screen-slot-unresolved.</summary>
     /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
     [Fact]

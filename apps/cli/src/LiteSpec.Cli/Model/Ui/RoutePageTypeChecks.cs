@@ -155,7 +155,7 @@ sealed class RoutePageTypeChecks
             {
                 session.Add(
                     "route-page-type-drift",
-                    $"[litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type] {label}: route '{route}' for screen '{screen.Id}' does not compose page type '{pageType}': '{PathText.Relative(session.Root, match.File)}' composes no '{pageType}' component",
+                    $"[litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type] {label}: route '{route}' for screen '{screen.Id}' does not compose page type '{pageType}': '{PathText.Relative(session.Root, match.File)}' {(isCustom ? "composes no custom layout: render a component the screen's custom regions name as the root element, or mark the root element with data-page-type=\"custom\"" : $"composes no '{pageType}' component as its root element")}",
                     match.File,
                     1,
                     screen.Id);

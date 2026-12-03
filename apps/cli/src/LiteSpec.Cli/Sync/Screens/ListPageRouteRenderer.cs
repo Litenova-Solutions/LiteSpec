@@ -403,12 +403,14 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
             ? $"  primary={{{{ label: screen.primary, href: {ScreenRouteRenderers.PageAddress(screen.Id, screen.Route, href)} }}}}"
             : "  primary={{ label: screen.primary }}";
 
-    /// <summary>The export prop line of one screen: the dictionary label with the in-place command run over the supplied inputs.</summary>
+    /// <summary>The export prop line of one screen: the dictionary label with the in-place run over the supplied inputs. A command that records the export reads the list again after it; a query the reader only saves leaves the list as it is.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
-    /// <param name="export">The export command with the supplied inputs.</param>
+    /// <param name="export">The export use case with the supplied inputs.</param>
     /// <returns>The prop line.</returns>
     static string ExportLine(ListSlots screen, ListSlots.SlotListExport export) =>
-        $"  export={{{{ label: screen.export, onSelect: () => void {export.Method}({ExportInput(export)}).then(() => {ResultVar(screen)}.refetch()) }}}}";
+        export.Records
+            ? $"  export={{{{ label: screen.export, onSelect: () => void {export.Method}({ExportInput(export)}).then(() => {ResultVar(screen)}.refetch()) }}}}"
+            : $"  export={{{{ label: screen.export, onSelect: () => void {export.Method}({ExportInput(export)}) }}}}";
 
     /// <summary>The in-place input of one list export: each created key value from the random source, each address parameter from the current page, and each filter value from its filter state.</summary>
     /// <param name="export">The export command with the supplied inputs.</param>
