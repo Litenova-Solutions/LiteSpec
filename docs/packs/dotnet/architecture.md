@@ -347,9 +347,9 @@ Handlers, reactions, and jobs name another module public query or query result w
 
 **Applies to:** artifact: use-case, command-handler, query-handler, validator, endpoint, reaction
 
-**Statement:** The folders of one use case MUST reference no type in the folders of another use case, except the command a reaction or job sends for the use case its record names in `onRefusal`.
+**Statement:** The folders of one use case MUST reference no type in the folders of another use case, except that a reaction in `Application/Reactions/` or a job in `Application/Jobs/` MAY name the command or query message of the use case it runs, the rows in that use case's `Inputs/` folder the message carries, and the command it sends for the use case its record names in `onRefusal`.
 
-**Rationale:** The folders of one use case hold one behavior, so a link between two use case folders joins behaviors that change for different reasons. A reaction or job that runs a use case sits in that use case `Application` folder and uses the message from inside, and no handler sends a command: another module public query is the one message a handler sends, with a declared `queries` edge.
+**Rationale:** The folders of one use case hold one behavior, so a link between two use case folders joins behaviors that change for different reasons. A reaction or job runs a use case through its message, and a message with input rows cannot be sent without building them, so the message and its inputs are the contract a trigger names; the handler, validator and outputs of that use case stay private to it. No handler sends a command: another module public query is the one message a handler sends, with a declared `queries` edge.
 
 A shape shared by two use cases appears in each, as `litespec/core/backend-architecture#give-each-use-case-its-own-models` states. Behavior shared more widely lives in the module or product folder that holds every consumer, as `litespec/core/backend-architecture#place-a-type-at-the-lowest-folder-that-holds-its-consumers` states. The rule covers files and global usings alike.
 

@@ -11,7 +11,8 @@ namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
 /// <summary>
 ///     LS2019: a use case folder names no type of another use case folder, the message and result of another use case
-///     included, except the command or query message a handler in Application Reactions or Application Jobs names to send,
+///     included, except the command or query message a handler in Application Reactions or Application Jobs names to send
+///     with the input rows it carries,
 ///     and except the command a reaction or job sends from a catch for the use case it runs on refusal.
 /// </summary>
 /// <follows>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</follows>
@@ -63,7 +64,7 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (IsTriggerMessageSend(node, type))
+        if (IsTriggerMessageSend(node, type, context.Compilation))
         {
             return;
         }
@@ -79,16 +80,19 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
 
     /// <summary>
     ///     Returns true when a handler in Application Reactions or Application Jobs names the command or query
-    ///     message of another use case to send through its mediator: the message type is the contract the trigger
-    ///     runs, while the handler and validator of that use case stay private to it.
+    ///     message of another use case to send through its mediator, or a row in that use case's <c>Inputs/</c> folder
+    ///     the message carries: the message and its inputs are the contract the trigger runs, while the handler,
+    ///     validator and outputs of that use case stay private to it.
     /// </summary>
     /// <param name="node">The name under inspection.</param>
     /// <param name="type">The type the name resolves to.</param>
-    /// <returns>True when a trigger file names another use case message to send; otherwise false.</returns>
-    private static bool IsTriggerMessageSend(SimpleNameSyntax node, INamedTypeSymbol type)
+    /// <param name="compilation">The compilation whose source files declare the type.</param>
+    /// <returns>True when a trigger file names another use case message or message input to send; otherwise false.</returns>
+    private static bool IsTriggerMessageSend(SimpleNameSyntax node, INamedTypeSymbol type, Compilation compilation)
     {
         if (!type.Name.EndsWith("Command", StringComparison.Ordinal)
-            && !type.Name.EndsWith("Query", StringComparison.Ordinal))
+            && !type.Name.EndsWith("Query", StringComparison.Ordinal)
+            && !IsMessageInput(type, compilation))
         {
             return false;
         }
@@ -97,6 +101,16 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
 
         return path.Contains("/Application/Reactions/", StringComparison.Ordinal)
             || path.Contains("/Application/Jobs/", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns true when the type is declared in the <c>Inputs/</c> folder of a use case: a row its message carries.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="compilation">The compilation whose source files declare the type.</param>
+    /// <returns>True when the type is a message input row; otherwise false.</returns>
+    private static bool IsMessageInput(INamedTypeSymbol type, Compilation compilation)
+    {
+        return CodeMap.SourceFileOf(type, compilation) is string file
+            && file.Replace('\\', '/').Contains("/Inputs/", StringComparison.Ordinal);
     }
 
     /// <summary>

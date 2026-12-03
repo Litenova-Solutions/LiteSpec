@@ -115,6 +115,97 @@ public sealed class UseCaseIsolationAnalyzerTests
             ],
             assemblyName: "Claimwick.Modules");
 
+    /// <summary>
+    ///     LS2019 accepts a reaction in Application Reactions building the input row the command it sends carries, and
+    ///     still reports the output row of that command's result.
+    /// </summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a reaction building the input rows of the command it sends")]
+    public Task AcceptsAReactionBuildingTheInputRowsOfTheCommandItSends() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/Application/Reactions/OnExpenseSubmitted/RecordReceiptLinesOnExpenseSubmittedHandler.cs", """
+                    namespace Claimwick.Spending.Application.Reactions.OnExpenseSubmitted;
+
+                    using Claimwick.Spending.Application.UseCases.Expenses.RecordReceiptLines;
+                    using Claimwick.Spending.Application.UseCases.Expenses.RecordReceiptLines.Inputs;
+                    using Claimwick.Spending.Application.UseCases.Expenses.RecordReceiptLines.Outputs;
+
+                    internal sealed class RecordReceiptLinesOnExpenseSubmittedHandler
+                    {
+                        internal void Handle()
+                        {
+                            var command = new RecordReceiptLinesCommand([new RecordReceiptLinesCommandLine("Taxi")]);
+                            {|LS2019:RecordReceiptLinesCommandResultLine|} line = new {|LS2019:RecordReceiptLinesCommandResultLine|}();
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Application/UseCases/Expenses/RecordReceiptLines/RecordReceiptLinesCommand.cs", """
+                    namespace Claimwick.Spending.Application.UseCases.Expenses.RecordReceiptLines;
+
+                    using Claimwick.Spending.Application.UseCases.Expenses.RecordReceiptLines.Inputs;
+
+                    internal sealed class RecordReceiptLinesCommand
+                    {
+                        internal RecordReceiptLinesCommand(RecordReceiptLinesCommandLine[] lines)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Application/UseCases/Expenses/RecordReceiptLines/Inputs/RecordReceiptLinesCommandLine.cs", """
+                    namespace Claimwick.Spending.Application.UseCases.Expenses.RecordReceiptLines.Inputs;
+
+                    internal sealed class RecordReceiptLinesCommandLine
+                    {
+                        internal RecordReceiptLinesCommandLine(string description)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Application/UseCases/Expenses/RecordReceiptLines/Outputs/RecordReceiptLinesCommandResultLine.cs", """
+                    namespace Claimwick.Spending.Application.UseCases.Expenses.RecordReceiptLines.Outputs;
+
+                    internal sealed class RecordReceiptLinesCommandResultLine
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2019 reports a use case handler naming the input row of another use case's message.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 reports a use case handler naming another use case's input row")]
+    public Task ReportsAUseCaseHandlerNamingAnotherUseCasesInputRow() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/Application/UseCases/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    namespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense;
+
+                    using Claimwick.Spending.Application.UseCases.Expenses.RecordReceiptLines.Inputs;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle()
+                        {
+                            var line = new {|LS2019:RecordReceiptLinesCommandLine|}("Taxi");
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Spending/Application/UseCases/Expenses/RecordReceiptLines/Inputs/RecordReceiptLinesCommandLine.cs", """
+                    namespace Claimwick.Spending.Application.UseCases.Expenses.RecordReceiptLines.Inputs;
+
+                    internal sealed class RecordReceiptLinesCommandLine
+                    {
+                        internal RecordReceiptLinesCommandLine(string description)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
     /// <summary>LS2019 accepts a use case folder naming its own types and aggregate types.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
