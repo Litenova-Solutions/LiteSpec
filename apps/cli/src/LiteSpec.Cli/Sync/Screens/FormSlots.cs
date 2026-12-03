@@ -64,7 +64,7 @@ internal sealed record FormSlots(
             sections,
             lines,
             VariantsWithInputs(variants, model, suppliedFields, queryInputs, routeParameters, screen),
-            ScreenSlotLookup.CommandInputsOf(commandRecord, routeParameters, suppliedFields, queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), screen.Id, command ?? "", "command"),
+            ScreenSlotLookup.CommandInputsOf(commandRecord, new ScreenSlotLookup.CommandInputSources(routeParameters, suppliedFields, queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), []), screen.Id, command ?? "", "command"),
             CancelHrefOf(slots, model, screen));
     }
 
@@ -217,7 +217,7 @@ internal sealed record FormSlots(
             variant.CommandModule,
             variant.CommandMethod,
             variant.Sections,
-            ScreenSlotLookup.CommandInputsOf(ScreenSlotLookup.CommandRecordOf(variant.Command, model), routeParameters, suppliedFields, queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), screen.Id, variant.Command, "variants")))
+            ScreenSlotLookup.CommandInputsOf(ScreenSlotLookup.CommandRecordOf(variant.Command, model), new ScreenSlotLookup.CommandInputSources(routeParameters, suppliedFields, queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), []), screen.Id, variant.Command, "variants")))
         .ToList();
 
     /// <summary>Every field the route supplies: each section field with the collection lines field, in slot order without repeats.</summary>

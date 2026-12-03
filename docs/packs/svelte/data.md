@@ -249,7 +249,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: route
 
-**Default:** In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run, an input a list `filters` or `moreFilters` entry names travels as the filter's current value, or `undefined` when the reader set none, so the module helper applies the same default the list query applies, an input the screen query also takes, or one identifying a record the entry point's `session.holds` names, is left to the module helper, which supplies it from the query's source or the session, and any other input nothing supplies fails sync naming the screen, the command and the input.
+**Default:** In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run; an input a list `filters` or `moreFilters` entry names travels as the filter value, or `undefined` when unset, so the module helper applies the list query default; an input the screen query takes, or one identifying a record in the entry point `session.holds`, is left to the module helper; a record screen reads an input its loaded record holds as a top-level field from that record; and any other unsupplied input fails sync naming the screen, the command and the input.
 
 **Replacement:** A project that writes its routes by hand names its own supply.
 

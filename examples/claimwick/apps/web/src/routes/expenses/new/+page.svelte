@@ -7,6 +7,7 @@
 
 <script lang="ts">
   import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
   import { FormPage } from "@litespec/ui-svelte";
   import {
     submitExpenseCommand,
@@ -28,7 +29,7 @@
     failed = false;
     try {
       await submitExpenseCommand({ expenseId: crypto.randomUUID(), amount, currency, receipt });
-      await goto("/expenses");
+      await goto(resolve("/expenses"));
     } catch {
       failed = true;
     } finally {

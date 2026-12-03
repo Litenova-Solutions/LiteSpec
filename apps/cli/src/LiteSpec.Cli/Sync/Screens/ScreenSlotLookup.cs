@@ -139,7 +139,8 @@ internal static class ScreenSlotLookup
     /// <param name="Name">The command input name.</param>
     /// <param name="Mint">True for an input named in the use case idempotency key no route parameter and no field supplies.</param>
     /// <param name="PageParam">The address parameter supplying the input, or null when the caller types it or the route creates it.</param>
-    public sealed record SlotCommandInput(string Name, bool Mint, string? PageParam = null);
+    /// <param name="LoadedField">The field of the loaded record supplying the input, or null when another source supplies it.</param>
+    public sealed record SlotCommandInput(string Name, bool Mint, string? PageParam = null, string? LoadedField = null);
 
     /// <summary>The idempotency key inputs of one command use case: every placeholder the key template names.</summary>
     /// <param name="command">The command use case record, or null when the slot names none the model holds.</param>
@@ -183,22 +184,29 @@ internal static class ScreenSlotLookup
         return keys;
     }
 
-    /// <summary>The caller inputs of one command a generated route runs: each required caller input with its address parameter or its created key value, leaving to the module helper each input the screen query also takes.</summary>
+    /// <summary>The sources one generated route supplies a command's caller inputs from.</summary>
+    /// <param name="RouteParameters">The screen route address parameters, which supply an input value.</param>
+    /// <param name="Fields">Every field the person fills on the screen, which supplies an input value.</param>
+    /// <param name="QueryInputs">The caller inputs of the query the screen reads, which the module helper supplies to the command as it does to the query.</param>
+    /// <param name="SessionHeld">The records whose chosen identity the session of the screen's entry point holds, which the module helper supplies to each input identifying one.</param>
+    /// <param name="LoadedFields">The top-level output fields of the record the screen loads, which supply the input of the same name.</param>
+    public sealed record CommandInputSources(
+        IReadOnlyList<string> RouteParameters,
+        IReadOnlyCollection<string> Fields,
+        IReadOnlyCollection<string> QueryInputs,
+        IReadOnlyCollection<string> SessionHeld,
+        IReadOnlyCollection<string> LoadedFields);
+
+    /// <summary>The caller inputs of one command a generated route runs: each required caller input with its address parameter, its field, its created key value or its loaded record field, leaving to the module helper each input the screen query also takes or the session holds.</summary>
     /// <param name="command">The command use case record, or null when the slot names none the model holds.</param>
-    /// <param name="routeParameters">The screen route address parameters, which supply an input value.</param>
-    /// <param name="fieldNames">Every section field of the screen, which supplies an input value.</param>
-    /// <param name="queryInputs">The caller inputs of the query the screen reads, which the module helper supplies to the command as it does to the query.</param>
-    /// <param name="sessionHeld">The records whose chosen identity the session of the screen's entry point holds, which the module helper supplies to each input identifying one.</param>
+    /// <param name="sources">The sources the route supplies the inputs from.</param>
     /// <param name="screenId">The screen record id, for the failure message.</param>
     /// <param name="commandId">The command use case id the slot runs, for the failure message.</param>
     /// <param name="region">The slots region the command fills, for the failure message.</param>
     /// <returns>The caller inputs in input order, omitting each optional input nothing supplies.</returns>
     internal static List<SlotCommandInput> CommandInputsOf(
         Record? command,
-        IReadOnlyList<string> routeParameters,
-        IReadOnlyCollection<string> fieldNames,
-        IReadOnlyCollection<string> queryInputs,
-        IReadOnlyCollection<string> sessionHeld,
+        CommandInputSources sources,
         string screenId,
         string commandId,
         string region)
@@ -233,13 +241,13 @@ internal static class ScreenSlotLookup
                 }
             }
 
-            if (SuppliedParamOf(name, routeParameters) is { } supplier)
+            if (SuppliedParamOf(name, sources.RouteParameters) is { } supplier)
             {
                 inputs.Add(new SlotCommandInput(name, false, supplier));
                 continue;
             }
 
-            if (fieldNames.Contains(name, StringComparer.Ordinal))
+            if (sources.Fields.Contains(name, StringComparer.Ordinal))
             {
                 inputs.Add(new SlotCommandInput(name, false, null));
                 continue;
@@ -251,13 +259,19 @@ internal static class ScreenSlotLookup
                 continue;
             }
 
-            if (queryInputs.Contains(name, StringComparer.Ordinal))
+            if (sources.QueryInputs.Contains(name, StringComparer.Ordinal))
             {
                 continue;
             }
 
-            if (TextOf(entry, RecordFields.Identifies) is { } identifies && sessionHeld.Contains(identifies, StringComparer.Ordinal))
+            if (TextOf(entry, RecordFields.Identifies) is { } identifies && sources.SessionHeld.Contains(identifies, StringComparer.Ordinal))
             {
+                continue;
+            }
+
+            if (sources.LoadedFields.Contains(name, StringComparer.Ordinal))
+            {
+                inputs.Add(new SlotCommandInput(name, false, null, name));
                 continue;
             }
 
@@ -267,7 +281,7 @@ internal static class ScreenSlotLookup
             }
 
             throw new InvalidOperationException(
-                $"Screen '{screenId}' runs command '{commandId}' in '{region}' with input '{name}' that no route parameter, no field and no screen query input supplies.");
+                $"Screen '{screenId}' runs command '{commandId}' in '{region}' with input '{name}' that no route parameter, no field, no screen query input, no session-held record and no loaded record field supplies.");
         }
 
         return inputs;
@@ -394,6 +408,48 @@ internal static class ScreenSlotLookup
         }
 
         return types;
+    }
+
+    /// <summary>The top-level output fields of one query: every named output entry that no list's items hold, which the record a detail screen loads carries.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
+    /// <returns>The field names in declared order.</returns>
+    internal static List<string> LoadedFieldsOf(Record? query)
+    {
+        var names = new List<string>();
+
+        if (query?.Raw.ValueKind == JsonValueKind.Object
+            && query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
+        {
+            CollectLoadedFields(outputs, names);
+        }
+
+        return names;
+    }
+
+    /// <summary>Collects the named entries of one output node, leaving out each list's items.</summary>
+    /// <param name="node">The output node to search.</param>
+    /// <param name="names">The field names found so far.</param>
+    static void CollectLoadedFields(JsonElement node, List<string> names)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (TextOf(node, RecordFields.Name) is { Length: > 0 } name && !names.Contains(name, StringComparer.Ordinal))
+            {
+                names.Add(name);
+            }
+
+            foreach (var property in node.EnumerateObject().Where(static property => property.Name != RecordFields.Items))
+            {
+                CollectLoadedFields(property.Value, names);
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in node.EnumerateArray())
+            {
+                CollectLoadedFields(item, names);
+            }
+        }
     }
 
     /// <summary>Whether one query declares an output field as money.</summary>

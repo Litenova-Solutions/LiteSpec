@@ -89,7 +89,7 @@ public sealed class StartingRouteTests
         Assert.Contains("as: \"date\"", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("rowKey={(row) => row.loanId}", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("rowHref={(row) => `/loans/${row.loanId}`}", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("categories: chartRows.map((row) => row.month),", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("categories: chartRows.map((row) => String(row.month)),", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("screen.chart.series.approved", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("label: \"Approved\"", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("export={{ label: screen.export, href: \"/loans/export\" }}", rendered.Svelte, StringComparison.Ordinal);

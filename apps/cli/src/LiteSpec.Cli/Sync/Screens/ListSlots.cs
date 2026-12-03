@@ -155,10 +155,7 @@ internal sealed record ListSlots(
             .ToList();
         var commandInputs = ScreenSlotLookup.CommandInputsOf(
             commandRecord,
-            ScreenRouteRenderers.RouteParameters(route),
-            filterNames,
-            queryInputs,
-            ScreenSlotLookup.SessionHeldOf(screen, model),
+            new ScreenSlotLookup.CommandInputSources(ScreenRouteRenderers.RouteParameters(route), filterNames, queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), []),
             screen.Id,
             export,
             "export");

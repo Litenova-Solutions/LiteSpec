@@ -7,6 +7,7 @@
 
 <script lang="ts">
   import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
   import { FormPage } from "@litespec/ui-svelte";
   import { page } from "$app/state";
   import {
@@ -25,7 +26,7 @@
     failed = false;
     try {
       await erasePersonalDataCommand({ expense: page.params.expenseId });
-      await goto(`/expenses/${page.params.expenseId}`);
+      await goto(resolve("/expenses/[expenseId]", { expenseId: page.params.expenseId ?? "" }));
     } catch {
       failed = true;
     } finally {

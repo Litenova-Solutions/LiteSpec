@@ -316,7 +316,7 @@ internal sealed record SettingsSlots(
 
         var (module, method) = ScreenSlotLookup.CommandOf(command);
         var commandRecord = ScreenSlotLookup.CommandRecordOf(command, model);
-        var inputs = ScreenSlotLookup.CommandInputsOf(commandRecord, routeParameters, [], queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), screen.Id, command, "groups");
+        var inputs = ScreenSlotLookup.CommandInputsOf(commandRecord, new ScreenSlotLookup.CommandInputSources(routeParameters, [], queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), []), screen.Id, command, "groups");
 
         return (null, module, method, inputs);
     }

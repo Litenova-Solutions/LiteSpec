@@ -293,6 +293,10 @@ internal sealed class RecordPageRouteRenderer : IScreenRouteRenderer
             {
                 lines.Add($"    {{ label: {label(command)}, href: {ScreenRouteRenderers.PageAddress(screen.Id, screen.Route, href)} }},");
             }
+            else if (command.Inputs.Any(static input => input.LoadedField is not null))
+            {
+                lines.Add($"    {{ label: {label(command)}, onSelect: () => {{ if (record != null) void {command.Method}({CommandInput(screen, command)}).then(() => {result}.refetch()); }} }},");
+            }
             else
             {
                 lines.Add($"    {{ label: {label(command)}, onSelect: () => void {command.Method}({CommandInput(screen, command)}).then(() => {result}.refetch()) }},");
@@ -302,12 +306,17 @@ internal sealed class RecordPageRouteRenderer : IScreenRouteRenderer
         return lines;
     }
 
-    /// <summary>The in-place input of one record command: each supplied input read from the page data with each created key value from the random source, keyed by input name.</summary>
+    /// <summary>The in-place input of one record command: each address input read from the page data, each loaded record input from the record, and each created key value from the random source, keyed by input name.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
     /// <param name="command">The slot command.</param>
     /// <returns>The input object expression.</returns>
     static string CommandInput(RecordSlots screen, ScreenSlotLookup.SlotRecordCommand command) =>
-        "{ " + string.Join(", ", command.Inputs.Select(input => input.Mint ? $"{input.Name}: crypto.randomUUID()" : $"{input.Name}: data.{input.PageParam}")) + " }";
+        "{ " + string.Join(", ", command.Inputs.Select(static input => input switch
+        {
+            { Mint: true } => $"{input.Name}: crypto.randomUUID()",
+            { LoadedField: { } field } => $"{input.Name}: record.{field}",
+            _ => $"{input.Name}: data.{input.PageParam}",
+        })) + " }";
 
     /// <summary>The mode entries of one record screen: the dictionary label with the commands the mode offers.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>

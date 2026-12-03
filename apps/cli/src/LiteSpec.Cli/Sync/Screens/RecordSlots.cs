@@ -53,6 +53,7 @@ internal sealed record RecordSlots(
             ScreenSlotLookup.QueryNamesOf(query, queryRecord);
         var routeParameters = ScreenRouteRenderers.RouteParameters(screen.Field(RecordFields.Route) ?? "");
         var queryInputs = ScreenSlotLookup.QueryInputsOf(queryRecord).Select(static input => input.Name).ToList();
+        var loadedFields = ScreenSlotLookup.LoadedFieldsOf(queryRecord);
 
         return new RecordSlots(
             screen.Id,
@@ -64,8 +65,8 @@ internal sealed record RecordSlots(
             aggregate,
             ScreenSlotLookup.TextOf(slots, "title") ?? (routeParameters.Count > 0 ? routeParameters[0] : ""),
             ScreenSlotLookup.TextOf(slots, "state"),
-            RecordCommandsOf(screen, model, slots, routeParameters, queryInputs, "commands"),
-            RecordModesOf(screen, model, slots, routeParameters, queryInputs),
+            RecordCommandsOf(screen, model, slots, routeParameters, queryInputs, loadedFields, "commands"),
+            RecordModesOf(screen, model, slots, routeParameters, queryInputs, loadedFields),
             ScreenSlotLookup.TextOf(slots, "document"),
             RecordTabsOf(slots),
             FieldGroupsOf(slots, "sections"),
@@ -80,6 +81,7 @@ internal sealed record RecordSlots(
     /// <param name="slots">The slots object holding the commands array.</param>
     /// <param name="routeParameters">The screen route address parameters.</param>
     /// <param name="queryInputs">The caller inputs of the screen query, which the module helper supplies.</param>
+    /// <param name="loadedFields">The top-level output fields of the loaded record, which supply the input of the same name.</param>
     /// <param name="key">The slots key holding the commands array.</param>
     /// <returns>The commands in slot order.</returns>
     static List<ScreenSlotLookup.SlotRecordCommand> RecordCommandsOf(
@@ -88,6 +90,7 @@ internal sealed record RecordSlots(
         JsonElement slots,
         IReadOnlyList<string> routeParameters,
         IReadOnlyCollection<string> queryInputs,
+        IReadOnlyCollection<string> loadedFields,
         string key)
     {
         var commands = new List<ScreenSlotLookup.SlotRecordCommand>();
@@ -104,7 +107,7 @@ internal sealed record RecordSlots(
             if (entry.ValueKind == JsonValueKind.String
                 && entry.GetString() is { Length: > 0 } command)
             {
-                commands.Add(ResolveCommand(screen, model, command, routeParameters, queryInputs, key));
+                commands.Add(ResolveCommand(screen, model, command, routeParameters, queryInputs, loadedFields, key));
             }
         }
 
@@ -117,6 +120,7 @@ internal sealed record RecordSlots(
     /// <param name="command">The command use case id the slot runs.</param>
     /// <param name="routeParameters">The screen route address parameters supplying the command inputs.</param>
     /// <param name="queryInputs">The caller inputs of the screen query, which the module helper supplies.</param>
+    /// <param name="loadedFields">The top-level output fields of the loaded record, which supply the input of the same name.</param>
     /// <param name="region">The slots region the command fills, for the failure message.</param>
     /// <returns>The resolved command.</returns>
     static ScreenSlotLookup.SlotRecordCommand ResolveCommand(
@@ -125,6 +129,7 @@ internal sealed record RecordSlots(
         string command,
         IReadOnlyList<string> routeParameters,
         IReadOnlyCollection<string> queryInputs,
+        IReadOnlyCollection<string> loadedFields,
         string region)
     {
         var (module, method) = ScreenSlotLookup.CommandOf(command);
@@ -137,7 +142,7 @@ internal sealed record RecordSlots(
         }
 
         var commandRecord = ScreenSlotLookup.CommandRecordOf(command, model);
-        var inputs = ScreenSlotLookup.CommandInputsOf(commandRecord, routeParameters, [], queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), screen.Id, command, region);
+        var inputs = ScreenSlotLookup.CommandInputsOf(commandRecord, new ScreenSlotLookup.CommandInputSources(routeParameters, [], queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), loadedFields), screen.Id, command, region);
 
         return new ScreenSlotLookup.SlotRecordCommand(command, key, module, method, null, inputs);
     }
@@ -161,13 +166,15 @@ internal sealed record RecordSlots(
     /// <param name="slots">The slots object holding the modes array.</param>
     /// <param name="routeParameters">The screen route address parameters supplying the command inputs.</param>
     /// <param name="queryInputs">The caller inputs of the screen query, which the module helper supplies.</param>
+    /// <param name="loadedFields">The top-level output fields of the loaded record, which supply the input of the same name.</param>
     /// <returns>The modes in slot order.</returns>
     static List<ScreenSlotLookup.SlotRecordMode> RecordModesOf(
         Record screen,
         ProjectModel model,
         JsonElement slots,
         IReadOnlyList<string> routeParameters,
-        IReadOnlyCollection<string> queryInputs)
+        IReadOnlyCollection<string> queryInputs,
+        IReadOnlyCollection<string> loadedFields)
     {
         var modes = new List<ScreenSlotLookup.SlotRecordMode>();
 
@@ -195,7 +202,7 @@ internal sealed record RecordSlots(
                 if (offer.ValueKind == JsonValueKind.String
                     && offer.GetString() is { Length: > 0 } command)
                 {
-                    commands.Add(ResolveCommand(screen, model, command, routeParameters, queryInputs, "modes"));
+                    commands.Add(ResolveCommand(screen, model, command, routeParameters, queryInputs, loadedFields, "modes"));
                 }
             }
 

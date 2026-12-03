@@ -121,6 +121,38 @@ public sealed class IdempotencyKeyMintTests
         Assert.DoesNotContain("branch:", rendered.Svelte, StringComparison.Ordinal);
     }
 
+    /// <summary>A record command input the loaded record holds as a top-level field is read from the record, and the command runs only once the record has loaded.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RecordCommandReadsTheInputTheLoadedRecordHolds()
+    {
+        using var temp = TestCli.Temp("mint-key");
+        var model = MintModel(temp.Path);
+
+        var slots = RecordSlots.From(model.ById["screen/test-app.versioned-expense"], model);
+        var command = Assert.Single(slots.Commands);
+
+        var version = Assert.Single(command.Inputs, input => input.Name == "version");
+        Assert.Equal("version", version.LoadedField);
+
+        var rendered = RecordPageRouteRenderer.Render(slots, RecordPageType(), Frontend());
+        Assert.Contains("if (record != null) void settleExpenseCommand({ expense: data.expenseId, version: record.version })", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A field that only the rows of a loaded list hold supplies no command input, so the command still fails loud.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RecordCommandInputOnlyAListRowHoldsFailsLoud()
+    {
+        using var temp = TestCli.Temp("mint-key");
+        var model = MintModel(temp.Path);
+
+        var failure = Assert.Throws<InvalidOperationException>(() => RecordSlots.From(model.ById["screen/test-app.row-state-expense"], model));
+
+        Assert.Contains("use-case/test.restate-expense", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("'state'", failure.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>A key input that a section field supplies is typed by the person, never created.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -246,6 +278,33 @@ public sealed class IdempotencyKeyMintTests
             "/branch/{expenseId}",
             "RecordPage",
             """{"query":"use-case/test.read-expense","title":"expenseId","state":"state","commands":["use-case/test.renew-expense"],"sections":[{"title":"Expense","fields":[{"field":"expenseId"},{"field":"state"}]}]}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.read-versioned-expense",
+            """{"kind":"query","via":["entry-point/test-app"],"reads":["aggregate/test.expense"],"outputs":{"include":{"expense":{"fields":[{"name":"expenseId","type":"id"},{"name":"state","type":"text"},{"name":"version","type":"text"}]}}}}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.settle-expense",
+            """{"kind":"command","via":["entry-point/test-app"],"inputs":[{"name":"expense","type":"id","origin":"caller"},{"name":"version","type":"text","origin":"caller","required":true}]}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.restate-expense",
+            """{"kind":"command","via":["entry-point/test-app"],"inputs":[{"name":"expense","type":"id","origin":"caller"},{"name":"state","type":"text","origin":"caller","required":true}]}""",
+            root));
+        model.Records.Add(PageScreen(
+            "screen/test-app.versioned-expense",
+            "/versioned/{expenseId}",
+            "RecordPage",
+            """{"query":"use-case/test.read-versioned-expense","title":"expenseId","state":"state","commands":["use-case/test.settle-expense"],"sections":[{"title":"Expense","fields":[{"field":"expenseId"},{"field":"state"}]}]}""",
+            root));
+        model.Records.Add(PageScreen(
+            "screen/test-app.row-state-expense",
+            "/row-state/{expenseId}",
+            "RecordPage",
+            """{"query":"use-case/test.read-expense","title":"expenseId","state":"state","commands":["use-case/test.restate-expense"],"sections":[{"title":"Expense","fields":[{"field":"expenseId"},{"field":"state"}]}]}""",
             root));
 
         return model;
