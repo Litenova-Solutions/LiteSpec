@@ -114,11 +114,13 @@ A `HomePage` answers what needs attention and how things are going, as the Claim
 ### ListPage Regions
 
 A `ListPage` answers which items exist and which one to open, as the Claimwick expense list does at `/expenses`.
+A list that offers one export names its command in `export`, as the library loan list does when it exports the loans of a period.
 
 | Region | Holds | Required | Limit | Source | Also |
 |:---|:---|:---|:---|:---|:---|
 | `query` | `listQuery` | `true` | - | - | - |
 | `primary` | `command` | - | max 1 | - | - |
+| `export` | `command` | - | - | - | - |
 | `views` | `views` | - | max 5 | - | - |
 | `filters` | `inputFields` | - | max 4 | `query` | - |
 | `moreFilters` | `inputFields` | - | max 8 | `query` | - |
@@ -233,7 +235,7 @@ A `LandingPage` answers where to start, as the library catalogue start page does
 `why` holds one or two sentences stating why the screen does not use a standard page type, and it stays on non-standard screens only.
 
 `custom` holds `width` and `regions` when `pageType` is `custom`, using the same region format as the definitions file.
-On a screen, `basedOn` carries no page type reason, the `primary` and `commands` regions hold the offered commands, and each slot names its fields from the region query or command, with a custom region naming its source in `from`.
+On a screen, `basedOn` carries no page type reason, the `primary`, `export`, and `commands` regions hold the offered commands, and each slot names its fields from the region query or command, with a custom region naming its source in `from`.
 `offers` stays the authored list of use cases the screen offers, and every use case a slot names also appears in `offers`.
 
 The model check reports an unknown slot key, a missing required region, an unresolvable reference or a use case missing from `offers`, a region over its limit, a missing or unexpected `why`, an invalid custom layout, and a route composing another page type than its screen names, while the command limit, reachability, and dead-end checks read the same `slots` for the commands and fields they govern.

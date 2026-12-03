@@ -16,7 +16,6 @@ internal sealed record HomeSlots(
     string Id,
     string ScreenName,
     string Route,
-    string Locale,
     IReadOnlyList<ScreenSlotLookup.SlotMetric> Metrics,
     IReadOnlyList<ScreenSlotLookup.SlotWorkList> WorkLists,
     ScreenSlotLookup.SlotChart? SummaryChart,
@@ -24,8 +23,8 @@ internal sealed record HomeSlots(
 {
     /// <summary>
     ///     Resolves the slot values of one home screen against the built model: the module and
-    ///     helper names from each metric, work list and chart query, the row address from the
-    ///     screen each work list opens, and the locale from the screen's entry point.
+    ///     helper names from each metric, work list and chart query, and the row address from
+    ///     the screen each work list opens.
     /// </summary>
     /// <param name="screen">The screen record holding the page type slots.</param>
     /// <param name="model">The built project model holding the use cases and screens the slots name.</param>
@@ -38,7 +37,6 @@ internal sealed record HomeSlots(
             screen.Id,
             ScreenSlotLookup.NameOf(screen.Id),
             screen.Field(RecordFields.Route) ?? "",
-            ScreenSlotLookup.LocaleOf(screen, model),
             MetricsOf(slots, model),
             WorkListsOf(slots, model, screen),
             ChartOf(slots, model),

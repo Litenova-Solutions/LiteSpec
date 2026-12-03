@@ -205,6 +205,24 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 ## Conventions
 
+### Read Route Words in the Reader's Language
+
+**ID:** `litespec/packs/svelte/data#read-route-words-in-the-readers-language`
+
+**Strength:** default
+
+**Applies to:** artifact: route
+
+**Default:** A generated or scaffolded route reads its screen through `readerWords()` from `#lib/app/i18n/reader-words.svelte.ts` with `const words = readerWords();` once during initialization and `const screen = $derived(words.current.screens["<screen-name>"]);`, where `readerWords()` returns an object whose `current` getter yields the whole dictionary of the reader's current language in the shape of the first language's `words` and reads the language reactively so a deriving route follows a language change.
+
+**Replacement:** A project that holds its copy outside the locale dictionaries names its own reader.
+
+**Rationale:** An import of one locale file freezes every screen in that language for readers of the other languages. One reader entry point gives every route the reader's language, so each label follows a language change with no route edit.
+
+**Example:** The Claimwick expense list reads `const words = readerWords();` and derives `words.current.screens["expense-list"]`, so a Dutch reader sees the list in Dutch and an English reader sees it in English.
+
+**Reviewed for:** Does every generated or scaffolded route read its screen through `readerWords` with no locale file import? Check the route imports under `src/routes`.
+
 ### Export the Generated Route Helpers from the Module Entry Point
 
 **ID:** `litespec/packs/svelte/data#export-the-generated-route-helpers-from-the-module-entry-point`
@@ -231,7 +249,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: route
 
-**Default:** In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run, an input the screen query also takes is left to the module helper, which supplies it from the same source as the query, and any other input nothing supplies fails sync naming the screen, the command and the input.
+**Default:** In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run, an input a list `filters` or `moreFilters` entry names travels as the filter's current value, or `undefined` when the reader set none, so the module helper applies the same default the list query applies, an input the screen query also takes is left to the module helper, which supplies it from the same source as the query, and any other input nothing supplies fails sync naming the screen, the command and the input.
 
 **Replacement:** A project that writes its routes by hand names its own supply.
 

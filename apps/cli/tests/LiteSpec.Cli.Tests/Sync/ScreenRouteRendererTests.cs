@@ -40,7 +40,10 @@ public sealed class ScreenRouteRendererTests
         Assert.Contains("export const litespec = { implements: \"screen/claimwick-app.expense-list\" } as const satisfies LiteSpecMark;", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("import { ListPage } from \"@litespec/ui-svelte\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("from \"#lib/modules/spending/index.ts\";", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("words.screens[\"expense-list\"]", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const words = readerWords();", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const screen = $derived(words.current.screens[\"expense-list\"]);", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("#lib/app/i18n/en.ts", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("listExpensesQueryOptions({ state: stateFilter ?? undefined })", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("toListExpensesRows", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("import type { ListExpensesRow }", rendered.Svelte, StringComparison.Ordinal);
@@ -61,6 +64,29 @@ public sealed class ScreenRouteRendererTests
         Assert.DoesNotContain("QueryKey", rendered.TypeScript, StringComparison.Ordinal);
         Assert.Contains("queryKey: options.queryKey", rendered.TypeScript, StringComparison.Ordinal);
         Assert.Contains("export const load", rendered.TypeScript, StringComparison.Ordinal);
+    }
+
+    /// <summary>A screen whose entry point declares two languages reads its words through the reader language, not the first locale file.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TwoLanguageEntryPointRendersReaderWordsWithoutALocaleImport()
+    {
+        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        var config = ConsumerConfig.Load(root);
+        var model = ModelBuilder.Build(config);
+        var screen = model.ById["screen/claimwick-app.expense-list"];
+        var types = PageTypeCatalog.ForProject(config);
+        var frontend = model.Config.Frontends.First(candidate => candidate.Platform == "svelte");
+
+        Assert.Equal(["en", "nl"], model.ById["entry-point/claimwick-app"].Strings("languages").ToArray());
+
+        var rendered = ListPageRouteRenderer.Render(ListSlots.From(screen, model), types["ListPage"], FrontendInfo.From(frontend));
+
+        Assert.DoesNotContain("#lib/app/i18n/en.ts", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("#lib/app/i18n/nl.ts", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const words = readerWords();", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const screen = $derived(words.current.screens[\"expense-list\"]);", rendered.Svelte, StringComparison.Ordinal);
     }
 
     /// <summary>A page type with no renderer renders nothing: the registry answers null.</summary>
@@ -143,6 +169,90 @@ public sealed class ScreenRouteRendererTests
         Assert.Contains("screen/test-app.loan-list", failure.Message, StringComparison.Ordinal);
         Assert.Contains("rowOpens", failure.Message, StringComparison.Ordinal);
         Assert.Contains("screen/test-app.missing-record", failure.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A list screen with a range filter over two inputs and an export naming a command over the same inputs renders the export button running the command with the filter values.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ExportOverRangeFilterRendersCommandWithFilterValues()
+    {
+        using var temp = TestCli.Temp("list-export");
+        var model = ExportModel(temp.Path, """[{"name":"from","origin":"caller"},{"name":"to","origin":"caller"}]""");
+        var screen = model.ById["screen/test-app.loan-list"];
+
+        var rendered = ListPageRouteRenderer.Render(ListSlots.From(screen, model), ListPageType(), Frontend());
+
+        Assert.Contains("export={{ label: screen.export, onSelect:", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains(
+            "exportLoansCommand({ from: fromFilter ?? undefined, to: toFilter ?? undefined })",
+            rendered.Svelte,
+            StringComparison.Ordinal);
+        Assert.Contains("exportLoansCommand,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("from \"#lib/modules/test/index.ts\";", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>An export command with an input no filter, route parameter, key or query input supplies fails loudly naming the screen, the command and the input.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ExportWithUnsuppliedInputFailsLoud()
+    {
+        using var temp = TestCli.Temp("list-export");
+        var model = ExportModel(temp.Path, """[{"name":"from","origin":"caller"},{"name":"to","origin":"caller"},{"name":"format","origin":"caller"}]""");
+        var screen = model.ById["screen/test-app.loan-list"];
+
+        var failure = Assert.Throws<InvalidOperationException>(() => ListSlots.From(screen, model));
+
+        Assert.Contains("screen/test-app.loan-list", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("use-case/test.export-loans", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("format", failure.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>One project model holding a list screen with a range filter and an export command.</summary>
+    /// <param name="root">The temporary project root.</param>
+    /// <param name="commandInputs">The caller inputs of the export command.</param>
+    /// <returns>The model with the list screen.</returns>
+    static ProjectModel ExportModel(string root, string commandInputs)
+    {
+        if (!File.Exists(Path.Combine(root, ".litespec/project.yaml")))
+        {
+            Directory.CreateDirectory(Path.Combine(root, ".litespec"));
+            File.WriteAllText(
+                Path.Combine(root, ".litespec/project.yaml"),
+                """
+                {
+                  "owners": ["test-team"],
+                  "frontends": [
+                      { "name": "web", "path": "apps/web", "platform": "svelte" }
+                    ], "paths": {
+                  }
+                }
+                """);
+        }
+
+        var model = new ProjectModel { Config = ConsumerConfig.Load(root) };
+
+        model.Records.Add(Rec(
+            "entry-point",
+            "entry-point/test-app",
+            """{"kind":"browser","languages":["en"]}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.list-loans",
+            """{"kind":"query","via":["entry-point/test-app"],"reads":["aggregate/test.loan"],"inputs":[{"name":"from","origin":"caller"},{"name":"to","origin":"caller"}],"outputs":{"loans":{"name":"loans","items":{"fields":[{"name":"loanId"},{"name":"reader"}]}},"unique":["loanId"]}}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.export-loans",
+            """{"kind":"command","via":["entry-point/test-app"],"inputs":""" + commandInputs + """}""",
+            root));
+        model.Records.Add(Rec(
+            "screen",
+            "screen/test-app.loan-list",
+            """{"entryPoint":"entry-point/test-app","route":"/loans","offers":["use-case/test.list-loans","use-case/test.export-loans"],"serves":[],"leadsTo":[],"job":"The reader checks the loans.","pageType":"ListPage","slots":{"query":"use-case/test.list-loans","filters":[{"range":{"from":"from","to":"to"}}],"columns":[{"field":"reader"}],"empty":"No loans.","export":"use-case/test.export-loans"},"states":[{"name":"Ready","shows":"The screen shows its ready state."}]}""",
+            root));
+
+        return model;
     }
 
     /// <summary>One project model holding a list screen naming a row target with no route.</summary>
@@ -403,6 +513,7 @@ public sealed class ScreenRouteRendererTests
     /// <param name="hasPrimary">Whether the screen offers a primary command.</param>
     /// <param name="rowHref">The row address expression.</param>
     /// <param name="rowKey">The stable row key field.</param>
+    /// <param name="export">The export command, or null when the screen states none.</param>
     /// <returns>The resolved slot values.</returns>
     static ListSlots Slots(
         string queryModule,
@@ -411,12 +522,12 @@ public sealed class ScreenRouteRendererTests
         IReadOnlyList<ScreenSlotLookup.SlotQueryInput>? inputs = null,
         bool hasPrimary = true,
         string? rowHref = "`/expenses/${row.expenseId}`",
-        string rowKey = "expenseId") =>
+        string rowKey = "expenseId",
+        ListSlots.SlotListExport? export = null) =>
         new(
             "screen/claimwick-app.expense-list",
             "expense-list",
             "/expenses",
-            "en",
             queryModule,
             "listExpensesQueryOptions",
             "ListExpensesRow",
@@ -431,5 +542,6 @@ public sealed class ScreenRouteRendererTests
             columns,
             [],
             rowHref,
-            rowKey);
+            rowKey,
+            export);
 }

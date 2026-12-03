@@ -14,9 +14,10 @@
     toListLoansRows,
   } from "#lib/modules/lending/index.ts";
   import type { ListLoansRow } from "#lib/modules/lending/index.ts";
-  import { words } from "#lib/app/i18n/en.ts";
+  import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
 
-  const screen = words.screens["loans"];
+  const words = readerWords();
+  const screen = $derived(words.current.screens["loans"]);
 
   const listLoans = createQuery(() => listLoansQueryOptions());
   const activeLoans = $derived(toListLoansRows(listLoans.data?.loans ?? []));

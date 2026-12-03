@@ -13935,6 +13935,24 @@
       "example": "The Claimwick expense record lookup stores the active record name in context for its tree, so two open record pages keep separate values."
     },
     {
+      "id": "litespec/packs/svelte/data#read-route-words-in-the-readers-language",
+      "heading": "Read Route Words in the Reader\u0027s Language",
+      "page": "docs/packs/svelte/data.md",
+      "anchor": "read-route-words-in-the-readers-language",
+      "kind": "convention",
+      "mark": "guidance",
+      "evidence": "Does every generated or scaffolded route read its screen through \u0060readerWords\u0060 with no locale file import? Check the route imports under \u0060src/routes\u0060.",
+      "stack": "svelte",
+      "concern": "frontend-data",
+      "artifact": "route",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "default",
+      "statement": "A generated or scaffolded route reads its screen through \u0060readerWords()\u0060 from \u0060#lib/app/i18n/reader-words.svelte.ts\u0060 with \u0060const words = readerWords();\u0060 once during initialization and \u0060const screen = $derived(words.current.screens[\u0022\u003Cscreen-name\u003E\u0022]);\u0060, where \u0060readerWords()\u0060 returns an object whose \u0060current\u0060 getter yields the whole dictionary of the reader\u0027s current language in the shape of the first language\u0027s \u0060words\u0060 and reads the language reactively so a deriving route follows a language change.",
+      "rationale": "An import of one locale file freezes every screen in that language for readers of the other languages. One reader entry point gives every route the reader\u0027s language, so each label follows a language change with no route edit.",
+      "example": "The Claimwick expense list reads \u0060const words = readerWords();\u0060 and derives \u0060words.current.screens[\u0022expense-list\u0022]\u0060, so a Dutch reader sees the list in Dutch and an English reader sees it in English."
+    },
+    {
       "id": "litespec/packs/svelte/data#read-server-state-through-app-state-getters",
       "heading": "Read Server State Through App State Getters",
       "page": "docs/packs/svelte/data.md",
@@ -13984,7 +14002,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "default",
-      "statement": "In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with \u0060crypto.randomUUID()\u0060 once per command run, an input the screen query also takes is left to the module helper, which supplies it from the same source as the query, and any other input nothing supplies fails sync naming the screen, the command and the input.",
+      "statement": "In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with \u0060crypto.randomUUID()\u0060 once per command run, an input a list \u0060filters\u0060 or \u0060moreFilters\u0060 entry names travels as the filter\u0027s current value, or \u0060undefined\u0060 when the reader set none, so the module helper applies the same default the list query applies, an input the screen query also takes is left to the module helper, which supplies it from the same source as the query, and any other input nothing supplies fails sync naming the screen, the command and the input.",
       "rationale": "A heuristic that creates every unsupplied identifier hides a missing value behind a random one, so a call needing an existing record sends a new identifier instead of failing. Reading the key states which value the caller creates fresh, so each created value is the retry key and each other missing value fails loud.",
       "example": "The Claimwick expense record runs attach-receipt in place with the expense from the address, the receipt created once per run, and the claimant\u0027s account from the spending module helper that also reads the expense, so a retried attach carries the same receipt."
     },

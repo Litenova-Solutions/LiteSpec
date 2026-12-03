@@ -28,6 +28,7 @@ pageTypes:
     regions:
       query:    { holds: listQuery, required: true }
       primary:  { holds: command, max: 1 }
+      export:   { holds: command }
       views:    { holds: views, max: 5 }
       filters:  { holds: inputFields, of: query, max: 4 }
       moreFilters: { holds: inputFields, of: query, max: 8 }

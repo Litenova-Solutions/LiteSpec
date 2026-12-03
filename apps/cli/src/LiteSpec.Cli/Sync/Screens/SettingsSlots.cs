@@ -17,7 +17,6 @@ internal sealed record SettingsSlots(
     string Id,
     string ScreenName,
     string Route,
-    string Locale,
     string FacetKey,
     IReadOnlyList<SettingsSlots.SlotFacet> Facets,
     IReadOnlyList<SettingsSlots.SlotGroup> Groups)
@@ -111,7 +110,6 @@ internal sealed record SettingsSlots(
             screen.Id,
             ScreenSlotLookup.NameOf(screen.Id),
             route,
-            ScreenSlotLookup.LocaleOf(screen, model),
             facets.First(candidate => candidate.Active).Key,
             facets,
             groups);

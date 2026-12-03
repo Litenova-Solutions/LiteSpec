@@ -31,6 +31,7 @@
     title: Label;
     description?: Label | undefined;
     primary?: Command | undefined;
+    export?: Command | undefined;
     views?: View[] | undefined;
     filters?: Filter[] | undefined;
     moreFilters?: Filter[] | undefined;
@@ -51,6 +52,7 @@
     title,
     description,
     primary,
+    export: exportCommand,
     views,
     filters,
     moreFilters,
@@ -89,15 +91,26 @@
   <header class="grid gap-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h1 class="text-2xl font-medium">{title}</h1>
-      {#if primary}
-        <Button
-          label={primary.label}
-          href={primary.href}
-          onSelect={primary.onSelect}
-          tone={primary.tone ?? "primary"}
-          disabled={primary.disabled ?? false}
-        />
-      {/if}
+      <div class="flex flex-wrap items-center gap-2">
+        {#if exportCommand}
+          <Button
+            label={exportCommand.label}
+            href={exportCommand.href}
+            onSelect={exportCommand.onSelect}
+            tone={exportCommand.tone ?? "secondary"}
+            disabled={exportCommand.disabled ?? false}
+          />
+        {/if}
+        {#if primary}
+          <Button
+            label={primary.label}
+            href={primary.href}
+            onSelect={primary.onSelect}
+            tone={primary.tone ?? "primary"}
+            disabled={primary.disabled ?? false}
+          />
+        {/if}
+      </div>
     </div>
     {#if description !== undefined && description !== ""}
       <p class="text-sm text-muted-foreground">{description}</p>

@@ -148,6 +148,37 @@ public sealed class I18nDictionaryChecksTests
         Assert.Contains(findings, finding => finding.Message.Contains("loans.missingSubtitle", StringComparison.Ordinal));
     }
 
+    /// <summary>A route reading the reader's words checks the keys under <c>words.current</c> against the dictionary, without reporting <c>current</c> itself.</summary>
+    /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
+    [Fact(DisplayName = "reader words keys under words.current are checked against the dictionary")]
+    public void ReaderWordsKeysUnderCurrentAreChecked()
+    {
+        using var root = CreateFrontend(["en"]);
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/en.ts", """
+            export const words = {
+              screens: {
+                loans: {
+                  title: "Loans",
+                },
+              },
+            } as const;
+            """);
+        WriteFile(root.Path, "apps/web/src/routes/loans/+page.svelte", """
+            <script lang="ts">
+              import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
+              const words = readerWords();
+              const current = $derived(words.current);
+            </script>
+            <h1>{words.current.screens.loans.title}</h1>
+            <p>{words.current.screens.loans.subtitle}</p>
+            """);
+
+        var report = UiValidator.Validate(root.Path);
+
+        var finding = Assert.Single(report.Problems, problem => problem.Code == "ui-i18n-key-unknown");
+        Assert.Contains("'screens.loans.subtitle'", finding.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Imports referencing words.ts and helper method calls such as words.text(...) do not report false-positive unknown keys, while language.text and words.text string literals are checked.</summary>
     /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
     [Fact(DisplayName = "words.ts imports and words.text calls ignore non-key properties while validating text calls")]

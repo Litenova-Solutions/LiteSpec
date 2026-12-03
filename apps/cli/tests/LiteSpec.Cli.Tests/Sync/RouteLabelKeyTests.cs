@@ -169,7 +169,6 @@ public sealed partial class RouteLabelKeyTests
             "screen/claimwick-app.expense-erasure",
             "expense-erasure",
             "/expenses/{expenseId}/erasure",
-            "en",
             "",
             "",
             "spending",
@@ -194,7 +193,6 @@ public sealed partial class RouteLabelKeyTests
             "screen/claimwick-app.organization-settings",
             "organization-settings",
             "/settings/organization",
-            "en",
             "organization",
             [
                 new SettingsSlots.SlotFacet("organization", "/settings/organization", true),
@@ -246,7 +244,6 @@ public sealed partial class RouteLabelKeyTests
             "screen/library-app.home",
             "home",
             "/",
-            "en",
             [new ScreenSlotLookup.SlotMetric("reporting", "expenseTotalsQueryOptions", "submitted", null)],
             [
                 new ScreenSlotLookup.SlotWorkList(
@@ -296,7 +293,6 @@ public sealed partial class RouteLabelKeyTests
             "screen/library-app.loan-list",
             "loan-list",
             "/loans",
-            "en",
             "spending",
             "listLoansQueryOptions",
             "ListLoansRow",
@@ -315,7 +311,8 @@ public sealed partial class RouteLabelKeyTests
             [new ScreenSlotLookup.SlotColumn("reader", "text", null)],
             [new ScreenSlotLookup.SlotView("all"), new ScreenSlotLookup.SlotView("mine")],
             "`/loans/${row.loanId}`",
-            "loanId");
+            "loanId",
+            null);
 
     /// <summary>One record screen filling every region with a label.</summary>
     /// <returns>The resolved slot values.</returns>
@@ -324,7 +321,6 @@ public sealed partial class RouteLabelKeyTests
             "screen/library-app.loan-record",
             "loan-record",
             "/loans/{loanId}",
-            "en",
             "spending",
             "readLoanQueryOptions",
             "toReadLoanRecord",
@@ -377,7 +373,6 @@ public sealed partial class RouteLabelKeyTests
             "screen/library-app.loan-decision",
             "loan-decision",
             "/loans/{loanId}/decision",
-            "en",
             "spending",
             "readLoanQueryOptions",
             "loan",
@@ -398,7 +393,6 @@ public sealed partial class RouteLabelKeyTests
             "screen/library-app.loan-wizard",
             "loan-wizard",
             "/loans/borrow",
-            "en",
             "spending",
             "borrowCopyCommand",
             [new WizardPageStartingRoute.WizardStartingSlots.SlotWizardStep("borrower", [new ScreenSlotLookup.SlotSection("Borrower", ["reader"])])],
@@ -411,7 +405,6 @@ public sealed partial class RouteLabelKeyTests
             "screen/library-app.loan-report",
             "loan-report",
             "/reports/loans",
-            "en",
             "spending",
             "listLoansQueryOptions",
             "listLoans",
@@ -441,7 +434,6 @@ public sealed partial class RouteLabelKeyTests
             "screen/library-app.grant-access",
             "grant-access",
             "/access/{loanId}/grant",
-            "en",
             "spending",
             "readLoanQueryOptions",
             "loan",
@@ -455,7 +447,6 @@ public sealed partial class RouteLabelKeyTests
             "screen/library-app.loan-returned",
             "loan-returned",
             "/loans/{loanId}/returned",
-            "en",
             true,
             "/loans/{loanId}");
 
@@ -466,7 +457,6 @@ public sealed partial class RouteLabelKeyTests
             "screen/library-app.welcome",
             "welcome",
             "/",
-            "en",
             [new LandingPageStartingRoute.LandingStartingSlots.SlotEntryPoint("library-app", "/loans")]);
 
     /// <summary>The HomePage definition the renderer reads, with the regions the route fills.</summary>

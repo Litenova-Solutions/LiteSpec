@@ -12,10 +12,11 @@
     readLoanQueryOptions,
     toReadLoanRecord,
   } from "#lib/modules/lending/index.ts";
-  import { words } from "#lib/app/i18n/en.ts";
+  import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
   import type { PageProps } from "./$types";
 
-  const screen = words.screens["loan"];
+  const words = readerWords();
+  const screen = $derived(words.current.screens["loan"]);
 
   let { data }: PageProps = $props();
 

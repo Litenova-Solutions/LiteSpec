@@ -93,12 +93,15 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - The marker header applies to cookie-authenticated writes only; Bearer, OAuth protocol and signed webhook endpoints pass without it.
 - A glossary term carries `plainLabels` per language for non-specialist screens, and the wording-alias check accepts them.
 - A rule-table row carries `citation`, `sourceUrl` and `explanations` per language; `rule-table-explanation-language-missing` reports a row that leaves out a language an entry point declares for a screen reading the table (`litespec/core/rulebooks#localize-explained-rule-table-rows`).
+- A generated route reads its words in the reader's language: it takes `readerWords()` once and derives the screen dictionary from `words.current`, so one route serves every language an entry point declares, and `ui-i18n-key-unknown` checks keys read under `current` (`litespec/packs/svelte/data#read-route-words-in-the-readers-language`).
+- `ListPage` gains an `export` region holding a command, as `ReportPage` has, so a list such as the library product's loan list can export the loans of a period. A generated list route runs the export in place and supplies its inputs from a route parameter, a filter or range value, the idempotency key, or a query input the module helper fills; sync fails on an input none of them supplies.
+- Placement checks read a declared aggregate or part named like a message (`*Request`) as a Domain type, and count the cases of a closed set a port returns as port types.
 - A team may approve one offline visual mockup before the golden screens (Stage 1.5), and the Svelte pack documents `CommandPalette`, `ChartCard` and `RuleExplainer` as product composites.
 
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (519):
+Added (570):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -112,6 +115,7 @@ Added (519):
 - `litespec/core/agent#check-your-own-change-before-handing-it-back`
 - `litespec/core/agent#exercise-changed-use-cases-through-the-running-stack`
 - `litespec/core/agent#follow-the-record-not-the-neighbour`
+- `litespec/core/agent#inspect-rendered-screens-before-a-sweep`
 - `litespec/core/agent#raise-a-spec-gap-instead-of-bending-the-code`
 - `litespec/core/agent#review-changed-use-cases-from-an-independent-packet`
 - `litespec/core/agent#scope-every-convention-to-files-it-governs`
@@ -185,6 +189,8 @@ Added (519):
 - `litespec/core/backend-application#keep-repository-reads-out-of-loops`
 - `litespec/core/backend-application#keep-use-case-folders-small`
 - `litespec/core/backend-application#organize-application-by-use-case`
+- `litespec/core/backend-application#parse-raw-input-with-a-pure-message-parser`
+- `litespec/core/backend-application#project-non-trivial-results-with-a-pure-use-case-mapping`
 - `litespec/core/backend-application#project-queries-directly`
 - `litespec/core/backend-application#read-another-modules-state-through-a-read-model`
 - `litespec/core/backend-application#read-time-from-the-scoped-clock`
@@ -199,7 +205,7 @@ Added (519):
 - `litespec/core/backend-application#write-only-aggregates-the-record-names`
 - `litespec/core/backend-architecture#give-each-use-case-its-own-models`
 - `litespec/core/backend-architecture#give-every-module-relationship-one-direction`
-- `litespec/core/backend-architecture#group-a-folder-that-holds-past-twenty-files`
+- `litespec/core/backend-architecture#group-a-folder-that-holds-past-twelve-files`
 - `litespec/core/backend-architecture#merge-modules-that-need-each-others-model`
 - `litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case`
 - `litespec/core/backend-architecture#own-each-layers-contract-types`
@@ -223,6 +229,7 @@ Added (519):
 - `litespec/core/backend-domain#treat-aggregates-as-consistency-boundaries`
 - `litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules`
 - `litespec/core/backend-persistence#add-read-documents-for-query-shaped-data`
+- `litespec/core/backend-persistence#apply-reviewed-sqlite-migrations-on-single-instance-startup`
 - `litespec/core/backend-persistence#assign-document-numbers-from-a-sequence`
 - `litespec/core/backend-persistence#commit-each-command-pipeline-once`
 - `litespec/core/backend-persistence#control-production-schema-changes`
@@ -243,8 +250,10 @@ Added (519):
 - `litespec/core/concurrency#replay-completed-results`
 - `litespec/core/concurrency#store-idempotency-state-atomically`
 - `litespec/core/designing#change-every-instance-of-a-shape-in-one-change`
+- `litespec/core/designing#define-every-page-type-in-the-page-type-definitions`
 - `litespec/core/designing#deliver-each-record-type-complete`
 - `litespec/core/designing#give-a-record-with-its-own-reasoning-its-own-folder`
+- `litespec/core/designing#give-each-region-name-one-meaning`
 - `litespec/core/designing#give-every-type-field-and-value-a-reader`
 - `litespec/core/designing#hold-one-thing-in-each-record`
 - `litespec/core/designing#shape-each-record-type-for-its-next-field`
@@ -321,10 +330,12 @@ Added (519):
 - `litespec/core/maintaining#derive-a-general-rule-from-a-consumer-need`
 - `litespec/core/maintaining#keep-consumers-out-of-litespec`
 - `litespec/core/maintaining#model-a-reported-spec-gap-before-more-code`
+- `litespec/core/maintaining#propose-a-repeated-custom-layout-for-promotion`
 - `litespec/core/model#cite-rule-table-instead-of-literal-values`
 - `litespec/core/model#declare-cross-module-references-in-depends-on`
 - `litespec/core/model#hold-module-rules-in-rule-folders`
 - `litespec/core/model#keep-each-name-unique-in-its-record-type`
+- `litespec/core/model#keep-one-records-own-reason-on-that-record`
 - `litespec/core/model#keep-the-whole-specification-in-the-records`
 - `litespec/core/model#name-records-in-prose-by-their-identifiers`
 - `litespec/core/model#name-the-field-to-use-instead-in-schema-errors`
@@ -371,16 +382,44 @@ Added (519):
 - `litespec/core/tenancy#scope-tenant-owned-records`
 - `litespec/core/tenancy#verify-actor-and-target-tenancy`
 - `litespec/core/testing#mirror-production-module-names`
+- `litespec/core/ui-content#draw-each-series-in-its-own-color`
+- `litespec/core/ui-content#format-values-through-one-provided-locale`
+- `litespec/core/ui-content#place-help-beside-the-subject-it-explains`
+- `litespec/core/ui-content#state-each-fact-once-per-screen`
+- `litespec/core/ui-content#state-task-critical-facts-on-the-page`
+- `litespec/core/ui-content#use-consistent-copy-casing`
+- `litespec/core/ui-ia#add-detail-without-removing-default-content`
 - `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`
-- `litespec/core/ui-ia#compose-each-route-from-one-locked-archetype`
 - `litespec/core/ui-ia#compose-each-screen-from-its-owners-queries`
-- `litespec/core/ui-ia#declare-each-screen-job-and-archetype`
+- `litespec/core/ui-ia#declare-each-screen-job-and-page-type`
 - `litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point`
 - `litespec/core/ui-ia#derive-navigation-from-user-jobs-not-aggregates`
+- `litespec/core/ui-ia#follow-overview-section-list-detail-navigation`
+- `litespec/core/ui-ia#give-each-record-kind-one-detail-page`
+- `litespec/core/ui-ia#keep-required-steps-on-the-default-level`
 - `litespec/core/ui-ia#keep-route-files-small`
+- `litespec/core/ui-ia#offer-detail-in-place`
 - `litespec/core/ui-ia#read-dashboard-summaries-from-module-owned-queries`
+- `litespec/core/ui-ia#show-a-carried-document-beside-its-record`
+- `litespec/core/ui-ia#store-the-detail-level-with-the-person`
+- `litespec/core/ui-ia#use-plain-labels-on-default-level-screens`
+- `litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type`
+- `litespec/core/ui-page-types#declare-each-custom-layout-where-it-belongs`
+- `litespec/core/ui-page-types#draw-each-slot-field-from-its-region-source`
+- `litespec/core/ui-page-types#fill-every-required-region`
+- `litespec/core/ui-page-types#fill-only-regions-the-page-type-defines`
+- `litespec/core/ui-page-types#keep-each-region-within-its-declared-limit`
+- `litespec/core/ui-page-types#keep-why-off-each-standard-page-type`
+- `litespec/core/ui-page-types#register-each-shared-custom-page-type-once`
+- `litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source`
+- `litespec/core/ui-page-types#state-why-for-each-non-standard-page-type`
+- `litespec/core/ui-verification#audit-each-route-in-its-application-states`
+- `litespec/core/ui-verification#match-the-default-locale-on-a-fresh-anonymous-load`
+- `litespec/core/ui-verification#read-ui-settings-from-the-project-file`
+- `litespec/core/ui-verification#render-shared-components-with-stress-content`
 - `litespec/core/ui-verification#review-changed-routes-with-an-independent-visual-critic`
 - `litespec/core/ui-verification#run-geometry-sensors-on-every-route`
+- `litespec/core/ui-verification#verify-interactive-overlay-dismissal`
 - `litespec/core/use-cases#bind-every-keyed-setting-in-one-marked-element`
 - `litespec/core/use-cases#carry-every-key-placeholder`
 - `litespec/core/use-cases#change-one-aggregate-in-each-command`
@@ -467,15 +506,16 @@ Added (519):
 - `litespec/packs/android/testing#prove-touch-and-text-accessibility-on-a-device`
 - `litespec/packs/android/testing#test-the-core-as-plain-net`
 - `litespec/packs/android/testing#try-the-release-build-on-hardware-before-publishing`
+- `litespec/packs/android/ui-primitives#compose-each-android-screen-from-one-page-type`
 - `litespec/packs/android/ui-primitives#refuse-inline-sizing-in-screens`
 - `litespec/packs/dotnet/api#bind-session-and-workspace-with-a-shared-parameter-binder`
 - `litespec/packs/dotnet/api#bind-typed-identifiers-with-parsable-routes`
 - `litespec/packs/dotnet/api#convert-money-with-the-platform-converter`
 - `litespec/packs/dotnet/api#exclude-mvc-controllers-from-the-stack`
 - `litespec/packs/dotnet/api#keep-domain-types-out-of-webapi`
-- `litespec/packs/dotnet/api#keep-endpoint-models-in-models-folders`
+- `litespec/packs/dotnet/api#keep-endpoint-models-in-requests-and-responses-folders`
 - `litespec/packs/dotnet/api#map-failures-to-statuses-in-the-global-exception-handler`
-- `litespec/packs/dotnet/api#place-mcp-tool-adapters-beside-webapi`
+- `litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder`
 - `litespec/packs/dotnet/api#publish-every-client-read-operation-in-openapi`
 - `litespec/packs/dotnet/api#refuse-empty-endpoint-marker-interfaces`
 - `litespec/packs/dotnet/api#register-openapi-schema-transformers-in-platform`
@@ -483,11 +523,14 @@ Added (519):
 - `litespec/packs/dotnet/application#bind-command-handlers-to-load-call-and-stage`
 - `litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis`
 - `litespec/packs/dotnet/application#call-shared-logic-instead-of-copying-it`
+- `litespec/packs/dotnet/application#declare-each-hold-beside-its-guarded-command`
 - `litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message`
 - `litespec/packs/dotnet/application#dispatch-declared-effects-through-their-entry-points`
 - `litespec/packs/dotnet/application#inject-the-execution-context-instead-of-reading-ambient-state`
 - `litespec/packs/dotnet/application#keep-nested-types-in-models-and-definitions-folders`
+- `litespec/packs/dotnet/application#parse-raw-input-with-a-pure-message-parser`
 - `litespec/packs/dotnet/application#pass-explicit-mediation-settings-to-nested-use-cases`
+- `litespec/packs/dotnet/application#project-non-trivial-results-with-a-pure-use-case-mapping`
 - `litespec/packs/dotnet/application#stage-aggregates-through-single-capability-repository-verbs`
 - `litespec/packs/dotnet/application#subscribe-each-reaction-handler-to-its-declared-triggers`
 - `litespec/packs/dotnet/application#write-validators-only-for-messages-with-structural-rules`
@@ -507,7 +550,7 @@ Added (519):
 - `litespec/packs/dotnet/architecture#keep-use-case-folders-isolated`
 - `litespec/packs/dotnet/architecture#mirror-modules-aggregates-and-use-cases-in-one-namespace-tree`
 - `litespec/packs/dotnet/architecture#name-no-business-identifier-in-the-platform`
-- `litespec/packs/dotnet/architecture#place-each-read-model-in-its-application-read-models-folder`
+- `litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder`
 - `litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions`
 - `litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project`
 - `litespec/packs/dotnet/architecture#reach-another-module-only-through-contracts`
@@ -561,17 +604,19 @@ Added (519):
 - `litespec/packs/svelte/components#move-decision-logic-from-components-into-pure-modules`
 - `litespec/packs/svelte/components#name-visual-files-with-the-stack-suffix`
 - `litespec/packs/svelte/components#refuse-non-const-assertions-in-page-code`
-- `litespec/packs/svelte/ui-package#draw-only-in-visual-files`
 - `litespec/packs/svelte/components#render-raw-html-through-the-stack-sink`
 - `litespec/packs/svelte/components#use-the-stack-class-and-style-bindings`
 - `litespec/packs/svelte/data#add-the-stack-query-plugin-to-the-client-generator`
 - `litespec/packs/svelte/data#build-a-web-form-on-the-shared-form-entry-point`
 - `litespec/packs/svelte/data#derive-synced-values-from-source-state`
+- `litespec/packs/svelte/data#export-the-generated-route-helpers-from-the-module-entry-point`
 - `litespec/packs/svelte/data#expose-generated-schemas-and-query-options-from-the-product-package`
 - `litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale`
 - `litespec/packs/svelte/data#keep-request-state-in-svelte-context`
+- `litespec/packs/svelte/data#read-route-words-in-the-readers-language`
 - `litespec/packs/svelte/data#read-server-state-through-app-state-getters`
 - `litespec/packs/svelte/data#resolve-copy-through-the-stack-dictionary-library`
+- `litespec/packs/svelte/data#supply-the-idempotency-key-value-in-generated-routes`
 - `litespec/packs/svelte/data#use-generated-contracts-directly-in-routes-and-modules`
 - `litespec/packs/svelte/rendering#declare-titles-and-indexing-policy-on-every-route`
 - `litespec/packs/svelte/rendering#show-route-failure-on-the-error-surface`
@@ -580,10 +625,12 @@ Added (519):
 - `litespec/packs/svelte/stack#write-components-in-runes-mode`
 - `litespec/packs/svelte/stack#write-the-file-extension-in-each-import`
 - `litespec/packs/svelte/structure#apply-strict-typescript-flags`
+- `litespec/packs/svelte/structure#check-locale-dictionaries-against-entry-points`
 - `litespec/packs/svelte/structure#expose-one-public-entry-point-per-module`
 - `litespec/packs/svelte/structure#generate-the-records-file-into-the-frame`
 - `litespec/packs/svelte/structure#group-the-web-frame-by-capability`
 - `litespec/packs/svelte/structure#keep-routes-thin`
+- `litespec/packs/svelte/structure#keep-visual-files-to-svg-or-canvas-drawings`
 - `litespec/packs/svelte/structure#keep-web-layouts-error-surfaces-and-route-groups-unmarked`
 - `litespec/packs/svelte/structure#locate-the-frame-in-the-app-folder`
 - `litespec/packs/svelte/structure#mark-each-use-case-module-with-its-use-case`
@@ -599,11 +646,18 @@ Added (519):
 - `litespec/packs/svelte/testing#keep-web-test-mocks-to-the-stack-libraries`
 - `litespec/packs/svelte/testing#refuse-a-test-without-an-assertion`
 - `litespec/packs/svelte/ui-package#build-pages-from-locked-primitives`
-- `litespec/packs/svelte/ui-primitives#compose-one-archetype-per-route`
+- `litespec/packs/svelte/ui-package#compose-one-page-type-per-route`
 - `litespec/packs/svelte/ui-package#declare-one-visual-reference`
+- `litespec/packs/svelte/ui-package#draw-only-in-visual-files`
+- `litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary`
 - `litespec/packs/svelte/ui-package#keep-shadcn-svelte-close-to-upstream`
 - `litespec/packs/svelte/ui-package#keep-spacing-on-the-4px-and-8px-scale`
+- `litespec/packs/svelte/ui-package#pass-data-and-labels-never-layout`
+- `litespec/packs/svelte/ui-package#refuse-arbitrary-values`
 - `litespec/packs/svelte/ui-package#refuse-raw-layout-utilities-in-routes`
+- `litespec/packs/svelte/ui-package#refuse-raw-styles-outside-visual-files`
+- `litespec/packs/svelte/ui-package#take-theme-values-from-the-generated-stylesheet`
+- `litespec/packs/svelte/ui-package#use-only-declared-extension-points`
 - `litespec/quality/development#add-a-missing-example-fact-to-the-cast-not-to-the-seed`
 - `litespec/quality/development#check-seeded-figures-against-the-cast`
 - `litespec/quality/development#keep-development-shortcuts-out-of-release-builds`

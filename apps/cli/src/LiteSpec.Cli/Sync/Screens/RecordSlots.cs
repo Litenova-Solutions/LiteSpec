@@ -18,7 +18,6 @@ internal sealed record RecordSlots(
     string Id,
     string ScreenName,
     string Route,
-    string Locale,
     string QueryModule,
     string QueryOptions,
     string QueryMapper,
@@ -40,7 +39,7 @@ internal sealed record RecordSlots(
     ///     the commands with their link target or supplied inputs, the modes with the commands
     ///     each offers, the document field, the tabs with their sections, the sections, lines and
     ///     aside, and the output types the field shapes derive from, with the aggregate the record
-    ///     helper reads and the locale from the screen's entry point.
+    ///     helper reads.
     /// </summary>
     /// <param name="screen">The screen record holding the page type slots.</param>
     /// <param name="model">The built project model holding the use cases and screens the slots name.</param>
@@ -59,7 +58,6 @@ internal sealed record RecordSlots(
             screen.Id,
             ScreenSlotLookup.NameOf(screen.Id),
             screen.Field(RecordFields.Route) ?? "",
-            ScreenSlotLookup.LocaleOf(screen, model),
             queryModule,
             queryOptions,
             recordMapper,

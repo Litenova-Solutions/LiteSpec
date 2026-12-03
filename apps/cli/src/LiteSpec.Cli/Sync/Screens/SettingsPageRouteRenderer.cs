@@ -96,9 +96,10 @@ internal sealed class SettingsPageRouteRenderer : IScreenRouteRenderer
             }
         }
 
-        lines.Add($"  import {{ words }} from \"#lib/app/i18n/{screen.Locale}.ts\";");
+        lines.Add("  import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";");
         lines.Add("");
-        lines.Add($"  const screen = words.screens[\"{screen.ScreenName}\"];");
+        lines.Add("  const words = readerWords();");
+        lines.Add($"  const screen = $derived(words.current.screens[\"{screen.ScreenName}\"]);");
         lines.Add("");
 
         foreach (var group in screen.Groups)

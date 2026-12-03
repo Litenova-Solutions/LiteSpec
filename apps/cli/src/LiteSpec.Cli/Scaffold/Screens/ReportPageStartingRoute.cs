@@ -27,7 +27,6 @@ static class ReportPageStartingRoute
     /// <param name="Id">The screen record id.</param>
     /// <param name="ScreenName">The screen name, which the dictionary keys carry.</param>
     /// <param name="Route">The screen route.</param>
-    /// <param name="Locale">The locale the route reads its dictionary in.</param>
     /// <param name="QueryModule">The module the body query lives in.</param>
     /// <param name="QueryOptions">The body query options helper name.</param>
     /// <param name="Result">The body query result name.</param>
@@ -45,7 +44,6 @@ static class ReportPageStartingRoute
         string Id,
         string ScreenName,
         string Route,
-        string Locale,
         string QueryModule,
         string QueryOptions,
         string Result,
@@ -92,7 +90,6 @@ static class ReportPageStartingRoute
                 screen.Id,
                 ScreenSlotLookup.NameOf(screen.Id),
                 screen.Field(RecordFields.Route) ?? "",
-                ScreenSlotLookup.LocaleOf(screen, model),
                 queryModule,
                 queryOptions,
                 ScreenSlotLookup.Camel(QueryBase(queryOptions, aggregate)),
@@ -335,9 +332,10 @@ static class ReportPageStartingRoute
             lines.Add($"  }} from \"#lib/modules/{group.Key}/index.ts\";");
         }
 
-        lines.Add($"  import {{ words }} from \"#lib/app/i18n/{screen.Locale}.ts\";");
+        lines.Add("  import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";");
         lines.Add("");
-        lines.Add($"  const screen = words.screens[\"{screen.ScreenName}\"];");
+        lines.Add("  const words = readerWords();");
+        lines.Add($"  const screen = $derived(words.current.screens[\"{screen.ScreenName}\"]);");
         lines.Add("");
 
         foreach (var key in ValueKeys(screen))

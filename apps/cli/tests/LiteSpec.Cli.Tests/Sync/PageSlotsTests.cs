@@ -23,7 +23,6 @@ public sealed class PageSlotsTests
         Assert.Equal("screen/claimwick-app.home", slots.Id);
         Assert.Equal("home", slots.ScreenName);
         Assert.Equal("/", slots.Route);
-        Assert.Equal("en", slots.Locale);
         Assert.Null(slots.SummaryChart);
 
         var metric = Assert.Single(slots.Metrics);
@@ -145,7 +144,6 @@ public sealed class PageSlotsTests
         Assert.Equal("screen/claimwick-app.new-expense", slots.Id);
         Assert.Equal("new-expense", slots.ScreenName);
         Assert.Equal("/expenses/new", slots.Route);
-        Assert.Equal("en", slots.Locale);
         Assert.Equal("spending", slots.CommandModule);
         Assert.Equal("submitExpenseCommand", slots.CommandMethod);
         Assert.Equal("", slots.QueryModule);

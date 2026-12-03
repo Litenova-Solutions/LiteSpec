@@ -62,6 +62,7 @@
   title="Expenses"
   description="Expenses submitted for approval and reimbursement."
   primary={{ label: "New expense", href: "#new-expense" }}
+  export={{ label: "Export CSV", href: "#export-expenses" }}
   views={[
     { key: "all", label: "All", href: "#all", active: true },
     { key: "waiting", label: "Waiting", href: "#waiting", active: false },

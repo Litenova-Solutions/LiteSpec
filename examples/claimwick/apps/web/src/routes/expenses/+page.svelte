@@ -14,9 +14,10 @@
     toListExpensesRows,
   } from "#lib/modules/spending/index.ts";
   import type { ListExpensesRow } from "#lib/modules/spending/index.ts";
-  import { words } from "#lib/app/i18n/en.ts";
+  import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
 
-  const screen = words.screens["expense-list"];
+  const words = readerWords();
+  const screen = $derived(words.current.screens["expense-list"]);
 
   let stateFilter = $state<string | null>(null);
 

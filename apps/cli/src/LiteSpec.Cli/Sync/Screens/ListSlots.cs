@@ -7,7 +7,8 @@ namespace LiteSpec.Cli.Sync.Screens;
 /// <summary>
 ///     The resolved slot values of one list screen that the route renderer reads: the names
 ///     every generated import and dictionary key derives from, with the model lookups the
-///     renderer would otherwise repeat. A renderer stays pure string templating over this
+///     renderer would otherwise repeat, and the export command with the supplied inputs
+///     that run it in place. A renderer stays pure string templating over this
 ///     record; every record lookup lives in <see cref="From" />.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -15,7 +16,6 @@ internal sealed record ListSlots(
     string Id,
     string ScreenName,
     string Route,
-    string Locale,
     string QueryModule,
     string QueryOptions,
     string RowType,
@@ -30,15 +30,31 @@ internal sealed record ListSlots(
     IReadOnlyList<ScreenSlotLookup.SlotColumn> Columns,
     IReadOnlyList<ScreenSlotLookup.SlotView> Views,
     string? RowHref,
-    string RowKey)
+    string RowKey,
+    ListSlots.SlotListExport? Export)
 {
+    /// <summary>
+    ///     One list export of a generated route: the command use case with the supplied inputs
+    ///     that run it in place.
+    /// </summary>
+    /// <param name="Command">The command use case id the slot runs.</param>
+    /// <param name="Module">The module the command lives in.</param>
+    /// <param name="Method">The command helper name.</param>
+    /// <param name="Inputs">The caller inputs of the command, each supplied by an address parameter, a list filter value or a created key value.</param>
+    internal sealed record SlotListExport(
+        string Command,
+        string Module,
+        string Method,
+        IReadOnlyList<ScreenSlotLookup.SlotCommandInput> Inputs);
+
     /// <summary>
     ///     Resolves the slot values of one list screen against the built model: the module and
     ///     helper names from the query use case, the caller inputs its filters read, the primary
-    ///     target from the screens the screen leads to, the row address from the screen the row
-    ///     opens, and the locale from the screen's entry point. A filter naming a field the query
-    ///     takes no caller input for fails loudly, since the route would read a value the query
-    ///     never receives.
+    ///     target from the screens the screen leads to, the export command with the inputs its
+    ///     filters, the route and the key supply, and the row address from the screen the
+    ///     row opens. A filter naming a field the query takes no caller input for fails loudly,
+    ///     since the route would read a value the query never receives, as does an export input
+    ///     no filter, route parameter, key or query input supplies.
     /// </summary>
     /// <param name="screen">The screen record holding the page type slots.</param>
     /// <param name="model">The built project model holding the use cases and screens the slots name.</param>
@@ -86,7 +102,6 @@ internal sealed record ListSlots(
             screen.Id,
             ScreenSlotLookup.NameOf(screen.Id),
             screen.Field(RecordFields.Route) ?? "",
-            ScreenSlotLookup.LocaleOf(screen, model),
             queryModule,
             queryOptions,
             rowType,
@@ -101,7 +116,48 @@ internal sealed record ListSlots(
             ScreenSlotLookup.ColumnsOf(slots),
             ViewsOf(slots),
             rowHref,
-            rowKey);
+            rowKey,
+            ExportOf(screen, model, slots, filters, moreFilters, inputs));
+    }
+
+    /// <summary>Resolves the export command of one list screen: the module helper with each caller input supplied by a route parameter, a filter value or a created key value.</summary>
+    /// <param name="screen">The screen record holding the page type slots.</param>
+    /// <param name="model">The built project model holding the use cases the slots name.</param>
+    /// <param name="slots">The slots object holding the export command.</param>
+    /// <param name="filters">The slot filters whose values supply the command inputs.</param>
+    /// <param name="moreFilters">The further slot filters whose values supply the command inputs.</param>
+    /// <param name="inputs">The caller inputs of the query, which the module helper supplies to the command as it does to the query.</param>
+    /// <returns>The export command, or null when the screen states none.</returns>
+    static SlotListExport? ExportOf(
+        Record screen,
+        ProjectModel model,
+        System.Text.Json.JsonElement slots,
+        IReadOnlyList<ScreenSlotLookup.SlotFilter> filters,
+        IReadOnlyList<ScreenSlotLookup.SlotFilter> moreFilters,
+        IReadOnlyList<ScreenSlotLookup.SlotQueryInput> inputs)
+    {
+        if (ScreenSlotLookup.TextOf(slots, "export") is not { Length: > 0 } export)
+        {
+            return null;
+        }
+
+        var (module, method) = ScreenSlotLookup.CommandOf(export);
+        var commandRecord = ScreenSlotLookup.CommandRecordOf(export, model);
+        var route = screen.Field(RecordFields.Route) ?? "";
+        var queryInputs = inputs.Select(input => input.Name).ToList();
+        var filterNames = filters.Concat(moreFilters)
+            .SelectMany<ScreenSlotLookup.SlotFilter, string>(filter => filter.ToKey is { } toKey ? [filter.Key, toKey] : [filter.Key])
+            .ToList();
+        var commandInputs = ScreenSlotLookup.CommandInputsOf(
+            commandRecord,
+            ScreenRouteRenderers.RouteParameters(route),
+            filterNames,
+            queryInputs,
+            screen.Id,
+            export,
+            "export");
+
+        return new SlotListExport(export, module, method, commandInputs);
     }
 
     /// <summary>The named saved views of one list screen: one view per entry with the dictionary key of the view name.</summary>

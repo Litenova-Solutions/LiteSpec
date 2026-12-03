@@ -112,7 +112,6 @@ public sealed class RouteAddressTests
             "screen/claimwick-app.expense-erasure",
             "expense-erasure",
             route,
-            "en",
             "",
             "",
             "spending",

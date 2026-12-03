@@ -33,6 +33,7 @@ export type LandingPageRegions = {
 export type ListPageRegions = {
   query: { holds: "listQuery"; required: true };
   primary?: { holds: "command"; max: 1 };
+  export?: { holds: "command" };
   views?: { holds: "views"; max: 5 };
   filters?: { holds: "inputFields"; max: 4; of: "query" };
   moreFilters?: { holds: "inputFields"; max: 8; of: "query" };

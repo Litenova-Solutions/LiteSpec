@@ -40,7 +40,10 @@ public sealed class RecordPageRouteRendererTests
         Assert.Contains("import { RecordPage } from \"@litespec/ui-svelte\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("from \"#lib/modules/spending/index.ts\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("import { page } from \"$app/state\";", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("words.screens[\"expense-record\"]", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const words = readerWords();", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const screen = $derived(words.current.screens[\"expense-record\"]);", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("#lib/app/i18n/en.ts", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("readExpenseQueryOptions({ expenseId: data.expenseId })", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("toReadExpenseRecord(expense.data)", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("reimburseExpenseCommand", rendered.Svelte, StringComparison.Ordinal);
@@ -154,7 +157,6 @@ public sealed class RecordPageRouteRendererTests
             "screen/claimwick-app.expense-record",
             "expense-record",
             route,
-            "en",
             queryModule,
             "readExpenseQueryOptions",
             "toReadExpenseRecord",

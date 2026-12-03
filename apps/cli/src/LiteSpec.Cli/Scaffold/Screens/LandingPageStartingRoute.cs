@@ -24,13 +24,11 @@ static class LandingPageStartingRoute
     /// <param name="Id">The screen record id.</param>
     /// <param name="ScreenName">The screen name, which the dictionary keys carry.</param>
     /// <param name="Route">The screen route.</param>
-    /// <param name="Locale">The locale the route reads its dictionary in.</param>
     /// <param name="EntryPoints">The entry points the page opens in slot order.</param>
     internal sealed record LandingStartingSlots(
         string Id,
         string ScreenName,
         string Route,
-        string Locale,
         IReadOnlyList<LandingStartingSlots.SlotEntryPoint> EntryPoints)
     {
         /// <summary>One entry point the landing page opens: the dictionary key with the address it opens.</summary>
@@ -75,7 +73,6 @@ static class LandingPageStartingRoute
                 screen.Id,
                 ScreenSlotLookup.NameOf(screen.Id),
                 screen.Field(RecordFields.Route) ?? "",
-                ScreenSlotLookup.LocaleOf(screen, model),
                 points);
         }
 
@@ -141,9 +138,10 @@ static class LandingPageStartingRoute
             lines.Add("  import { page } from \"$app/state\";");
         }
 
-        lines.Add($"  import {{ words }} from \"#lib/app/i18n/{screen.Locale}.ts\";");
+        lines.Add("  import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";");
         lines.Add("");
-        lines.Add($"  const screen = words.screens[\"{screen.ScreenName}\"];");
+        lines.Add("  const words = readerWords();");
+        lines.Add($"  const screen = $derived(words.current.screens[\"{screen.ScreenName}\"]);");
         lines.Add("</script>");
         lines.Add("");
         lines.Add("<svelte:head>");

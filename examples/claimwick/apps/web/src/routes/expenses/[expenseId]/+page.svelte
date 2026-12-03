@@ -15,10 +15,11 @@
     reimburseExpenseCommand,
     toReadExpenseRecord,
   } from "#lib/modules/spending/index.ts";
-  import { words } from "#lib/app/i18n/en.ts";
+  import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
   import type { PageProps } from "./$types";
 
-  const screen = words.screens["expense-record"];
+  const words = readerWords();
+  const screen = $derived(words.current.screens["expense-record"]);
 
   let { data }: PageProps = $props();
 

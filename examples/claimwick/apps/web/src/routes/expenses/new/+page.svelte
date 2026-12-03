@@ -11,9 +11,10 @@
   import {
     submitExpenseCommand,
   } from "#lib/modules/spending/index.ts";
-  import { words } from "#lib/app/i18n/en.ts";
+  import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
 
-  const screen = words.screens["new-expense"];
+  const words = readerWords();
+  const screen = $derived(words.current.screens["new-expense"]);
 
   let amount = $state("");
   let currency = $state("");

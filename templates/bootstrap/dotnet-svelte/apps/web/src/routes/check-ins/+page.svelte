@@ -14,9 +14,10 @@
     toListCheckInsRows,
   } from "#lib/modules/health/index.ts";
   import type { ListCheckInsRow } from "#lib/modules/health/index.ts";
-  import { words } from "#lib/app/i18n/en.ts";
+  import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
 
-  const screen = words.screens["check-in-list"];
+  const words = readerWords();
+  const screen = $derived(words.current.screens["check-in-list"]);
 
   const healthChecks = createQuery(() => listCheckInsQueryOptions());
   const rows = $derived(toListCheckInsRows(healthChecks.data?.checkIns ?? []));

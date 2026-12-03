@@ -26,7 +26,6 @@ static class AuthPageStartingRoute
     /// <param name="Id">The screen record id.</param>
     /// <param name="ScreenName">The screen name, which the dictionary keys carry.</param>
     /// <param name="Route">The screen route.</param>
-    /// <param name="Locale">The locale the route reads its dictionary in.</param>
     /// <param name="QueryModule">The module the query options import from, or empty when the screen states no query.</param>
     /// <param name="QueryOptions">The query options helper name, or empty when the screen states no query.</param>
     /// <param name="Result">The query result name.</param>
@@ -36,7 +35,6 @@ static class AuthPageStartingRoute
         string Id,
         string ScreenName,
         string Route,
-        string Locale,
         string QueryModule,
         string QueryOptions,
         string Result,
@@ -69,7 +67,6 @@ static class AuthPageStartingRoute
                 screen.Id,
                 ScreenSlotLookup.NameOf(screen.Id),
                 screen.Field(RecordFields.Route) ?? "",
-                ScreenSlotLookup.LocaleOf(screen, model),
                 queryModule,
                 queryOptions,
                 ScreenSlotLookup.Camel(aggregate),
@@ -169,9 +166,10 @@ static class AuthPageStartingRoute
             lines.Add($"  import {{ {screen.QueryOptions} }} from \"#lib/modules/{screen.QueryModule}/index.ts\";");
         }
 
-        lines.Add($"  import {{ words }} from \"#lib/app/i18n/{screen.Locale}.ts\";");
+        lines.Add("  import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";");
         lines.Add("");
-        lines.Add($"  const screen = words.screens[\"{screen.ScreenName}\"];");
+        lines.Add("  const words = readerWords();");
+        lines.Add($"  const screen = $derived(words.current.screens[\"{screen.ScreenName}\"]);");
         lines.Add("");
 
         if (screen.QueryModule.Length > 0)

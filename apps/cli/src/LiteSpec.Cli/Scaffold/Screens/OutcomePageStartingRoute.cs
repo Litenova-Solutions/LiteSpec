@@ -22,14 +22,12 @@ static class OutcomePageStartingRoute
     /// <param name="Id">The screen record id.</param>
     /// <param name="ScreenName">The screen name, which the dictionary keys carry.</param>
     /// <param name="Route">The screen route.</param>
-    /// <param name="Locale">The locale the route reads its dictionary in.</param>
     /// <param name="HasSentence">Whether the screen states what happened.</param>
     /// <param name="NextHref">The next screen address, or null when the screen moves nowhere.</param>
     internal sealed record OutcomeStartingSlots(
         string Id,
         string ScreenName,
         string Route,
-        string Locale,
         bool HasSentence,
         string? NextHref)
     {
@@ -64,7 +62,6 @@ static class OutcomePageStartingRoute
                 screen.Id,
                 ScreenSlotLookup.NameOf(screen.Id),
                 screen.Field(RecordFields.Route) ?? "",
-                ScreenSlotLookup.LocaleOf(screen, model),
                 ScreenSlotLookup.TextOf(slots, "sentence") is { Length: > 0 },
                 href);
         }
@@ -91,9 +88,10 @@ static class OutcomePageStartingRoute
             lines.Add("  import { page } from \"$app/state\";");
         }
 
-        lines.Add($"  import {{ words }} from \"#lib/app/i18n/{screen.Locale}.ts\";");
+        lines.Add("  import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";");
         lines.Add("");
-        lines.Add($"  const screen = words.screens[\"{screen.ScreenName}\"];");
+        lines.Add("  const words = readerWords();");
+        lines.Add($"  const screen = $derived(words.current.screens[\"{screen.ScreenName}\"]);");
         lines.Add("</script>");
         lines.Add("");
         lines.Add("<svelte:head>");

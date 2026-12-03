@@ -45,6 +45,9 @@ sealed class I18nDictionaryChecks
     /// <summary>Matches a short <c>t(...)</c> translation call with a static string literal key.</summary>
     static readonly Regex ShortTranslationCall = new(@"(?<![A-Za-z0-9_$.])t\s*\(\s*(['""])([^'""`\r\n]+)\1", RegexOptions.Compiled);
 
+    /// <summary>The member of the reader's words that holds the dictionary of the reader's language.</summary>
+    const string ReaderWordsRoot = "current";
+
     /// <summary>Matches dotted property access on an imported <c>words</c> dictionary object, skipping method calls and string paths.</summary>
     static readonly Regex WordsMemberAccess = new(@"(?<![A-Za-z0-9_$./'""`])words((?:\.[A-Za-z_$][\w$]*)+)(?![A-Za-z0-9_$]|\s*\()", RegexOptions.Compiled);
 
@@ -639,9 +642,22 @@ sealed class I18nDictionaryChecks
             {
                 var withoutStrings = StripCommentsPreservingLines(text, stripStrings: true);
 
+                // A route that reads the reader's words holds the dictionary under `words.current`.
+                var readsReaderWords = text.Contains("i18n/reader-words.svelte.ts", StringComparison.Ordinal);
+
                 foreach (Match match in WordsMemberAccess.Matches(withoutStrings))
                 {
                     var key = match.Groups[1].Value.TrimStart('.');
+
+                    if (readsReaderWords && (key == ReaderWordsRoot || key.StartsWith(ReaderWordsRoot + ".", StringComparison.Ordinal)))
+                    {
+                        key = key.Length == ReaderWordsRoot.Length ? "" : key[(ReaderWordsRoot.Length + 1)..];
+
+                        if (key.Length == 0)
+                        {
+                            continue;
+                        }
+                    }
 
                     if (!knownKeys.Contains(key) && !namespacePrefixes.Contains(key))
                     {

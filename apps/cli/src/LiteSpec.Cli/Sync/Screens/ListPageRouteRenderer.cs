@@ -10,8 +10,9 @@ namespace LiteSpec.Cli.Sync.Screens;
 ///     reads its rows through the module entry point behind the query, names each label through
 ///     the dictionary, and passes one list region per ListPage prop. Filter values travel in the
 ///     query input, so the server filters; a select filter reads its options from the input
-///     choices the use case states. Row shaping stays in the module's row helpers; the route
-///     only wires them.
+///     choices the use case states. An export button runs its command in place with the filter
+///     values, and refetches the query after it. Row shaping stays in the module's row helpers;
+///     the route only wires them.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
@@ -80,16 +81,28 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
             lines.Add("  import { page } from \"$app/state\";");
         }
 
-        foreach (var helper in ModuleHelpers(screen).OrderBy(name => name, StringComparer.Ordinal))
+        var groups = ModuleGroups(screen).OrderBy(group => group.Module, StringComparer.Ordinal).ToList();
+
+        for (var index = 0; index < groups.Count; index++)
         {
-            lines.Add($"    {helper},");
+            if (index > 0)
+            {
+                lines.Add($"  }} from \"#lib/modules/{groups[index - 1].Module}/index.ts\";");
+                lines.Add("  import {");
+            }
+
+            foreach (var helper in groups[index].Helpers.OrderBy(name => name, StringComparer.Ordinal))
+            {
+                lines.Add($"    {helper},");
+            }
         }
 
-        lines.Add($"  }} from \"#lib/modules/{screen.QueryModule}/index.ts\";");
+        lines.Add($"  }} from \"#lib/modules/{groups[^1].Module}/index.ts\";");
         lines.Add($"  import type {{ {screen.RowType} }} from \"#lib/modules/{screen.QueryModule}/index.ts\";");
-        lines.Add($"  import {{ words }} from \"#lib/app/i18n/{screen.Locale}.ts\";");
+        lines.Add("  import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";");
         lines.Add("");
-        lines.Add($"  const screen = words.screens[\"{screen.ScreenName}\"];");
+        lines.Add("  const words = readerWords();");
+        lines.Add($"  const screen = $derived(words.current.screens[\"{screen.ScreenName}\"]);");
         lines.Add("");
 
         foreach (var key in ValueKeys(screen))
@@ -144,6 +157,11 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
         if (screen.HasPrimary)
         {
             lines.Add(PrimaryLine(screen));
+        }
+
+        if (screen.Export is { } export)
+        {
+            lines.Add(ExportLine(screen, export));
         }
 
         if (screen.Filters.Count > 0)
@@ -224,13 +242,42 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
         ];
     }
 
-    /// <summary>The module helpers one page reads: the query options, the row mapper and the cell components.</summary>
+    /// <summary>The module helpers one page reads, grouped by module: the query options, the row mapper and the cell components behind the query, with the export command helper.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
-    /// <returns>The helper names.</returns>
-    static List<string> ModuleHelpers(ListSlots screen) =>
-        new List<string> { screen.QueryOptions, screen.Mapper }
-            .Concat(ScreenRouteRenderers.CellNamesOf(screen.Columns))
-            .Distinct(StringComparer.Ordinal).ToList();
+    /// <returns>The helper names by module.</returns>
+    static List<(string Module, List<string> Helpers)> ModuleGroups(ListSlots screen)
+    {
+        var groups = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+        AddHelper(groups, screen.QueryModule, screen.QueryOptions);
+        AddHelper(groups, screen.QueryModule, screen.Mapper);
+
+        foreach (var cell in ScreenRouteRenderers.CellNamesOf(screen.Columns))
+        {
+            AddHelper(groups, screen.QueryModule, cell);
+        }
+
+        if (screen.Export is { } export)
+        {
+            AddHelper(groups, export.Module, export.Method);
+        }
+
+        return groups.Select(group => (group.Key, group.Value.ToList())).ToList();
+    }
+
+    /// <summary>Records one module helper in its module group.</summary>
+    /// <param name="groups">The helper names by module.</param>
+    /// <param name="module">The module the helper reads.</param>
+    /// <param name="name">The helper name.</param>
+    static void AddHelper(SortedDictionary<string, SortedSet<string>> groups, string module, string name)
+    {
+        if (!groups.TryGetValue(module, out var names))
+        {
+            names = new SortedSet<string>(StringComparer.Ordinal);
+            groups[module] = names;
+        }
+
+        names.Add(name);
+    }
 
     /// <summary>One column entry: a cell snippet for a cell component, or the dictionary label with the render kind.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
@@ -301,13 +348,15 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
     static string ColumnLabel(ListSlots screen, ScreenSlotLookup.SlotColumn column) =>
         $"screen.columns.{column.Field}";
 
-    /// <summary>Whether the page reads its address parameters: the primary target fills from the current page, or the views read the active view from it.</summary>
+    /// <summary>Whether the page reads its address parameters: the primary target fills from the current page, the views read the active view from it, or the export command reads one from it.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
-    /// <returns>True when the primary address reads the page parameters or the screen fills views.</returns>
+    /// <returns>True when the primary address reads the page parameters, the screen fills views, or the export command reads a route parameter.</returns>
     static bool NeedsPage(ListSlots screen) =>
         screen.Views.Count > 0
         || (screen.PrimaryHref is { Length: > 0 } href
-            && ScreenRouteRenderers.RouteParameters(href).Count > 0);
+            && ScreenRouteRenderers.RouteParameters(href).Count > 0)
+        || (screen.Export is { } export
+            && export.Inputs.Any(input => input.PageParam is not null));
 
     /// <summary>The view entries of one list screen: the dictionary label with the view address and the active view from the address.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
@@ -353,6 +402,22 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
         screen.PrimaryHref is { Length: > 0 } href
             ? $"  primary={{{{ label: screen.primary, href: {ScreenRouteRenderers.PageAddress(screen.Id, screen.Route, href)} }}}}"
             : "  primary={{ label: screen.primary }}";
+
+    /// <summary>The export prop line of one screen: the dictionary label with the in-place command run over the supplied inputs.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <param name="export">The export command with the supplied inputs.</param>
+    /// <returns>The prop line.</returns>
+    static string ExportLine(ListSlots screen, ListSlots.SlotListExport export) =>
+        $"  export={{{{ label: screen.export, onSelect: () => void {export.Method}({ExportInput(export)}).then(() => {ResultVar(screen)}.refetch()) }}}}";
+
+    /// <summary>The in-place input of one list export: each created key value from the random source, each address parameter from the current page, and each filter value from its filter state.</summary>
+    /// <param name="export">The export command with the supplied inputs.</param>
+    /// <returns>The input object expression.</returns>
+    static string ExportInput(ListSlots.SlotListExport export) =>
+        "{ " + string.Join(", ", export.Inputs.Select(input =>
+            input.Mint ? $"{input.Name}: crypto.randomUUID()"
+            : input.PageParam is { } parameter ? $"{input.Name}: page.params.{parameter}"
+            : $"{input.Name}: {input.Name}Filter ?? undefined")) + " }";
 
     /// <summary>The filter entry lines of one filter list: a select over the input choices, a search over free text, or a date range over two values.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>

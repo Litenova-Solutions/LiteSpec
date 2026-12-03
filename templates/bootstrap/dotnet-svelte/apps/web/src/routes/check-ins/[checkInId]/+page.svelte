@@ -12,10 +12,11 @@
     readCheckInQueryOptions,
     toReadCheckInRecord,
   } from "#lib/modules/health/index.ts";
-  import { words } from "#lib/app/i18n/en.ts";
+  import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
   import type { PageProps } from "./$types";
 
-  const screen = words.screens["check-in-record"];
+  const words = readerWords();
+  const screen = $derived(words.current.screens["check-in-record"]);
 
   let { data }: PageProps = $props();
 

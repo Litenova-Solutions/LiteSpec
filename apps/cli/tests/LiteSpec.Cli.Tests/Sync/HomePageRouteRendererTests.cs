@@ -68,7 +68,10 @@ public sealed class HomePageRouteRendererTests
         Assert.Contains("import { HomePage } from \"@litespec/ui-svelte\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("from \"#lib/modules/spending/index.ts\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("from \"#lib/modules/reporting/index.ts\";", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("words.screens[\"home\"]", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const words = readerWords();", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const screen = $derived(words.current.screens[\"home\"]);", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("#lib/app/i18n/en.ts", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("listExpensesQueryOptions", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("toListExpensesRows", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("import type { ListExpensesRow }", rendered.Svelte, StringComparison.Ordinal);
@@ -214,7 +217,6 @@ public sealed class HomePageRouteRendererTests
             "screen/library-app.home",
             "home",
             "/",
-            "en",
             metrics,
             workLists,
             chart,

@@ -14,11 +14,12 @@
     readExpenseQueryOptions,
     refuseExpenseCommand,
   } from "#lib/modules/spending/index.ts";
-  import { words } from "#lib/app/i18n/en.ts";
+  import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
   import { runExpenseCommand } from "../expense-commands.ts";
   import type { PageProps } from "./$types";
 
-  const screen = words.screens["expense-decision"];
+  const words = readerWords();
+  const screen = $derived(words.current.screens["expense-decision"]);
 
   let { data }: PageProps = $props();
 

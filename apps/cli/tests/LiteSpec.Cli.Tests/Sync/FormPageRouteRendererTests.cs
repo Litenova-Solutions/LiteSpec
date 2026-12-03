@@ -39,7 +39,10 @@ public sealed class FormPageRouteRendererTests
         Assert.Contains("export const litespec = { implements: \"screen/claimwick-app.new-expense\" } as const satisfies LiteSpecMark;", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("import { FormPage } from \"@litespec/ui-svelte\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("from \"#lib/modules/spending/index.ts\";", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("words.screens[\"new-expense\"]", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const words = readerWords();", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const screen = $derived(words.current.screens[\"new-expense\"]);", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("#lib/app/i18n/en.ts", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("submitExpenseCommand", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("expenseId: crypto.randomUUID()", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("screen.sections.expense.amount", rendered.Svelte, StringComparison.Ordinal);
@@ -191,7 +194,6 @@ public sealed class FormPageRouteRendererTests
             "screen/claimwick-app.new-expense",
             "new-expense",
             route,
-            "en",
             queryModule,
             queryOptions,
             commandModule,
