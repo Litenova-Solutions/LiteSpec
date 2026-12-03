@@ -9,7 +9,7 @@
   "exports": {
     ".": "./index.js"
   },
-  "files": ["index.js", "src", "README.md"],
+  "files": ["index.js", "index.d.ts", "src", "README.md"],
   "scripts": {
     "test": "vitest run"
   },
