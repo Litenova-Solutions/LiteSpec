@@ -913,4 +913,60 @@ public sealed class AggregateAccessAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a Domain service returning a value of an aggregate it computes.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a Domain service returning an aggregate value")]
+    public Task AcceptsADomainServiceReturningAnAggregateValue() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed record ClaimedAmount(decimal Amount);
+                    """),
+                ("Claimwick.Spending/Domain/Services/ClaimTotalService.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    public sealed class ClaimTotalService
+                    {
+                        public ClaimedAmount Total(decimal first, decimal second)
+                        {
+                            return new ClaimedAmount(first + second);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a Domain service building an entity of an aggregate, which only the root builds.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a Domain service building an aggregate entity")]
+    public Task ReportsADomainServiceBuildingAnAggregateEntity() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLine.cs", Line),
+                ("Claimwick.Spending/Domain/Services/ExpenseLineService.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    public sealed class ExpenseLineService
+                    {
+                        public ExpenseLine Open(ExpenseLineId id)
+                        {
+                            return new {|LS1014:ExpenseLine|}(id);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

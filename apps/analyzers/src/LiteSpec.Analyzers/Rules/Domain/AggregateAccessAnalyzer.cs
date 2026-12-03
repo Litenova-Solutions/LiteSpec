@@ -88,8 +88,9 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
             return;
         }
 
-        // A Domain service holds a rule that spans aggregates and refuses with the refusal the rule's aggregate declares.
-        if (IsServiceFile(file) && IsAggregateRefusal(created, aggregate, context.Compilation))
+        // A Domain service holds a rule that spans aggregates: it returns the values it computes and throws the refusal
+        // of the rule's aggregate, but never builds a root or an entity, which only the root builds.
+        if (IsServiceFile(file) && !Aggregates.IsRoot(created) && !Aggregates.IsEntity(created))
         {
             return;
         }
