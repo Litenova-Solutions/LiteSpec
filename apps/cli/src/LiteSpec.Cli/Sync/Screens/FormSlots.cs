@@ -24,7 +24,8 @@ internal sealed record FormSlots(
     ScreenSlotLookup.SlotLines? Lines,
     IReadOnlyList<ScreenSlotLookup.SlotVariant> Variants,
     IReadOnlyList<ScreenSlotLookup.SlotCommandInput> CommandInputs,
-    string CancelHref)
+    string CancelHref,
+    IReadOnlyDictionary<string, string> FieldTypes)
 {
     /// <summary>
     ///     Resolves the slot values of one form screen against the built model: the module and
@@ -65,7 +66,8 @@ internal sealed record FormSlots(
             lines,
             VariantsWithInputs(variants, model, suppliedFields, queryInputs, routeParameters, screen),
             ScreenSlotLookup.CommandInputsOf(commandRecord, new ScreenSlotLookup.CommandInputSources(routeParameters, suppliedFields, queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), []), screen.Id, command ?? "", "command"),
-            CancelHrefOf(slots, model, screen));
+            CancelHrefOf(slots, model, screen),
+            ScreenSlotLookup.InputTypesOf([commandRecord, .. variants.Select(variant => ScreenSlotLookup.CommandRecordOf(variant.Command, model))]));
     }
 
     /// <summary>One parsed variant with its command id, before its inputs resolve.</summary>

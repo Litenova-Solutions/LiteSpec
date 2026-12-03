@@ -31,6 +31,9 @@ public sealed partial class RecordRouteRegionsTests
         Assert.Contains("screen.sections.order.note", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("screen.document.title", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("screen.document.openLabel", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("document={record?.invoice ? {", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("  } : undefined}\n", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("}} : undefined}}", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("screen.aside.audit.title", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("screen.aside.audit.note", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("value: record?.placedOn, as: \"date\"", rendered.Svelte, StringComparison.Ordinal);
@@ -100,7 +103,7 @@ public sealed partial class RecordRouteRegionsTests
         Assert.Contains("activeTab={page.url.searchParams.get(\"tab\") ?? undefined}", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("screen.tabs[\"overview\"].order.title", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("screen.lines.receiptLines.title", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("screen.lines.receiptLines.description", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("screen.lines.receiptLines.columns.description", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("value: item.spentOn, as: \"date\"", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("import { page } from \"$app/state\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("title: \"", rendered.Svelte, StringComparison.Ordinal);

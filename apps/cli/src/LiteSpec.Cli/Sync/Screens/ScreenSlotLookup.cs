@@ -543,6 +543,36 @@ internal static class ScreenSlotLookup
             .ToList();
     }
 
+    /// <summary>The declared type of each input the given commands take, the first command declaring a name winning.</summary>
+    /// <param name="commands">The command use case records, null where a slot names none the model holds.</param>
+    /// <returns>The input types by input name.</returns>
+    internal static Dictionary<string, string> InputTypesOf(IEnumerable<Record?> commands)
+    {
+        var types = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var command in commands)
+        {
+            if (command?.Raw.ValueKind != JsonValueKind.Object
+                || !command.Raw.TryGetProperty(RecordFields.Inputs, out var listed)
+                || listed.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var entry in listed.EnumerateArray())
+            {
+                if (entry.ValueKind == JsonValueKind.Object
+                    && TextOf(entry, RecordFields.Name) is { Length: > 0 } name
+                    && TextOf(entry, RecordFields.Type) is { Length: > 0 } type)
+                {
+                    types.TryAdd(name, type);
+                }
+            }
+        }
+
+        return types;
+    }
+
     /// <summary>The caller-set inputs of one query use case: every input with a caller origin, in input order, with the closed choices each offers.</summary>
     /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
     /// <returns>The caller inputs in input order.</returns>

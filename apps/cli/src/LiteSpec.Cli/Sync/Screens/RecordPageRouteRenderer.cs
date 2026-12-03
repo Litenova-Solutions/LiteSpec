@@ -141,7 +141,7 @@ internal sealed class RecordPageRouteRenderer : IScreenRouteRenderer
             lines.Add("    title: screen.document.title,");
             lines.Add($"    href: record.{document},");
             lines.Add("    openLabel: screen.document.openLabel,");
-            lines.Add("  }} : undefined}}");
+            lines.Add("  } : undefined}");
         }
 
         if (screen.Tabs.Count > 0)
@@ -491,7 +491,7 @@ internal sealed class RecordPageRouteRenderer : IScreenRouteRenderer
             foreach (var column in collection.Columns)
             {
                 var asOf = string.Equals(column.As, "text", StringComparison.Ordinal) ? "" : $", as: \"{column.As}\"";
-                lines.Add($"          {{ key: \"{SyncNaming.EscapeLiteral(column.Field)}\", label: screen.lines.{field}.{column.Field}, value: item.{column.Field}{asOf} }},");
+                lines.Add($"          {{ key: \"{SyncNaming.EscapeLiteral(column.Field)}\", label: screen.lines.{field}.columns.{column.Field}, value: item.{column.Field}{asOf} }},");
             }
 
             lines.Add("        ],");

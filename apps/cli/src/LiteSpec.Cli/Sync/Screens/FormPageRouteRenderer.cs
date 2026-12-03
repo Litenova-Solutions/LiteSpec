@@ -109,9 +109,13 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
 
         foreach (var field in FieldVars(screen))
         {
-            lines.Add(HasLoad(screen)
-                ? $"  const {field} = $derived(draft.{field} ?? String(record.data?.{field} ?? \"\"));"
-                : $"  let {field} = $state(\"\");");
+            lines.Add((HasLoad(screen), IsBoolean(screen, field)) switch
+            {
+                (true, true) => $"  const {field} = $derived(draft.{field} === undefined ? Boolean(record.data?.{field}) : draft.{field} === \"true\");",
+                (true, false) => $"  const {field} = $derived(draft.{field} ?? String(record.data?.{field} ?? \"\"));",
+                (false, true) => $"  let {field} = $state(false);",
+                (false, false) => $"  let {field} = $state(\"\");",
+            });
         }
 
         if (FieldVars(screen).Count > 0)
@@ -380,6 +384,27 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
         }
     }
 
+    /// <summary>Whether a form field fills a boolean command input, which the form draws as a checkbox holding a boolean.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <param name="field">The section field name.</param>
+    /// <returns>True for a boolean input.</returns>
+    static bool IsBoolean(FormSlots screen, string field) =>
+        screen.FieldTypes.TryGetValue(field, out var type) && string.Equals(type, "boolean", StringComparison.Ordinal);
+
+    /// <summary>The FormPage field kind of one section field: a checkbox for a boolean input, a date field for a date input, and a text field for any other.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <param name="field">The section field name.</param>
+    /// <returns>The field kind.</returns>
+    static string FieldKind(FormSlots screen, string field) =>
+        screen.FieldTypes.TryGetValue(field, out var type)
+            ? type switch
+            {
+                "boolean" => "checkbox",
+                "date" => "date",
+                _ => "text",
+            }
+            : "text";
+
     /// <summary>The sections prop entries of one section list: the dictionary title with one text input per field, omitting a section whose fields the route supplies.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
     /// <param name="sections">The slot sections.</param>
@@ -406,13 +431,25 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
             foreach (var field in visible)
             {
                 lines.Add("        {");
-                lines.Add("          kind: \"text\",");
+                lines.Add($"          kind: \"{FieldKind(screen, field)}\",");
                 lines.Add($"          id: \"{SyncNaming.EscapeLiteral(field)}\",");
                 lines.Add($"          label: screen.sections.{key}.{field},");
-                lines.Add($"          value: {field},");
-                lines.Add(HasLoad(screen)
-                    ? $"          onInput: (value: string) => (draft.{field} = value),"
-                    : $"          onInput: (value: string) => ({field} = value),");
+
+                if (IsBoolean(screen, field))
+                {
+                    lines.Add($"          checked: {field},");
+                    lines.Add(HasLoad(screen)
+                        ? $"          onChange: (checked: boolean) => (draft.{field} = String(checked)),"
+                        : $"          onChange: (checked: boolean) => ({field} = checked),");
+                }
+                else
+                {
+                    lines.Add($"          value: {field},");
+                    lines.Add(HasLoad(screen)
+                        ? $"          onInput: (value: string) => (draft.{field} = value),"
+                        : $"          onInput: (value: string) => ({field} = value),");
+                }
+
                 lines.Add("        },");
             }
 
@@ -438,20 +475,20 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
         var rendered = new List<string>
         {
             "  lines={{",
-            $"    title: screen.lines.{lines.Field},",
+            $"    title: screen.lines.{lines.Field}.title,",
             "    columns: [",
         };
 
         foreach (var column in lines.Columns)
         {
             var kind = column.As == "date" ? "date" : "text";
-            rendered.Add($"      {{ key: \"{SyncNaming.EscapeLiteral(column.Field)}\", label: screen.lines.{column.Field}, kind: \"{kind}\" }},");
+            rendered.Add($"      {{ key: \"{SyncNaming.EscapeLiteral(column.Field)}\", label: screen.lines.{lines.Field}.columns.{column.Field}, kind: \"{kind}\" }},");
         }
 
         rendered.Add("    ],");
         rendered.Add("    rows: lineRows,");
-        rendered.Add("    addLabel: screen.lines.add,");
-        rendered.Add("    removeLabel: screen.lines.remove,");
+        rendered.Add($"    addLabel: screen.lines.{lines.Field}.add,");
+        rendered.Add($"    removeLabel: screen.lines.{lines.Field}.remove,");
         rendered.Add("    onAdd: () => (lineRows = [...lineRows, {}]),");
         rendered.Add("    onRemove: (index: number) => (lineRows = lineRows.filter((_, position) => position !== index)),");
         rendered.Add("    onInput: (index: number, key: string, value: string | null) => {");

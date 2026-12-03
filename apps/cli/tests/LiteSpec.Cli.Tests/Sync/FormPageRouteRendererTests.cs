@@ -137,9 +137,9 @@ public sealed class FormPageRouteRendererTests
 
         var rendered = FormPageRouteRenderer.Render(screen, FormPageType(), Frontend());
 
-        Assert.Contains("title: screen.lines.receiptLines,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("title: screen.lines.receiptLines.title,", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("kind: \"date\"", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("addLabel: screen.lines.add,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("addLabel: screen.lines.receiptLines.add,", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("let lineRows = $state<Record<string, string | null>[]>([]);", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("receiptLines: lineRows", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("baseLabel: screen.variants.base,", rendered.Svelte, StringComparison.Ordinal);
@@ -147,6 +147,32 @@ public sealed class FormPageRouteRendererTests
         Assert.Contains("async function submitMileage(): Promise<void>", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("submitMileageCommand", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("let distance = $state(\"\");", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A boolean command input renders as a checkbox holding a boolean, a date input as a date field, and any other input as a text field.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FieldKindFollowsTheDeclaredInputType()
+    {
+        var screen = Slots(
+            sections: [new ScreenSlotLookup.SlotSection("Expense", ["amount", "spentOn", "billable"])],
+            inputs:
+            [
+                new ScreenSlotLookup.SlotCommandInput("amount", false),
+                new ScreenSlotLookup.SlotCommandInput("spentOn", false),
+                new ScreenSlotLookup.SlotCommandInput("billable", false),
+            ],
+            fieldTypes: new Dictionary<string, string>(StringComparer.Ordinal) { ["amount"] = "decimal", ["spentOn"] = "date", ["billable"] = "boolean" });
+
+        var rendered = FormPageRouteRenderer.Render(screen, FormPageType(), Frontend());
+
+        Assert.Contains("let billable = $state(false);", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("kind: \"checkbox\",\n          id: \"billable\",", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("checked: billable,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("onChange: (checked: boolean) => (billable = checked),", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("kind: \"date\",\n          id: \"spentOn\",", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("kind: \"text\",\n          id: \"amount\",", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("let amount = $state(\"\");", rendered.Svelte, StringComparison.Ordinal);
     }
 
     /// <summary>The FormPage definition the renderer reads, with the regions the route fills.</summary>
@@ -179,6 +205,7 @@ public sealed class FormPageRouteRendererTests
     /// <param name="inputs">The command inputs the submit sends.</param>
     /// <param name="cancelHref">The cancel target route.</param>
     /// <param name="commandModule">The command module, empty for no command.</param>
+    /// <param name="fieldTypes">The declared type of each command input, by input name.</param>
     /// <returns>The resolved slot values.</returns>
     static FormSlots Slots(
         string route = "/expenses/new",
@@ -189,7 +216,8 @@ public sealed class FormPageRouteRendererTests
         IReadOnlyList<ScreenSlotLookup.SlotVariant>? variants = null,
         IReadOnlyList<ScreenSlotLookup.SlotCommandInput>? inputs = null,
         string cancelHref = "/expenses",
-        string commandModule = "spending") =>
+        string commandModule = "spending",
+        IReadOnlyDictionary<string, string>? fieldTypes = null) =>
         new(
             "screen/claimwick-app.new-expense",
             "new-expense",
@@ -208,5 +236,6 @@ public sealed class FormPageRouteRendererTests
                 new ScreenSlotLookup.SlotCommandInput("currency", false),
                 new ScreenSlotLookup.SlotCommandInput("receipt", false),
             ],
-            cancelHref);
+            cancelHref,
+            fieldTypes ?? new Dictionary<string, string>(StringComparer.Ordinal));
 }
