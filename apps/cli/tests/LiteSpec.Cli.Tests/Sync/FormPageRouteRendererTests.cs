@@ -94,6 +94,31 @@ public sealed class FormPageRouteRendererTests
         Assert.Contains("queryKey: options.queryKey", rendered.TypeScript, StringComparison.Ordinal);
     }
 
+    /// <summary>A loaded form starts a field the load does not output empty, and prefills only the fields the load outputs.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void LoadedFormStartsFieldsTheLoadLacksEmpty()
+    {
+        var screen = Slots(
+            route: "/expenses/{expenseId}/edit",
+            queryModule: "spending",
+            queryOptions: "loadExpenseQueryOptions",
+            sections: [new ScreenSlotLookup.SlotSection("Expense", ["amount", "currency"])],
+            inputs:
+            [
+                new ScreenSlotLookup.SlotCommandInput("expenseId", false, "expenseId"),
+                new ScreenSlotLookup.SlotCommandInput("amount", false),
+                new ScreenSlotLookup.SlotCommandInput("currency", false),
+            ],
+            loadedFields: ["expenseId", "amount"]);
+
+        var rendered = FormPageRouteRenderer.Render(screen, FormPageType(), Frontend());
+
+        Assert.Contains("const amount = $derived(draft.amount ?? String(record.data?.amount ?? \"\"));", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const currency = $derived(draft.currency ?? \"\");", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("record.data?.currency", rendered.Svelte, StringComparison.Ordinal);
+    }
+
     /// <summary>A form screen naming no command module fails loudly instead of writing a broken import.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -232,6 +257,7 @@ public sealed class FormPageRouteRendererTests
     /// <param name="cancelHref">The cancel target route.</param>
     /// <param name="commandModule">The command module, empty for no command.</param>
     /// <param name="fieldTypes">The declared type of each command input, by input name.</param>
+    /// <param name="loadedFields">The top-level output fields of the load, every section field when null.</param>
     /// <returns>The resolved slot values.</returns>
     static FormSlots Slots(
         string route = "/expenses/new",
@@ -243,7 +269,8 @@ public sealed class FormPageRouteRendererTests
         IReadOnlyList<ScreenSlotLookup.SlotCommandInput>? inputs = null,
         string cancelHref = "/expenses",
         string commandModule = "spending",
-        IReadOnlyDictionary<string, string>? fieldTypes = null) =>
+        IReadOnlyDictionary<string, string>? fieldTypes = null,
+        IReadOnlyList<string>? loadedFields = null) =>
         new(
             "screen/claimwick-app.new-expense",
             "new-expense",
@@ -263,5 +290,6 @@ public sealed class FormPageRouteRendererTests
                 new ScreenSlotLookup.SlotCommandInput("receipt", false),
             ],
             cancelHref,
-            fieldTypes ?? new Dictionary<string, string>(StringComparer.Ordinal));
+            fieldTypes ?? new Dictionary<string, string>(StringComparer.Ordinal),
+            loadedFields ?? [.. (sections ?? []).SelectMany(static section => section.Fields)]);
 }

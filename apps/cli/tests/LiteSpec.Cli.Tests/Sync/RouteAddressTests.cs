@@ -132,5 +132,6 @@ public sealed class RouteAddressTests
             [],
             inputs ?? [new ScreenSlotLookup.SlotCommandInput("amount", false)],
             cancelHref,
-            new Dictionary<string, string>(StringComparer.Ordinal));
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            []);
 }

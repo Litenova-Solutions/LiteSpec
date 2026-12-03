@@ -184,7 +184,8 @@ public sealed partial class RouteLabelKeyTests
                 new ScreenSlotLookup.SlotCommandInput("amount", false),
             ],
             "/expenses/{expenseId}",
-            new Dictionary<string, string>(StringComparer.Ordinal));
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            []);
 
     /// <summary>One settings screen with a fields group holding two field groups and one columns group.</summary>
     /// <param name="withRowHref">Whether the columns group names a row target.</param>

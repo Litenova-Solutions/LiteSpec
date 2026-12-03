@@ -109,12 +109,16 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
 
         foreach (var field in FieldVars(screen))
         {
-            lines.Add((HasLoad(screen), IsBoolean(screen, field)) switch
+            var loaded = HasLoad(screen) && screen.LoadedFields.Contains(field, StringComparer.Ordinal);
+
+            lines.Add((HasLoad(screen), loaded, IsBoolean(screen, field)) switch
             {
-                (true, true) => $"  const {field} = $derived(draft.{field} === undefined ? Boolean(record.data?.{field}) : draft.{field} === \"true\");",
-                (true, false) => $"  const {field} = $derived(draft.{field} ?? String(record.data?.{field} ?? \"\"));",
-                (false, true) => $"  let {field} = $state(false);",
-                (false, false) => $"  let {field} = $state(\"\");",
+                (true, true, true) => $"  const {field} = $derived(draft.{field} === undefined ? Boolean(record.data?.{field}) : draft.{field} === \"true\");",
+                (true, true, false) => $"  const {field} = $derived(draft.{field} ?? String(record.data?.{field} ?? \"\"));",
+                (true, false, true) => $"  const {field} = $derived(draft.{field} === \"true\");",
+                (true, false, false) => $"  const {field} = $derived(draft.{field} ?? \"\");",
+                (false, _, true) => $"  let {field} = $state(false);",
+                (false, _, false) => $"  let {field} = $state(\"\");",
             });
         }
 
