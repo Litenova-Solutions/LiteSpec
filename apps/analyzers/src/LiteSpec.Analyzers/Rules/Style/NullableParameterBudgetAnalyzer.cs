@@ -56,6 +56,11 @@ public sealed class NullableParameterBudgetAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (CodeMap.IsWireType(method.DeclaringSyntaxReferences[0].SyntaxTree.FilePath))
+        {
+            return;
+        }
+
         var count = CountNullableParameters(method);
         if (count <= MaxNullableParameters)
         {

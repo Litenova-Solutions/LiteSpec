@@ -56,6 +56,11 @@ public sealed class BooleanTrapParameterAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (CodeMap.IsWireType(method.DeclaringSyntaxReferences[0].SyntaxTree.FilePath))
+        {
+            return;
+        }
+
         var count = CountBooleanParameters(method);
         if (count <= MaxBooleanParameters)
         {

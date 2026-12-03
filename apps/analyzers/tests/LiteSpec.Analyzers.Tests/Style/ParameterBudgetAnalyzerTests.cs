@@ -286,4 +286,49 @@ public sealed class ParameterBudgetAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Unknown");
+
+    /// <summary>LS3006 ignores a record in an adapter Models folder, whose shape the card feed sets.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 ignores a wire type of an external system")]
+    public Task IgnoresAWireTypeOfAnExternalSystem() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/CardFeed/Models/CardFeedTransaction.cs", """
+                    namespace Claimwick.Spending.Infrastructure.CardFeed;
+
+                    internal sealed record CardFeedTransaction(string CardNumber, string Merchant, string MerchantCategory, decimal Amount, string Currency, string AuthorizationCode, string PostedOn, string Reference);
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3006 reports the same record outside Models, where the adapter owns its shape.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 reports the same record in an adapter Parts folder")]
+    public Task ReportsTheSameRecordInAnAdapterPartsFolder() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/CardFeed/Parts/CardFeedTransaction.cs", """
+                    namespace Claimwick.Spending.Infrastructure.CardFeed;
+
+                    internal sealed record {|LS3006:CardFeedTransaction|}(string CardNumber, string Merchant, string MerchantCategory, decimal Amount, string Currency, string AuthorizationCode, string PostedOn, string Reference);
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3006 reports a record under Persistence, whose rows the module designs.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 reports a record in a Persistence Models folder")]
+    public Task ReportsARecordInAPersistenceModelsFolder() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Models/CardFeedTransaction.cs", """
+                    namespace Claimwick.Spending.Infrastructure.CardFeed;
+
+                    internal sealed record {|LS3006:CardFeedTransaction|}(string CardNumber, string Merchant, string MerchantCategory, decimal Amount, string Currency, string AuthorizationCode, string PostedOn, string Reference);
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

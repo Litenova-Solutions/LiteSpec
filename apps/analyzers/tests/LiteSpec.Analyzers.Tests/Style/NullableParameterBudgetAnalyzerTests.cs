@@ -125,4 +125,44 @@ public sealed class NullableParameterBudgetAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Unknown");
+
+    /// <summary>LS3007 ignores a constructor in an adapter Models folder, whose shape the card feed sets.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3007 ignores a wire type of an external system")]
+    public Task IgnoresAWireTypeOfAnExternalSystem() =>
+        Verify.AnalyzerAsync<NullableParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/CardFeed/Models/CardFeedRefund.cs", """
+                    namespace Claimwick.Spending.Infrastructure.CardFeed;
+
+                    internal sealed class CardFeedRefund
+                    {
+                        public CardFeedRefund(string? reason, string? reference, string? merchantNote)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3007 reports the same constructor outside Models, where the adapter owns its shape.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3007 reports the same constructor in an adapter Parts folder")]
+    public Task ReportsTheSameConstructorInAnAdapterPartsFolder() =>
+        Verify.AnalyzerAsync<NullableParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/CardFeed/Parts/CardFeedRefund.cs", """
+                    namespace Claimwick.Spending.Infrastructure.CardFeed;
+
+                    internal sealed class CardFeedRefund
+                    {
+                        public {|LS3007:CardFeedRefund|}(string? reason, string? reference, string? merchantNote)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

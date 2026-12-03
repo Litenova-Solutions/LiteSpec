@@ -69,6 +69,11 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (CodeMap.IsWireType(method.DeclaringSyntaxReferences[0].SyntaxTree.FilePath))
+        {
+            return;
+        }
+
         if (method.MethodKind == MethodKind.Constructor &&
             method.DeclaringSyntaxReferences[0].GetSyntax() is RecordDeclarationSyntax)
         {
@@ -101,6 +106,11 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
         }
 
         if (context.Node is not TypeDeclarationSyntax record || record.ParameterList is null)
+        {
+            return;
+        }
+
+        if (CodeMap.IsWireType(context.Node.SyntaxTree.FilePath))
         {
             return;
         }

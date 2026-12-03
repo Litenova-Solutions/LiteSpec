@@ -259,6 +259,50 @@ internal sealed class CodeMap
         return false;
     }
 
+    /// <summary>Returns true when the file sits in a <c>Models/</c> folder below an Infrastructure adapter or protocol folder, the home of an external system's wire types, whose shape the external format sets; otherwise false.</summary>
+    /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
+    /// <returns>True when a wire type folder holds the file; otherwise false.</returns>
+    public static bool IsWireType(string? filePath)
+    {
+        if (!IsAdapter(filePath) && !IsPipelineFile(filePath))
+        {
+            return false;
+        }
+
+        foreach (var segment in filePath!.Split('/', '\\'))
+        {
+            if (segment.Equals("Models", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the file sits below an Infrastructure <c>Pipeline/</c> folder; otherwise false.</summary>
+    /// <param name="filePath">The file path as the host reports it.</param>
+    /// <returns>True when a pipeline folder holds the file; otherwise false.</returns>
+    private static bool IsPipelineFile(string? filePath)
+    {
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return false;
+        }
+
+        var segments = filePath!.Replace('\\', '/').Split('/');
+        for (var index = 0; index + 2 < segments.Length; index++)
+        {
+            if (segments[index].Equals("Infrastructure", StringComparison.Ordinal)
+                && segments[index + 1].Equals("Pipeline", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Returns the folders holding source files directly, as forward-slash directory paths.</summary>
     /// <param name="paths">The source file paths of the compilation.</param>
     /// <returns>The folders holding files directly.</returns>
