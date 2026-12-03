@@ -65,7 +65,7 @@ An `.editorconfig` entry for the rule id overrides the computed severity, and lo
 
 ## Severity and Compiler Support
 
-Every rule reports an error and is enabled by default, so a finding fails the build. `LS3005` reports at info severity instead, because the primary-constructor advice is advisory: it never fails the build on its own. `LS3006` to `LS3008` report at warning severity. The package keeps the traceability rules out of a project's warnings-as-errors promotion, so a severity the project lowered stays a warning instead of failing the build. A project lowers a rule's severity in `.editorconfig`:
+Every rule reports an error and is enabled by default, so a finding fails the build. `LS3005` reports at info severity instead, because the primary-constructor advice is advisory: it never fails the build on its own. `LS3006` to `LS3008` report at warning severity as review signals. The package keeps them and the traceability rules out of a project's warnings-as-errors promotion, so a parameter budget finding and a severity the project lowered stay warnings instead of failing the build. A project lowers a rule's severity in `.editorconfig`:
 
 ```ini
 [*.cs]
