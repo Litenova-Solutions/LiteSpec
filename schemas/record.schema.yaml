@@ -552,6 +552,9 @@ $defs:
           anyOf:
           - $ref: '#/$defs/nonEmptyString'
           - $ref: '#/$defs/slotOutputColumn'
+      list:
+        description: The list output of the query whose rows the columns show, when the query outputs more than one list.
+        $ref: '#/$defs/nonEmptyString'
       rowOpens:
         description: The screen a row opens.
         $ref: '#/$defs/screenId'

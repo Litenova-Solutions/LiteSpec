@@ -353,6 +353,81 @@ public sealed class SettingsPageRouteRendererTests
         Assert.Contains("screen/claimwick-app.expense-list", failure.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>Two columns groups over one query each read the list output their <c>list</c> names, with their own row type, mapper and row key.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ColumnsGroupsReadTheListTheyName()
+    {
+        using var temp = TestCli.Temp("settings-route");
+        var model = SettingsModel(temp.Path);
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/spending.read-policy-history",
+            """{"kind":"query","via":["entry-point/claimwick-app"],"outputs":{"include":{"limits":{"fields":[{"name":"limits","type":"list","items":{"fields":[{"name":"limit","type":"money"},{"name":"appliesFrom","type":"date"}]}}]},"approvers":{"fields":[{"name":"approvers","type":"list","items":{"fields":[{"name":"approver","type":"text"},{"name":"since","type":"date"}]}}]}}}}""",
+            temp.Path));
+        model.Records.Add(SettingsScreen(
+            "screen/claimwick-app.member-settings",
+            "/settings/members",
+            ["use-case/spending.read-policy-history"],
+            [],
+            """{"facet":"Members","groups":[{"title":"Receipt limits","query":"use-case/spending.read-policy-history","list":"limits","columns":[{"field":"limit","as":"money"},{"field":"appliesFrom","as":"date"}]},{"title":"Approvers","query":"use-case/spending.read-policy-history","list":"approvers","columns":["approver",{"field":"since","as":"date"}]}]}""",
+            temp.Path));
+
+        var rendered = SettingsPageRouteRenderer.Render(
+            SettingsSlots.From(model.ById["screen/claimwick-app.member-settings"], model), SettingsType(), Frontend());
+
+        Assert.Contains("toReadPolicyHistoryLimitsRows(receiptLimits.data?.limits ?? [])", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("toReadPolicyHistoryApproversRows(approvers.data?.approvers ?? [])", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("Column<ReadPolicyHistoryLimitsRow>[]", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("Column<ReadPolicyHistoryApproversRow>[]", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("rowKey: (row) => row.limit,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("rowKey: (row) => row.approver,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("toReadPolicyHistoryRows", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A columns group naming a list its query does not output fails loud, naming the screen and the list.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ColumnsGroupNamingAMissingListFailsLoud()
+    {
+        using var temp = TestCli.Temp("settings-route");
+        var model = SettingsModel(temp.Path);
+        model.Records.Add(SettingsScreen(
+            "screen/claimwick-app.member-settings",
+            "/settings/members",
+            ["use-case/spending.list-policies"],
+            [],
+            """{"facet":"Members","groups":[{"title":"Approvers","query":"use-case/spending.list-policies","list":"approvers","columns":["title"]}]}""",
+            temp.Path));
+
+        var failure = Assert.Throws<InvalidOperationException>(
+            () => SettingsSlots.From(model.ById["screen/claimwick-app.member-settings"], model));
+
+        Assert.Contains("screen/claimwick-app.member-settings", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("'approvers'", failure.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A fields group naming a list fails loud: only a columns group reads one list.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FieldsGroupNamingAListFailsLoud()
+    {
+        using var temp = TestCli.Temp("settings-route");
+        var model = SettingsModel(temp.Path);
+        model.Records.Add(SettingsScreen(
+            "screen/claimwick-app.member-settings",
+            "/settings/members",
+            ["use-case/spending.list-policies"],
+            [],
+            """{"facet":"Members","groups":[{"title":"Policies","query":"use-case/spending.list-policies","list":"policies","fields":[{"title":"Policy","fields":["title"]}]}]}""",
+            temp.Path));
+
+        var failure = Assert.Throws<InvalidOperationException>(
+            () => SettingsSlots.From(model.ById["screen/claimwick-app.member-settings"], model));
+
+        Assert.Contains("'list'", failure.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>The SettingsPage definition the renderer reads, with the regions the route fills.</summary>
     /// <returns>The page type definition.</returns>
     static PageTypeDefinition SettingsType() =>

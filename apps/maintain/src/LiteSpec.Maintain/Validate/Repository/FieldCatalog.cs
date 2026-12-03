@@ -879,6 +879,7 @@ internal static class FieldCatalog
         new("slotSettingGroup", "columns", FieldWordClass.Structure, "array", "The output fields of the query the slot shows"),
         new("slotSettingGroup", "command", FieldWordClass.ForwardLink, "string", "The offered use case that writes the group"),
         new("slotSettingGroup", "fields", FieldWordClass.Structure, "array", "The field groups of the query the slot shows"),
+        new("slotSettingGroup", "list", FieldWordClass.DataType, "string", "The list output of the query whose rows the columns show"),
         new("slotSettingGroup", "query", FieldWordClass.ForwardLink, "string", "The offered use case that reads the group"),
         new("slotSettingGroup", "title", FieldWordClass.Identity, "string", "The title of the entry"),
         new("slotStep", "label", FieldWordClass.DataType, "string", "The label a person reads for the step"),

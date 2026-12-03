@@ -1036,6 +1036,79 @@ internal static class ScreenSlotLookup
         return names.Count > 0 ? names[0] : "id";
     }
 
+    /// <summary>The items of one list output of a query: the output field with that name whose items hold fields.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none.</param>
+    /// <param name="list">The list output field name.</param>
+    /// <returns>The items node of the list, or null when the query outputs no list by that name.</returns>
+    internal static JsonElement? ListItemsOf(Record? query, string list)
+    {
+        if (query?.Raw.ValueKind == JsonValueKind.Object
+            && query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
+        {
+            return FindListItems(outputs, list);
+        }
+
+        return null;
+    }
+
+    /// <summary>Searches an outputs node for the list output with the given name.</summary>
+    /// <param name="node">The outputs node or one of its children.</param>
+    /// <param name="list">The list output field name.</param>
+    /// <returns>The items node of the list, or null.</returns>
+    static JsonElement? FindListItems(JsonElement node, string list)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (node.TryGetProperty(RecordFields.Name, out var name)
+                && name.ValueKind == JsonValueKind.String
+                && name.GetString() == list
+                && node.TryGetProperty("items", out var items)
+                && items.ValueKind == JsonValueKind.Object
+                && items.TryGetProperty(RecordFields.Fields, out var fields)
+                && fields.ValueKind == JsonValueKind.Array)
+            {
+                return items;
+            }
+
+            foreach (var property in node.EnumerateObject())
+            {
+                if (FindListItems(property.Value, list) is { } found)
+                {
+                    return found;
+                }
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in node.EnumerateArray())
+            {
+                if (FindListItems(entry, list) is { } found)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The stable row key field of one list output: its first unique field, its first named field, or id.</summary>
+    /// <param name="items">The items node of the list output.</param>
+    /// <returns>The row key field name.</returns>
+    internal static string RowKeyOfItems(JsonElement items)
+    {
+        var uniques = new List<string>();
+        var names = new List<string>();
+        CollectOutputFields(items, uniques, names);
+
+        if (uniques.Count > 0)
+        {
+            return uniques[0];
+        }
+
+        return names.Count > 0 ? names[0] : "id";
+    }
+
     /// <summary>The row field one address parameter reads: the output field it names, with or without its identifier suffix, or the parameter name itself.</summary>
     /// <param name="parameter">The address parameter name.</param>
     /// <param name="uniques">The unique output keys, in document order.</param>

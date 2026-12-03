@@ -93,9 +93,9 @@ Each region definition names what the screen record writes in that slot in `hold
 
 An output field shows with `as` as `text`, `money`, `date`, `stateBadge`, `link`, or `cell:<Name>`, where `text` is the default and `cell:<Name>` names a product cell component. In a table whose rows open a screen (`rowOpens`), the `link` column carries each row's link, and the first column carries it when no column is a `link`, so every row the reader can open shows a link.
 
-Several regions share entry shapes: `inputFields` entries are field names or `{range: {from, to}}` pairs counting as one filter each, and `fieldGroups` entries carry `{title, fields}` where each field is `{field, span?, as?}` with `span` of 3, 4, 6, 8, or 12 and `as` naming how the page renders the field.
+Several regions share entry shapes: `inputFields` entries are field names or `{from, to}` date ranges counting as one filter each, and `fieldGroups` entries carry `{title, fields}` where each field is `{field, span?, as?}` with `span` of 3, 4, 6, 8, or 12 and `as` naming how the page renders the field.
 
-`workLists` entries carry `{title, query, columns, rowOpens}`, `variants` entries carry `{label, command, sections}`, `groups` entries carry `{title, query, command, fields}` or `{title, query, columns, rowOpens}` but never both `fields` and `columns`, `lines` entries carry `{field, columns}`, `metrics` entries carry `{query, field, label}`, `chart` entries carry `{query, series}`, `onboarding` entries carry `{sentence, steps}`, and `context` entries carry `{query, fields}`.
+`workLists` entries carry `{title, query, columns, rowOpens}`, `variants` entries carry `{label, command, sections}`, `groups` entries carry `{title, query, command, fields}` or `{title, query, list?, columns, rowOpens}` but never both `fields` and `columns`, where `list` names the list output the columns read when the query outputs more than one list, `lines` entries carry `{field, columns}`, `metrics` entries carry `{query, field, label}`, `chart` entries carry `{query, series}`, `onboarding` entries carry `{sentence, steps}`, and `context` entries carry `{query, fields}`.
 
 ### The Page Type Regions
 

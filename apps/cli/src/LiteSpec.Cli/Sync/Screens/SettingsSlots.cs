@@ -243,6 +243,23 @@ internal sealed record SettingsSlots(
 
             var queryRecord = model.ById.TryGetValue(query, out var useCase) ? useCase : null;
             var aggregate = ScreenSlotLookup.AggregateOf(queryRecord);
+            var list = ScreenSlotLookup.TextOf(entry, "list");
+            JsonElement? listItems = null;
+
+            if (list is not null)
+            {
+                if (columns.Count == 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Screen '{screen.Id}' fills SettingsPage with group '{title}', which names 'list' without columns; only a columns group reads one list output.");
+                }
+
+                listItems = ScreenSlotLookup.ListItemsOf(queryRecord, list)
+                    ?? throw new InvalidOperationException(
+                        $"Screen '{screen.Id}' fills SettingsPage with group '{title}', which names list '{list}' that '{query}' does not output.");
+            }
+
+            var rowName = list is null ? useCaseName : useCaseName + Naming.Pascal(list);
             var command = ScreenSlotLookup.TextOf(entry, "command");
             var routeParameters = ScreenRouteRenderers.RouteParameters(screen.Field(RecordFields.Route) ?? "");
             var queryInputs = ScreenSlotLookup.QueryInputsOf(queryRecord).Select(static input => input.Name).ToList();
@@ -250,7 +267,7 @@ internal sealed record SettingsSlots(
             var rowTarget = ScreenSlotLookup.TextOf(entry, "rowOpens");
             var rowRoute = ScreenSlotLookup.RowOpensRouteOf(entry, model);
             string? rowHref = null;
-            var rowKey = ScreenSlotLookup.RowKeyOf(queryRecord);
+            var rowKey = listItems is { } items ? ScreenSlotLookup.RowKeyOfItems(items) : ScreenSlotLookup.RowKeyOf(queryRecord);
 
             if (rowTarget is not null)
             {
@@ -270,9 +287,9 @@ internal sealed record SettingsSlots(
                 module,
                 ScreenSlotLookup.Camel(useCaseName) + "QueryOptions",
                 ScreenSlotLookup.Camel(key),
-                useCaseName + "Row",
-                "to" + useCaseName + "Rows",
-                ScreenSlotLookup.ItemsOf(queryRecord, aggregate),
+                rowName + "Row",
+                "to" + rowName + "Rows",
+                list is null ? ScreenSlotLookup.ItemsOf(queryRecord, aggregate) : Naming.Pascal(list),
                 command is not null,
                 commandHref,
                 commandModule,
