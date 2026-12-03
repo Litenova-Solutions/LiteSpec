@@ -8,10 +8,10 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
-/// <summary>The closed-folder check for the placement of domain services: a type in a module Domain Services folder with no consumer, or consumed by only one use case, belongs in that use case folder or not at all.</summary>
+/// <summary>The closed-folder check for the placement of domain services: a type in a module Domain Services folder with no consumer, or consumed by only one use case while naming the types of one aggregate at most, belongs in that use case folder or not at all.</summary>
 internal static partial class ClosedFolderChecks
 {
-    /// <summary>Reports every type in a module Domain Services folder with no consumer, or consumed by only one use case: a service that spans no second use case belongs in the use case folder that uses it.</summary>
+    /// <summary>Reports every type in a module Domain Services folder with no consumer, or consumed by only one use case, directly or through another service, while naming the types of one aggregate at most: a service that spans no second use case and no second aggregate belongs in the use case folder that uses it.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="domain">The absolute Domain folder of one module.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -40,32 +40,186 @@ internal static partial class ClosedFolderChecks
         }
 
         var consumers = ConsumerIdentifiersOf(module, services);
+        var serviceFiles = declared.Select(service => service.File).Distinct(StringComparer.Ordinal).ToDictionary(file => file, FileIdentifiersOf, StringComparer.Ordinal);
+        var aggregateTypes = AggregateTypesOf(domain);
+        var reach = new ServiceReach(module, declared, consumers, serviceFiles);
 
         foreach (var service in declared.OrderBy(candidate => candidate.File, StringComparer.Ordinal).ThenBy(candidate => candidate.Line).ThenBy(candidate => candidate.Name, StringComparer.Ordinal))
         {
-            var usingFiles = consumers
-                .Where(consumer => consumer.Names.Contains(service.Name))
-                .Select(consumer => consumer.File)
-                .Order(StringComparer.Ordinal)
-                .ToList();
-
-            if (usingFiles.Count == 0)
+            if (!reach.IsConsumed(service))
             {
                 findings.Add(new Finding("shared-type-unused", $"Type '{service.Name}' in '{PathText.Relative(config.Root, service.File)}' has no consumer; delete it or move it into the use case folder that needs it.", service.File, service.Line, null));
                 continue;
             }
 
-            var homes = usingFiles
-                .Select(file => UseCaseHomeOf(module, file))
-                .Where(home => home is not null)
-                .OfType<string>()
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)
-                .ToList();
+            if (SpansAggregates(serviceFiles[service.File], aggregateTypes))
+            {
+                continue;
+            }
+
+            var homes = reach.HomesOf(service);
 
             if (homes.Count <= 1)
             {
                 findings.Add(new Finding("shared-type-placement-wide", SharedTypeMessage(config, service, homes), service.File, service.Line, null));
+            }
+        }
+    }
+
+    /// <summary>Whether a service file names the types of two or more aggregates of its module: its rule spans aggregates, and Domain/Services/ is the one Domain folder that may build the values and refusals of each.</summary>
+    /// <param name="names">The identifier names the service file states.</param>
+    /// <param name="aggregateTypes">The aggregate folder of each type the module's aggregate folders declare.</param>
+    /// <returns>True when the file names types of at least two aggregates; otherwise false.</returns>
+    private static bool SpansAggregates(HashSet<string> names, Dictionary<string, string> aggregateTypes) =>
+        names
+            .Select(name => aggregateTypes.TryGetValue(name, out var aggregate) ? aggregate : null)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .Skip(1)
+            .Any();
+
+    /// <summary>The aggregate folder of each type the module Domain's aggregate folders declare; a name two aggregates declare keeps neither, since it names no single aggregate.</summary>
+    /// <param name="domain">The absolute Domain folder of one module.</param>
+    /// <returns>The aggregate folder name by declared type name.</returns>
+    private static Dictionary<string, string> AggregateTypesOf(string domain)
+    {
+        var owners = new Dictionary<string, string>(StringComparer.Ordinal);
+        var shared = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var aggregate in ChildFolders(domain))
+        {
+            var name = Path.GetFileName(aggregate);
+
+            if (string.Equals(name, "Services", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "Rulebooks", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (var file in SourceFilesUnder(aggregate))
+            {
+                foreach (var type in DeclaredTypeNamesOf(file))
+                {
+                    if (owners.TryGetValue(type, out var owner) && !string.Equals(owner, name, StringComparison.Ordinal))
+                    {
+                        shared.Add(type);
+                    }
+
+                    owners[type] = name;
+                }
+            }
+        }
+
+        foreach (var type in shared)
+        {
+            owners.Remove(type);
+        }
+
+        return owners;
+    }
+
+    /// <summary>The C# files under a folder and its subfolders, skipping build output.</summary>
+    /// <param name="folder">The absolute folder to read.</param>
+    /// <returns>The files in ordinal order; a folder that cannot be read reads as empty.</returns>
+    private static List<string> SourceFilesUnder(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories)
+                .Where(file => !PathText.Relative(folder, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>The names of the types and enums one C# file declares.</summary>
+    /// <param name="file">The absolute C# file to read.</param>
+    /// <returns>The declared names; a file that cannot be read reads as empty.</returns>
+    private static List<string> DeclaredTypeNamesOf(string file)
+    {
+        SyntaxTree tree;
+
+        try
+        {
+            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+
+        return tree.GetRoot().DescendantNodes()
+            .OfType<BaseTypeDeclarationSyntax>()
+            .Where(declared => !declared.Identifier.IsMissing && declared.Identifier.Span.Length > 0)
+            .Select(declared => declared.Identifier.ValueText)
+            .ToList();
+    }
+
+    /// <summary>
+    ///     Who consumes each Domain service type: the module files outside Services that name it, and the Services files
+    ///     that name it, which pass on the consumers of the types they declare. A service named only by a second service
+    ///     serves the use cases of that service.
+    /// </summary>
+    /// <param name="module">The absolute module folder.</param>
+    /// <param name="declared">Every type the Services folder declares.</param>
+    /// <param name="consumers">The identifier names of each module file outside Services.</param>
+    /// <param name="serviceFiles">The identifier names of each Services file.</param>
+    private sealed class ServiceReach(string module, List<ServiceType> declared, List<(string File, HashSet<string> Names)> consumers, Dictionary<string, HashSet<string>> serviceFiles)
+    {
+        /// <summary>Whether any module file names the service type, a second Services file or its own file included.</summary>
+        /// <param name="service">The service type under test.</param>
+        /// <returns>True when a file names the type; otherwise false.</returns>
+        public bool IsConsumed(ServiceType service) =>
+            consumers.Any(consumer => consumer.Names.Contains(service.Name))
+            || serviceFiles.Any(file => file.Value.Contains(service.Name) && ConsumesThroughFile(file.Key, service));
+
+        /// <summary>The distinct use case homes the service type serves, directly or through the Services files that name it.</summary>
+        /// <param name="service">The service type under test.</param>
+        /// <returns>The use case homes in ordinal order.</returns>
+        public List<string> HomesOf(ServiceType service)
+        {
+            var homes = new SortedSet<string>(StringComparer.Ordinal);
+            Collect(service, homes, new HashSet<string>(StringComparer.Ordinal) { service.File + "#" + service.Name });
+
+            return [.. homes];
+        }
+
+        /// <summary>Whether a Services file that names the type consumes it: a second file always does, and the type's own file does when another of its types is consumed.</summary>
+        /// <param name="file">The Services file naming the type.</param>
+        /// <param name="service">The named service type.</param>
+        /// <returns>True when the naming file passes on consumers; otherwise false.</returns>
+        private bool ConsumesThroughFile(string file, ServiceType service) =>
+            !string.Equals(file, service.File, StringComparison.Ordinal)
+            || declared.Any(other => string.Equals(other.File, file, StringComparison.Ordinal)
+                && !string.Equals(other.Name, service.Name, StringComparison.Ordinal)
+                && consumers.Any(consumer => consumer.Names.Contains(other.Name)));
+
+        /// <summary>Adds the use case homes of every file naming the service, following each naming Services file to the consumers of the types it declares.</summary>
+        /// <param name="service">The service type whose consumers are collected.</param>
+        /// <param name="homes">The homes found so far.</param>
+        /// <param name="visited">The service types already followed, by file and name.</param>
+        private void Collect(ServiceType service, SortedSet<string> homes, HashSet<string> visited)
+        {
+            foreach (var consumer in consumers.Where(consumer => consumer.Names.Contains(service.Name)))
+            {
+                if (UseCaseHomeOf(module, consumer.File) is string home)
+                {
+                    homes.Add(home);
+                }
+            }
+
+            foreach (var file in serviceFiles.Where(file => file.Value.Contains(service.Name)).Select(file => file.Key))
+            {
+                foreach (var passing in declared.Where(other => string.Equals(other.File, file, StringComparison.Ordinal)))
+                {
+                    if (visited.Add(passing.File + "#" + passing.Name))
+                    {
+                        Collect(passing, homes, visited);
+                    }
+                }
             }
         }
     }
@@ -81,7 +235,7 @@ internal static partial class ClosedFolderChecks
 
         if (homes.Count == 1)
         {
-            return $"Type '{service.Name}' in '{relative}' is consumed only by use case '{homes[0]}'; move it into that use case's folder.";
+            return $"Type '{service.Name}' in '{relative}' is consumed only by use case '{homes[0]}' and names the types of one aggregate at most; move it into that aggregate's Domain UseCases folder for the use case when it holds a Domain rule, or into the use case's Application folder when it holds none.";
         }
 
         return $"Type '{service.Name}' in '{relative}' has no use-case consumer; move it into the use case folder that needs it or delete it.";
