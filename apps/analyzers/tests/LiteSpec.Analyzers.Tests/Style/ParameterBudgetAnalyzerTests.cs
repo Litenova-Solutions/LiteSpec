@@ -148,6 +148,80 @@ public sealed class ParameterBudgetAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
+    /// <summary>LS3006 ignores a dependency constructor that takes concrete and abstract service classes beside interfaces.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 ignores a dependency constructor with service classes")]
+    public Task IgnoresADependencyConstructorWithServiceClasses() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Application/ApproveExpense/ApproveExpenseCommandHandler.cs", """
+                    namespace Claimwick.Spending.Application.ApproveExpense;
+
+                    internal interface IExpenseRepository;
+
+                    internal interface IEmployeeDirectory;
+
+                    internal abstract class Clock;
+
+                    internal sealed class ApprovalLimits;
+
+                    internal sealed class ReimbursementCalculation;
+
+                    internal sealed class CurrencyCatalog;
+
+                    internal sealed class ApproveExpenseCommandHandler
+                    {
+                        public ApproveExpenseCommandHandler(
+                            IExpenseRepository expenses,
+                            IEmployeeDirectory directory,
+                            Clock clock,
+                            ApprovalLimits limits,
+                            ReimbursementCalculation reimbursement,
+                            CurrencyCatalog currencies)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3006 reports a constructor that takes a value beside its services.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 reports a constructor that takes a value beside its services")]
+    public Task ReportsAConstructorThatTakesAValueBesideItsServices() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Application/ApproveExpense/ExpenseApproval.cs", """
+                    namespace Claimwick.Spending.Application.ApproveExpense;
+
+                    internal interface IExpenseRepository;
+
+                    internal interface IEmployeeDirectory;
+
+                    internal sealed class ApprovalLimits;
+
+                    internal sealed class ReimbursementCalculation;
+
+                    internal sealed record ExpenseNote(string Text);
+
+                    internal sealed class ExpenseApproval
+                    {
+                        public {|LS3006:ExpenseApproval|}(
+                            IExpenseRepository expenses,
+                            IEmployeeDirectory directory,
+                            ApprovalLimits limits,
+                            ReimbursementCalculation reimbursement,
+                            ExpenseNote note,
+                            string reviewer)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>LS3006 reports a record with seven positional parameters.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>

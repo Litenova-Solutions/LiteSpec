@@ -156,7 +156,37 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
                 continue;
             }
 
-            if (parameter.Type.TypeKind != TypeKind.Interface)
+            if (!IsService(parameter.Type))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Returns true when the type is a service the container supplies: an interface, or a class that is not a record,
+    /// a string, or a collection. A record, a struct, a string or a collection is a value, and a constructor taking one
+    /// stays within the value budget.
+    /// </summary>
+    /// <param name="type">The parameter type under inspection.</param>
+    /// <returns>True when the type is a service; otherwise false.</returns>
+    private static bool IsService(ITypeSymbol type)
+    {
+        if (type.TypeKind == TypeKind.Interface)
+        {
+            return true;
+        }
+
+        if (type.TypeKind != TypeKind.Class || type.IsRecord || type.SpecialType == SpecialType.System_String)
+        {
+            return false;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.SpecialType == SpecialType.System_Collections_IEnumerable)
             {
                 return false;
             }
