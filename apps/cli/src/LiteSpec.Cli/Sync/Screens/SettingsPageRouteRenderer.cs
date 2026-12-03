@@ -205,10 +205,10 @@ internal sealed class SettingsPageRouteRenderer : IScreenRouteRenderer
                 }
 
                 lines.Add($"      rows: {RowsVar(group)},");
-                lines.Add($"      rowKey={{(row) => row.{group.RowKey}}},");
+                lines.Add($"      rowKey: (row) => row.{group.RowKey},");
                 if (group.RowHref is not null)
                 {
-                    lines.Add($"      rowHref={{(row) => {group.RowHref}}},");
+                    lines.Add($"      rowHref: (row) => {group.RowHref},");
                 }
             }
 
@@ -217,9 +217,9 @@ internal sealed class SettingsPageRouteRenderer : IScreenRouteRenderer
                 lines.Add(CommandLine(screen, group));
             }
 
-            lines.Add($"      state={{{group.Result}.isPending ? \"loading\" : {group.Result}.isError ? \"error\" : \"ready\"}}");
-            lines.Add("      errorText={screen.failed}");
-            lines.Add($"      onRetry={{() => void {group.Result}.refetch()}}");
+            lines.Add($"      state: {group.Result}.isPending ? \"loading\" : {group.Result}.isError ? \"error\" : \"ready\",");
+            lines.Add("      errorText: screen.failed,");
+            lines.Add($"      onRetry: () => void {group.Result}.refetch(),");
             lines.Add("    },");
         }
 
@@ -365,7 +365,7 @@ internal sealed class SettingsPageRouteRenderer : IScreenRouteRenderer
     {
         if (group.CommandHref is { Length: > 0 } href)
         {
-            return $"      command={{{{ label: screen.groups.{group.Key}.command, href: {ScreenRouteRenderers.PageAddress(screen.Id, screen.Route, href)} }}}}";
+            return $"      command: {{ label: screen.groups.{group.Key}.command, href: {ScreenRouteRenderers.PageAddress(screen.Id, screen.Route, href)} }},";
         }
 
         if (group is { HasCommand: true, CommandMethod: { Length: > 0 } method })
@@ -373,7 +373,7 @@ internal sealed class SettingsPageRouteRenderer : IScreenRouteRenderer
             var input = group.CommandInputs.Count == 0
                 ? "{}"
                 : "{ " + string.Join(", ", group.CommandInputs.Select(input => input.Mint ? $"{input.Name}: crypto.randomUUID()" : $"{input.Name}: page.params.{input.PageParam}")) + " }";
-            return $"      command={{{{ label: screen.groups.{group.Key}.command, onSelect: () => void {method}({input}).then(() => {group.Result}.refetch()) }}}}";
+            return $"      command: {{ label: screen.groups.{group.Key}.command, onSelect: () => void {method}({input}).then(() => {group.Result}.refetch()) }},";
         }
 
         throw new InvalidOperationException(

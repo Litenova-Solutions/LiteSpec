@@ -61,14 +61,15 @@ public sealed class SettingsPageRouteRendererTests
         Assert.Contains("title: screen.groups.workspace.title,", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("screen.groups.workspace.identity.orgName", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("value: workspace.data?.orgName", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("command={{ label: screen.groups.workspace.command, href: \"/settings/organization/edit\" }}", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("command: { label: screen.groups.workspace.command, href: \"/settings/organization/edit\" },", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("title: screen.groups.approvalThresholds.title,", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("columns: columnsApprovalThresholds,", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("rows: rowsApprovalThresholds,", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("rowKey={(row) => row.policyId}", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("rowKey: (row) => row.policyId,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("rowKey={", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("label: screen.groups.approvalThresholds.updatedAt, as: \"date\"", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("state={workspace.isPending ? \"loading\" : workspace.isError ? \"error\" : \"ready\"}", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("errorText={screen.failed}", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("state: workspace.isPending ? \"loading\" : workspace.isError ? \"error\" : \"ready\",", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("errorText: screen.failed,", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("members", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("archetype", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("QueryKey", rendered.TypeScript, StringComparison.Ordinal);
@@ -95,7 +96,7 @@ public sealed class SettingsPageRouteRendererTests
             StringComparison.Ordinal);
         Assert.Contains("title: screen.groups.workspace.title,", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("value: workspace.data?.orgName", rendered.Svelte, StringComparison.Ordinal);
-        Assert.DoesNotContain("command={{", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("command:", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("Column", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("rows", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("readOrganizationQueryOptions", rendered.TypeScript, StringComparison.Ordinal);
