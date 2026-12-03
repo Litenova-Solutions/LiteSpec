@@ -137,7 +137,7 @@ internal static class ScreenSlotLookup
 
     /// <summary>One caller input of a command a generated route runs: its name, whether the route creates its idempotency key value, and the address parameter supplying it.</summary>
     /// <param name="Name">The command input name.</param>
-    /// <param name="Mint">True for an input named in the use case idempotency key no route parameter and no field supplies.</param>
+    /// <param name="Mint">True for an input named in the use case idempotency key that no route parameter, field, screen query input, session-held record or loaded record field supplies.</param>
     /// <param name="PageParam">The address parameter supplying the input, or null when the caller types it or the route creates it.</param>
     /// <param name="LoadedField">The field of the loaded record supplying the input, or null when another source supplies it.</param>
     public sealed record SlotCommandInput(string Name, bool Mint, string? PageParam = null, string? LoadedField = null);
@@ -253,12 +253,6 @@ internal static class ScreenSlotLookup
                 continue;
             }
 
-            if (keys.Contains(name, StringComparer.Ordinal))
-            {
-                inputs.Add(new SlotCommandInput(name, true, null));
-                continue;
-            }
-
             if (sources.QueryInputs.Contains(name, StringComparer.Ordinal))
             {
                 continue;
@@ -272,6 +266,12 @@ internal static class ScreenSlotLookup
             if (sources.LoadedFields.Contains(name, StringComparer.Ordinal))
             {
                 inputs.Add(new SlotCommandInput(name, false, null, name));
+                continue;
+            }
+
+            if (keys.Contains(name, StringComparer.Ordinal))
+            {
+                inputs.Add(new SlotCommandInput(name, true, null));
                 continue;
             }
 

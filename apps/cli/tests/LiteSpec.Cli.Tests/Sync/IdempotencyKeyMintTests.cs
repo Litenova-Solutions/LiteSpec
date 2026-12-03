@@ -153,6 +153,26 @@ public sealed class IdempotencyKeyMintTests
         Assert.Contains("'state'", failure.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A key input the loaded record holds is read from the record, never created, so a repeated run carries the version the person saw.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void KeyInputTheLoadedRecordHoldsIsNotMinted()
+    {
+        using var temp = TestCli.Temp("mint-key");
+        var model = MintModel(temp.Path);
+
+        var slots = RecordSlots.From(model.ById["screen/test-app.closing-expense"], model);
+        var command = Assert.Single(slots.Commands);
+
+        var version = Assert.Single(command.Inputs, input => input.Name == "version");
+        Assert.False(version.Mint);
+        Assert.Equal("version", version.LoadedField);
+
+        var rendered = RecordPageRouteRenderer.Render(slots, RecordPageType(), Frontend());
+        Assert.Contains("closeExpenseCommand({ expense: data.expenseId, version: record.version })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("crypto.randomUUID()", rendered.Svelte, StringComparison.Ordinal);
+    }
+
     /// <summary>A key input that a section field supplies is typed by the person, never created.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -288,6 +308,17 @@ public sealed class IdempotencyKeyMintTests
             "use-case",
             "use-case/test.settle-expense",
             """{"kind":"command","via":["entry-point/test-app"],"inputs":[{"name":"expense","type":"id","origin":"caller"},{"name":"version","type":"text","origin":"caller","required":true}]}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.close-expense",
+            """{"kind":"command","via":["entry-point/test-app"],"inputs":[{"name":"expense","type":"id","origin":"caller"},{"name":"version","type":"text","origin":"caller","required":true}],"idempotency":{"mode":"key","key":"{expense}-{version}","scope":"account","replay":"returns-first-result"}}""",
+            root));
+        model.Records.Add(PageScreen(
+            "screen/test-app.closing-expense",
+            "/closing/{expenseId}",
+            "RecordPage",
+            """{"query":"use-case/test.read-versioned-expense","title":"expenseId","state":"state","commands":["use-case/test.close-expense"],"sections":[{"title":"Expense","fields":[{"field":"expenseId"},{"field":"state"}]}]}""",
             root));
         model.Records.Add(Rec(
             "use-case",
