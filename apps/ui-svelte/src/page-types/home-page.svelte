@@ -7,7 +7,7 @@
   // records, and two or four metrics, so no row holds a single trailing
   // tile. A column with a cell snippet renders its own cell.
   import type { RowData } from "@tanstack/table-core";
-  import type { Column, Href, Label, LoadState } from "../types";
+  import type { Column, Href, Label, LoadState, MoneyValue } from "../types";
   import ChartCard from "../charts/chart-card.svelte";
   import DataTable from "../data/data-table.svelte";
   import EmptyState from "../data/empty-state.svelte";
@@ -20,7 +20,7 @@
   type Metric = {
     key: string;
     label: Label;
-    value: Label;
+    value: Label | MoneyValue;
   };
 
   type WorkList<Row> = {

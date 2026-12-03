@@ -7,7 +7,7 @@
   // snippet renders its own cell. Without a drill the route passes no link
   // column, so the fallback address never renders.
   import type { RowData } from "@tanstack/table-core";
-  import type { Column, Command, Filter, Href, Label, LoadState } from "../types";
+  import type { Column, Command, Filter, Href, Label, LoadState, MoneyValue } from "../types";
   import ChartCard from "../charts/chart-card.svelte";
   import DataTable from "../data/data-table.svelte";
   import EmptyState from "../data/empty-state.svelte";
@@ -20,7 +20,7 @@
   type Metric = {
     key: string;
     label: Label;
-    value: Label;
+    value: Label | MoneyValue;
   };
 
   type ReportChart = {

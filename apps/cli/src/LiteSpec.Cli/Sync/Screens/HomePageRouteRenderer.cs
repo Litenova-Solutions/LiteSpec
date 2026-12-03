@@ -63,7 +63,7 @@ internal sealed class HomePageRouteRenderer : IScreenRouteRenderer
             "  import { HomePage } from \"@litespec/ui-svelte\";",
         };
 
-        if (lists.All(list => ScreenRouteRenderers.CellNamesOf(list.Columns).Count == 0))
+        if (lists.Any(list => ScreenRouteRenderers.CellNamesOf(list.Columns).Count == 0))
         {
             lines.Add("  import type { Column } from \"@litespec/ui-svelte\";");
         }
@@ -147,7 +147,7 @@ internal sealed class HomePageRouteRenderer : IScreenRouteRenderer
             {
                 var result = ResultVar(QueryBase(metric.QueryOptions));
 
-                lines.Add($"    {{ key: \"{metric.Field}\", label: {MetricLabel(metric)}, value: String({result}.data?.{metric.Field} ?? \"\") }},");
+                lines.Add($"    {{ key: \"{metric.Field}\", label: {MetricLabel(metric)}, value: {ScreenRouteRenderers.MetricValue(result, metric)} }},");
             }
 
             lines.Add("  ]}");
@@ -197,12 +197,12 @@ internal sealed class HomePageRouteRenderer : IScreenRouteRenderer
 
             lines.Add("  summaryChart={{");
             lines.Add("    title: screen.summaryChart.title,");
-            lines.Add($"    categories: summaryChartRows.map((row) => row.{summary.Category}),");
+            lines.Add($"    categories: summaryChartRows.map((row) => {ScreenRouteRenderers.ChartCategory(summary.Category)}),");
             lines.Add("    series: [");
 
             foreach (var series in summary.Series)
             {
-                lines.Add($"      {{ key: \"{series.Field}\", label: {SeriesLabel(series)}, values: summaryChartRows.map((row) => row.{series.Field}) }},");
+                lines.Add($"      {{ key: \"{series.Field}\", label: {SeriesLabel(series)}, values: summaryChartRows.map((row) => {ScreenRouteRenderers.SeriesPointValue(series)}) }},");
             }
 
             lines.Add("    ],");

@@ -196,4 +196,40 @@ internal static class ScreenRouteRenderers
 
         return "`" + built.ToString() + "`";
     }
+
+    /// <summary>The resolved navigation expression of one generated route: the target route id passed to resolve() with each parameter reading the current page, the form SvelteKit navigation takes.</summary>
+    /// <param name="screenId">The screen record id, for the failure message.</param>
+    /// <param name="currentRoute">The screen route the parameters are read from.</param>
+    /// <param name="targetRoute">The target screen route the navigation opens.</param>
+    /// <returns>The resolve() call expression.</returns>
+    internal static string ResolvedPageAddress(string screenId, string currentRoute, string targetRoute)
+    {
+        _ = PageAddress(screenId, currentRoute, targetRoute);
+        var parameters = RouteParameters(targetRoute);
+        var routeId = Sync.SyncNaming.EscapeLiteral(targetRoute.Replace('{', '[').Replace('}', ']'));
+
+        return parameters.Count == 0
+            ? $"resolve(\"{routeId}\")"
+            : $"resolve(\"{routeId}\", {{ {string.Join(", ", parameters.Select(parameter => $"{parameter}: page.params.{parameter} ?? \"\""))} }})";
+    }
+
+    /// <summary>The value expression of one metric tile: a money field passes its amount and currency for the tile to draw, any other field reads as text.</summary>
+    /// <param name="result">The query result variable the tile reads.</param>
+    /// <param name="metric">The metric slot.</param>
+    /// <returns>The value expression.</returns>
+    internal static string MetricValue(string result, ScreenSlotLookup.SlotMetric metric) =>
+        metric.Money
+            ? $"{result}.data?.{metric.Field} ?? \"\""
+            : $"String({result}.data?.{metric.Field} ?? \"\")";
+
+    /// <summary>The point value expression of one chart series over a row: a money field plots its amount as a number, any other field its value.</summary>
+    /// <param name="series">The chart series slot.</param>
+    /// <returns>The value expression over <c>row</c>.</returns>
+    internal static string SeriesPointValue(ScreenSlotLookup.SlotChartSeries series) =>
+        series.Money ? $"Number(row.{series.Field}.amount)" : $"row.{series.Field}";
+
+    /// <summary>The category expression of one chart row: the category field as text, which the chart labels its points with.</summary>
+    /// <param name="category">The category output field.</param>
+    /// <returns>The category expression over <c>row</c>.</returns>
+    internal static string ChartCategory(string category) => $"String(row.{category})";
 }

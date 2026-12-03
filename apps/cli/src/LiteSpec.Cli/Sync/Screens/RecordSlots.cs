@@ -71,7 +71,7 @@ internal sealed record RecordSlots(
             FieldGroupsOf(slots, "sections"),
             RecordLinesOf(screen, slots),
             FieldGroupsOf(slots, "aside"),
-            OutputTypesOf(queryRecord));
+            ScreenSlotLookup.OutputTypesOf(queryRecord));
     }
 
     /// <summary>The record commands of one slot list: each command with its link target or its supplied inputs.</summary>
@@ -300,49 +300,5 @@ internal sealed record RecordSlots(
         }
 
         return lines;
-    }
-
-    /// <summary>The output types of one detail query: each output field name with its declared type.</summary>
-    /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
-    /// <returns>The field types by field name.</returns>
-    static Dictionary<string, string> OutputTypesOf(Record? query)
-    {
-        var types = new Dictionary<string, string>(StringComparer.Ordinal);
-
-        if (query?.Raw.ValueKind == JsonValueKind.Object
-            && query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
-        {
-            CollectOutputTypes(outputs, types);
-        }
-
-        return types;
-    }
-
-    /// <summary>Collects the output field types of a use case record node: every entry holding both a name and a type.</summary>
-    /// <param name="node">The record node to search.</param>
-    /// <param name="types">The field types by field name.</param>
-    static void CollectOutputTypes(JsonElement node, Dictionary<string, string> types)
-    {
-        if (node.ValueKind == JsonValueKind.Object)
-        {
-            if (ScreenSlotLookup.TextOf(node, RecordFields.Name) is { Length: > 0 } name
-                && ScreenSlotLookup.TextOf(node, RecordFields.Type) is { Length: > 0 } type
-                && !types.ContainsKey(name))
-            {
-                types[name] = type;
-            }
-
-            foreach (var property in node.EnumerateObject())
-            {
-                CollectOutputTypes(property.Value, types);
-            }
-        }
-        else if (node.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var entry in node.EnumerateArray())
-            {
-                CollectOutputTypes(entry, types);
-            }
-        }
     }
 }

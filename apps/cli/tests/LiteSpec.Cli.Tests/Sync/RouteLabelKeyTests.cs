@@ -244,7 +244,7 @@ public sealed partial class RouteLabelKeyTests
             "screen/library-app.home",
             "home",
             "/",
-            [new ScreenSlotLookup.SlotMetric("reporting", "expenseTotalsQueryOptions", "submitted", null)],
+            [new ScreenSlotLookup.SlotMetric("reporting", "expenseTotalsQueryOptions", "submitted", null, false)],
             [
                 new ScreenSlotLookup.SlotWorkList(
                     "waiting-approval",
@@ -300,9 +300,9 @@ public sealed partial class RouteLabelKeyTests
             "Loan",
             "Loans",
             [
-                new ScreenSlotLookup.SlotQueryInput("state", ["Available", "Loaned"]),
-                new ScreenSlotLookup.SlotQueryInput("loanedFrom", null),
-                new ScreenSlotLookup.SlotQueryInput("loanedTo", null),
+                new ScreenSlotLookup.SlotQueryInput("state", "choice", ["Available", "Loaned"]),
+                new ScreenSlotLookup.SlotQueryInput("loanedFrom", "date", null),
+                new ScreenSlotLookup.SlotQueryInput("loanedTo", "date", null),
             ],
             true,
             "/loans/borrow",
@@ -411,14 +411,14 @@ public sealed partial class RouteLabelKeyTests
             "Loans",
             "loanId",
             [new ScreenSlotLookup.SlotFilter("state", null)],
-            [new ScreenSlotLookup.SlotMetric("reporting", "loanTotalsQueryOptions", "submitted", null)],
+            [new ScreenSlotLookup.SlotMetric("reporting", "loanTotalsQueryOptions", "submitted", null, false)],
             [new ScreenSlotLookup.SlotColumn("reader", "text", null)],
             new ScreenSlotLookup.SlotChart(
                 "reporting",
                 "loanTotalsQueryOptions",
                 "Totals",
                 "month",
-                [new ScreenSlotLookup.SlotChartSeries("submitted", null)]),
+                [new ScreenSlotLookup.SlotChartSeries("submitted", null, false)]),
             "`/loans/${row.loanId}`",
             "use-case/spending.export-loans",
             "/loans/export",

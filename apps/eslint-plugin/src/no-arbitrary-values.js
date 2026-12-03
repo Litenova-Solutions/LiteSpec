@@ -60,6 +60,9 @@ const noArbitraryValues = {
        * @param {object} node the template literal node.
        */
       TemplateLiteral(node) {
+        if (!isClassStringLiteral(node, sourceCode)) {
+          return;
+        }
         for (const quasi of node.quasis ?? []) {
           for (const token of refusedTokensIn(quasi.value.cooked ?? quasi.value.raw ?? "")) {
             context.report({ node: quasi, messageId: "arbitraryValue", data: { token } });

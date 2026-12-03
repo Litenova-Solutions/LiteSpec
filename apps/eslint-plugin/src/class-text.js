@@ -57,7 +57,8 @@ const classCallNames = new Set(["cn", "tv"]);
 
 /**
  * The node types a class string may sit inside on its way to a class
- * position, such as the branches of a conditional in a class expression.
+ * position, such as the branches of a conditional in a class expression or
+ * the expressions of a template string.
  * @type {Set<string>}
  */
 const transparentWrappers = new Set([
@@ -65,6 +66,7 @@ const transparentWrappers = new Set([
   "ConditionalExpression",
   "LogicalExpression",
   "SvelteMustacheTag",
+  "TemplateLiteral",
 ]);
 
 /**
@@ -152,10 +154,11 @@ function calledName(node) {
 }
 
 /**
- * Whether a string literal sits in a class position: a static class
- * attribute, an expression a class attribute holds, a template string, or
- * a cn or tv argument.
- * @param {object} node the string literal node.
+ * Whether a string or template literal sits in a class position: a static
+ * class attribute, an expression a class attribute holds, or a cn or tv
+ * argument. A string elsewhere, such as a route id passed to resolve() or a
+ * message, holds no class list.
+ * @param {object} node the string or template literal node.
  * @param {object} sourceCode the source code of the file under lint.
  * @returns {boolean} true when the literal builds a class list.
  */
@@ -171,9 +174,6 @@ export function isClassStringLiteral(node, sourceCode) {
     }
     if (parent.type === "CallExpression") {
       return classCallNames.has(calledName(parent));
-    }
-    if (parent.type === "TemplateLiteral") {
-      return true;
     }
     if (transparentWrappers.has(parent.type)) {
       continue;

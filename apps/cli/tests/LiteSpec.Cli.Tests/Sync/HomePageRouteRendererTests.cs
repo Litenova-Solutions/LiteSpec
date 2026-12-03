@@ -15,8 +15,8 @@ public sealed class HomePageRouteRendererTests
         var screen = Slots(
             metrics:
             [
-                new ScreenSlotLookup.SlotMetric("reporting", "expenseTotalsQueryOptions", "submitted", null),
-                new ScreenSlotLookup.SlotMetric("reporting", "expenseTotalsQueryOptions", "approved", "Approved"),
+                new ScreenSlotLookup.SlotMetric("reporting", "expenseTotalsQueryOptions", "submitted", null, false),
+                new ScreenSlotLookup.SlotMetric("reporting", "expenseTotalsQueryOptions", "approved", "Approved", false),
             ],
             workLists:
             [
@@ -41,8 +41,8 @@ public sealed class HomePageRouteRendererTests
                 "Months",
                 "month",
                 [
-                    new ScreenSlotLookup.SlotChartSeries("travel", null),
-                    new ScreenSlotLookup.SlotChartSeries("meals", "Meals"),
+                    new ScreenSlotLookup.SlotChartSeries("travel", null, false),
+                    new ScreenSlotLookup.SlotChartSeries("meals", "Meals", false),
                 ]),
             steps:
             [
@@ -91,7 +91,7 @@ public sealed class HomePageRouteRendererTests
         Assert.Contains("errorText: screen.workLists[\"waiting-approval\"].failed,", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("onRetry: () => void listExpenses.refetch(),", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("summaryChart={{", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("categories: summaryChartRows.map((row) => row.month),", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("categories: summaryChartRows.map((row) => String(row.month)),", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("screen.summaryChart.series.travel", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("screen.summaryChart.series.meals", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("label: \"Meals\"", rendered.Svelte, StringComparison.Ordinal);
@@ -161,7 +161,7 @@ public sealed class HomePageRouteRendererTests
     {
         var renderer = new HomePageRouteRenderer();
         var screen = Slots(
-            [new ScreenSlotLookup.SlotMetric("spending", "listExpensesQueryOptions", "submitted", null)],
+            [new ScreenSlotLookup.SlotMetric("spending", "listExpensesQueryOptions", "submitted", null, false)],
             [
                 new ScreenSlotLookup.SlotWorkList(
                     "waiting-approval",
@@ -182,6 +182,48 @@ public sealed class HomePageRouteRendererTests
         Assert.Equal(1, Occurrences(rendered.Svelte, "createQuery(() => listExpensesQueryOptions())"));
         Assert.Equal(1, Occurrences(rendered.TypeScript, "queryKey: prefetchListExpenses.queryKey"));
         Assert.Contains("String(listExpenses.data?.submitted ?? \"\")", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A money metric and a money chart series pass the amount and currency through instead of a string.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void MoneyMetricAndSeriesReadTheAmount()
+    {
+        var screen = Slots(
+            [
+                new ScreenSlotLookup.SlotMetric("reporting", "expenseTotalsQueryOptions", "approvedAmount", null, true),
+                new ScreenSlotLookup.SlotMetric("reporting", "expenseTotalsQueryOptions", "submitted", null, false),
+            ],
+            [
+                new ScreenSlotLookup.SlotWorkList(
+                    "waiting-approval",
+                    "spending",
+                    "listExpensesQueryOptions",
+                    "ListExpensesRow",
+                    "toListExpensesRows",
+                    "Expenses",
+                    [new ScreenSlotLookup.SlotColumn("state", "stateBadge", null)],
+                    "`/expenses/${row.expenseId}`",
+                    "expenseId"),
+            ],
+            new ScreenSlotLookup.SlotChart(
+                "reporting",
+                "monthlySpendingQueryOptions",
+                "Months",
+                "month",
+                [
+                    new ScreenSlotLookup.SlotChartSeries("spent", null, true),
+                    new ScreenSlotLookup.SlotChartSeries("count", null, false),
+                ]),
+            []);
+
+        var rendered = HomePageRouteRenderer.Render(screen, HomePageType(), Frontend());
+
+        Assert.Contains("expenseTotals.data?.approvedAmount ?? \"\"", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("String(expenseTotals.data?.approvedAmount", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("String(expenseTotals.data?.submitted ?? \"\")", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("Number(row.spent.amount)", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("Number(row.count.amount)", rendered.Svelte, StringComparison.Ordinal);
     }
 
     /// <summary>The HomePage definition the renderer reads, with the regions the route fills.</summary>

@@ -40,4 +40,37 @@ describe("no-arbitrary-values", () => {
       ],
     });
   });
+
+  it("reads a route id outside a class position as no class list", () => {
+    ruleTester.run("no-arbitrary-values", noArbitraryValues, {
+      valid: [
+        {
+          code: [
+            "<script>",
+            '  import { resolve } from "$app/paths";',
+            '  const tab = "history";',
+            '  const href = resolve("/contacts/[contactId]", { contactId: "c1" });',
+            "  const address = `/contacts/[contactId]?tab=${tab}`;",
+            "</script>",
+            "<a href={href}>{address}</a>",
+          ].join("\n"),
+          filename: "src/routes/contacts/+page.svelte",
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: [
+            "<script>",
+            "  const wide = true;",
+            "</script>",
+            '<p class={`w-[12px] ${wide ? "wide" : ""}`}>The list is empty.</p>',
+          ].join("\n"),
+          filename: "src/routes/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "arbitraryValue", data: { token: "w-[12px]" } }],
+        },
+      ],
+    });
+  });
 });

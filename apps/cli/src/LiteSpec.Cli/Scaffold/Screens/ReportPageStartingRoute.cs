@@ -137,7 +137,8 @@ static class ReportPageStartingRoute
                     module,
                     options,
                     field,
-                    ScreenSlotLookup.LabelOf(entry)));
+                    ScreenSlotLookup.LabelOf(entry),
+                    ScreenSlotLookup.IsMoneyOutput(queryRecord, field)));
             }
 
             return metrics;
@@ -189,6 +190,7 @@ static class ReportPageStartingRoute
                 return null;
             }
 
+            var queryRecord = ScreenSlotLookup.QueryRecordOf(query, model);
             var series = new List<ScreenSlotLookup.SlotChartSeries>();
 
             if (chart.TryGetProperty("series", out var listed) && listed.ValueKind == JsonValueKind.Array)
@@ -197,17 +199,16 @@ static class ReportPageStartingRoute
                 {
                     if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 } name)
                     {
-                        series.Add(new ScreenSlotLookup.SlotChartSeries(name, null));
+                        series.Add(new ScreenSlotLookup.SlotChartSeries(name, null, ScreenSlotLookup.IsMoneyOutput(queryRecord, name)));
                     }
                     else if (entry.ValueKind == JsonValueKind.Object
                         && ScreenSlotLookup.TextOf(entry, RecordFields.Field) is { Length: > 0 } field)
                     {
-                        series.Add(new ScreenSlotLookup.SlotChartSeries(field, ScreenSlotLookup.LabelOf(entry)));
+                        series.Add(new ScreenSlotLookup.SlotChartSeries(field, ScreenSlotLookup.LabelOf(entry), ScreenSlotLookup.IsMoneyOutput(queryRecord, field)));
                     }
                 }
             }
 
-            var queryRecord = ScreenSlotLookup.QueryRecordOf(query, model);
             var (module, options, _, _, _, _, items) =
                 ScreenSlotLookup.QueryNamesOf(query, queryRecord);
 
@@ -401,12 +402,12 @@ static class ReportPageStartingRoute
         {
             lines.Add("  chart={{");
             lines.Add("    title: screen.chart.title,");
-            lines.Add("    categories: chartRows.map((row) => row." + chart.Category + "),");
+            lines.Add($"    categories: chartRows.map((row) => {ScreenRouteRenderers.ChartCategory(chart.Category)}),");
             lines.Add("    series: [");
 
             foreach (var series in chart.Series)
             {
-                lines.Add($"      {{ key: \"{SyncNaming.EscapeLiteral(series.Field)}\", label: {SeriesLabel(series)}, values: chartRows.map((row) => row.{series.Field}) }},");
+                lines.Add($"      {{ key: \"{SyncNaming.EscapeLiteral(series.Field)}\", label: {SeriesLabel(series)}, values: chartRows.map((row) => {ScreenRouteRenderers.SeriesPointValue(series)}) }},");
             }
 
             lines.Add("    ],");
@@ -533,7 +534,7 @@ static class ReportPageStartingRoute
         {
             var result = ResultVar(QueryBaseOf(metric.QueryOptions));
 
-            lines.Add($"    {{ key: \"{metric.Field}\", label: {MetricLabel(metric)}, value: String({result}.data?.{metric.Field} ?? \"\") }},");
+            lines.Add($"    {{ key: \"{metric.Field}\", label: {MetricLabel(metric)}, value: {ScreenRouteRenderers.MetricValue(result, metric)} }},");
         }
 
         return lines;

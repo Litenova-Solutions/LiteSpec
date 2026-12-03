@@ -330,7 +330,7 @@ public sealed class ScreenRouteRendererTests
             columns: [new ScreenSlotLookup.SlotColumn("state", "stateBadge", null)],
             inputs:
             [
-                new ScreenSlotLookup.SlotQueryInput("state", ["Submitted", "Approved"]),
+                new ScreenSlotLookup.SlotQueryInput("state", "choice", ["Submitted", "Approved"]),
             ]);
 
         var rendered = ListPageRouteRenderer.Render(screen, ListPageType(), Frontend());
@@ -357,7 +357,7 @@ public sealed class ScreenRouteRendererTests
             columns: [new ScreenSlotLookup.SlotColumn("note", "text", null)],
             inputs:
             [
-                new ScreenSlotLookup.SlotQueryInput("note", null),
+                new ScreenSlotLookup.SlotQueryInput("note", "text", null),
             ]);
 
         var rendered = ListPageRouteRenderer.Render(screen, ListPageType(), Frontend());
@@ -380,7 +380,7 @@ public sealed class ScreenRouteRendererTests
             columns: [new ScreenSlotLookup.SlotColumn("state", "stateBadge", null)],
             inputs:
             [
-                new ScreenSlotLookup.SlotQueryInput("state", ["Submitted"]),
+                new ScreenSlotLookup.SlotQueryInput("state", "choice", ["Submitted"]),
             ]);
 
         var rendered = ListPageRouteRenderer.Render(screen, ListPageType(), Frontend());

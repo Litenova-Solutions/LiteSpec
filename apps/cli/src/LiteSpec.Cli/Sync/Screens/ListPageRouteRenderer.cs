@@ -72,14 +72,14 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
             lines.Add("  import type { Column } from \"@litespec/ui-svelte\";");
         }
 
-        lines.Add("  import {");
-
-        lines.InsertRange(1, ScreenRouteMark.Lines(screen.Id));
-
         if (NeedsPage(screen))
         {
             lines.Add("  import { page } from \"$app/state\";");
         }
+
+        lines.Add("  import {");
+
+        lines.InsertRange(1, ScreenRouteMark.Lines(screen.Id));
 
         var groups = ModuleGroups(screen).OrderBy(group => group.Module, StringComparer.Ordinal).ToList();
 
@@ -448,6 +448,10 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
                     }
 
                     lines.Add("      ],");
+                }
+                else if (string.Equals(InputOf(screen, filter.Key)?.Type, "date", StringComparison.Ordinal))
+                {
+                    lines.Add("      kind: \"date\",");
                 }
                 else
                 {

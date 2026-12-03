@@ -66,6 +66,9 @@ const noLayoutUtilities = {
        * @param {object} node the template literal node.
        */
       TemplateLiteral(node) {
+        if (!isClassStringLiteral(node, sourceCode)) {
+          return;
+        }
         for (const quasi of node.quasis ?? []) {
           for (const token of bannedTokensIn(quasi.value.cooked ?? quasi.value.raw ?? "")) {
             context.report({ node: quasi, messageId: "layoutUtility", data: { token } });

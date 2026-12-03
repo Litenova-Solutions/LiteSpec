@@ -90,7 +90,7 @@ public sealed class FormPageRouteRendererTests
         Assert.Contains("await queryClient.invalidateQueries({ queryKey: loadOptions.queryKey });", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("record.isPending ? \"loading\" : record.isError ? \"error\" : \"ready\"", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("void record.refetch();", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("loadExpenseQueryOptions({ expenseId })", rendered.TypeScript, StringComparison.Ordinal);
+        Assert.Contains("loadExpenseQueryOptions({ expenseId: params.expenseId })", rendered.TypeScript, StringComparison.Ordinal);
         Assert.Contains("queryKey: options.queryKey", rendered.TypeScript, StringComparison.Ordinal);
     }
 

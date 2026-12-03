@@ -75,7 +75,8 @@ internal sealed record HomeSlots(
                 module,
                 options,
                 field,
-                ScreenSlotLookup.LabelOf(entry)));
+                ScreenSlotLookup.LabelOf(entry),
+                ScreenSlotLookup.IsMoneyOutput(queryRecord, field)));
         }
 
         return metrics;
@@ -149,8 +150,8 @@ internal sealed record HomeSlots(
             return null;
         }
 
-        var series = SeriesOf(chart);
         var queryRecord = ScreenSlotLookup.QueryRecordOf(query, model);
+        var series = SeriesOf(chart, queryRecord);
         var (module, options, _, _, _, _, items) =
             ScreenSlotLookup.QueryNamesOf(query, queryRecord);
 
@@ -166,8 +167,9 @@ internal sealed record HomeSlots(
 
     /// <summary>The series of one chart slot: one series per entry naming a field.</summary>
     /// <param name="chart">The chart slot object holding the series array.</param>
+    /// <param name="query">The chart query record, which declares the series field types.</param>
     /// <returns>The series in slot order.</returns>
-    static List<ScreenSlotLookup.SlotChartSeries> SeriesOf(JsonElement chart)
+    static List<ScreenSlotLookup.SlotChartSeries> SeriesOf(JsonElement chart, Record? query)
     {
         var series = new List<ScreenSlotLookup.SlotChartSeries>();
 
@@ -181,12 +183,12 @@ internal sealed record HomeSlots(
         {
             if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 } name)
             {
-                series.Add(new ScreenSlotLookup.SlotChartSeries(name, null));
+                series.Add(new ScreenSlotLookup.SlotChartSeries(name, null, ScreenSlotLookup.IsMoneyOutput(query, name)));
             }
             else if (entry.ValueKind == JsonValueKind.Object
                 && ScreenSlotLookup.TextOf(entry, RecordFields.Field) is { Length: > 0 } field)
             {
-                series.Add(new ScreenSlotLookup.SlotChartSeries(field, ScreenSlotLookup.LabelOf(entry)));
+                series.Add(new ScreenSlotLookup.SlotChartSeries(field, ScreenSlotLookup.LabelOf(entry), ScreenSlotLookup.IsMoneyOutput(query, field)));
             }
         }
 

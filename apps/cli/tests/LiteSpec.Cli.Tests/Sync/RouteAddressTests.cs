@@ -27,7 +27,7 @@ public sealed class RouteAddressTests
         Assert.Contains("import { page } from \"$app/state\";", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("{expenseId}", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("cancelTo={{ label: screen.cancelTo, href: `/expenses/${page.params.expenseId}` }}", rendered.Svelte, StringComparison.Ordinal);
-        Assert.Contains("await goto(`/expenses/${page.params.expenseId}`);", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("await goto(resolve(\"/expenses/[expenseId]\", { expenseId: page.params.expenseId ?? \"\" }));", rendered.Svelte, StringComparison.Ordinal);
     }
 
     /// <summary>A cancel target needing a parameter the current route lacks fails loudly naming the screen, the target and the parameter.</summary>

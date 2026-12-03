@@ -62,7 +62,8 @@ internal static class ScreenSlotLookup
     /// <param name="QueryOptions">The query options helper name.</param>
     /// <param name="Field">The query output field the tile shows.</param>
     /// <param name="Label">The literal label, or null to read it from the dictionary.</param>
-    public sealed record SlotMetric(string QueryModule, string QueryOptions, string Field, string? Label);
+    /// <param name="Money">Whether the query declares the field as money, which the tile draws as an amount.</param>
+    public sealed record SlotMetric(string QueryModule, string QueryOptions, string Field, string? Label, bool Money);
 
     /// <summary>One titled work list of a home route, with the list names the list route reads.</summary>
     /// <param name="Key">The kebab-case title, which the dictionary keys carry.</param>
@@ -88,7 +89,8 @@ internal static class ScreenSlotLookup
     /// <summary>One series of a chart: the output field it draws and its label.</summary>
     /// <param name="Field">The query output field the series draws.</param>
     /// <param name="Label">The literal label, or null to read it from the dictionary.</param>
-    public sealed record SlotChartSeries(string Field, string? Label);
+    /// <param name="Money">Whether the query declares the field as money, which the chart plots by its amount.</param>
+    public sealed record SlotChartSeries(string Field, string? Label, bool Money);
 
     /// <summary>One chart of a route: the query that answers its rows, the category field, and the series.</summary>
     /// <param name="QueryModule">The module the query lives in.</param>
@@ -371,10 +373,63 @@ internal static class ScreenSlotLookup
         return null;
     }
 
-    /// <summary>One caller-set query input of a generated route: the input name with the closed choices it offers, or null when the input takes free text.</summary>
+    /// <summary>The output types of one query: each output field name with its declared type, the first declaration winning.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
+    /// <returns>The field types by field name.</returns>
+    internal static Dictionary<string, string> OutputTypesOf(Record? query)
+    {
+        var types = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        if (query?.Raw.ValueKind == JsonValueKind.Object
+            && query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
+        {
+            CollectOutputTypes(outputs, types);
+        }
+
+        return types;
+    }
+
+    /// <summary>Whether one query declares an output field as money.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
+    /// <param name="field">The output field name.</param>
+    /// <returns>True when the field's declared type is money.</returns>
+    internal static bool IsMoneyOutput(Record? query, string field) =>
+        OutputTypesOf(query).TryGetValue(field, out var type)
+        && string.Equals(type, "money", StringComparison.Ordinal);
+
+    /// <summary>Collects the output field types of a use case record node: every entry holding both a name and a type.</summary>
+    /// <param name="node">The record node to search.</param>
+    /// <param name="types">The field types by field name.</param>
+    static void CollectOutputTypes(JsonElement node, Dictionary<string, string> types)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (TextOf(node, RecordFields.Name) is { Length: > 0 } name
+                && TextOf(node, RecordFields.Type) is { Length: > 0 } type
+                && !types.ContainsKey(name))
+            {
+                types[name] = type;
+            }
+
+            foreach (var property in node.EnumerateObject())
+            {
+                CollectOutputTypes(property.Value, types);
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in node.EnumerateArray())
+            {
+                CollectOutputTypes(entry, types);
+            }
+        }
+    }
+
+    /// <summary>One caller-set query input of a generated route: the input name with its declared type and the closed choices it offers.</summary>
     /// <param name="Name">The query input name.</param>
-    /// <param name="Choices">The closed choice values, or null when the input takes free text.</param>
-    public sealed record SlotQueryInput(string Name, IReadOnlyList<string>? Choices);
+    /// <param name="Type">The declared input type, or null when the input declares none.</param>
+    /// <param name="Choices">The closed choice values, or null when the input takes free text. A list of one choice field offers that field's choices.</param>
+    public sealed record SlotQueryInput(string Name, string? Type, IReadOnlyList<string>? Choices);
 
     /// <summary>The query names one slot id reads: the module and options helper, the row helpers, the record helper, the aggregate and the items.</summary>
     /// <param name="query">The query use case id a slot names, or null when the slot names none.</param>
@@ -424,33 +479,54 @@ internal static class ScreenSlotLookup
                 continue;
             }
 
-            IReadOnlyList<string>? choices = null;
-
-            if (entry.TryGetProperty(RecordFields.Choices, out var raw)
-                && raw.ValueKind == JsonValueKind.Array)
-            {
-                var values = new List<string>();
-
-                foreach (var choice in raw.EnumerateArray())
-                {
-                    if (choice.ValueKind == JsonValueKind.String
-                        && choice.GetString() is { Length: > 0 } value
-                        && !values.Contains(value, StringComparer.Ordinal))
-                    {
-                        values.Add(value);
-                    }
-                }
-
-                if (values.Count > 0)
-                {
-                    choices = values;
-                }
-            }
-
-            inputs.Add(new SlotQueryInput(name, choices));
+            inputs.Add(new SlotQueryInput(name, TextOf(entry, RecordFields.Type), ChoicesOf(entry) ?? ListItemChoicesOf(entry)));
         }
 
         return inputs;
+    }
+
+    /// <summary>The closed choices one input field declares, or null when it declares none.</summary>
+    /// <param name="field">The input field entry.</param>
+    /// <returns>The distinct choice values in declared order, or null.</returns>
+    static List<string>? ChoicesOf(JsonElement field)
+    {
+        if (!field.TryGetProperty(RecordFields.Choices, out var raw)
+            || raw.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var values = new List<string>();
+
+        foreach (var choice in raw.EnumerateArray())
+        {
+            if (choice.ValueKind == JsonValueKind.String
+                && choice.GetString() is { Length: > 0 } value
+                && !values.Contains(value, StringComparer.Ordinal))
+            {
+                values.Add(value);
+            }
+        }
+
+        return values.Count > 0 ? values : null;
+    }
+
+    /// <summary>The choices of a list input whose items hold one choice field, which a filter offers one at a time, or null for any other input.</summary>
+    /// <param name="input">The input entry.</param>
+    /// <returns>The item field's choices, or null.</returns>
+    static List<string>? ListItemChoicesOf(JsonElement input)
+    {
+        if (!string.Equals(TextOf(input, RecordFields.Type), "list", StringComparison.Ordinal)
+            || !input.TryGetProperty("items", out var items)
+            || items.ValueKind != JsonValueKind.Object
+            || !items.TryGetProperty(RecordFields.Fields, out var fields)
+            || fields.ValueKind != JsonValueKind.Array
+            || fields.GetArrayLength() != 1)
+        {
+            return null;
+        }
+
+        return ChoicesOf(fields[0]);
     }
 
     /// <summary>The command use case record one slot id names, or null when the slot names none the model holds.</summary>
