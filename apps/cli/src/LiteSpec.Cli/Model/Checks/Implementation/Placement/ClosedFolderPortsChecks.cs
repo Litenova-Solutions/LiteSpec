@@ -100,9 +100,10 @@ internal static partial class ClosedFolderChecks
     ///     Reports the shape of one port folder: a subfolder outside Models/, no interface or more than
     ///     one, an interface whose name is not the folder name with an I prefix, a type beside the
     ///     interface instead of Models/, a Models/ type no member signature of the interface names
-    ///     through its transitive type graph, a nested record in Models/, and an Entity Framework
-    ///     reference anywhere under the port. The top keeps the interface; every type its signatures
-    ///     name sits in Models/, grouped into concept subfolders past ten files.
+    ///     through its transitive type graph and that derives from no named type, a nested record
+    ///     in Models/, and an Entity Framework reference anywhere under the port. The top keeps
+    ///     the interface; every type its signatures name, with every case deriving from one of
+    ///     them, sits in Models/, grouped into concept subfolders past ten files.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="port">The absolute port folder under Ports.</param>
@@ -150,7 +151,9 @@ internal static partial class ClosedFolderChecks
 
         // A named type keeps its own parts: the check follows the interface signatures
         // transitively into the types they name, so a part the interface names only
-        // through its result and that result's own parts stays.
+        // through its result and that result's own parts stays. A non-interface type
+        // deriving from a named type is one case of the closed set the interface names,
+        // so it joins the named set with its own signature names.
         var named = new HashSet<string>(face.SignatureNames, StringComparer.Ordinal);
         var grew = true;
 
@@ -160,8 +163,24 @@ internal static partial class ClosedFolderChecks
 
             foreach (var type in types)
             {
-                if (!type.IsInterface && named.Contains(type.Name))
+                if (type.IsInterface || named.Contains(type.Name))
                 {
+                    if (!type.IsInterface)
+                    {
+                        foreach (var next in type.SignatureNames)
+                        {
+                            grew |= named.Add(next);
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (type.BaseNames.Any(named.Contains))
+                {
+                    named.Add(type.Name);
+                    grew = true;
+
                     foreach (var next in type.SignatureNames)
                     {
                         grew |= named.Add(next);

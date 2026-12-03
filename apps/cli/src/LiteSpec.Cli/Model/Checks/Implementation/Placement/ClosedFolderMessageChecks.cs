@@ -209,10 +209,11 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="modulesRoot">The module project holding the files.</param>
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="domainTypes">The declared domain type names by module: each aggregate with its parts.</param>
     /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <follows>litespec/core/backend-architecture#give-each-use-case-its-own-models</follows>
-    private static void CheckMessageFiles(ConsumerConfig config, string modulesRoot, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, List<Finding> findings)
+    private static void CheckMessageFiles(ConsumerConfig config, string modulesRoot, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string Name)> domainTypes, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, List<Finding> findings)
     {
         var single = SourceRoots.IsSingleModulesProject(modulesRoot);
 
@@ -242,6 +243,17 @@ internal static partial class ClosedFolderChecks
             var suffix = MessageUseCaseModelSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
 
             if (suffix is null || InsideUseCase(segments))
+            {
+                continue;
+            }
+
+            // A file whose type name is the PascalCase name of an aggregate or one of
+            // its parts the records declare in the same module is that declared domain
+            // type, not a message, so its suffix match is its own name.
+            var owner = single ? segments[0] : own;
+            var typeName = fileName[..^".cs".Length];
+
+            if (owner is not null && domainTypes.Any(candidate => SameName(owner, candidate.Module) && string.Equals(typeName, Naming.Pascal(candidate.Name), StringComparison.Ordinal)))
             {
                 continue;
             }

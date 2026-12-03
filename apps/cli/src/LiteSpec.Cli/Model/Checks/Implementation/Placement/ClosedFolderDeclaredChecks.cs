@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Model;
 using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
@@ -127,6 +128,36 @@ internal static partial class ClosedFolderChecks
         }
 
         return aggregates;
+    }
+
+    /// <summary>The declared domain type names by module: each aggregate with the child entities and value objects its parts declare, by record name.</summary>
+    /// <param name="model">The loaded project model that holds every record.</param>
+    /// <returns>The module and name of each aggregate record placed in a module folder, with the part name of each of its parts.</returns>
+    internal static List<(string Module, string Name)> DeclaredDomainTypeNames(ProjectModel model)
+    {
+        var names = new List<(string Module, string Name)>();
+
+        foreach (var record in model.Records)
+        {
+            if (record.Type != RecordTypes.Aggregate || record.Module is not { Length: > 0 })
+            {
+                continue;
+            }
+
+            names.Add((record.Module, NameOf(record)));
+
+            foreach (var part in record.Objects(RecordFields.Parts))
+            {
+                if (part.TryGetProperty(RecordFields.Name, out var name)
+                    && name.ValueKind == JsonValueKind.String
+                    && name.GetString() is { Length: > 0 } partName)
+                {
+                    names.Add((record.Module, partName));
+                }
+            }
+        }
+
+        return names;
     }
 
     /// <summary>The declared use cases by module, aggregate and name.</summary>

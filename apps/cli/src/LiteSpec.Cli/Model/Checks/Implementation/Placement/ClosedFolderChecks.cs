@@ -133,6 +133,7 @@ internal static partial class ClosedFolderChecks
     {
         var modules = DeclaredModules(model);
         var aggregates = DeclaredAggregates(model);
+        var domainTypes = DeclaredDomainTypeNames(model);
         var useCases = DeclaredUseCases(model);
         var homes = DeclaredTriggerHomes(model);
         var publicUseCases = DeclaredPublicUseCases(model);
@@ -157,7 +158,7 @@ internal static partial class ClosedFolderChecks
                 CheckModuleProject(model.Config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, findings);
             }
 
-            CheckMessageFiles(model.Config, modulesRoot, aggregates, useCases, findings);
+            CheckMessageFiles(model.Config, modulesRoot, aggregates, domainTypes, useCases, findings);
             CheckPublicUseCaseFiles(model.Config, modulesRoot, model.Config.ModulesRoots, aggregates, publicUseCases, findings);
         }
 

@@ -462,6 +462,48 @@ public sealed class PlacementCheckTests
         Assert.Equal("File 'apps/api/src/Library.Modules/Lending/Domain/Loans/BorrowCopyCommand.cs' holds a message, result or transport model outside a use case folder; it belongs in 'Lending/Application/UseCases/Loans/BorrowCopy'.", finding.Message);
     }
 
+    /// <summary>A declared aggregate root whose name ends in a message suffix reports nothing: the file is the aggregate, not a message.</summary>
+    /// <proves>litespec/core/backend-architecture#give-each-use-case-its-own-models</proves>
+    [Fact]
+    public void ModuleLayoutDeclaredAggregateRootWithMessageSuffixReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = PlacementModel(temp.Path);
+        model.Records.Add(Rec(RecordTypes.Aggregate, "aggregate/lending.loan-request", "lending/loan-requests", temp.Path));
+        var file = ProductFile(temp.Path, "Lending", "Domain", "LoanRequests", "LoanRequest.cs");
+        WriteCode(file, "Library.Lending.Domain.LoanRequests", "LoanRequest");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>An undeclared file whose name ends in a message suffix reports that it sits outside a use case folder.</summary>
+    /// <proves>litespec/core/backend-architecture#give-each-use-case-its-own-models</proves>
+    [Fact]
+    public void ModuleLayoutUndeclaredRequestSuffixedFileReportsPlacementDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = PlacementModel(temp.Path);
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "LoanRequest.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans", "LoanRequest");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("File 'apps/api/src/Library.Modules/Lending/Domain/Loans/LoanRequest.cs' holds a message, result or transport model outside a use case folder.", finding.Message);
+    }
+
+    /// <summary>A declared aggregate part whose name ends in a message suffix reports nothing: the file is the part, not a message.</summary>
+    /// <proves>litespec/core/backend-architecture#give-each-use-case-its-own-models</proves>
+    [Fact]
+    public void ModuleLayoutDeclaredAggregatePartWithMessageSuffixReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = PlacementModel(temp.Path);
+        model.Records.Add(WithParts(Rec(RecordTypes.Aggregate, "aggregate/lending.hold", "lending/holds", temp.Path), """[{"name": "transfer-request", "identity": true}]"""));
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Holds", "TransferRequest.cs");
+        WriteCode(file, "Library.Lending.Domain.Holds", "TransferRequest");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>A handler in its plural aggregate folder reports nothing.</summary>
     /// <proves>litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case</proves>
     [Fact]
@@ -726,6 +768,42 @@ public sealed class PlacementCheckTests
             "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CountryPackAdapter\n{\n}\n");
 
         Assert.Empty(Run(model));
+    }
+
+    /// <summary>A port returning an abstract closed set reports nothing for the cases deriving from it, while an unrelated Models type still reports.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</proves>
+    [Fact]
+    public void PortDerivedClosedSetCasesReportNothingWhileUnrelatedTypeReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = PlacementModel(temp.Path);
+        WriteSource(
+            ProductFile(temp.Path, "Lending", "Ports", "PayoutProvider", "IPayoutProvider.cs"),
+            "namespace Library.Lending.Ports.PayoutProvider;\n\npublic interface IPayoutProvider\n{\n    Task<PayoutOutcome> PayAsync(string key);\n}\n");
+        WriteSource(
+            ProductFile(temp.Path, "Lending", "Ports", "PayoutProvider", "Models", "PayoutOutcome.cs"),
+            "namespace Library.Lending.Ports.PayoutProvider.Models;\n\npublic abstract record PayoutOutcome;\n");
+        WriteSource(
+            ProductFile(temp.Path, "Lending", "Ports", "PayoutProvider", "Models", "PayoutOutcomePaid.cs"),
+            "namespace Library.Lending.Ports.PayoutProvider.Models;\n\npublic sealed record PayoutOutcomePaid : PayoutOutcome;\n");
+        WriteSource(
+            ProductFile(temp.Path, "Lending", "Ports", "PayoutProvider", "Models", "PayoutOutcomeRefused.cs"),
+            "namespace Library.Lending.Ports.PayoutProvider.Models;\n\npublic sealed record PayoutOutcomeRefused : PayoutOutcome;\n");
+        WriteSource(
+            ProductFile(temp.Path, "Lending", "Ports", "PayoutProvider", "Models", "PayoutOutcomeUnreachable.cs"),
+            "namespace Library.Lending.Ports.PayoutProvider.Models;\n\npublic sealed record PayoutOutcomeUnreachable : PayoutOutcome;\n");
+        var stray = ProductFile(temp.Path, "Lending", "Ports", "PayoutProvider", "Models", "PayoutLedgerRow.cs");
+        WriteSource(stray, "namespace Library.Lending.Ports.PayoutProvider.Models;\n\npublic sealed class PayoutLedgerRow\n{\n}\n");
+        WriteSource(
+            ProductFile(temp.Path, "Lending", "Infrastructure", "PayoutProvider", "PayoutProviderAdapter.cs"),
+            "namespace Library.Lending.Infrastructure.PayoutProvider;\n\npublic sealed class PayoutProviderAdapter\n{\n}\n");
+
+        var placed = Run(model);
+
+        var finding = Assert.Single(placed);
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(stray, finding.Path);
+        Assert.Contains("is named by no signature", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A type a signature names two levels in stays: the port folder holds every type its signatures reach, directly or through another type in it.</summary>
@@ -1228,6 +1306,27 @@ public sealed class PlacementCheckTests
     static LiteSpec.Cli.Model.Records.Record WithEffects(LiteSpec.Cli.Model.Records.Record record, string effects)
     {
         using var document = JsonDocument.Parse("{\"status\": \"reviewed\", \"effects\": " + effects + "}");
+
+        return new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = record.Type,
+            Id = record.Id,
+            Folder = record.Folder,
+            Module = record.Module,
+            Title = record.Title,
+            File = record.File,
+            Line = record.Line,
+            Raw = document.RootElement.Clone(),
+        };
+    }
+
+    /// <summary>Adds the child entities and value objects an aggregate record declares, as the record file's parts list.</summary>
+    /// <param name="record">The aggregate record to change.</param>
+    /// <param name="parts">The parts list as JSON.</param>
+    /// <returns>The same record, with its parts set.</returns>
+    static LiteSpec.Cli.Model.Records.Record WithParts(LiteSpec.Cli.Model.Records.Record record, string parts)
+    {
+        using var document = JsonDocument.Parse("{\"status\": \"reviewed\", \"parts\": " + parts + "}");
 
         return new LiteSpec.Cli.Model.Records.Record
         {
