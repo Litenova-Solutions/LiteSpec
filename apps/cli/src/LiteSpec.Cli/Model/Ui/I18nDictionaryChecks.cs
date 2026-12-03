@@ -877,6 +877,9 @@ sealed class I18nDictionaryChecks
     /// <summary>Scans a TypeScript or JavaScript object literal to collect dotted keys and duplicate property keys.</summary>
     sealed class ObjectLiteralScanner
     {
+        /// <summary>The TypeScript operators that put a type after a value.</summary>
+        static readonly string[] TypeOperators = ["satisfies", "as"];
+
         /// <summary>The comment-stripped source text.</summary>
         readonly string text;
 
@@ -980,6 +983,7 @@ sealed class I18nDictionaryChecks
                         prefix.Add(key);
                         ScanObject(prefix, onKey, onDuplicate);
                         prefix.RemoveAt(prefix.Count - 1);
+                        SkipTypeOperators();
                     }
                     else
                     {
@@ -1106,6 +1110,12 @@ sealed class I18nDictionaryChecks
                     continue;
                 }
 
+                if (paren == 0 && bracket == 0 && brace == 0 && StartsTypeOperator())
+                {
+                    SkipTypeOperators();
+                    continue;
+                }
+
                 if (ch == '(')
                 {
                     paren++;
@@ -1143,6 +1153,102 @@ sealed class I18nDictionaryChecks
                 Advance();
             }
         }
+
+        /// <summary>
+        /// Skips each <c>satisfies</c> or <c>as</c> operator and the type after it, so a type such as
+        /// <c>Record&lt;string, Words&gt;</c> after a value is never read as a key.
+        /// </summary>
+        void SkipTypeOperators()
+        {
+            SkipWhitespace();
+
+            while (StartsTypeOperator())
+            {
+                while (index < text.Length && char.IsLetter(text[index]))
+                {
+                    Advance();
+                }
+
+                SkipTypeExpression();
+                SkipWhitespace();
+            }
+        }
+
+        /// <summary>Tells whether a <c>satisfies</c> or <c>as</c> operator starts at the cursor.</summary>
+        /// <returns>True when the cursor sits on the operator word, standing alone.</returns>
+        bool StartsTypeOperator()
+        {
+            if (index > 0 && IsIdentifierPart(text[index - 1]))
+            {
+                return false;
+            }
+
+            foreach (var word in TypeOperators)
+            {
+                var end = index + word.Length;
+
+                if (string.CompareOrdinal(text, index, word, 0, word.Length) == 0
+                    && end < text.Length
+                    && char.IsWhiteSpace(text[end]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Skips one type expression up to the comma, semicolon, or closing delimiter that ends it, counting angle
+        /// brackets so a comma between type arguments does not end it.
+        /// </summary>
+        void SkipTypeExpression()
+        {
+            var depth = 0;
+
+            while (index < text.Length)
+            {
+                var ch = text[index];
+
+                if (ch is '"' or '\'' or '`')
+                {
+                    _ = ReadStringLiteral(ch);
+                    continue;
+                }
+
+                if (ch == '=' && index + 1 < text.Length && text[index + 1] == '>')
+                {
+                    Advance();
+                    Advance();
+                    continue;
+                }
+
+                if (ch is '(' or '[' or '{' or '<')
+                {
+                    depth++;
+                }
+                else if (ch is ')' or ']' or '}' or '>')
+                {
+                    if (depth == 0)
+                    {
+                        return;
+                    }
+
+                    depth--;
+                }
+                else if (ch is ',' or ';' && depth == 0)
+                {
+                    return;
+                }
+
+                Advance();
+            }
+        }
+
+        /// <summary>Tells whether a character continues an identifier.</summary>
+        /// <param name="ch">The character to test.</param>
+        /// <returns>True for a letter, a digit, an underscore, or a dollar sign.</returns>
+        static bool IsIdentifierPart(char ch) => char.IsLetterOrDigit(ch) || ch is '_' or '$';
 
         /// <summary>Skips a balanced pair of delimiters starting at <paramref name="open"/>.</summary>
         /// <param name="open">The opening delimiter.</param>

@@ -97,6 +97,64 @@ public sealed class I18nDictionaryChecksTests
         Assert.Contains("'nl'", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A type operator after a nested object or a value is a type, not a key, so it adds no key to the locale.</summary>
+    /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
+    [Fact(DisplayName = "satisfies and as after a value add no translation key")]
+    public void TypeOperatorsAfterValuesAddNoKeys()
+    {
+        using var root = CreateFrontend(["en", "nl"]);
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/en.ts", """
+            export const words = {
+              loans: {
+                title: "Loans",
+                empty: "No active loans.",
+              },
+            } as const;
+            """);
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/nl.ts", """
+            import type { LoanWords, Text } from "./types.ts";
+            export const words = {
+              loans: {
+                title: "Leningen" satisfies Text,
+                empty: "Geen actieve leningen." as Text,
+              } satisfies Record<string, LoanWords>,
+            } as const;
+            """);
+
+        var report = UiValidator.Validate(root.Path);
+
+        Assert.DoesNotContain(report.Problems, problem => problem.Code.StartsWith("ui-i18n-key-", StringComparison.Ordinal));
+    }
+
+    /// <summary>A key one locale lacks is still reported when the object that should hold it ends in a type operator.</summary>
+    /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
+    [Fact(DisplayName = "a missing key beside a satisfies operator still reports ui-i18n-key-missing")]
+    public void MissingKeyBesideTypeOperatorReportsFinding()
+    {
+        using var root = CreateFrontend(["en", "nl"]);
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/en.ts", """
+            export const words = {
+              loans: {
+                title: "Loans",
+                empty: "No active loans.",
+              },
+            } as const;
+            """);
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/nl.ts", """
+            export const words = {
+              loans: {
+                title: "Leningen",
+              } satisfies Record<string, string>,
+            } as const;
+            """);
+
+        var report = UiValidator.Validate(root.Path);
+
+        var finding = Assert.Single(report.Problems, problem => problem.Code.StartsWith("ui-i18n-key-", StringComparison.Ordinal));
+        Assert.Equal("ui-i18n-key-missing", finding.Code);
+        Assert.Contains("loans.empty", finding.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Duplicate keys within a single locale dictionary file report ui-i18n-key-duplicate.</summary>
     /// <proves>litespec/packs/svelte/structure#group-the-web-frame-by-capability</proves>
     [Fact(DisplayName = "duplicate keys within a dictionary file report ui-i18n-key-duplicate")]
