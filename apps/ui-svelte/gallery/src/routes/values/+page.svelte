@@ -2,12 +2,12 @@
   // The values gallery: the shared value components with Claimwick expense
   // states, amounts, dates and totals, beside longer stress content. The
   // imports read the folder source until the package entry joins it.
-  import { DateTime, Figure, Money, StateBadge } from "@litespec/ui-svelte";
+  import { DateTime, Figure, Money, StateBadge, ValueChange } from "@litespec/ui-svelte";
 </script>
 
 <div class="grid gap-6">
   <h1 class="text-2xl font-medium">Values</h1>
-  <p class="text-sm text-muted-foreground">State badges, money amounts, dates and figures with Claimwick data.</p>
+  <p class="text-sm text-muted-foreground">State badges, money amounts, dates, figures and value changes with Claimwick data.</p>
   <section class="grid gap-2">
     <h2 class="text-lg font-medium">State</h2>
     <div class="flex flex-wrap items-center gap-2">
@@ -38,6 +38,13 @@
       <Figure value={9} />
       <Figure value={1240.5} />
       <Figure value="12 of 40 receipts" />
+    </div>
+  </section>
+  <section class="grid gap-2">
+    <h2 class="text-lg font-medium">Value change</h2>
+    <div class="grid max-w-sm gap-4">
+      <ValueChange label="Amount" before="84.20 USD" after="132.00 USD" />
+      <ValueChange label="Category" before="Travel" after="Meals" />
     </div>
   </section>
   <section class="grid gap-2">

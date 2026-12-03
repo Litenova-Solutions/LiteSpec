@@ -20,7 +20,7 @@ The package lives at `apps/ui-svelte/` in the LiteSpec repository and joins `pnp
 | `src/feedback/` | `Notice` (info, success, warning, danger, with an optional action), `Steps` |
 | `src/fields/` | `Button`, `TextField`, `Textarea`, `MoneyField`, `DateField`, `Select`, `Combobox`, `Checkbox`, `RadioGroup`, `Switch`, `SegmentedControl`, `TextLink` |
 | `src/overlays/` | `Dialog` (with `form` and `confirm` variants), `SideSheet` (`default`, `wide`), `RulePopover`, `CommandPalette` |
-| `src/values/` | `StateBadge`, `Money`, `DateTime`, `Figure` (tabular numerals) |
+| `src/values/` | `StateBadge`, `Money`, `DateTime`, `Figure` (tabular numerals), `ValueChange` |
 | `src/charts/` | `ChartCard` with its table view |
 | `src/theme/` | `theme.css` reading the token CSS variables, density attributes for `public-light`, `application-balanced`, `admin-dense` |
 | `gallery/` | A SvelteKit app rendering every page type and component with Claimwick data and stress content |
@@ -97,6 +97,8 @@ Behavior comes from `bits-ui`, table state from `@tanstack/table-core`, and vari
 `RulePopover` renders in the info-blue tone with its `?` trigger anchored beside the governed heading, field, or metric. The tone tells the reader the popover explains a rule rather than warning or confirming. Claimwick anchors an info-blue `?` beside its per-diem total and opens the rule arithmetic in place.
 
 `StateBadge` renders each state in its tone with its bearer icon at 16px: info for neutral progress, positive for approved, caution for flagged, and destructive for rejected. The icon carries the meaning the tone alone cannot. Claimwick renders Submitted in the info tone, Approved in the positive tone, Flagged in the caution tone, and Rejected in the destructive tone, each with its icon.
+
+`ValueChange` shows a value an event replaced: the old value struck in the destructive tone above the new value in the positive tone, inside a group named by its label. The `del` and `ins` elements let assistive technology hear a removal and an addition. Claimwick's expense history shows an amount corrected from 84.20 to 132.00 as one value change named Amount.
 
 ### Reference UI Block Assembly
 
