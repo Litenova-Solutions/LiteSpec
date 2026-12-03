@@ -747,4 +747,170 @@ public sealed class AggregateAccessAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a Domain service throwing the refusal of the aggregate its rule belongs to.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a Domain service throwing an aggregate refusal")]
+    public Task AcceptsADomainServiceThrowingAnAggregateRefusal() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    public sealed class ExpenseOverLimitException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Services/SpendingLimitService.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    internal sealed class SpendingLimitService
+                    {
+                        public void RefuseOverLimit(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new ExpenseOverLimitException();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports an Application query handler throwing an aggregate refusal itself.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a query handler throwing an aggregate refusal")]
+    public Task ReportsAQueryHandlerThrowingAnAggregateRefusal() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    public sealed class ExpenseOverLimitException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/ReadSpendingLimit/ReadSpendingLimitQueryHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Application.Expenses.ReadSpendingLimit;
+
+                    internal sealed class ReadSpendingLimitQueryHandler
+                    {
+                        internal void Handle(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new {|LS1014:ExpenseOverLimitException|}();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a handler building a value a Domain service of the module takes as a method input.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a handler building a Domain service input")]
+    public Task AcceptsAHandlerBuildingADomainServiceInput() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed record ClaimedAmount(decimal Amount);
+                    """),
+                ("Claimwick.Spending/Domain/Services/SpendingLimitService.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    public sealed class SpendingLimitService
+                    {
+                        public SpendingLimitService(ClaimedAmount ceiling)
+                        {
+                        }
+
+                        public bool Exceeds(ClaimedAmount claimed)
+                        {
+                            return false;
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/ReadSpendingLimit/ReadSpendingLimitQueryHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+                    using Claimwick.Spending.Domain.Services;
+
+                    namespace Claimwick.Spending.Application.Expenses.ReadSpendingLimit;
+
+                    internal sealed class ReadSpendingLimitQueryHandler
+                    {
+                        internal bool Handle(SpendingLimitService limits, decimal claimed)
+                        {
+                            return limits.Exceeds(new ClaimedAmount(claimed));
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler building a value a Domain service takes only through its constructor.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler building a value no root or service method takes")]
+    public Task ReportsAHandlerBuildingAValueNoMethodTakes() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed record ClaimedAmount(decimal Amount);
+                    """),
+                ("Claimwick.Spending/Domain/Services/SpendingLimitService.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    public sealed class SpendingLimitService
+                    {
+                        public SpendingLimitService(ClaimedAmount ceiling)
+                        {
+                        }
+
+                        public bool Exceeds(decimal claimed)
+                        {
+                            return false;
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/ReadSpendingLimit/ReadSpendingLimitQueryHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+                    using Claimwick.Spending.Domain.Services;
+
+                    namespace Claimwick.Spending.Application.Expenses.ReadSpendingLimit;
+
+                    internal sealed class ReadSpendingLimitQueryHandler
+                    {
+                        internal bool Handle(SpendingLimitService limits, decimal claimed)
+                        {
+                            return limits.Exceeds(new {|LS1014:ClaimedAmount|}(claimed).Amount);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

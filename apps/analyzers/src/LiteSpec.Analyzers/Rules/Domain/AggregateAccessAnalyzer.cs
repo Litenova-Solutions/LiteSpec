@@ -88,6 +88,12 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
             return;
         }
 
+        // A Domain service holds a rule that spans aggregates and refuses with the refusal the rule's aggregate declares.
+        if (IsServiceFile(file) && IsAggregateRefusal(created, aggregate, context.Compilation))
+        {
+            return;
+        }
+
         var location = context.Operation.Syntax is ObjectCreationExpressionSyntax creation
             ? creation.Type.GetLocation()
             : context.Operation.Syntax.GetLocation();
@@ -113,6 +119,22 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         return SignatureReach.Of(interfaces, compilation);
     }
 
+    /// <summary>Returns true when the file sits in a module's Domain/Services/ folder; otherwise false.</summary>
+    /// <param name="file">The path of the constructing file.</param>
+    /// <returns>True for a Domain service file.</returns>
+    private static bool IsServiceFile(string file) =>
+        file.Replace('\\', '/').IndexOf("/Domain/Services/", StringComparison.Ordinal) >= 0;
+
+    /// <summary>Returns true when the created type is a Domain exception declared in the aggregate's Exceptions folder; otherwise false.</summary>
+    /// <param name="created">The constructed type.</param>
+    /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
+    /// <param name="compilation">The compilation whose source types the check reads.</param>
+    /// <returns>True for a refusal of the aggregate.</returns>
+    private static bool IsAggregateRefusal(INamedTypeSymbol created, string aggregate, Compilation compilation) =>
+        CodeMap.SourceFileOf(created, compilation) is string declared
+        && declared.Replace('\\', '/').StartsWith(aggregate + "/Exceptions/", StringComparison.Ordinal)
+        && Aggregates.IsException(created);
+
     /// <summary>Returns true when the constructing type implements the aggregate repository interface and the created type is a refusal from that aggregate Exceptions folder; otherwise false.</summary>
     /// <param name="builder">The type that constructs.</param>
     /// <param name="created">The constructed type.</param>
@@ -121,13 +143,7 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
     /// <returns>True when a repository of the aggregate builds its own refusal.</returns>
     private static bool IsRepositoryRefusal(INamedTypeSymbol builder, INamedTypeSymbol created, string aggregate, Compilation compilation)
     {
-        if (CodeMap.SourceFileOf(created, compilation) is not string declared
-            || !declared.Replace('\\', '/').StartsWith(aggregate + "/Exceptions/", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        if (!Aggregates.IsException(created))
+        if (!IsAggregateRefusal(created, aggregate, compilation))
         {
             return false;
         }
@@ -181,11 +197,11 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is an input of the aggregate root's public factories or methods, followed transitively through input properties, constructor parameters and type arguments; otherwise false.</summary>
+    /// <summary>Returns true when the type is an input of the aggregate root's public factories or methods, or of the public methods of a Domain service of the module, followed transitively through input properties, constructor parameters and type arguments; otherwise false.</summary>
     /// <param name="created">The constructed type.</param>
     /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
     /// <param name="compilation">The compilation whose source types the input reach follows.</param>
-    /// <returns>True when the root reaches the type from a public method parameter.</returns>
+    /// <returns>True when the root or a Domain service reaches the type from a public method parameter.</returns>
     private static bool IsInputType(INamedTypeSymbol created, string aggregate, Compilation compilation)
     {
         var seeds = new List<ITypeSymbol>();
@@ -198,18 +214,10 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
                     continue;
                 }
 
-                foreach (var member in candidate.GetMembers())
+                AddMethodInputs(candidate, constructors: true, seeds);
+                if (space.ContainingNamespace is INamespaceSymbol domain)
                 {
-                    if (member is IMethodSymbol method
-                        && !method.IsImplicitlyDeclared
-                        && method.AssociatedSymbol is null
-                        && method.DeclaredAccessibility == Accessibility.Public)
-                    {
-                        foreach (var parameter in method.Parameters)
-                        {
-                            seeds.Add(parameter.Type);
-                        }
-                    }
+                    AddServiceInputs(domain, compilation, seeds);
                 }
             }
         }
@@ -220,5 +228,50 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         }
 
         return SignatureReach.InputsOf(seeds, compilation).Contains(created.OriginalDefinition);
+    }
+
+    /// <summary>Adds the parameter types of the type's public methods to the seeds.</summary>
+    /// <param name="type">The root or Domain service whose method inputs count.</param>
+    /// <param name="constructors">Whether public constructor parameters count: a root's do, a Domain service's injected collaborators do not.</param>
+    /// <param name="seeds">The input seeds being collected.</param>
+    private static void AddMethodInputs(INamedTypeSymbol type, bool constructors, List<ITypeSymbol> seeds)
+    {
+        foreach (var member in type.GetMembers())
+        {
+            if (member is IMethodSymbol method
+                && !method.IsImplicitlyDeclared
+                && method.AssociatedSymbol is null
+                && (constructors || method.MethodKind != MethodKind.Constructor)
+                && method.DeclaredAccessibility == Accessibility.Public)
+            {
+                foreach (var parameter in method.Parameters)
+                {
+                    seeds.Add(parameter.Type);
+                }
+            }
+        }
+    }
+
+    /// <summary>Adds the method inputs of every Domain service declared in the module's Domain/Services/ folder to the seeds.</summary>
+    /// <param name="domain">The module Domain namespace that holds the aggregate namespace.</param>
+    /// <param name="compilation">The compilation whose source files place each service.</param>
+    /// <param name="seeds">The input seeds being collected.</param>
+    private static void AddServiceInputs(INamespaceSymbol domain, Compilation compilation, List<ITypeSymbol> seeds)
+    {
+        foreach (var services in domain.GetNamespaceMembers())
+        {
+            if (!services.Name.Equals("Services", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (var service in services.GetTypeMembers())
+            {
+                if (CodeMap.SourceFileOf(service, compilation) is string file && IsServiceFile(file))
+                {
+                    AddMethodInputs(service, constructors: false, seeds);
+                }
+            }
+        }
     }
 }
