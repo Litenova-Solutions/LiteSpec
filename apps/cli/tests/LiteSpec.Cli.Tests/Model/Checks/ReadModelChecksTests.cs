@@ -53,6 +53,50 @@ public sealed class ReadModelChecksTests
         Assert.Empty(ReadModelFindings(model));
     }
 
+    /// <summary>A read model's removedBy accepts a domain event as a link target, so it reports no record-invalid finding.</summary>
+    /// <proves>litespec/core/automation#declare-each-read-model-field-from-a-published-field</proves>
+    [Fact]
+    public void RemovedByDomainEventIsAValidLinkTarget()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            ConfirmedDomainEvent(temp.Path),
+            CancelledDomainEvent(temp.Path),
+            OrderAggregate(temp.Path),
+            ExpenseAggregate(temp.Path),
+            ReadModel(temp.Path, OwnModuleField, """, "removedBy": ["domain-event/order.cancelled"]"""),
+            Reader(temp.Path));
+
+        var findings = new List<Finding>();
+        LiteSpec.Cli.Model.Checks.RecordShape.Schema.SchemaLinkResolution.CheckLinkTypes(
+            model, model.ById["read-model/reporting.confirmed-order"], findings);
+
+        Assert.Empty(findings);
+    }
+
+    /// <summary>A read model's removedBy still refuses a target that is no event, so the link type check stays in force.</summary>
+    /// <proves>litespec/core/automation#declare-each-read-model-field-from-a-published-field</proves>
+    [Fact]
+    public void RemovedByAggregateIsAnInvalidLinkTarget()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            ConfirmedDomainEvent(temp.Path),
+            OrderAggregate(temp.Path),
+            ExpenseAggregate(temp.Path),
+            ReadModel(temp.Path, OwnModuleField, """, "removedBy": ["aggregate/reporting.order"]"""),
+            Reader(temp.Path));
+
+        var findings = new List<Finding>();
+        LiteSpec.Cli.Model.Checks.RecordShape.Schema.SchemaLinkResolution.CheckLinkTypes(
+            model, model.ById["read-model/reporting.confirmed-order"], findings);
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("record-invalid", finding.Code);
+    }
+
     /// <summary>A personal field erased by a domain event of its own module passes the erasure rule.</summary>
     /// <proves>litespec/core/automation#erase-a-read-model-personal-field-with-its-owner</proves>
     [Fact]
