@@ -137,7 +137,7 @@ internal sealed record RecordSlots(
         }
 
         var commandRecord = ScreenSlotLookup.CommandRecordOf(command, model);
-        var inputs = ScreenSlotLookup.CommandInputsOf(commandRecord, routeParameters, [], queryInputs, screen.Id, command, region);
+        var inputs = ScreenSlotLookup.CommandInputsOf(commandRecord, routeParameters, [], queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), screen.Id, command, region);
 
         return new ScreenSlotLookup.SlotRecordCommand(command, key, module, method, null, inputs);
     }

@@ -496,6 +496,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `closedBy` | waiver | generic record, flow step | is closed by | closes |
 | `grantedTo` | permission | role | is granted to | grants |
 | `audience` | entry point | actor | is used by | uses |
+| `session.holds` | entry point | aggregate | holds in its session | is held in the session of |
 | `servedContent.fulfills` | entry point | requirement | fulfills | is fulfilled by |
 | `detailLevels.audiences` | entry point | actor | is used by | uses |
 | `host` | screen | screen | opens on | hosts |

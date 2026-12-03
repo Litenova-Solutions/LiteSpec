@@ -188,6 +188,7 @@ internal static class ScreenSlotLookup
     /// <param name="routeParameters">The screen route address parameters, which supply an input value.</param>
     /// <param name="fieldNames">Every section field of the screen, which supplies an input value.</param>
     /// <param name="queryInputs">The caller inputs of the query the screen reads, which the module helper supplies to the command as it does to the query.</param>
+    /// <param name="sessionHeld">The records whose chosen identity the session of the screen's entry point holds, which the module helper supplies to each input identifying one.</param>
     /// <param name="screenId">The screen record id, for the failure message.</param>
     /// <param name="commandId">The command use case id the slot runs, for the failure message.</param>
     /// <param name="region">The slots region the command fills, for the failure message.</param>
@@ -197,6 +198,7 @@ internal static class ScreenSlotLookup
         IReadOnlyList<string> routeParameters,
         IReadOnlyCollection<string> fieldNames,
         IReadOnlyCollection<string> queryInputs,
+        IReadOnlyCollection<string> sessionHeld,
         string screenId,
         string commandId,
         string region)
@@ -250,6 +252,11 @@ internal static class ScreenSlotLookup
             }
 
             if (queryInputs.Contains(name, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            if (TextOf(entry, RecordFields.Identifies) is { } identifies && sessionHeld.Contains(identifies, StringComparer.Ordinal))
             {
                 continue;
             }
@@ -454,6 +461,30 @@ internal static class ScreenSlotLookup
             "to" + useCaseName + "Record",
             aggregate,
             items);
+    }
+
+    /// <summary>The records whose chosen identity the session of the screen's entry point holds, from the entry point's <c>session.holds</c>.</summary>
+    /// <param name="screen">The screen record whose entry point is read.</param>
+    /// <param name="model">The built project model holding the entry point record.</param>
+    /// <returns>The held record ids, or an empty list when the session holds none.</returns>
+    internal static IReadOnlyList<string> SessionHeldOf(Record screen, ProjectModel model)
+    {
+        if (FrontendRecords.EntryPointOf(screen) is not { } point
+            || !model.ById.TryGetValue(point, out var entry)
+            || entry.Raw.ValueKind != JsonValueKind.Object
+            || !entry.Raw.TryGetProperty(RecordFields.Session, out var session)
+            || session.ValueKind != JsonValueKind.Object
+            || !session.TryGetProperty(RecordFields.Holds, out var holds)
+            || holds.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return holds.EnumerateArray()
+            .Where(held => held.ValueKind == JsonValueKind.String)
+            .Select(held => held.GetString() ?? "")
+            .Where(held => held.Length > 0)
+            .ToList();
     }
 
     /// <summary>The caller-set inputs of one query use case: every input with a caller origin, in input order, with the closed choices each offers.</summary>

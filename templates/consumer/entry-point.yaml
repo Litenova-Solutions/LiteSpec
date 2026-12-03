@@ -12,6 +12,8 @@ audience:
 session:
   lifetime: PT1H
   idleTimeout: PT30M
+  holds:
+    - <aggregate id whose chosen record the session keeps, such as aggregate/<module>.<name>, or remove this line>
 reauthenticateWhen:
   - <one action that requires sign-in again, in one sentence, or remove this line>
 excludes:

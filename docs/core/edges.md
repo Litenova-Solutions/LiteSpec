@@ -90,7 +90,7 @@ Served content is a static script or legal text with its path, content type, cac
 | Field | Meaning |
 |:---|:---|
 | `audience` | The `actor/...` ids using this entry point, required. |
-| `session` | How long a session lasts, `{ lifetime, idleTimeout }` as ISO 8601 durations, where sessions apply. |
+| `session` | How long a session lasts, `{ lifetime, idleTimeout }` as ISO 8601 durations, where sessions apply, and in `holds` the `aggregate/...` ids whose chosen record the session keeps, such as the business a person works in. |
 | `reauthenticateWhen` | When a fresh sign-in is required, one condition clause per trigger. |
 | `excludes` | What the entry point leaves out, one sentence per exclusion. |
 

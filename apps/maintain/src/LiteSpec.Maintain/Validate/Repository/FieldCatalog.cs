@@ -824,6 +824,7 @@ internal static class FieldCatalog
         new("screenState", "detailLevel", FieldWordClass.Classification, "string", "The detail level that first shows the screen state"),
         new("screenState", "name", FieldWordClass.Identity, "string", "The name of the entry"),
         new("screenState", "shows", FieldWordClass.DataType, "string", "What the screen shows in the state"),
+        new("sessionPolicy", "holds", FieldWordClass.ForwardLink, "array", "The aggregates whose chosen record the session keeps"),
         new("sessionPolicy", "idleTimeout", FieldWordClass.DatesDurations, "string", "How long an idle session lasts"),
         new("sessionPolicy", "lifetime", FieldWordClass.DatesDurations, "string", "How long a session lasts"),
         new("settingDefaultRules", "default", FieldWordClass.DataType, "any", "The setting value used when none is set"),

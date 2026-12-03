@@ -757,7 +757,7 @@ $defs:
         items:
           $ref: '#/$defs/nonEmptyString'
   sessionPolicy:
-    description: How long a session on this entry point lasts.
+    description: How long a session on this entry point lasts, and the records whose chosen identity it keeps.
     type: object
     additionalProperties: false
     minProperties: 1
@@ -766,6 +766,11 @@ $defs:
         $ref: '#/$defs/isoDuration'
       idleTimeout:
         $ref: '#/$defs/isoDuration'
+      holds:
+        description: The aggregates whose chosen record the session keeps, which supplies each caller input identifying one.
+        $ref: '#/$defs/aggregateIdArray'
+        x-reads-as: holds in its session
+        x-read-back-as: is held in the session of
   termIdArray:
     type: array
     uniqueItems: true

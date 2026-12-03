@@ -102,6 +102,25 @@ public sealed class IdempotencyKeyMintTests
         Assert.Contains("approver", failure.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A record command input identifying a record the entry point session holds is left to the module helper, while the address still supplies the record identifier.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RecordCommandLeavesTheSessionHeldInputToTheModuleHelper()
+    {
+        using var temp = TestCli.Temp("mint-key");
+        var model = MintModel(temp.Path);
+
+        var slots = RecordSlots.From(model.ById["screen/test-app.branch-expense"], model);
+        var command = Assert.Single(slots.Commands);
+
+        var expense = Assert.Single(command.Inputs);
+        Assert.Equal("expense", expense.Name);
+
+        var rendered = RecordPageRouteRenderer.Render(slots, RecordPageType(), Frontend());
+        Assert.Contains("renewExpenseCommand({ expense: data.expenseId })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("branch:", rendered.Svelte, StringComparison.Ordinal);
+    }
+
     /// <summary>A key input that a section field supplies is typed by the person, never created.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -143,7 +162,7 @@ public sealed class IdempotencyKeyMintTests
         model.Records.Add(Rec(
             "entry-point",
             "entry-point/test-app",
-            """{"kind":"browser","languages":["en"]}""",
+            """{"kind":"browser","languages":["en"],"session":{"holds":["aggregate/test.branch"]}}""",
             root));
         model.Records.Add(Rec(
             "use-case",
@@ -216,6 +235,17 @@ public sealed class IdempotencyKeyMintTests
             "/assigned/{expenseId}",
             "RecordPage",
             """{"query":"use-case/test.read-scoped-expense","title":"expenseId","state":"state","commands":["use-case/test.assign-expense"],"sections":[{"title":"Expense","fields":[{"field":"expenseId"},{"field":"state"}]}]}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.renew-expense",
+            """{"kind":"command","via":["entry-point/test-app"],"inputs":[{"name":"branch","type":"id","identifies":"aggregate/test.branch","origin":"caller","required":true},{"name":"expense","type":"id","origin":"caller"}]}""",
+            root));
+        model.Records.Add(PageScreen(
+            "screen/test-app.branch-expense",
+            "/branch/{expenseId}",
+            "RecordPage",
+            """{"query":"use-case/test.read-expense","title":"expenseId","state":"state","commands":["use-case/test.renew-expense"],"sections":[{"title":"Expense","fields":[{"field":"expenseId"},{"field":"state"}]}]}""",
             root));
 
         return model;

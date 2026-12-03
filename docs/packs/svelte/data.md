@@ -249,12 +249,12 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: route
 
-**Default:** In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run, an input a list `filters` or `moreFilters` entry names travels as the filter's current value, or `undefined` when the reader set none, so the module helper applies the same default the list query applies, an input the screen query also takes is left to the module helper, which supplies it from the same source as the query, and any other input nothing supplies fails sync naming the screen, the command and the input.
+**Default:** In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run, an input a list `filters` or `moreFilters` entry names travels as the filter's current value, or `undefined` when the reader set none, so the module helper applies the same default the list query applies, an input the screen query also takes, or one identifying a record the entry point's `session.holds` names, is left to the module helper, which supplies it from the query's source or the session, and any other input nothing supplies fails sync naming the screen, the command and the input.
 
 **Replacement:** A project that writes its routes by hand names its own supply.
 
 **Rationale:** A heuristic that creates every unsupplied identifier hides a missing value behind a random one, so a call needing an existing record sends a new identifier instead of failing. Reading the key states which value the caller creates fresh, so each created value is the retry key and each other missing value fails loud.
 
-**Example:** The Claimwick expense record runs attach-receipt in place with the expense from the address, the receipt created once per run, and the claimant's account from the spending module helper that also reads the expense, so a retried attach carries the same receipt.
+**Example:** The Claimwick expense record runs attach-receipt in place with the expense from the address, the receipt created once per run, and the claimant's account from the spending module helper that also reads the expense, so a retried attach carries the same receipt. The library desk session holds the branch the librarian chose, so a generated renew-loan route leaves the branch to the module helper.
 
 **Reviewed for:** Does each generated route create only key inputs and fail loud on other unsupplied inputs? Check the route command calls under `src/routes`.
