@@ -6,7 +6,8 @@
   // either field groups or a table, never both, with the command that writes
   // it. A column with a cell snippet renders its own cell.
   import type { RowData } from "@tanstack/table-core";
-  import type { Column, Command, Field, FieldGroup, Href, Label, LoadState, MoneyValue, StateValue } from "../types";
+  import type { Column, Command, Field, FieldGroup, Href, Label, LoadState, MoneyValue } from "../types";
+  import { stateValueOf } from "../values/state-value";
   import DataTable from "../data/data-table.svelte";
   import Button from "../fields/button.svelte";
   import Select from "../fields/select.svelte";
@@ -84,14 +85,6 @@
     return typeof amount === "string" && typeof currency === "string" ? { amount, currency } : null;
   }
 
-  function stateOf(value: unknown): StateValue | null {
-    if (typeof value !== "object" || value === null) return null;
-    if (!("label" in value) || !("tone" in value)) return null;
-    const { label, tone } = value;
-    if (typeof label !== "string") return null;
-    if (tone === "info" || tone === "positive" || tone === "caution" || tone === "destructive") return { label, tone };
-    return null;
-  }
 
   function textOf(value: unknown): string {
     if (typeof value === "string") return value;
@@ -109,7 +102,7 @@
 
 {#snippet fieldValue(field: Field)}
   {@const money = moneyOf(field.value)}
-  {@const badge = stateOf(field.value)}
+  {@const badge = stateValueOf(field.value)}
   {#if field.as === "money" && money !== null}
     <Money amount={money.amount} currency={money.currency} />
   {:else if field.as === "date" && typeof field.value === "string"}

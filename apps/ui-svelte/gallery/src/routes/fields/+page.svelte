@@ -5,7 +5,10 @@
     Button,
     Checkbox,
     Combobox,
+    CountryField,
+    CurrencyField,
     DateField,
+    FileField,
     MoneyField,
     RadioGroup,
     SegmentedControl,
@@ -15,6 +18,7 @@
     TextLink,
     Textarea,
   } from "@litespec/ui-svelte";
+  import PlusIcon from "#lib/plus-icon.svelte";
 
   let title = $state("Team lunch after the quarterly release review with the platform, finance and support teams");
   let notes = $state("Twelve covers, one receipt stapled to the claim.");
@@ -22,6 +26,12 @@
   let spentOn = $state("2026-11-27");
   let expenseState = $state<string | null>("Submitted");
   let payer = $state<string | null>("a-owusu");
+  let payerEmail = $state("ama.owusu@example.com");
+  let country = $state<string | null>("CZ");
+  let currency = $state<string | null>("USD");
+  let category = $state<string | null>("rail");
+  let receiptCount = $state(0);
+  let flagged = $state(true);
   let reimbursable = $state(true);
   let approval = $state<string | null>("manager");
   let urgent = $state(false);
@@ -46,6 +56,14 @@
     { value: "manager", label: "Manager" },
     { value: "finance", label: "Finance" },
     { value: "automatic", label: "Automatic" },
+  ];
+
+  const categories = [
+    { value: "rail", label: "Rail fares", group: "Travel" },
+    { value: "flights", label: "Flights", group: "Travel" },
+    { value: "hotels", label: "Hotels", group: "Travel" },
+    { value: "meals", label: "Team meals", group: "Office" },
+    { value: "supplies", label: "Office supplies", group: "Office" },
   ];
 
   const views = [
@@ -76,6 +94,18 @@
     hint="What the money bought."
     onInput={(next) => {
       title = next;
+    }}
+  />
+  <TextField
+    id="expense-payer-email"
+    label="Payer email"
+    type="email"
+    autocomplete="email"
+    inputmode="email"
+    value={payerEmail}
+    hint="Where the reimbursement confirmation goes."
+    onInput={(next) => {
+      payerEmail = next;
     }}
   />
   <Textarea
@@ -126,6 +156,60 @@
       payer = next;
     }}
   />
+  <CountryField
+    id="expense-country"
+    label="Country of purchase"
+    value={country}
+    searchPlaceholder="Search countries"
+    empty="No country matches this search."
+    clearLabel="Clear country"
+    hint="Where the money was spent."
+    onChange={(next) => {
+      country = next;
+    }}
+  />
+  <CurrencyField
+    id="expense-currency"
+    label="Currency"
+    value={currency}
+    searchPlaceholder="Search currencies"
+    empty="No currency matches this search."
+    clearLabel="Clear currency"
+    common={["USD", "EUR", "GBP"]}
+    commonLabel="Common currencies"
+    hint="The currency the receipt totals."
+    onChange={(next) => {
+      currency = next;
+    }}
+  />
+  <Combobox
+    id="expense-category"
+    label="Category"
+    value={category}
+    options={categories}
+    searchPlaceholder="Search categories"
+    empty="No category matches this search."
+    clearLabel="Clear category"
+    hint="The kind of cost this expense claims."
+    onSelect={(next) => {
+      category = next;
+    }}
+  />
+  <FileField
+    id="expense-receipt"
+    label="Receipt photo"
+    dropPrompt="Drop the receipt photo here or choose a file."
+    chosenLabel="Chosen files"
+    accept="image/*"
+    hint={receiptCount === 0
+      ? "Add a photo of the receipt for this expense."
+      : receiptCount === 1
+        ? "1 receipt photo attached to this expense."
+        : `${receiptCount} receipt photos attached to this expense.`}
+    onFiles={(files) => {
+      receiptCount = files.length;
+    }}
+  />
   <Checkbox
     id="expense-reimbursable"
     label="Reimbursable"
@@ -156,5 +240,21 @@
   <TextLink label="Open the receipt" href="#receipt-e-1041" />
   <div>
     <Button label="Save expense" onSelect={() => {}} />
+  </div>
+  <div>
+    <Button label="New expense" leadingIcon={PlusIcon} onSelect={() => {}} />
+  </div>
+  <div>
+    <Button label="Saving expense" pending onSelect={() => {}} />
+  </div>
+  <div>
+    <Button
+      label="Flag expense"
+      tone="secondary"
+      pressed={flagged}
+      onSelect={() => {
+        flagged = !flagged;
+      }}
+    />
   </div>
 </div>

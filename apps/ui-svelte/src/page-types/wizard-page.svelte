@@ -4,7 +4,8 @@
   // closing review with its non-editable summary, moving one step at a time.
   // The route passes one wizard region per prop; it never passes layout. An
   // unfinished wizard stays in the load state until its record arrives.
-  import type { Command, Field, FieldGroup, FieldSpan, Label, LoadState, MoneyValue, StateValue } from "../types";
+  import type { Command, Field, FieldGroup, FieldSpan, Label, LoadState, MoneyValue } from "../types";
+  import { stateValueOf } from "../values/state-value";
   import ActionBar from "../layout/action-bar.svelte";
   import FieldCell from "../layout/field-cell.svelte";
   import FieldGrid from "../layout/field-grid.svelte";
@@ -186,14 +187,6 @@
     return typeof amount === "string" && typeof currency === "string" ? { amount, currency } : null;
   }
 
-  function stateOf(value: unknown): StateValue | null {
-    if (typeof value !== "object" || value === null) return null;
-    if (!("label" in value) || !("tone" in value)) return null;
-    const { label, tone } = value;
-    if (typeof label !== "string") return null;
-    if (tone === "info" || tone === "positive" || tone === "caution" || tone === "destructive") return { label, tone };
-    return null;
-  }
 
   function textOf(value: unknown): string {
     if (typeof value === "string") return value;
@@ -206,7 +199,7 @@
   <dl class="grid gap-2">
     {#each fields as field (field.key)}
       {@const money = moneyOf(field.value)}
-      {@const badge = stateOf(field.value)}
+      {@const badge = stateValueOf(field.value)}
       <div class="flex items-baseline justify-between gap-4">
         <dt class="text-sm text-muted-foreground">{field.label}</dt>
         <dd class="text-right text-sm tabular-nums">

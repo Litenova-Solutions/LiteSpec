@@ -11,6 +11,7 @@
   <section class="grid gap-2">
     <h2 class="text-lg font-medium">State</h2>
     <div class="flex flex-wrap items-center gap-2">
+      <StateBadge label="Draft" tone="neutral" />
       <StateBadge label="Submitted" tone="info" />
       <StateBadge label="Approved" tone="positive" />
       <StateBadge label="Flagged" tone="caution" />

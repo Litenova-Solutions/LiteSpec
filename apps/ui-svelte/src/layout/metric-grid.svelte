@@ -9,6 +9,7 @@
     key: string;
     label: Label;
     value: Label;
+    basis?: Label | undefined;
   };
 
   type Props = {
@@ -23,6 +24,9 @@
     <section aria-label={item.label} class="rounded-md border border-border bg-card p-5">
       <p class="text-sm text-muted-foreground">{item.label}</p>
       <p class="text-2xl font-medium tabular-nums">{item.value}</p>
+      {#if item.basis !== undefined}
+        <p class="text-sm text-muted-foreground">{item.basis}</p>
+      {/if}
     </section>
   {/each}
 </div>

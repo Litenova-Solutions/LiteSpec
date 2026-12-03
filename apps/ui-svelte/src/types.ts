@@ -18,7 +18,12 @@ export type MoneyValue = { amount: string; currency: string };
 
 // The value a state cell holds: the translated state name and its tone,
 // drawn by StateBadge.
-export type StateValue = { label: Label; tone: "info" | "positive" | "caution" | "destructive" };
+export type StateValue = { label: Label; tone: "neutral" | "info" | "positive" | "caution" | "destructive" };
+
+// The sort a sortable DataTable column requests: the column key and the
+// direction the caller orders the rows in. The table draws the control and
+// the state; the caller reads the rows and returns them ordered.
+export type TableSort = { key: string; direction: "ascending" | "descending" };
 
 // How a column or field draws its value. A date value is an ISO 8601 string
 // drawn by DateTime.
@@ -30,6 +35,7 @@ type KeysHolding<Row, T> = { [K in keyof Row & string]: Row[K] extends T ? K : n
 type ColumnCommon<Row> = {
   label: Label;
   align?: "start" | "end" | undefined;
+  sortable?: boolean | undefined;
   cell?: import("svelte").Snippet<[Row]> | undefined;
 };
 

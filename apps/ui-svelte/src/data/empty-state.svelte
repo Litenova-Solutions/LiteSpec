@@ -7,14 +7,20 @@
 
   type Props = {
     title: Label;
+    body?: Label | undefined;
     action?: Command | undefined;
   };
 
-  let { title, action }: Props = $props();
+  let { title, body, action }: Props = $props();
 </script>
 
 <div class="grid justify-items-center gap-4 px-4 py-6 text-center">
-  <p class="text-sm text-muted-foreground">{title}</p>
+  <div class="grid gap-1">
+    <p class="text-sm font-medium">{title}</p>
+    {#if body !== undefined}
+      <p class="text-sm text-muted-foreground">{body}</p>
+    {/if}
+  </div>
   {#if action}
     <Button
       label={action.label}

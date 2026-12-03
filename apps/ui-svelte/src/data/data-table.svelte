@@ -1,15 +1,21 @@
 <script lang="ts" generics="Row extends RowData">
   // The data table of the LiteSpec shared UI package: one table on
-  // @tanstack/table-core, rendering rows, cells, and the flush footer. The
-  // table orders rows through the core row model; the route passes the rows
-  // and labels, a column with as "link" opens the row, and a money, date or
-  // state column draws its value through Money, DateTime or StateBadge.
+  // @tanstack/table-core, rendering rows, cells, the totals row, and the
+  // flush footer. A sortable column draws its header as a button reporting
+  // the requested sort; the caller reads the rows and returns them ordered.
+  // The route passes the rows and labels, a column with as "link" opens the
+  // row, and a money, date or state column draws its value through Money,
+  // DateTime or StateBadge.
+  import { ArrowDown, ArrowUp } from "@lucide/svelte";
   import { constructTable, tableFeatures, type ColumnDef, type RowData } from "@tanstack/table-core";
   import { storeReactivityBindings } from "@tanstack/table-core/store-reactivity-bindings";
-  import type { Column, Href, Label, MoneyValue, StateValue } from "../types";
+  import type { Column, Href, Label, MoneyValue, TableSort } from "../types";
+  import { stateValueOf } from "../values/state-value";
   import DateTime from "../values/date-time.svelte";
   import Money from "../values/money.svelte";
   import StateBadge from "../values/state-badge.svelte";
+
+  type Totals<Row> = { label: Label } & Partial<Record<keyof Row & string, unknown>>;
 
   type Props<Row> = {
     caption: Label;
@@ -17,9 +23,12 @@
     rows: Row[];
     rowKey: (row: Row) => string;
     rowHref?: ((row: Row) => Href) | undefined;
+    sort?: TableSort | undefined;
+    onSort?: ((sort: TableSort) => void) | undefined;
+    totals?: Totals<Row> | undefined;
   };
 
-  let { caption, columns, rows, rowKey, rowHref }: Props<Row> = $props();
+  let { caption, columns, rows, rowKey, rowHref, sort, onSort, totals }: Props<Row> = $props();
 
   // The table is rebuilt whenever the rows change, so the plain store
   // bindings are enough; Svelte runes carry the reactivity.
@@ -43,14 +52,6 @@
     return typeof amount === "string" && typeof currency === "string" ? { amount, currency } : null;
   }
 
-  function stateOf(value: unknown): StateValue | null {
-    if (typeof value !== "object" || value === null) return null;
-    if (!("label" in value) || !("tone" in value)) return null;
-    const { label, tone } = value;
-    if (typeof label !== "string") return null;
-    if (tone === "info" || tone === "positive" || tone === "caution" || tone === "destructive") return { label, tone };
-    return null;
-  }
 
   function textOf(value: unknown): string {
     if (typeof value === "string") return value;
@@ -81,6 +82,32 @@
     return columns.find((column) => column.key === id);
   }
 
+  // Sorting stays with the caller, who reads the rows: the header button
+  // only reports which column the reader chose and in which direction.
+  // Choosing the sorted column again turns the direction around.
+  function requestSort(key: string): void {
+    if (sort?.key === key) {
+      onSort?.({ key, direction: sort.direction === "ascending" ? "descending" : "ascending" });
+    } else {
+      onSort?.({ key, direction: "ascending" });
+    }
+  }
+
+  function sortValue(key: string): "ascending" | "descending" | "none" | undefined {
+    const column = columnFor(key);
+    if (column?.sortable !== true) return undefined;
+    return sort?.key === key ? sort.direction : "none";
+  }
+
+  function totalsLabel(): Label {
+    return totals?.label ?? "";
+  }
+
+  function totalOf(id: string): unknown {
+    if (totals === undefined) return undefined;
+    return (totals as Record<string, unknown>)[id];
+  }
+
   // A table with a row address opens each row from one cell: the column
   // marked as a link, or the first column when none is, so every row a
   // reader can open shows a link whatever its columns hold.
@@ -95,8 +122,8 @@
     {#if money !== null}<Money amount={money.amount} currency={money.currency} />{/if}
   {:else if column?.as === "date" && typeof cellValue === "string"}
     <DateTime value={cellValue} />
-  {:else if column?.as === "stateBadge" && stateOf(cellValue) !== null}
-    {@const badge = stateOf(cellValue)}
+  {:else if column?.as === "stateBadge" && stateValueOf(cellValue) !== null}
+    {@const badge = stateValueOf(cellValue)}
     {#if badge !== null}<StateBadge label={badge.label} tone={badge.tone} />{/if}
   {:else}
     {textOf(cellValue)}
@@ -115,8 +142,26 @@
       <tr class="border-b">
         {#each table.getAllLeafColumns() as leaf (leaf.id)}
           {@const column = columnFor(leaf.id)}
-          <th scope="col" class="h-8 px-2 align-middle font-medium whitespace-nowrap text-muted-foreground {cellClass(column)}">
-            {String(leaf.columnDef.header ?? "")}
+          <th scope="col" aria-sort={sortValue(leaf.id)} class="h-8 px-2 align-middle font-medium whitespace-nowrap text-muted-foreground {cellClass(column)}">
+            {#if column?.sortable === true}
+              {@const active = sort?.key === column.key}
+              <button
+                type="button"
+                onclick={() => requestSort(column.key)}
+                class="inline-flex items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>{String(leaf.columnDef.header ?? "")}</span>
+                {#if active}
+                  {#if sort?.direction === "ascending"}
+                    <ArrowUp size={16} aria-hidden="true" />
+                  {:else}
+                    <ArrowDown size={16} aria-hidden="true" />
+                  {/if}
+                {/if}
+              </button>
+            {:else}
+              {String(leaf.columnDef.header ?? "")}
+            {/if}
           </th>
         {/each}
       </tr>
@@ -141,5 +186,21 @@
         </tr>
       {/each}
     </tbody>
+    {#if totals !== undefined}
+      <tfoot>
+        <tr class="border-t font-medium">
+          {#each table.getAllLeafColumns() as leaf, index (leaf.id)}
+            {@const column = columnFor(leaf.id)}
+            <td class="h-9 p-2 align-middle {cellClass(column)}">
+              {#if index === 0}
+                {totalsLabel()}
+              {:else}
+                {@render value(column, totalOf(leaf.id))}
+              {/if}
+            </td>
+          {/each}
+        </tr>
+      </tfoot>
+    {/if}
   </table>
 </div>

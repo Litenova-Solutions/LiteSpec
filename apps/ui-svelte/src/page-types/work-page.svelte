@@ -7,7 +7,8 @@
   // route and never keeps a selection of its own. A field with a value
   // outside its kind draws as plain text.
   import type { Snippet } from "svelte";
-  import type { Command, Field, FieldGroup, Href, Label, LoadState, MoneyValue, StateValue } from "../types";
+  import type { Command, Field, FieldGroup, Href, Label, LoadState, MoneyValue } from "../types";
+  import { stateValueOf } from "../values/state-value";
   import ActionBar from "../layout/action-bar.svelte";
   import Section from "../layout/section.svelte";
   import Subsection from "../layout/subsection.svelte";
@@ -82,14 +83,6 @@
     return typeof amount === "string" && typeof currency === "string" ? { amount, currency } : null;
   }
 
-  function stateOf(value: unknown): StateValue | null {
-    if (typeof value !== "object" || value === null) return null;
-    if (!("label" in value) || !("tone" in value)) return null;
-    const { label, tone } = value;
-    if (typeof label !== "string") return null;
-    if (tone === "info" || tone === "positive" || tone === "caution" || tone === "destructive") return { label, tone };
-    return null;
-  }
 
   function textOf(value: unknown): string {
     if (typeof value === "string") return value;
@@ -102,7 +95,7 @@
   <dl class="grid gap-2">
     {#each fields as field (field.key)}
       {@const money = moneyOf(field.value)}
-      {@const badge = stateOf(field.value)}
+      {@const badge = stateValueOf(field.value)}
       <div class="flex items-baseline justify-between gap-4">
         <dt class="text-sm text-muted-foreground">{field.label}</dt>
         <dd class="text-right text-sm tabular-nums">

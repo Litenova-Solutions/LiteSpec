@@ -16,9 +16,9 @@ The package lives at `apps/ui-svelte/` in the LiteSpec repository and joins `pnp
 | `src/page-types/` | One component per page type in the page type table below. Props are typed from `src/page-types.generated.ts`. Each renders `data-page-type="<Name>"` on its root. |
 | `src/shell/` | `AppShell` (sidebar groups, header, workspace switcher slot, main region, command palette host), driven by the generated navigation file |
 | `src/layout/` | `Stack`, `Inline` (gap from the token scale only: `xs`, `sm`, `md`, `lg`, `xl`), `FieldGrid`, `FieldCell`, `ActionBar`, `PropertyList`, `MetricGrid`, `Subsection`, `Section` (the one flat surface: heading, description, action, footer), `Disclosure`, `Tabs`, `ActionList` |
-| `src/data/` | `DataTable` on `@tanstack/table-core`, `Pagination`, `FilterBar`, `EmptyState`, `RegionState` (loading, error, forbidden), `LinesEditor`, `SelectionBar`, `Timeline` |
+| `src/data/` | `DataTable` on `@tanstack/table-core`, `Pagination`, `FilterBar`, `EmptyState`, `RegionState` (loading, error, forbidden), `LinesEditor`, `SelectionBar`, `Timeline`, `DocumentPreview` |
 | `src/feedback/` | `Notice` (info, success, warning, danger, with an optional action), `Steps` |
-| `src/fields/` | `Button`, `TextField`, `Textarea`, `MoneyField`, `DateField`, `Select`, `Combobox`, `Checkbox`, `RadioGroup`, `Switch`, `SegmentedControl`, `TextLink` |
+| `src/fields/` | `Button`, `TextField`, `Textarea`, `MoneyField`, `DateField`, `Select`, `Combobox`, `Checkbox`, `RadioGroup`, `Switch`, `SegmentedControl`, `TextLink`, `FileField`, `CountryField`, `CurrencyField` |
 | `src/overlays/` | `Dialog` (with `form` and `confirm` variants), `SideSheet` (`default`, `wide`), `RulePopover`, `CommandPalette` |
 | `src/values/` | `StateBadge`, `Money`, `DateTime`, `Figure` (tabular numerals), `ValueChange` |
 | `src/charts/` | `ChartCard` with its table view |
@@ -90,15 +90,33 @@ Behavior comes from `bits-ui`, table state from `@tanstack/table-core`, and vari
 
 ### Button Icons, Wide Sheets, Popovers, and State Badges
 
-`Button` accepts an optional `leadingIcon` naming one Lucide icon rendered at 16px before the label in the button tone. The icon marks the action without changing button size or height, and the 36px standard and 32px compact heights hold with or without it. The Claimwick expense list renders its New expense primary with a leading plus icon at the same 36px height.
+`Button` accepts an optional `leadingIcon` naming one Lucide icon rendered at 16px before the label in the button tone. The icon marks the action without changing button size or height, and the 36px standard and 32px compact heights hold with or without it. The Claimwick expense list renders its New expense primary with a leading plus icon at the same 36px height. A running action sets `pending`, which keeps the label, renders `aria-busy`, and refuses a second press, while a toggle button carries its state in `pressed` as `aria-pressed`: the Claimwick expense form holds Saving expense pending while the save runs and Flag expense pressed while the flag is set.
 
 `SideSheet` accepts `size` of `default` or `wide`. The default sheet carries short contextual edits beside the parent list, and `wide` fills a full-height split surface for side-by-side inspection and decision, as the list-first triage contract states. Claimwick edits one policy facet in the default sheet and reviews one flagged expense in the wide sheet with the receipt beside the facts.
 
 `RulePopover` renders in the info-blue tone with its `?` trigger anchored beside the governed heading, field, or metric. The tone tells the reader the popover explains a rule rather than warning or confirming. Claimwick anchors an info-blue `?` beside its per-diem total and opens the rule arithmetic in place.
 
-`StateBadge` renders each state in its tone with its bearer icon at 16px: info for neutral progress, positive for approved, caution for flagged, and destructive for rejected. The icon carries the meaning the tone alone cannot. Claimwick renders Submitted in the info tone, Approved in the positive tone, Flagged in the caution tone, and Rejected in the destructive tone, each with its icon.
+`StateBadge` renders each state in its tone with its bearer icon at 16px: neutral for a state that is neither progress nor outcome, info for progress, positive for approved, caution for flagged, and destructive for rejected. The icon carries the meaning the tone alone cannot. Claimwick renders Draft in the neutral tone, Submitted in the info tone, Approved in the positive tone, Flagged in the caution tone, and Rejected in the destructive tone, each with its icon.
 
 `ValueChange` shows a value an event replaced: the old value struck in the destructive tone above the new value in the positive tone, inside a group named by its label. The `del` and `ins` elements let assistive technology hear a removal and an addition. Claimwick's expense history shows an amount corrected from 84.20 to 132.00 as one value change named Amount.
+
+`FileField` takes a file through a labelled drop zone built on a real file input: it accepts `accept`, `multiple`, and `disabled`, reports chosen files through `onFiles`, and shows the drop prompt and the chosen files under translated labels. Dropping files reports them the same way choosing them does, and keyboard readers reach the zone through the file input itself. The Claimwick expense form attaches a receipt photo through `FileField` with its drop prompt and chosen-file names.
+
+`CountryField` offers one ISO 3166-1 alpha-2 country through the package `Combobox`, naming each country with `Intl.DisplayNames` in the label locale and sorting the names in that locale, while `value` and `onChange` carry the two-letter code. The code list is a constant in the package with the 249 officially assigned codes, so the package carries no country data dependency, and an optional `countries` list narrows the choice. The Claimwick expense form records the country where the money was spent, narrowed to the countries the team visits.
+
+`Combobox` accepts optional option groups: an option names a `group` label, and the options of one group draw under that group heading in the order given while typing still filters across the groups. Claimwick groups expense categories under Travel and Office.
+
+`CurrencyField` offers one ISO 4217 currency through the package `Combobox`, naming each currency with `Intl.DisplayNames` in the label locale from `Intl.supportedValuesOf("currency")`, while `value` and `onChange` carry the three-letter code. An optional `common` list of codes draws first as its own group, and an optional `currencies` list narrows the choice to the codes a product allows. Claimwick puts USD, EUR and GBP first.
+
+`DocumentPreview` views one attached file, an image or a PDF given by URL with its media type, with zoom in, zoom out and fit commands under translated labels, a text alternative, and the file name as an open-in-new-tab link for a type it cannot draw. The drawing stays inside its region while the commands scale it. Claimwick shows the receipt photo beside the expense facts.
+
+`EmptyState` carries an optional body sentence under its title naming why the list holds no rows or what the reader does next. The Claimwick expense list shows "No expenses yet" with "Add a receipt to start your first report."
+
+Each `MetricGrid` tile carries an optional basis line under its value naming what the figure covers. The Claimwick November summary shows each tile with its coverage, such as "This month, 12 expenses" under the submitted total.
+
+Each `ActionList` row carries an optional description line under its label, an optional trailing value, and an optional state drawn with `StateBadge`. The Claimwick approvals list shows each report with its submitter, total, and state, such as Report R-2091 submitted by the field team at $256.49 in the Submitted tone.
+
+A `DataTable` column sets `sortable` to offer ordering; the table takes the current sort and reports each choice through `onSort` with `aria-sort` on the header, and the caller reads the rows and returns them ordered. A `totals` prop draws one footer row with its label in the first cell and each column total drawn as its kind. The Claimwick expense table sorts by date and amount and totals the amount.
 
 ### Reference UI Block Assembly
 
