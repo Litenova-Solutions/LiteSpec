@@ -160,7 +160,7 @@ export default [...litespec.configs.recommended];
 | `@litespec/no-layout-utilities` | Layout and spacing utilities (`m-*`, `p-*`, `gap-*`, `space-*`, `flex*`, `grid*`, `w-*`, `h-*`, `size-*`, `min-*`, `max-*`, `col-*`, `row-*`, `items-*`, `justify-*`, `self-*`, `place-*`, `inset-*`, `top-*`, `left-*`, `right-*`, `bottom-*`) in any class attribute, `class={...}` expression, template string, or `cn(...)`/`tv(...)` argument | Every `src/**/*.svelte` and `src/**/*.ts` file of the app, not `*.visual.svelte` |
 | `@litespec/no-arbitrary-values` | Any `-[...]` arbitrary value or arbitrary property | Every app file, including `*.visual.svelte` |
 | `@litespec/no-raw-styles` | Class directives, style directives, and `style=` attributes | Every app file except `*.visual.svelte` |
-| `@litespec/route-imports` | A route file importing anything outside `@litespec/ui-svelte`, the app module entry points, `@tanstack/svelte-query`, `$app/*`, `./$types`, the generated navigation, records and language files, and stylesheets | `src/routes/**` |
+| `@litespec/route-imports` | A route file importing anything outside `@litespec/ui-svelte`, the app module entry points, `@tanstack/svelte-query`, `$app/*`, `./$types`, the generated navigation, records and language files, and stylesheets; a layout file may also import frame code under `#lib/app/` | `src/routes/**` |
 | `@litespec/visual-files-only-draw` | A form, input, button, or page type element inside a `*.visual.svelte` file | `**/*.visual.svelte` |
 
 The table above names each rule with what it fails on and the files it covers. Each message names the replacement: `Stack`, `Inline`, a token, or a page type region. A file that holds a drawing no composite makes ends with `.visual.svelte` and draws through `<svg` or `<canvas`, as the [components](components.md) page states, and the plugin keeps form and layout elements out of it.
@@ -351,13 +351,13 @@ The table above names each rule with what it fails on and the files it covers. E
 
 **Applies to:** artifact: route
 
-**Statement:** A route file MUST import only the shared package, the app module entry points at `#lib/modules/<module>/index.ts`, the query cache library `@tanstack/svelte-query`, the SvelteKit helpers under `$app/*` and the route's own `./$types`, the generated navigation, records and language files, and stylesheets.
+**Statement:** A route file MUST import only the shared package, the app module entry points at `#lib/modules/<module>/index.ts`, the query cache library `@tanstack/svelte-query`, the SvelteKit helpers under `$app/*` and the route's own `./$types`, the generated navigation, records and language files, and stylesheets; a layout file (`+layout.svelte`, `+layout.ts`, `+layout.server.ts`) hosts the app frame and draws no screen, so it MAY also import the frame code under `#lib/app/`.
 
 **Rationale:** A route that reaches past its boundary couples its address to another module's internals. The next module move breaks the route it reached into. Entry points keep each module's public surface in one place the route reads. The query cache library stays inside the boundary because the stack keeps route data in the cache: the load prefetches a key and the page reads it back.
 
-**Example:** A Claimwick expense route imports `ListPage` from `@litespec/ui-svelte`, its query options and rows from `#lib/modules/spending/index.ts`, `createQuery` to read the prefetched key back from the cache, and its labels from the language dictionary. Nothing else crosses the route boundary.
+**Example:** A Claimwick expense route imports `ListPage` from `@litespec/ui-svelte`, its query options and rows from `#lib/modules/spending/index.ts`, `createQuery` to read the prefetched key back from the cache, and its labels from the language dictionary. Nothing else crosses the route boundary. The Claimwick root `+layout.svelte` sets the session context from `#lib/app/session/session.ts`, because the frame lives in `src/lib/app`.
 
-**Checked by:** `@litespec/route-imports` fails on any other import inside `src/routes/**`.
+**Checked by:** `@litespec/route-imports` fails on any other import inside `src/routes/**`, and on a page file importing frame code under `#lib/app/` other than the records and language files.
 
 ### Draw Only in Visual Files
 

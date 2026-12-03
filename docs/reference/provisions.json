@@ -14571,16 +14571,16 @@
       "anchor": "keep-route-imports-inside-the-boundary",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060@litespec/route-imports\u0060 fails on any other import inside \u0060src/routes/**\u0060.",
+      "evidence": "\u0060@litespec/route-imports\u0060 fails on any other import inside \u0060src/routes/**\u0060, and on a page file importing frame code under \u0060#lib/app/\u0060 other than the records and language files.",
       "stack": "svelte",
       "concern": "frontend-ui",
       "artifact": "route",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A route file MUST import only the shared package, the app module entry points at \u0060#lib/modules/\u003Cmodule\u003E/index.ts\u0060, the query cache library \u0060@tanstack/svelte-query\u0060, the SvelteKit helpers under \u0060$app/*\u0060 and the route\u0027s own \u0060./$types\u0060, the generated navigation, records and language files, and stylesheets.",
+      "statement": "A route file MUST import only the shared package, the app module entry points at \u0060#lib/modules/\u003Cmodule\u003E/index.ts\u0060, the query cache library \u0060@tanstack/svelte-query\u0060, the SvelteKit helpers under \u0060$app/*\u0060 and the route\u0027s own \u0060./$types\u0060, the generated navigation, records and language files, and stylesheets; a layout file (\u0060\u002Blayout.svelte\u0060, \u0060\u002Blayout.ts\u0060, \u0060\u002Blayout.server.ts\u0060) hosts the app frame and draws no screen, so it MAY also import the frame code under \u0060#lib/app/\u0060.",
       "rationale": "A route that reaches past its boundary couples its address to another module\u0027s internals. The next module move breaks the route it reached into. Entry points keep each module\u0027s public surface in one place the route reads. The query cache library stays inside the boundary because the stack keeps route data in the cache: the load prefetches a key and the page reads it back.",
-      "example": "A Claimwick expense route imports \u0060ListPage\u0060 from \u0060@litespec/ui-svelte\u0060, its query options and rows from \u0060#lib/modules/spending/index.ts\u0060, \u0060createQuery\u0060 to read the prefetched key back from the cache, and its labels from the language dictionary. Nothing else crosses the route boundary."
+      "example": "A Claimwick expense route imports \u0060ListPage\u0060 from \u0060@litespec/ui-svelte\u0060, its query options and rows from \u0060#lib/modules/spending/index.ts\u0060, \u0060createQuery\u0060 to read the prefetched key back from the cache, and its labels from the language dictionary. Nothing else crosses the route boundary. The Claimwick root \u0060\u002Blayout.svelte\u0060 sets the session context from \u0060#lib/app/session/session.ts\u0060, because the frame lives in \u0060src/lib/app\u0060."
     },
     {
       "id": "litespec/packs/svelte/ui-package#keep-shadcn-svelte-close-to-upstream",

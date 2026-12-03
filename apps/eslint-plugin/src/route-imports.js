@@ -3,7 +3,8 @@
 // file under src/routes imports only the page type package, the app module
 // entry points, the query cache library, the SvelteKit app helpers and
 // generated route types, the generated navigation and records files, the
-// i18n dictionary, and stylesheets.
+// i18n dictionary, and stylesheets. A layout file hosts the app frame, so it
+// may also import the frame code under #lib/app/.
 
 import { fileNameOf } from "./class-text.js";
 
@@ -51,6 +52,26 @@ function isAllowedRouteImport(source) {
 }
 
 /**
+ * Whether a layout file may import an import source: everything a route may
+ * import, plus the frame code under #lib/app/.
+ * @param {string} source the import source as written.
+ * @returns {boolean} true for a route import or a frame module.
+ */
+function isAllowedLayoutImport(source) {
+  return isAllowedRouteImport(source) || source.startsWith("#lib/app/");
+}
+
+/**
+ * Whether the file is a SvelteKit layout file (+layout.svelte, +layout.ts,
+ * +layout.server.ts), which hosts the app frame and draws no screen.
+ * @param {string} fileName the normalized file name.
+ * @returns {boolean} true for a layout file.
+ */
+function isLayoutFile(fileName) {
+  return /(^|\/)\+layout(\.server)?\.(svelte|ts|js)$/.test(fileName);
+}
+
+/**
  * Whether the file is a route file.
  * @param {string} fileName the normalized file name.
  * @returns {boolean} true for a file under src/routes.
@@ -73,15 +94,17 @@ const routeImports = {
     schema: [],
   },
   create(context) {
-    if (!isRouteFile(fileNameOf(context))) {
+    const fileName = fileNameOf(context);
+    if (!isRouteFile(fileName)) {
       return {};
     }
+    const allowed = isLayoutFile(fileName) ? isAllowedLayoutImport : isAllowedRouteImport;
     /**
      * @param {object} node the import or export node carrying a source.
      */
     function checkSource(node) {
       const source = node.source && node.source.value;
-      if (typeof source !== "string" || isAllowedRouteImport(source)) {
+      if (typeof source !== "string" || allowed(source)) {
         return;
       }
       context.report({ node: node.source, messageId: "disallowedImport", data: { source } });

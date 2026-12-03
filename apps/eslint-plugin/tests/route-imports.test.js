@@ -61,6 +61,35 @@ import { load } from "./$types";`,
     });
   });
 
+  it("lets a layout file import the frame code under #lib/app/ and nothing past the module entry points", () => {
+    ruleTester.run("route-imports", routeImports, {
+      valid: [
+        {
+          code: `<script>import { setSessionContext } from "#lib/app/session/session.ts";</script><slot />`,
+          filename: "src/routes/+layout.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `import { createAppQueryClient } from "#lib/app/api/client.ts";`,
+          filename: "src/routes/(console)/+layout.ts",
+        },
+      ],
+      invalid: [
+        {
+          code: `<script>import { checkInsQueryFn } from "#lib/modules/health/health-checks/list-check-ins/query.ts";</script><slot />`,
+          filename: "src/routes/+layout.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "#lib/modules/health/health-checks/list-check-ins/query.ts" } }],
+        },
+        {
+          code: `import { readSession } from "#lib/app/session/session.ts";`,
+          filename: "src/routes/check-ins/+page.ts",
+          errors: [{ messageId: "disallowedImport", data: { source: "#lib/app/session/session.ts" } }],
+        },
+      ],
+    });
+  });
+
   it("ignores imports outside route files", () => {
     ruleTester.run("route-imports", routeImports, {
       valid: [
