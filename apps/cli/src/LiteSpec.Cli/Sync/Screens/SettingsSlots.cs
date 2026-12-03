@@ -240,7 +240,8 @@ internal sealed record SettingsSlots(
             var aggregate = ScreenSlotLookup.AggregateOf(queryRecord);
             var command = ScreenSlotLookup.TextOf(entry, "command");
             var routeParameters = ScreenRouteRenderers.RouteParameters(screen.Field(RecordFields.Route) ?? "");
-            var (commandHref, commandModule, commandMethod, commandInputs) = ResolveCommand(screen, model, command, routeParameters);
+            var queryInputs = ScreenSlotLookup.QueryInputsOf(queryRecord).Select(static input => input.Name).ToList();
+            var (commandHref, commandModule, commandMethod, commandInputs) = ResolveCommand(screen, model, command, routeParameters, queryInputs);
             var rowTarget = ScreenSlotLookup.TextOf(entry, "rowOpens");
             var rowRoute = ScreenSlotLookup.RowOpensRouteOf(entry, model);
             string? rowHref = null;
@@ -286,12 +287,14 @@ internal sealed record SettingsSlots(
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="command">The command use case id the slot runs, or null when the group states none.</param>
     /// <param name="routeParameters">The screen route address parameters supplying the command inputs.</param>
+    /// <param name="queryInputs">The caller inputs of the group query, which the module helper supplies.</param>
     /// <returns>The link target with the module helper and the supplied inputs for an in-place run.</returns>
     static (string? Href, string Module, string Method, IReadOnlyList<ScreenSlotLookup.SlotCommandInput> Inputs) ResolveCommand(
         Record screen,
         ProjectModel model,
         string? command,
-        IReadOnlyList<string> routeParameters)
+        IReadOnlyList<string> routeParameters,
+        IReadOnlyCollection<string> queryInputs)
     {
         if (command is null)
         {
@@ -308,7 +311,7 @@ internal sealed record SettingsSlots(
 
         var (module, method) = ScreenSlotLookup.CommandOf(command);
         var commandRecord = ScreenSlotLookup.CommandRecordOf(command, model);
-        var inputs = ScreenSlotLookup.CommandInputsOf(commandRecord, routeParameters, [], screen.Id, command, "groups");
+        var inputs = ScreenSlotLookup.CommandInputsOf(commandRecord, routeParameters, [], queryInputs, screen.Id, command, "groups");
 
         return (null, module, method, inputs);
     }

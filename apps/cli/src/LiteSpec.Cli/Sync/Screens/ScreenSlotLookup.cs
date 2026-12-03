@@ -181,10 +181,11 @@ internal static class ScreenSlotLookup
         return keys;
     }
 
-    /// <summary>The caller inputs of one command a generated route runs: each required caller input with its address parameter or its created key value.</summary>
+    /// <summary>The caller inputs of one command a generated route runs: each required caller input with its address parameter or its created key value, leaving to the module helper each input the screen query also takes.</summary>
     /// <param name="command">The command use case record, or null when the slot names none the model holds.</param>
     /// <param name="routeParameters">The screen route address parameters, which supply an input value.</param>
     /// <param name="fieldNames">Every section field of the screen, which supplies an input value.</param>
+    /// <param name="queryInputs">The caller inputs of the query the screen reads, which the module helper supplies to the command as it does to the query.</param>
     /// <param name="screenId">The screen record id, for the failure message.</param>
     /// <param name="commandId">The command use case id the slot runs, for the failure message.</param>
     /// <param name="region">The slots region the command fills, for the failure message.</param>
@@ -193,6 +194,7 @@ internal static class ScreenSlotLookup
         Record? command,
         IReadOnlyList<string> routeParameters,
         IReadOnlyCollection<string> fieldNames,
+        IReadOnlyCollection<string> queryInputs,
         string screenId,
         string commandId,
         string region)
@@ -245,13 +247,18 @@ internal static class ScreenSlotLookup
                 continue;
             }
 
+            if (queryInputs.Contains(name, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
             if (!required)
             {
                 continue;
             }
 
             throw new InvalidOperationException(
-                $"Screen '{screenId}' runs command '{commandId}' in '{region}' with input '{name}' no route parameter and no field supplies.");
+                $"Screen '{screenId}' runs command '{commandId}' in '{region}' with input '{name}' that no route parameter, no field and no screen query input supplies.");
         }
 
         return inputs;

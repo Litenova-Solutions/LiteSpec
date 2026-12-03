@@ -213,7 +213,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: route
 
-**Default:** The module entry point `#lib/modules/<module>/index.ts` exports one helper per use case a generated route names, derived from the use case name, and each product cell component `<Name>` that a column or field names in `as: cell:<Name>`, and a generated route imports these from that entry point and no other module helper: `<useCase>QueryOptions(input?)` holds the TanStack query options with the route parameters and filter values keyed by input name, `<useCase>Command(input)` runs the command and resolves with its output, `to<UseCase>Rows(output)` with type `<UseCase>Row` shapes a list answer into rows, and `to<UseCase>Record(output)` with type `<UseCase>Record` shapes a detail answer into the record the page draws.
+**Default:** The module entry point `#lib/modules/<module>/index.ts` exports one helper per use case a generated route names, derived from the use case name, and each product cell component `<Name>` that a column or field names in `as: cell:<Name>`, and a generated route imports these from that entry point and no other module helper: `<useCase>QueryOptions(input?)` holds the TanStack query options with the route parameters and filter values keyed by input name, `<useCase>Command(input)` runs the command with the inputs the route passes, supplies each input the screen query also takes from the same source as the query helper, and resolves with its output, `to<UseCase>Rows(output)` with type `<UseCase>Row` shapes a list answer into rows, and `to<UseCase>Record(output)` with type `<UseCase>Record` shapes a detail answer into the record the page draws.
 
 **Replacement:** A project that writes its routes by hand names its own exports.
 
@@ -231,12 +231,12 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: route
 
-**Default:** In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run, and any other input nothing supplies fails sync naming the screen, the command and the input.
+**Default:** In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run, an input the screen query also takes is left to the module helper, which supplies it from the same source as the query, and any other input nothing supplies fails sync naming the screen, the command and the input.
 
 **Replacement:** A project that writes its routes by hand names its own supply.
 
 **Rationale:** A heuristic that creates every unsupplied identifier hides a missing value behind a random one, so a call needing an existing record sends a new identifier instead of failing. Reading the key states which value the caller creates fresh, so each created value is the retry key and each other missing value fails loud.
 
-**Example:** The Claimwick expense record runs attach-receipt in place with the expense from the address and the receipt created once per run, so a retried attach carries the same receipt.
+**Example:** The Claimwick expense record runs attach-receipt in place with the expense from the address, the receipt created once per run, and the claimant's account from the spending module helper that also reads the expense, so a retried attach carries the same receipt.
 
 **Reviewed for:** Does each generated route create only key inputs and fail loud on other unsupplied inputs? Check the route command calls under `src/routes`.

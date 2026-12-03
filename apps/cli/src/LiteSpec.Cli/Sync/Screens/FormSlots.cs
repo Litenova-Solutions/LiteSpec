@@ -52,6 +52,7 @@ internal sealed record FormSlots(
         var lines = LinesOf(slots);
         var suppliedFields = SuppliedFieldsOf(sectionFields, lines);
         var routeParameters = ScreenRouteRenderers.RouteParameters(screen.Field(RecordFields.Route) ?? "");
+        var queryInputs = ScreenSlotLookup.QueryInputsOf(loadRecord).Select(static input => input.Name).ToList();
 
         return new FormSlots(
             screen.Id,
@@ -64,8 +65,8 @@ internal sealed record FormSlots(
             commandMethod,
             sections,
             lines,
-            VariantsWithInputs(variants, model, suppliedFields, routeParameters, screen),
-            ScreenSlotLookup.CommandInputsOf(commandRecord, routeParameters, suppliedFields, screen.Id, command ?? "", "command"),
+            VariantsWithInputs(variants, model, suppliedFields, queryInputs, routeParameters, screen),
+            ScreenSlotLookup.CommandInputsOf(commandRecord, routeParameters, suppliedFields, queryInputs, screen.Id, command ?? "", "command"),
             CancelHrefOf(slots, model, screen));
     }
 
@@ -201,6 +202,7 @@ internal sealed record FormSlots(
     /// <param name="parsed">The parsed variants.</param>
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="suppliedFields">Every field the route supplies, which supplies an input value.</param>
+    /// <param name="queryInputs">The caller inputs of the load query, which the module helper supplies.</param>
     /// <param name="routeParameters">The screen route address parameters.</param>
     /// <param name="screen">The screen record holding the page type slots, for the failure message.</param>
     /// <returns>The variants in slot order.</returns>
@@ -208,6 +210,7 @@ internal sealed record FormSlots(
         List<ParsedVariant> parsed,
         ProjectModel model,
         IReadOnlyCollection<string> suppliedFields,
+        IReadOnlyCollection<string> queryInputs,
         IReadOnlyList<string> routeParameters,
         Record screen) =>
         parsed.Select(variant => new ScreenSlotLookup.SlotVariant(
@@ -216,7 +219,7 @@ internal sealed record FormSlots(
             variant.CommandModule,
             variant.CommandMethod,
             variant.Sections,
-            ScreenSlotLookup.CommandInputsOf(ScreenSlotLookup.CommandRecordOf(variant.Command, model), routeParameters, suppliedFields, screen.Id, variant.Command, "variants")))
+            ScreenSlotLookup.CommandInputsOf(ScreenSlotLookup.CommandRecordOf(variant.Command, model), routeParameters, suppliedFields, queryInputs, screen.Id, variant.Command, "variants")))
         .ToList();
 
     /// <summary>Every field the route supplies: each section field with the collection lines field, in slot order without repeats.</summary>

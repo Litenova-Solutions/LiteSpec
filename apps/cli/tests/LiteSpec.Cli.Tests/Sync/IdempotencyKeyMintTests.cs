@@ -67,6 +67,41 @@ public sealed class IdempotencyKeyMintTests
         Assert.Contains("borrower", failure.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A record command input the screen query also takes is left to the module helper, the way the query reads it, while the address still supplies the record identifier.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RecordCommandLeavesTheQueryScopeInputToTheModuleHelper()
+    {
+        using var temp = TestCli.Temp("mint-key");
+        var model = MintModel(temp.Path);
+
+        var slots = RecordSlots.From(model.ById["screen/test-app.scoped-expense"], model);
+        var command = Assert.Single(slots.Commands);
+
+        var expense = Assert.Single(command.Inputs);
+        Assert.Equal("expense", expense.Name);
+        Assert.Equal("expenseId", expense.PageParam);
+
+        var rendered = RecordPageRouteRenderer.Render(slots, RecordPageType(), Frontend());
+        Assert.Contains("approveExpenseCommand({ expense: data.expenseId })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("account:", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A record command input that neither the address, the screen query nor the key supplies still fails loudly naming the screen, the command and the input.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RecordCommandInputOutsideTheQueryScopeFailsLoud()
+    {
+        using var temp = TestCli.Temp("mint-key");
+        var model = MintModel(temp.Path);
+
+        var failure = Assert.Throws<InvalidOperationException>(() => RecordSlots.From(model.ById["screen/test-app.assigned-expense"], model));
+
+        Assert.Contains("screen/test-app.assigned-expense", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("use-case/test.assign-expense", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("approver", failure.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>A key input that a section field supplies is typed by the person, never created.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -154,6 +189,33 @@ public sealed class IdempotencyKeyMintTests
             "/expenses/{expenseId}",
             "RecordPage",
             """{"query":"use-case/test.read-expense","title":"expenseId","state":"state","commands":["use-case/test.attach-receipt"],"sections":[{"title":"Expense","fields":[{"field":"expenseId"},{"field":"state"}]}]}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.read-scoped-expense",
+            """{"kind":"query","via":["entry-point/test-app"],"reads":["aggregate/test.expense"],"inputs":[{"name":"account","type":"id","origin":"caller"},{"name":"expense","type":"id","origin":"caller"}],"outputs":{"expenses":{"name":"expenses","items":{"fields":[{"name":"expenseId"},{"name":"state"}]},"unique":["expenseId"]}}}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.approve-expense",
+            """{"kind":"command","via":["entry-point/test-app"],"inputs":[{"name":"account","type":"id","origin":"caller"},{"name":"expense","type":"id","origin":"caller"}]}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.assign-expense",
+            """{"kind":"command","via":["entry-point/test-app"],"inputs":[{"name":"account","type":"id","origin":"caller"},{"name":"expense","type":"id","origin":"caller"},{"name":"approver","type":"id","origin":"caller"}]}""",
+            root));
+        model.Records.Add(PageScreen(
+            "screen/test-app.scoped-expense",
+            "/scoped/{expenseId}",
+            "RecordPage",
+            """{"query":"use-case/test.read-scoped-expense","title":"expenseId","state":"state","commands":["use-case/test.approve-expense"],"sections":[{"title":"Expense","fields":[{"field":"expenseId"},{"field":"state"}]}]}""",
+            root));
+        model.Records.Add(PageScreen(
+            "screen/test-app.assigned-expense",
+            "/assigned/{expenseId}",
+            "RecordPage",
+            """{"query":"use-case/test.read-scoped-expense","title":"expenseId","state":"state","commands":["use-case/test.assign-expense"],"sections":[{"title":"Expense","fields":[{"field":"expenseId"},{"field":"state"}]}]}""",
             root));
 
         return model;
