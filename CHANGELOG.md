@@ -99,6 +99,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - Placement checks read a declared aggregate or part named like a message (`*Request`) as a Domain type, count the cases of a closed set a port returns as port types, and read the use case below an aggregate folder in `Application/UseCases/` as the home of a shared Domain service consumer.
 - The model reads a module `Mcp/` folder as the Mcp layer, so an MCP tool adapter there is a technical class that carries the `implements` mark of the use case it serves, as an endpoint in `WebApi/` does.
 - `shared-type-placement-wide` leaves a Domain service that names the types of two or more aggregates in `Domain/Services/`, the one Domain folder that may build each aggregate's values and refusals, and counts the use cases a service reaches through another service that names it. Its remedy names the aggregate's Domain `UseCases/` folder for a service that holds a Domain rule.
+- A module `Domain/Services/` folder holds files plus one level of PascalCase concept folders, like `Values/` and `Exceptions/`, so a module past 12 shared services groups them by the concept they compute. LS1014 reads the method inputs of services in a concept folder that declares its own namespace.
 - A team may approve one offline visual mockup before the golden screens (Stage 1.5), and the Svelte pack documents `CommandPalette`, `ChartCard` and `RuleExplainer` as product composites.
 
 <!-- generated:provision-diff -->

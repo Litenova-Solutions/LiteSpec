@@ -442,6 +442,51 @@ public sealed class DomainFolderCheckTests
         Assert.Equal(services, finding.Path);
     }
 
+    /// <summary>A services folder that groups its services into a PascalCase concept folder reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ServicesConceptFolderReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFees.cs"), "Library.Lending.Domain.Services", "LoanFees");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A services concept folder not in PascalCase reports drift on that folder.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ServicesConceptFolderInLowercaseReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "fees", "LoanFees.cs"), "Library.Lending.Domain.Services", "LoanFees");
+        var concept = ProductDir(temp.Path, "Lending", "Domain", "Services", "fees");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(concept, finding.Path);
+    }
+
+    /// <summary>A folder inside a services concept folder reports drift: a concept folder holds files only.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void FolderInsideServicesConceptFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "Late", "LateFees.cs"), "Library.Lending.Domain.Services", "LateFees");
+        var nested = ProductDir(temp.Path, "Lending", "Domain", "Services", "Fees", "Late");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(nested, finding.Path);
+    }
+
     /// <summary>Runs the closed-folder check and keeps the domain drift findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The code placement and ungrouped findings.</returns>

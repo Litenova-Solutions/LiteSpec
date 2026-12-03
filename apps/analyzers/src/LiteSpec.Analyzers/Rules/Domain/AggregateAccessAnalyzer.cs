@@ -253,7 +253,7 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         }
     }
 
-    /// <summary>Adds the method inputs of every Domain service declared in the module's Domain/Services/ folder to the seeds.</summary>
+    /// <summary>Adds the method inputs of every Domain service declared in the module's Domain/Services/ folder or its concept folders to the seeds.</summary>
     /// <param name="domain">The module Domain namespace that holds the aggregate namespace.</param>
     /// <param name="compilation">The compilation whose source files place each service.</param>
     /// <param name="seeds">The input seeds being collected.</param>
@@ -266,13 +266,27 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
                 continue;
             }
 
-            foreach (var service in services.GetTypeMembers())
+            AddNamespaceServiceInputs(services, compilation, seeds);
+        }
+    }
+
+    /// <summary>Adds the method inputs of every Domain service in a Services namespace and the namespaces nested in it, so a concept folder with its own namespace counts too.</summary>
+    /// <param name="services">The Services namespace or one nested in it.</param>
+    /// <param name="compilation">The compilation whose source files place each service.</param>
+    /// <param name="seeds">The input seeds being collected.</param>
+    private static void AddNamespaceServiceInputs(INamespaceSymbol services, Compilation compilation, List<ITypeSymbol> seeds)
+    {
+        foreach (var service in services.GetTypeMembers())
+        {
+            if (CodeMap.SourceFileOf(service, compilation) is string file && IsServiceFile(file))
             {
-                if (CodeMap.SourceFileOf(service, compilation) is string file && IsServiceFile(file))
-                {
-                    AddMethodInputs(service, constructors: false, seeds);
-                }
+                AddMethodInputs(service, constructors: false, seeds);
             }
+        }
+
+        foreach (var nested in services.GetNamespaceMembers())
+        {
+            AddNamespaceServiceInputs(nested, compilation, seeds);
         }
     }
 }

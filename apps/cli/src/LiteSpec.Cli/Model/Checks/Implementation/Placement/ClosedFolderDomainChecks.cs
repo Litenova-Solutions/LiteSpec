@@ -428,14 +428,26 @@ internal static partial class ClosedFolderChecks
         && name.All(character => char.IsLetterOrDigit(character))
         && string.Equals(name, Naming.Pascal(name), StringComparison.Ordinal);
 
-    /// <summary>Reports every subfolder under a module Domain Services folder, which holds files only, and the folder past 12 files beside them.</summary>
+    /// <summary>Reports every folder under a module Domain Services folder outside one level of PascalCase concept folders, every folder inside a concept folder, and the folder past 12 files beside its concept folders.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="services">The absolute Services folder under Domain.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckDomainServicesLevel(ConsumerConfig config, string services, List<Finding> findings)
     {
-        CheckUseCaseFilesOnly(config, services, "services", findings);
-        CheckUngrouped(config, services, ChildFolders(services), "a services folder stays flat and small, so move each service into the use case folder that uses it", findings, [".cs"]);
+        var children = ChildFolders(services);
+
+        foreach (var child in children)
+        {
+            if (!IsConceptFolder(Path.GetFileName(child)))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no concept in PascalCase; a Services/ folder holds files and one level of PascalCase concept folders.", child, 1, null));
+                continue;
+            }
+
+            CheckUseCaseFilesOnly(config, child, "concept", findings);
+        }
+
+        CheckUngrouped(config, services, children, "group the services into one folder per concept they compute, after moving each service that one use case alone needs into that use case's folder", findings, [".cs"]);
     }
 
     /// <summary>Reports the module-private rulebook tables of one module Domain folder: each subject folder past 12 files beside its own folders.</summary>

@@ -373,16 +373,16 @@ internal static partial class ClosedFolderChecks
     /// <param name="Line">The 1-based line of the type name.</param>
     private sealed record ServiceType(string Name, string File, int Line);
 
-    /// <summary>The types the C# files directly in one Services folder declare, in no fixed order.</summary>
+    /// <summary>The types the C# files in one Services folder and its concept folders declare, in no fixed order.</summary>
     /// <param name="services">The absolute Services folder under Domain.</param>
     /// <returns>Each declared type with its file and line; a file that cannot be read reads as empty.</returns>
     private static List<ServiceType> ServiceTypesOf(string services)
     {
         var types = new List<ServiceType>();
 
-        foreach (var file in ChildFiles(services))
+        foreach (var file in SourceFilesUnder(services))
         {
-            if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
+            if (!File.Exists(file))
             {
                 continue;
             }

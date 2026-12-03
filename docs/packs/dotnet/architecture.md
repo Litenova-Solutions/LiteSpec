@@ -106,7 +106,7 @@ Reactions sit in `Application/Reactions/On{Fact}/`, jobs in `Application/Jobs/{J
 | Module `Contracts/`, in the one modules project only | one folder per aggregate with anything public, in the plural, and one folder per public module-level query; no files |
 | Module `Domain/` | one folder per declared aggregate, in the plural, `Rulebooks/` when the module holds tables only it reads, and `Services/` when it holds a domain service whose calculation spans its aggregates; no files |
 | Module `Domain/Rulebooks/` | the dated static rule data only this module reads, with no interfaces and no dependency injection; files only |
-| Module `Domain/Services/` | the stateless domain services whose calculation spans aggregates of the module with no owning aggregate; files only |
+| Module `Domain/Services/` | the stateless domain services whose calculation spans aggregates of the module with no owning aggregate; files, plus one level of PascalCase concept subfolders |
 | Module `Domain/{Aggregates}/` | the root file `{Root}.cs`, the repository interface `I{Root}Repository.cs` as the aggregate's only store interface, `States/`, `Entities/`, `Values/`, `Events/`, `Exceptions/`, and `UseCases/`; no other files or folders. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder |
 | Module `Domain/{Aggregates}/States/` | the abstract `{Root}State` record with one sealed record per state; files only |
 | Module `Domain/{Aggregates}/Entities/` | the child entities deriving from `Entity<TId>`; files only; omit when the aggregate has none |

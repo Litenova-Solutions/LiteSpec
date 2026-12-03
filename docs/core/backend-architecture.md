@@ -98,7 +98,7 @@ The tree fixes every type's address: a reader moves from a Domain aggregate to i
 | Module `Contracts/{Aggregates}/{UseCase}/` and each public module-level query folder | the message, its result, the result parts, and an optional `Models/` subfolder; no other files or folders |
 | Module `Domain/` | one folder per declared aggregate, in the plural, `Rulebooks/` when the module holds tables only it reads, and `Services/` when it holds a domain service whose calculation spans its aggregates; no files |
 | Module `Domain/Rulebooks/` | the dated static rule data only this module reads, with no interfaces and no dependency injection; files only |
-| Module `Domain/Services/` | the stateless domain services whose calculation spans aggregates of the module with no owning aggregate; files only |
+| Module `Domain/Services/` | the stateless domain services whose calculation spans aggregates of the module with no owning aggregate; files, plus one level of PascalCase concept subfolders |
 | Module `Domain/{Aggregates}/` | the root file, the repository interface as the aggregate's only store interface, `States/`, `Entities/`, `Values/`, `Events/`, `Exceptions/`, and `UseCases/`; no other files or folders. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder |
 | Module `Domain/{Aggregates}/States/` | the abstract state record with one sealed record per state; files only |
 | Module `Domain/{Aggregates}/Entities/` | the child entities of the aggregate; files only; omit when the aggregate has none |

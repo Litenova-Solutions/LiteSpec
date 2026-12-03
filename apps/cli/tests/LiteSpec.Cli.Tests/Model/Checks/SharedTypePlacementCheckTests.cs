@@ -174,6 +174,37 @@ public sealed class SharedTypePlacementCheckTests
         Assert.All(findings, finding => Assert.Contains("Loans/UseCases/BorrowCopy", finding.Message, StringComparison.Ordinal));
     }
 
+    /// <summary>A service in a Services concept folder with no consumer reports that it is unused: the check reads concept folders too.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ServiceInConceptFolderWithNoConsumerReportsUnused()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFees.cs");
+        WriteCode(file, "Library.Lending.Domain.Services", "LoanFees");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("shared-type-unused", finding.Code);
+        Assert.Equal(file, finding.Path);
+    }
+
+    /// <summary>A service in a Services concept folder consumed by two use cases reports nothing, and the concept folder never counts as a consumer.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ServiceInConceptFolderConsumedByTwoUseCasesReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFees.cs"), "Library.Lending.Domain.Services", "LoanFees");
+        WriteConsumer(ProductFile(temp.Path, "Lending", "Domain", "Loans", "UseCases", "BorrowCopy", "Loan.BorrowCopy.cs"), "Library.Lending.Domain.Loans.UseCases.BorrowCopy");
+        WriteConsumer(ProductFile(temp.Path, "Lending", "Domain", "Loans", "UseCases", "ReturnCopy", "Loan.ReturnCopy.cs"), "Library.Lending.Domain.Loans.UseCases.ReturnCopy");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>Runs the closed-folder check and keeps the shared-type findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The shared-type findings.</returns>

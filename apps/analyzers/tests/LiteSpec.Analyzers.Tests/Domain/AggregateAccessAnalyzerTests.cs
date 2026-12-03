@@ -866,6 +866,50 @@ public sealed class AggregateAccessAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
+    /// <summary>LS1014 accepts a handler building a value that a Domain service in a Services concept folder, with its own namespace, takes as a method input.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a handler building the input of a service in a concept folder")]
+    public Task AcceptsAHandlerBuildingAConceptFolderServiceInput() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed record ClaimedAmount(decimal Amount);
+                    """),
+                ("Claimwick.Spending/Domain/Services/Limits/SpendingLimitService.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Domain.Services.Limits;
+
+                    public sealed class SpendingLimitService
+                    {
+                        public bool Exceeds(ClaimedAmount claimed)
+                        {
+                            return false;
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/ReadSpendingLimit/ReadSpendingLimitQueryHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+                    using Claimwick.Spending.Domain.Services.Limits;
+
+                    namespace Claimwick.Spending.Application.Expenses.ReadSpendingLimit;
+
+                    internal sealed class ReadSpendingLimitQueryHandler
+                    {
+                        internal bool Handle(SpendingLimitService limits, decimal claimed)
+                        {
+                            return limits.Exceeds(new ClaimedAmount(claimed));
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>LS1014 reports a handler building a value a Domain service takes only through its constructor.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
