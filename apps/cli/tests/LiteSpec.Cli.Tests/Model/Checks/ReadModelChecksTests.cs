@@ -6,11 +6,11 @@ using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the read-model checks accept a same-module domain event as a source and a composite key as a key: fields taken from an owning module's domain event, removal by it, and aggregate, composite and natural keys.</summary>
+/// <summary>Proves the read-model checks accept a same-module domain event as a source and a composite key as a key: fields taken from an owning module's domain event, removal by it, the foreign finding for another module's domain event, consumption of the projected event, and aggregate, composite and natural keys.</summary>
 public sealed class ReadModelChecksTests
 {
-    /// <summary>The four finding codes the read-model checks report.</summary>
-    static readonly string[] ReadModelCodes = ["reference-unknown", "read-model-erasure-missing", "read-model-unused", "read-model-key-invalid"];
+    /// <summary>The five finding codes the read-model checks report.</summary>
+    static readonly string[] ReadModelCodes = ["reference-unknown", "read-model-erasure-missing", "read-model-unused", "read-model-key-invalid", "read-model-source-foreign"];
 
     /// <summary>A read-model field taken from the order identifier of the confirmed domain event of the read model's own module, internal.</summary>
     const string OwnModuleField = """{"name": "orderId", "meaning": "The confirmed order.", "type": "id", "from": "domain-event/order.confirmed#orderId", "classification": "internal"}""";
@@ -72,10 +72,10 @@ public sealed class ReadModelChecksTests
         Assert.Empty(ReadModelFindings(model));
     }
 
-    /// <summary>A field taken from a domain event of another module reports reference-unknown.</summary>
+    /// <summary>A field taken from a domain event of another module reports read-model-source-foreign.</summary>
     /// <proves>litespec/core/automation#declare-each-read-model-field-from-a-published-field</proves>
     [Fact]
-    public void FieldFromAnotherModuleDomainEventReportsSourceUnknown()
+    public void FieldFromAnotherModuleDomainEventReportsSourceForeign()
     {
         using var temp = TestCli.Temp("checks");
         var model = TestModel.Model(
@@ -86,14 +86,15 @@ public sealed class ReadModelChecksTests
             ReadModel(temp.Path, ForeignModuleField),
             Reader(temp.Path));
 
-        var finding = Assert.Single(ReadModelFindings(model), found => found.Code == "reference-unknown");
+        var finding = Assert.Single(ReadModelFindings(model), found => found.Code == "read-model-source-foreign");
+        Assert.Equal("G", finding.Tier);
         Assert.Contains("domain-event/expense.reimbursed", finding.Message);
     }
 
-    /// <summary>A personal field erased by a domain event of another module reports reference-unknown.</summary>
+    /// <summary>A personal field erased by a domain event of another module reports read-model-source-foreign.</summary>
     /// <proves>litespec/core/automation#erase-a-read-model-personal-field-with-its-owner</proves>
     [Fact]
-    public void ErasedByAnotherModuleDomainEventReportsSourceUnknown()
+    public void ErasedByAnotherModuleDomainEventReportsSourceForeign()
     {
         using var temp = TestCli.Temp("checks");
         const string erasedField = """{"name": "expenseId", "meaning": "The reimbursed expense.", "type": "id", "from": "domain-event/expense.reimbursed#expenseId", "classification": "personal", "erasedBy": "domain-event/expense.erased"}""";
@@ -106,8 +107,71 @@ public sealed class ReadModelChecksTests
             ReadModel(temp.Path, erasedField),
             Reader(temp.Path));
 
-        var finding = Assert.Single(ReadModelFindings(model), found => found.Code == "reference-unknown");
+        var finding = Assert.Single(ReadModelFindings(model), found => found.Code == "read-model-source-foreign");
+        Assert.Equal("G", finding.Tier);
         Assert.Contains("domain-event/expense.erased", finding.Message);
+    }
+
+    /// <summary>A field taken from a domain event field the event does not declare reports reference-unknown.</summary>
+    /// <proves>litespec/core/automation#declare-each-read-model-field-from-a-published-field</proves>
+    [Fact]
+    public void FieldNamingAMissingDomainEventFieldReportsSourceUnknown()
+    {
+        using var temp = TestCli.Temp("checks");
+        const string shippedField = """{"name": "shippedOn", "meaning": "The shipment date.", "type": "date", "from": "domain-event/order.confirmed#shippedOn", "classification": "internal"}""";
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            ConfirmedDomainEvent(temp.Path),
+            OrderAggregate(temp.Path),
+            ExpenseAggregate(temp.Path),
+            ReadModel(temp.Path, shippedField),
+            Reader(temp.Path));
+
+        var finding = Assert.Single(ReadModelFindings(model), found => found.Code == "reference-unknown");
+        Assert.Contains("shippedOn", finding.Message);
+    }
+
+    /// <summary>A read model projecting its own module's domain event marks the event consumed: no outcome-missing finding.</summary>
+    /// <proves>litespec/core/automation#declare-each-read-model-field-from-a-published-field</proves>
+    [Fact]
+    public void ReadModelProjectionMarksOwnDomainEventConsumed()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            ConfirmedDomainEvent(temp.Path),
+            OrderAggregate(temp.Path),
+            ExpenseAggregate(temp.Path),
+            ReadModel(temp.Path, OwnModuleField),
+            Reader(temp.Path));
+
+        Assert.Empty(ReadModelFindings(model));
+        Assert.DoesNotContain("domain-event-outcome-missing", TestModel.Codes(model));
+        Assert.DoesNotContain("domain-event-outcome-drift", TestModel.Codes(model));
+    }
+
+    /// <summary>A read model projecting an ignored domain event of its own module reports outcome drift naming the read model.</summary>
+    /// <proves>litespec/core/outbox#decide-every-domain-event-outcome</proves>
+    [Fact]
+    public void IgnoredDomainEventWithReadModelProjectionReportsDrift()
+    {
+        using var temp = TestCli.Temp("checks");
+        var ignored = In("reporting", TestModel.Record(
+            "domain-event",
+            "domain-event/order.confirmed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "reporting", "aggregates", "orders", "domain-events", "confirmed", "confirmed.yaml"),
+            """{"meaning": "An order was confirmed.", "ignored": true, "fields": [{"name": "orderId", "type": "id"}, {"name": "amount", "type": "money"}]}"""));
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            ignored,
+            OrderAggregate(temp.Path),
+            ExpenseAggregate(temp.Path),
+            ReadModel(temp.Path, OwnModuleField),
+            Reader(temp.Path));
+
+        var drift = Checker.Check(model).Findings.Single(finding => finding.Code == "domain-event-outcome-drift");
+        Assert.Contains("domain-event/order.confirmed", drift.Message, StringComparison.Ordinal);
+        Assert.Contains("read-model/reporting.confirmed-order", drift.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A read model keyed by an aggregate of its own module passes the key rule as a same-module view.</summary>

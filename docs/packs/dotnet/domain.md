@@ -276,7 +276,7 @@ public sealed class OrderLine : Entity<OrderLineId>
 
 **Example:** In Claimwick, the receipt total check lives as a method on the `Money` value object in `Values/`, the receipt categorization rule lives as a stateless sealed class in `Domain/Services/`, and a `Money` formatting helper lives as an extension-method class that only adapts it for display.
 
-**Checked by:** `dotnet build` reports `LS1018` for a class in Domain whose declared members, constructors and nested types aside, are all static, unless they are all extension methods or the class derives from another type, `LS1020` for a `new` of a stateless class in Domain or Application that only calls a procedure on it, and `LS1021` for a public static method on an aggregate root that returns or throws a Domain exception or delegates to a `Domain/Services/` type.
+**Checked by:** `dotnet build` reports `LS1018` for a class in Domain whose declared members, constructors and nested types aside, are all static, unless they are all extension methods or the class derives from another type, `LS1020` for a `new` of a stateless class declared in the project's own source, in Domain or Application, that only calls a procedure on it, and `LS1021` for a public static method on an aggregate root that returns or throws a Domain exception or delegates to a `Domain/Services/` type.
 
 ### Keep Asynchronous Reads Out of Domain
 

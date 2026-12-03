@@ -6,8 +6,9 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>
-///     The domain event outcome checks: each domain event is consumed by a reaction or a
-///     translating event, or states that nothing consumes it, but never both and never neither.
+///     The domain event outcome checks: each domain event is consumed by a reaction, a
+///     translating event or a read model projection, or states that nothing consumes it,
+///     but never both and never neither.
 /// </summary>
 /// <follows>litespec/core/outbox#decide-every-domain-event-outcome</follows>
 internal static class DomainEventOutcomeChecks
@@ -28,7 +29,7 @@ internal static class DomainEventOutcomeChecks
             {
                 findings.Add(new Finding(
                     "domain-event-outcome-missing",
-                    $"Domain event '{domainEvent.Id}' is answered by no reaction and translated by no module or integration event. State `ignored: true` on the event, or consume it from a reaction or a translating event.",
+                    $"Domain event '{domainEvent.Id}' is consumed by no reaction, translating event or read model. State `ignored: true` on the event, or consume it from a reaction, a translating event or a read model.",
                     domainEvent.File,
                     domainEvent.Line,
                     SubjectOf(domainEvent)));

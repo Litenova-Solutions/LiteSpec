@@ -60,7 +60,7 @@ A record type is one kind of statement a project writes. Each type answers one q
 | `integration-event` | behavior | Which facts cross the boundary? |
 | `reaction` | behavior | Which work runs when an event arrives? |
 | `job` | behavior | Which work runs on a schedule, once, or by hand? |
-| `read-model` | behavior | What does a module keep of another module's published facts? |
+| `read-model` | behavior | What does a module keep of another module's published facts or its own domain events? |
 | `notification` | behavior | Which person-facing messages go out? |
 | `setting` | behavior | Which operator configuration does the running system read? |
 | `rule-table` | behavior | Which dated values does the running system look up? |
@@ -489,7 +489,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `requires` | integration event | permission | requires | is required by |
 | `translates` | integration event, module event | domain event | translates | is translated by |
 | `keyedBy` | read model | aggregate | is keyed by | keys |
-| `removedBy` | read model | published event | is removed by | removes rows of |
+| `removedBy` | read model | read model source event | is removed by | removes rows of |
 | `freshness.decidedBy` | read model | use case, aggregate | is decided by | decides |
 | `waives` | waiver | standards provision, standards page | waives | is waived by |
 | `appliesTo` | waiver | generic record, flow step | applies to | is applied to |

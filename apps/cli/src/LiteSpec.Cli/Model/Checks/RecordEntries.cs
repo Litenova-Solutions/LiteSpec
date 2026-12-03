@@ -149,7 +149,7 @@ internal static class RecordEntries
     internal static List<string> ReactionEventTriggers(Record record) =>
         record.Ids(RecordFields.TriggeredBy).Where(id => id.Length > 0).ToList();
 
-    /// <summary>The consumers of each domain event: the reactions naming it in triggeredBy and the module and integration events naming it in translates.</summary>
+    /// <summary>The consumers of each domain event: the reactions naming it in triggeredBy, the module and integration events naming it in translates, and the read models taking a value from it in a field.</summary>
     /// <param name="model">The loaded project model that holds every record.</param>
     /// <returns>The consuming record identifiers of each consumed domain event, in sorted order, by event identifier.</returns>
     internal static IReadOnlyDictionary<string, IReadOnlyList<string>> DomainEventConsumers(ProjectModel model)
@@ -173,6 +173,11 @@ internal static class RecordEntries
             }
         }
 
+        foreach (var readModel in model.Records.Where(record => record.Type == RecordTypes.ReadModel))
+        {
+            ReadModelDomainEventNames(readModel, consumers);
+        }
+
         return consumers.ToDictionary(
             entry => entry.Key,
             entry => (IReadOnlyList<string>)entry.Value.OrderBy(id => id, StringComparer.Ordinal).ToList(),
@@ -192,6 +197,49 @@ internal static class RecordEntries
         }
 
         held.Add(consumerId);
+    }
+
+    /// <summary>Adds a read model as a consumer of each domain event its fields, erasure, and removal entries name.</summary>
+    /// <param name="readModel">The read model record whose event references are read.</param>
+    /// <param name="consumers">The consuming record identifiers by event identifier.</param>
+    private static void ReadModelDomainEventNames(Record readModel, Dictionary<string, HashSet<string>> consumers)
+    {
+        if (readModel.Raw.ValueKind != JsonValueKind.Object
+            || !readModel.Raw.TryGetProperty(RecordFields.Fields, out var fields)
+            || fields.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        foreach (var field in fields.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object))
+        {
+            AddDomainEventName(consumers, Identifiers.BaseId(Str(field, RecordFields.From) ?? ""), readModel.Id);
+            AddDomainEventName(consumers, Str(field, RecordFields.ErasedBy) ?? "", readModel.Id);
+        }
+
+        if (readModel.Raw.TryGetProperty(RecordFields.RemovedBy, out var removed)
+            && removed.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in removed.EnumerateArray())
+            {
+                if (entry.ValueKind == JsonValueKind.String)
+                {
+                    AddDomainEventName(consumers, entry.GetString() ?? "", readModel.Id);
+                }
+            }
+        }
+    }
+
+    /// <summary>Adds a read model as a consumer when the identifier names a domain event.</summary>
+    /// <param name="consumers">The consuming record identifiers by event identifier.</param>
+    /// <param name="id">The event identifier, without a fragment, that the reference names.</param>
+    /// <param name="readModelId">The consuming read model identifier.</param>
+    private static void AddDomainEventName(Dictionary<string, HashSet<string>> consumers, string id, string readModelId)
+    {
+        if (id.StartsWith(RecordTypes.DomainEvent + "/", StringComparison.Ordinal))
+        {
+            AddConsumer(consumers, id, readModelId);
+        }
     }
 
     /// <summary>One field holding one id or an array of ids, read from any element.</summary>

@@ -6,6 +6,7 @@ namespace LiteSpec.Maintain.PublishLocal;
 ///     that is a symbolic link or junction: pnpm links each package into <c>node_modules</c>, and
 ///     following those links walks the same packages again and again.
 /// </summary>
+/// <follows>litespec/core/release#run-one-litespec-build</follows>
 internal static class SourceTree
 {
     /// <summary>Lists every file under the root whose name the filter accepts.</summary>

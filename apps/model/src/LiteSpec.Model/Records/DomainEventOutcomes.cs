@@ -11,7 +11,7 @@ public static class DomainEventOutcomes
 {
     /// <summary>Derives the outcome the records state from the ignored flag and whether a consumer names the event.</summary>
     /// <param name="ignored">Whether the event record states `ignored: true`.</param>
-    /// <param name="consumed">Whether a reaction or a translating module or integration event consumes the event.</param>
+    /// <param name="consumed">Whether a reaction, a translating module or integration event, or a read model consumes the event.</param>
     /// <returns>
     ///     Ignored when the record states `ignored`, even beside a consumer, whose
     ///     contradiction the check reports as `domain-event-outcome-drift`; otherwise

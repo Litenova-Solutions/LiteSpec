@@ -63,12 +63,14 @@ public sealed class StatelessHelperInstantiationAnalyzer : LayerAnalyzer
             Descriptors.LS1020, CreationLocation(creation), holderName, created.Name));
     }
 
-    /// <summary>Returns true when the type is a stateless helper class: a concrete non-record class with no instance state, a System.Object base, and a parameterless constructor; otherwise false.</summary>
+    /// <summary>Returns true when the type is a stateless helper class: a concrete non-record class declared in source with no instance state, a System.Object base, and a parameterless constructor; otherwise false.</summary>
+    /// <remarks>A type from a referenced assembly is never judged: reference assemblies drop private fields, so a collection or any other referenced class would look stateless.</remarks>
     /// <param name="created">The constructed type under inspection.</param>
     /// <returns>True when the type is a stateless helper class.</returns>
     private static bool IsStatelessHelper(INamedTypeSymbol created)
     {
-        if (created.TypeKind != TypeKind.Class
+        if (created.DeclaringSyntaxReferences.IsEmpty
+            || created.TypeKind != TypeKind.Class
             || created.IsAbstract
             || created.IsStatic
             || created.IsRecord)

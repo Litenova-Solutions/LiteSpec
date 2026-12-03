@@ -499,4 +499,36 @@ public sealed class StatelessHelperInstantiationAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1020 stays quiet on a collection created in Domain, because a referenced type's private state is not visible and its state cannot be judged.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain</proves>
+    [Fact(DisplayName = "LS1020 stays quiet on a collection created in Domain")]
+    public Task StaysQuietOnACollectionCreatedInDomain() =>
+        Verify.AnalyzerAsync<StatelessHelperInstantiationAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    using System.Collections.Generic;
+                    using Claimwick.Spending.Domain;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public int Count(IEnumerable<string> receipts)
+                        {
+                            var kept = new List<string>(receipts);
+                            var byName = new Dictionary<string, int>();
+                            foreach (var receipt in kept)
+                            {
+                                byName[receipt] = receipt.Length;
+                            }
+
+                            return byName.Count;
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

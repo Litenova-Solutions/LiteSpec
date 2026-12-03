@@ -73,7 +73,7 @@ A record file holds its record in YAML, with the entries under `records`. A name
 | `module-event.md` | `.litespec/behavior/modules/<module>/aggregates/<aggregate>/module-events/<name>/<name>.md` | Explains the module event beside its record file. |
 | `integration-event.yaml` | `.litespec/behavior/modules/<module>/aggregates/<aggregate>/integration-events/<name>/<name>.yaml` | Defines one published or consumed integration event with the system it travels through and how an inbound one arrives. |
 | `integration-event.md` | `.litespec/behavior/modules/<module>/aggregates/<aggregate>/integration-events/<name>/<name>.md` | Explains the integration event beside its record file. |
-| `read-model.yaml` | `.litespec/behavior/modules/<module>/read-models/<name>/<name>.yaml` | Defines one read model a module keeps from the events another module publishes, with its key, fields and freshness. |
+| `read-model.yaml` | `.litespec/behavior/modules/<module>/read-models/<name>/<name>.yaml` | Defines one read model a module keeps from the events another module publishes or from its own domain events, with its key, fields and freshness. |
 | `read-model.md` | `.litespec/behavior/modules/<module>/read-models/<name>/<name>.md` | Explains the read model beside its record file. |
 | `rule-table.yaml` | `.litespec/behavior/modules/<module>/rule-tables/<name>/<name>.yaml` | Defines one table of dated business values a module looks up, with the dates each row takes effect and the record behind each value. A table of a rulebook sits under `.litespec/behavior/rulebooks/<area>/rule-tables/<name>/<name>.yaml` instead. |
 | `rule-table.md` | `.litespec/behavior/modules/<module>/rule-tables/<name>/<name>.md` | Explains the rule tables beside its record file. |

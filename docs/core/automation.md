@@ -3,7 +3,7 @@
 **Stack:** any
 **Concern:** application
 
-This page states the work running without a request: reactions answering events, jobs running on schedule or once, module events carrying facts between modules, and read models a module keeps current from the module events another module publishes. It is for agents who write automation records from Intent and for reviewers who check that every background effect is declared. An undeclared effect runs where no record says it does.
+This page states the work running without a request: reactions answering events, jobs running on schedule or once, module events carrying facts between modules, and read models a module keeps current from the module events another module publishes or from its own domain events. It is for agents who write automation records from Intent and for reviewers who check that every background effect is declared. An undeclared effect runs where no record says it does.
 
 ## Concepts
 
@@ -76,14 +76,14 @@ Scenarios sit under the job as child entries, and each one ends in a result of a
 
 ### Read Models
 
-A read model is a module's own copy of facts it needs from another module's aggregate. The owning module publishes module events, and the reading module keeps its copy current from them instead of calling the owning module. The record carries the identifier `read-model/<module>.<name>` and lives at `.litespec/behavior/modules/<module>/read-models/<name>/<name>.yaml`. It is filed with the reading module.
+A read model is a module's own copy of facts it needs from another module's aggregate or from its own module's domain events. The owning module publishes module events, and the reading module keeps its copy current from them instead of calling the owning module. The record carries the identifier `read-model/<module>.<name>` and lives at `.litespec/behavior/modules/<module>/read-models/<name>/<name>.yaml`. It is filed with the reading module.
 
 The name is a singular noun phrase for the thing the model keeps one row per, such as `reimbursed-expense`. A use case lists the read model in `reads`, the same way it lists an aggregate, and reads its own copy. The record carries `summary`, and the explanation file beside it describes the sources under Sources and the staleness under Freshness, with an optional Example.
 
 | Field | Meaning |
 |:---|:---|
 | `keyedBy` | The `aggregate/...` of another module the read model keeps one row per. |
-| `fields` | `{ name, meaning, type, identifies, items, from, accumulate, classification, erasedBy }` entries. `from` names the published field as `module-event/<module>.<name>#<field>` or `integration-event/<name>#<field>`; `accumulate` is `latest` (the default), `sum`, or `count`. A list field uses `type: list` with `items:`. |
+| `fields` | `{ name, meaning, type, identifies, items, from, accumulate, classification, erasedBy }` entries. `from` names the published field as `module-event/<module>.<name>#<field>`, `integration-event/<name>#<field>`, or `domain-event/<aggregate>.<name>#<field>` of the read model's own module; `accumulate` is `latest` (the default), `sum`, or `count`. A list field uses `type: list` with `items:`. |
 | `erasedBy` | On a `personal` or `sensitive` field, the `module-event/...` or `integration-event/...` whose arrival erases the field. |
 | `removedBy` | The `module-event/...` or `integration-event/...` ids whose arrival removes the row, optional. |
 | `freshness` | How stale a row reads when a reader sees it: `{ mode, within, decidedBy }` with `mode` of `immediate`, `snapshot`, or `eventual`, `within` an ISO 8601 duration, and `decidedBy` naming the command use case or aggregate deciding the row at write time. |
@@ -303,15 +303,17 @@ Naming the pending state the run leaves, the done state it enters, and the refus
 
 **Applies to:** artifact: record:read-model
 
-**Statement:** Each read model MUST name in `keyedBy` an aggregate of another module and, on each field, name in `from` the module event or integration event and the published field the field comes from.
+**Statement:** Each read model MUST name in `keyedBy` an aggregate or a composite key and, on each field, name in `from` the field of the module event, outbound integration event, or domain event of its own module that the value comes from.
 
 **Rationale:** A read model is a copy, and a copy with no stated source drifts: nobody tells which event fills a field, so a renamed published field breaks the read model without a finding. Naming the event and its field makes every crossing of the module boundary a declared edge the check reads, the same way an effect names its target.
 
-A read model keyed by its own module's aggregate copies state the module already reads directly. A use case names the read model in `reads`, and a read model no use case reads is kept current for no reader. Settled by [decision/0065-read-another-module-through-a-read-model](decision/0065-read-another-module-through-a-read-model) and [decision/0084-give-read-models-their-semantics](decision/0084-give-read-models-their-semantics).
+A domain event of another module is never a source, because domain events stay inside their module: that module publishes a module event for the fact instead. A read model built from its own module's domain events needs no reaction record, because the projection implements the read model.
 
-**Example:** `read-model/reporting.reimbursed-expense` is keyed by `aggregate/spending.expense`, and its `amount` field comes from `module-event/spending.expense-reimbursed#amount`.
+A use case names the read model in `reads`, and a read model no use case reads is kept current for no reader. Settled by [decision/0065-read-another-module-through-a-read-model](decision/0065-read-another-module-through-a-read-model) and [decision/0084-give-read-models-their-semantics](decision/0084-give-read-models-their-semantics).
 
-**Checked by:** `litespec model check` reports `reference-unknown` (level G) for a `from`, `erasedBy` or `removedBy` naming no module event or integration event, or a field the event does not carry, `read-model-key-invalid` (level G) for a `keyedBy` naming an aggregate of the read model's own module, and `read-model-unused` (level G) for a read model no use case reads.
+**Example:** In the library, `read-model/lending.loan-list-item` keeps one row per loan so the loans list reads without loading every loan aggregate. Its `dueDate` field comes from `domain-event/loan.loan-borrowed#dueDate`, and the `loan-extended` and `loan-returned` events update the same row. No reaction record stands beside the projection: the projection implements the read model.
+
+**Checked by:** `litespec model check` reports `reference-unknown` (level G) for a `from`, `erasedBy` or `removedBy` naming no module event, domain event of the read model's own module, or outbound integration event, or a field the event does not carry, `read-model-source-foreign` (level G) for a `from`, `erasedBy` or `removedBy` naming a domain event of another module, `read-model-key-invalid` (level G) for a `keyedBy` naming neither an aggregate nor a composite key of two or more field names, and `read-model-unused` (level G) for a read model no use case reads.
 
 ### Erase a Read Model Personal Field with Its Owner
 
@@ -321,13 +323,13 @@ A read model keyed by its own module's aggregate copies state the module already
 
 **Applies to:** artifact: record:read-model
 
-**Statement:** Each `personal` or `sensitive` read model field MUST name in `erasedBy` the module event or integration event whose arrival erases it.
+**Statement:** Each `personal` or `sensitive` read model field MUST name in `erasedBy` the module event, the outbound integration event, or a domain event of the read model's own module whose arrival erases it.
 
 **Rationale:** A read model copies data out of the module owning its erasure. A copy without an erasure trigger outlives the owner erasure and keeps personal data the product promised to remove. Naming the erasing event ties the copy to the owner erasure position, and the projection for that event clears the field. The erased key keeps a tombstone that a rebuild applies, so no rebuild restores the erased field. Settled by [decision/0065-read-another-module-through-a-read-model](decision/0065-read-another-module-through-a-read-model).
 
 **Example:** The `employeeId` field of `read-model/reporting.reimbursed-expense` is personal, so it names `module-event/spending.expense-personal-data-erased` in `erasedBy`, and the projection for that event clears it.
 
-**Checked by:** `litespec model check` reports `read-model-erasure-missing` (level G) for a `personal` or `sensitive` read model field with no `erasedBy`.
+**Checked by:** `litespec model check` reports `read-model-erasure-missing` (level G) for a `personal` or `sensitive` read model field with no `erasedBy`, and `read-model-source-foreign` (level G) for an `erasedBy` naming a domain event of another module.
 
 ### Decide Current Truth in the Owning Module
 

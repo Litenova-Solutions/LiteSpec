@@ -211,6 +211,12 @@ $defs:
     anyOf:
     - $ref: '#/$defs/moduleEventId'
     - $ref: '#/$defs/integrationEventId'
+  readModelSourceEventId:
+    description: An event a read model takes rows from, a module event, an outbound integration event, or a domain event of the read model's own module.
+    anyOf:
+    - $ref: '#/$defs/moduleEventId'
+    - $ref: '#/$defs/integrationEventId'
+    - $ref: '#/$defs/domainEventId'
   moduleEventId:
     type: string
     pattern: '^module-event/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
@@ -4921,7 +4927,7 @@ $defs:
         minItems: 1
         uniqueItems: true
         items:
-          $ref: '#/$defs/publishedEventId'
+          $ref: '#/$defs/readModelSourceEventId'
         x-reads-as: is removed by
         x-read-back-as: removes rows of
       freshness:
@@ -4955,9 +4961,9 @@ $defs:
       choices:
         $ref: '#/$defs/contractFieldChoices'
       from:
-        description: The module event or outbound integration event and the fields entry of it that the read model takes the value from.
+        description: The module event, outbound integration event, or domain event of the read model's own module, and the fields entry of it that the read model takes the value from.
         type: string
-        pattern: '^(integration-event/[a-z0-9][a-z0-9-]*|module-event/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*)#[a-z][a-zA-Z0-9]*$'
+        pattern: '^(integration-event/[a-z0-9][a-z0-9-]*|module-event/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*|domain-event/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*)#[a-z][a-zA-Z0-9]*$'
         x-reads-as: is copied from
         x-read-back-as: is copied into
       accumulate:
@@ -4968,7 +4974,7 @@ $defs:
       classification:
         $ref: '#/$defs/classification'
       erasedBy:
-        $ref: '#/$defs/publishedEventId'
+        $ref: '#/$defs/readModelSourceEventId'
         x-reads-as: is erased by
         x-read-back-as: erases
     allOf:

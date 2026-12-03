@@ -63,13 +63,13 @@ Module facts consumed in process are scheduled through [Scheduled Jobs and Repor
 
 **Applies to:** artifact: domain-event
 
-**Statement:** Each domain event MUST reach exactly one decided outcome in both the records and the code's outbox decision: a reaction or a translating module or integration event consumes it, or its record states `ignored: true`.
+**Statement:** Each domain event MUST reach exactly one decided outcome in both the records and the code's outbox decision: a reaction, a translating module or integration event, or a read model field of its own module consumes it, or its record states `ignored: true`.
 
 **Rationale:** A staged event with no handler fails each raising command at commit time. An event the code drops although the records consume it skips its reaction. Deciding each event once in the records, with matching code registration, keeps staging and handling one fact.
 
 **Example:** Claimwick's `domain-event/expense.submitted` is answered by the approver-reminder reaction and translated by the expense-submitted integration event, so it states no `ignored`; `domain-event/expense.approved` states `ignored: true` because nothing answers it. The outbox registration translates the submitted event and ignores the approved event.
 
-**Checked by:** `litespec model check` reports `domain-event-outcome-missing` (level G) for a domain event no reaction or translating event consumes that states no `ignored`, `domain-event-outcome-drift` (level G) for a domain event stating `ignored` that a reaction or translation consumes, and `outbox-decision-drift` (level S) for a code decision contradicting the records and `outbox-decision-missing` (level S) for a domain event type with no outbox decision.
+**Checked by:** `litespec model check` reports `domain-event-outcome-missing` (level G) for a domain event no reaction, translating event or read model consumes that states no `ignored`, `domain-event-outcome-drift` (level G) for a domain event stating `ignored` that a reaction, translation or read model consumes, and `outbox-decision-drift` (level S) for a code decision contradicting the records and `outbox-decision-missing` (level S) for a domain event type with no outbox decision.
 
 ### Keep Published Events Available for Read Model Rebuilds
 

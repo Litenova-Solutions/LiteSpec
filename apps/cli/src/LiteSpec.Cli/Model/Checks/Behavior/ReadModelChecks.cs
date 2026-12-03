@@ -83,7 +83,12 @@ internal static class ReadModelChecks
 
                 if (!IsReadableSource(model, readModel, eventId, out var source))
                 {
-                    findings.Add(SourceFinding(readModel, $"ReadModel '{readModel.Id}' field '{name}' takes from '{from}', which is no module event, domain event of its module or outbound integration event."));
+                    findings.Add(SourceOrForeignFinding(
+                        model,
+                        readModel,
+                        eventId,
+                        $"ReadModel '{readModel.Id}' field '{name}' takes from '{from}', which is no module event, domain event of its module or outbound integration event.",
+                        $"ReadModel '{readModel.Id}' field '{name}' takes from '{from}', which is a domain event of another module."));
                 }
                 else if (publishedField.Length == 0 || !PublishedNames(source!).Contains(publishedField, StringComparer.Ordinal))
                 {
@@ -93,7 +98,12 @@ internal static class ReadModelChecks
 
             if (Str(field, RecordFields.ErasedBy) is { Length: > 0 } erasedBy && !IsReadableSource(model, readModel, erasedBy, out _))
             {
-                findings.Add(SourceFinding(readModel, $"ReadModel '{readModel.Id}' field '{name}' is erased by '{erasedBy}', which is no module event, domain event of its module or outbound integration event."));
+                findings.Add(SourceOrForeignFinding(
+                    model,
+                    readModel,
+                    erasedBy,
+                    $"ReadModel '{readModel.Id}' field '{name}' is erased by '{erasedBy}', which is no module event, domain event of its module or outbound integration event.",
+                    $"ReadModel '{readModel.Id}' field '{name}' is erased by '{erasedBy}', which is a domain event of another module."));
             }
         }
 
@@ -108,7 +118,12 @@ internal static class ReadModelChecks
                 && entry.GetString() is { Length: > 0 } removedBy
                 && !IsReadableSource(model, readModel, removedBy, out _))
             {
-                findings.Add(SourceFinding(readModel, $"ReadModel '{readModel.Id}' is removed by '{removedBy}', which is no module event, domain event of its module or outbound integration event."));
+                findings.Add(SourceOrForeignFinding(
+                    model,
+                    readModel,
+                    removedBy,
+                    $"ReadModel '{readModel.Id}' is removed by '{removedBy}', which is no module event, domain event of its module or outbound integration event.",
+                    $"ReadModel '{readModel.Id}' is removed by '{removedBy}', which is a domain event of another module."));
             }
         }
     }
@@ -280,4 +295,28 @@ internal static class ReadModelChecks
     /// <returns>The finding, at the read model's file and line.</returns>
     private static Finding SourceFinding(Record readModel, string message) =>
         new("reference-unknown", message, readModel.File, readModel.Line, SubjectOf(readModel));
+
+    /// <summary>A source finding on one read model: a read-model-source-foreign finding when the identifier names a domain event of another module, otherwise a reference-unknown finding.</summary>
+    /// <param name="model">The loaded project model that resolves the identifier.</param>
+    /// <param name="readModel">The read model record the finding is raised on.</param>
+    /// <param name="id">The identifier, with an optional fragment, that the reference names.</param>
+    /// <param name="message">The reference-unknown finding's message.</param>
+    /// <param name="foreignMessage">The read-model-source-foreign finding's message.</param>
+    /// <returns>The finding, at the read model's file and line.</returns>
+    private static Finding SourceOrForeignFinding(ProjectModel model, Record readModel, string id, string message, string foreignMessage) =>
+        IsForeignDomainEvent(model, readModel, id)
+            ? new Finding("read-model-source-foreign", foreignMessage, readModel.File, readModel.Line, SubjectOf(readModel))
+            : SourceFinding(readModel, message);
+
+    /// <summary>Whether the identifier names a domain event of a module other than the read model's own module.</summary>
+    /// <param name="model">The loaded project model that resolves the identifier.</param>
+    /// <param name="readModel">The read model record whose module a domain event must sit in to be readable.</param>
+    /// <param name="id">The identifier, with an optional fragment, that the reference names.</param>
+    /// <returns>True when the identifier names a domain event of another module; otherwise false.</returns>
+    private static bool IsForeignDomainEvent(ProjectModel model, Record readModel, string id) =>
+        model.ById.TryGetValue(Identifiers.BaseId(id), out var record)
+        && record.Type == RecordTypes.DomainEvent
+        && record.Module is { Length: > 0 } owner
+        && readModel.Module is { Length: > 0 } home
+        && !string.Equals(owner, home, StringComparison.Ordinal);
 }
