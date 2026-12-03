@@ -18,5 +18,10 @@ static class OutboxDecisionReader
         {
             model.OutboxDecisions.Add(new CodeOutboxDecision(decision.EventType, file, decision.Line, decision.Ignored));
         }
+
+        if (OutboxDecisions.StagesSubscribedEvents(tree))
+        {
+            model.StageSubscribedDomainEvents = true;
+        }
     }
 }

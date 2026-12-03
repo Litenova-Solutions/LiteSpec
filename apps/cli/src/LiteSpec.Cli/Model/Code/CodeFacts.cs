@@ -18,6 +18,9 @@ sealed class CodeFacts
     /// <summary>Gets every outbox decision the backend read found, in read order.</summary>
     public List<CodeOutboxDecision> OutboxDecisions { get; } = [];
 
+    /// <summary>Gets or sets a value indicating whether any backend file stages every subscribed domain event.</summary>
+    public bool StageSubscribedDomainEvents { get; set; }
+
     /// <summary>Gets every refusal code literal the backend read found, in read order.</summary>
     public List<CodeLiteral> Literals { get; } = [];
 

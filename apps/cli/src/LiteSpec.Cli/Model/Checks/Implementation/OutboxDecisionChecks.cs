@@ -37,6 +37,7 @@ internal static class OutboxDecisionChecks
 
         var eventsByClass = EventsByClass(model);
         var consumers = DomainEventConsumers(model);
+        var stageSubscribed = model.Code.StageSubscribedDomainEvents;
 
         foreach (var codeEvent in model.Code.Events)
         {
@@ -51,14 +52,20 @@ internal static class OutboxDecisionChecks
 
             var isTranslated = translated.Contains(codeEvent.Class);
             var isIgnored = !isTranslated && ignored.Contains(codeEvent.Class);
+            var ignoredRecord = record.Flag(RecordFields.Ignored);
             var hasConsumer = consumers.TryGetValue(eventId, out var named) && named.Count > 0;
-            var outcome = DomainEventOutcomes.FromRecord(record.Flag(RecordFields.Ignored), hasConsumer);
+            var outcome = DomainEventOutcomes.FromRecord(ignoredRecord, hasConsumer);
 
             if (!isTranslated && !isIgnored)
             {
+                if (stageSubscribed && hasConsumer && !ignoredRecord)
+                {
+                    continue;
+                }
+
                 findings.Add(new Finding(
                     "outbox-decision-missing",
-                    $"Domain event type '{codeEvent.Class}' ({eventId}) carries no outbox decision. Decide it with `IgnoreDomainEvent<{codeEvent.Class}>()` or `TranslateDomainEvent<{codeEvent.Class}>()`.",
+                    $"Domain event type '{codeEvent.Class}' ({eventId}) carries no outbox decision. Decide it with `IgnoreDomainEvent<{codeEvent.Class}>()`, `TranslateDomainEvent<{codeEvent.Class}>()`, `StageDomainEvent<{codeEvent.Class}>()`, a class implementing `IDomainEventTranslator<{codeEvent.Class}>`, or `StageSubscribedDomainEvents()` for every consumed event.",
                     codeEvent.File,
                     codeEvent.Line,
                     eventId));
@@ -71,7 +78,7 @@ internal static class OutboxDecisionChecks
             {
                 findings.Add(new Finding(
                     "outbox-decision-drift",
-                    $"Domain event type '{codeEvent.Class}' ({eventId}) is translated in code, but its record states `ignored: true`. Ignore the event in code, or remove `ignored` from the record.",
+                    $"Domain event type '{codeEvent.Class}' ({eventId}) is staged or translated in code, but its record states `ignored: true`. Ignore the event in code, or remove `ignored` from the record.",
                     file,
                     line,
                     eventId));
@@ -80,7 +87,7 @@ internal static class OutboxDecisionChecks
             {
                 findings.Add(new Finding(
                     "outbox-decision-drift",
-                    $"Domain event type '{codeEvent.Class}' ({eventId}) is ignored in code, but is consumed by {string.Join(", ", named!.Select(id => $"'{id}'"))} in the records. Translate the event in code, or remove the consumer.",
+                    $"Domain event type '{codeEvent.Class}' ({eventId}) is ignored in code, but is consumed by {string.Join(", ", named!.Select(id => $"'{id}'"))} in the records. Stage or translate the event in code, or remove the consumer.",
                     file,
                     line,
                     eventId));

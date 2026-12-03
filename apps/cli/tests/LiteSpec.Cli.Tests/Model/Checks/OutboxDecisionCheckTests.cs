@@ -87,6 +87,66 @@ public sealed class OutboxDecisionCheckTests
         Assert.DoesNotContain("outbox-decision-missing", TestModel.Codes(model));
     }
 
+    /// <summary>A consumed event with the subscribed switch and no explicit decision passes.</summary>
+    /// <proves>litespec/core/outbox#decide-every-domain-event-outcome</proves>
+    [Fact]
+    public void SubscribedSwitchWithConsumerPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        SelectExtensions(temp.Path, "outbox");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("domain-event", "domain-event/loan.loan-borrowed", Path.Combine(temp.Path, "borrowed.yaml"),
+                """{"meaning": "A copy was lent.", "fields": []}"""),
+            TestModel.Record("reaction", "reaction/lending.notify-reader-on-borrow", Path.Combine(temp.Path, "notify.yaml"),
+                """{"triggeredBy": ["domain-event/loan.loan-borrowed"]}"""));
+        model.Code.Events.Add(new CodeDomainEvent("LoanBorrowedEvent", Path.Combine(temp.Path, "LoanBorrowedEvent.cs"), 3, "domain-event/loan.loan-borrowed"));
+        model.Code.StageSubscribedDomainEvents = true;
+
+        Assert.DoesNotContain("outbox-decision-drift", TestModel.Codes(model));
+        Assert.DoesNotContain("outbox-decision-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>A consumed event with no decision and no switch reports decision missing.</summary>
+    /// <proves>litespec/core/outbox#decide-every-domain-event-outcome</proves>
+    [Fact]
+    public void ConsumedTypeWithNoDecisionAndNoSwitchReportsMissing()
+    {
+        using var temp = TestCli.Temp("checks");
+        SelectExtensions(temp.Path, "outbox");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("domain-event", "domain-event/loan.loan-borrowed", Path.Combine(temp.Path, "borrowed.yaml"),
+                """{"meaning": "A copy was lent.", "fields": []}"""),
+            TestModel.Record("reaction", "reaction/lending.notify-reader-on-borrow", Path.Combine(temp.Path, "notify.yaml"),
+                """{"triggeredBy": ["domain-event/loan.loan-borrowed"]}"""));
+        model.Code.Events.Add(new CodeDomainEvent("LoanBorrowedEvent", Path.Combine(temp.Path, "LoanBorrowedEvent.cs"), 3, "domain-event/loan.loan-borrowed"));
+
+        var missing = Checker.Check(model).Findings.Single(finding => finding.Code == "outbox-decision-missing");
+
+        Assert.Contains("LoanBorrowedEvent", missing.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>An ignored record with the switch and no ignore call still reports decision missing.</summary>
+    /// <proves>litespec/core/outbox#decide-every-domain-event-outcome</proves>
+    [Fact]
+    public void IgnoredRecordWithSwitchAndNoIgnoreCallReportsMissing()
+    {
+        using var temp = TestCli.Temp("checks");
+        SelectExtensions(temp.Path, "outbox");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("domain-event", "domain-event/loan.loan-borrowed", Path.Combine(temp.Path, "borrowed.yaml"),
+                """{"meaning": "A copy was lent.", "fields": [], "ignored": true}"""));
+        model.Code.Events.Add(new CodeDomainEvent("LoanBorrowedEvent", Path.Combine(temp.Path, "LoanBorrowedEvent.cs"), 3, "domain-event/loan.loan-borrowed"));
+        model.Code.StageSubscribedDomainEvents = true;
+
+        var missing = Checker.Check(model).Findings.Single(finding => finding.Code == "outbox-decision-missing");
+
+        Assert.Contains("LoanBorrowedEvent", missing.Message, StringComparison.Ordinal);
+        Assert.Contains("IgnoreDomainEvent", missing.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>A domain event type ignored in code with an ignored record and no consumer passes.</summary>
     /// <proves>litespec/core/outbox#decide-every-domain-event-outcome</proves>
     [Fact]

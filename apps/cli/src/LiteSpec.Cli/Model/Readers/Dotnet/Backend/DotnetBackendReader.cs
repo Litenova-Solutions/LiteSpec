@@ -115,6 +115,7 @@ sealed class DotnetBackendReader : IBackendReader
                     merged.Jobs.AddRange(local.Jobs);
                     merged.Events.AddRange(local.Events);
                     merged.OutboxDecisions.AddRange(local.OutboxDecisions);
+                    merged.StageSubscribedDomainEvents |= local.StageSubscribedDomainEvents;
                     merged.Elements.AddRange(local.Elements);
                     merged.StrayMarks.AddRange(local.StrayMarks);
                     merged.Literals.AddRange(local.Literals);
@@ -158,6 +159,7 @@ sealed class DotnetBackendReader : IBackendReader
             .OrderBy(decision => decision.File, StringComparer.Ordinal)
             .ThenBy(decision => decision.Line)
             .ThenBy(decision => decision.EventType, StringComparer.Ordinal));
+        model.StageSubscribedDomainEvents = merged.StageSubscribedDomainEvents;
         model.Literals.AddRange(merged.Literals
             .OrderBy(literal => literal.File, StringComparer.Ordinal)
             .ThenBy(literal => literal.Line)
