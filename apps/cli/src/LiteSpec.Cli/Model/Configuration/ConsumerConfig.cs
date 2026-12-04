@@ -114,6 +114,9 @@ sealed class ConsumerConfig
     /// <summary>Gets the file sets <c>litespec sync</c> writes from the records, from <c>sync</c>.</summary>
     public IReadOnlyList<SyncTarget> Sync { get; private set; } = [];
 
+    /// <summary>Gets the additive project folder extensions declared under <c>structure.extensions</c>.</summary>
+    public IReadOnlyList<StructureExtensionConfig> StructureExtensions { get; private set; } = [];
+
     /// <summary>Gets the generated client's sources.</summary>
     public string ApiClientSrc { get; private set; } = "";
 
@@ -372,6 +375,7 @@ sealed class ConsumerConfig
         config.TestRoots = ReadRoots(config.Root, paths, "testRoots", []);
         config.Frontends = ReadFrontends(config.Root, document);
         config.Sync = ReadSyncTargets(document);
+        config.StructureExtensions = ReadStructureExtensions(document, file, problems);
         config.Verify = VerifyConfig.Read(ObjectAt(document, "verify"));
         config.ApiClientSrc = Path.Combine(
             Combine(config.Root, ReadString(paths, "apiClient", "packages/api")), "src");
@@ -668,6 +672,99 @@ sealed class ConsumerConfig
                     kind, stack, path,
                     JsonValues.PropString(target, "namespace") ?? ""));
             }
+        }
+
+        return found;
+    }
+
+    /// <summary>Reads the additive folder extensions under <c>structure.extensions</c>, validating path, reason, files and subfolders.</summary>
+    /// <param name="document">The project file object.</param>
+    /// <param name="projectFile">The absolute path of the project file, for findings.</param>
+    /// <param name="problems">The list that receives configuration findings for invalid extensions.</param>
+    /// <returns>The valid declared structure extensions in declaration order.</returns>
+    private static List<StructureExtensionConfig> ReadStructureExtensions(
+        JsonObject document, string projectFile, List<Finding> problems)
+    {
+        if (ObjectAt(document, "structure") is not { } structure
+            || structure["extensions"] is not JsonArray entries)
+        {
+            return [];
+        }
+
+        var found = new List<StructureExtensionConfig>();
+
+        foreach (var entry in entries.OfType<JsonObject>())
+        {
+            var rawPath = JsonValues.PropString(entry, "path") ?? "";
+            var path = StructureExtensionConfig.Normalize(rawPath);
+            var reason = (JsonValues.PropString(entry, "reason") ?? "").Trim();
+            var files = ReadNames(entry, "files")
+                .Select(item => item.Trim())
+                .Where(item => item.Length > 0)
+                .ToList();
+            var subfolders = (JsonValues.PropString(entry, "subfolders") ?? "none").Trim();
+
+            if (path.Length == 0)
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    "A structure.extensions entry must declare a non-empty relative 'path'.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            if (reason.Length == 0)
+            {
+                problems.Add(new Finding(
+                    "name-reason-missing",
+                    $"Structure extension '{path}' must declare a non-empty 'reason'.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            if (subfolders is not ("none" or "concept"))
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    $"Structure extension '{path}' sets subfolders to '{subfolders}'; use 'none' or 'concept'.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            var candidate = new StructureExtensionConfig(path, reason, files, subfolders);
+
+            if (candidate.HasVagueBucketSegment)
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    $"Structure extension '{path}' names a vague bucket folder (Parts, Helpers, Common, Shared, Misc or Utils); name the domain concept instead.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            if (files.Count == 0)
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    $"Structure extension '{path}' must declare at least one explicit file suffix pattern under 'files'.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            var invalidGlob = files.FirstOrDefault(glob =>
+                glob == "*"
+                || (glob == "*.cs" && !candidate.IsStandaloneProjectRoot));
+
+            if (invalidGlob is not null)
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    $"Structure extension '{path}' uses wildcard file pattern '{invalidGlob}'; declare explicit file suffixes such as '*Upgrade.cs'.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            found.Add(candidate);
         }
 
         return found;

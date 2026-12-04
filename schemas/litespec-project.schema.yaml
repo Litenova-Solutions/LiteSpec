@@ -979,6 +979,44 @@ properties:
         criterion:
           type: string
           minLength: 1
+  structure:
+    description: Additive project-specific folder extensions beyond the built-in closed folder sets. Extensions never weaken built-in folder or suffix rules.
+    type: object
+    additionalProperties: false
+    properties:
+      extensions:
+        description: Explicit extra folders this project declares, each with a path pattern, a literal reason, explicit file suffix patterns, and whether concept subfolders are allowed.
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - path
+          - reason
+          - files
+          properties:
+            path:
+              description: Relative folder pattern from the repository root, using forward slashes and optional single-segment wildcards.
+              $ref: '#/$defs/projectPath'
+            reason:
+              description: Literal explanation for why this extra folder exists.
+              type: string
+              minLength: 1
+            files:
+              description: Explicit file suffix globs allowed under this extension, such as *Upgrade.cs.
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items:
+                type: string
+                minLength: 1
+            subfolders:
+              description: Whether subfolders are allowed beneath the extension folder.
+              type: string
+              enum:
+              - none
+              - concept
+              default: none
 $defs:
   verifyRequest:
     type: object

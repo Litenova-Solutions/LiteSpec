@@ -287,6 +287,24 @@ internal static class Descriptors
         "Aggregate root '{0}' declares static method '{1}', which {2}; move the check into the root's use-case act or inject the Domain service",
         "An aggregate root declares no public static method that returns or throws a Domain exception or delegates to a Domain service. Factories that return the root stay allowed.");
 
+    /// <summary>The LS1022 descriptor: Domain aggregate type lacks its aggregate root prefix.</summary>
+    public static readonly DiagnosticDescriptor LS1022 = Create("LS1022", DomainCategory, ResultParts,
+        "Domain aggregate type lacks its aggregate root prefix",
+        "Type '{0}' sits under aggregate '{1}' and must start with '{2}'",
+        "Every type declared under Domain/{Plural}/ starts with the aggregate root name (or I{AggregateRoot} for its repository interface), so every aggregate-owned type is globally unambiguous.");
+
+    /// <summary>The LS1023 descriptor: Domain service name or placement is wrong.</summary>
+    public static readonly DiagnosticDescriptor LS1023 = Create("LS1023", DomainCategory, RoleSuffixes,
+        "Domain service name or placement is wrong",
+        "'{0}' {1}",
+        "Every domain service class in Domain/Services/ ends in DomainService, and no type outside Domain/Services/ ends in DomainService.");
+
+    /// <summary>The LS1024 descriptor: Domain exception lacks DomainException suffix.</summary>
+    public static readonly DiagnosticDescriptor LS1024 = Create("LS1024", DomainCategory, DomainExceptions,
+        "Domain exception lacks DomainException suffix",
+        "Domain exception '{0}' must inherit DomainException and end in 'DomainException'",
+        "Every exception in Domain/{Plural}/Exceptions/ inherits DomainException and is named {AggregateRoot}{Refusal}DomainException.");
+
     /// <summary>The LS2001 descriptor: Implementation type is not internal sealed.</summary>
     public static readonly DiagnosticDescriptor LS2001 = Create("LS2001", LayersCategory, InternalImplementations,
         "Implementation type is not internal sealed",
@@ -623,6 +641,18 @@ internal static class Descriptors
         "Endpoint returns an untyped result",
         "Endpoint '{0}' returns '{1}'; return the TypedResults union of every response it sends",
         "An endpoint handler returns a compile-time TypedResults type or Results<...> union, never IResult or Task<IResult>.");
+
+    /// <summary>The LS2060 descriptor: WebApi QueryString or Route binding violates strict attribute rules.</summary>
+    public static readonly DiagnosticDescriptor LS2060 = Create("LS2060", LayersCategory, ParsableRouteIdentifiers,
+        "WebApi QueryString or Route binding is malformed",
+        "'{0}' {1}",
+        "A WebApi *QueryString record declares [FromQuery(Name = \"camelCase\")] on every property with no [FromRoute] properties; a *Route record declares [FromRoute] properties only; GET query bindings never use *Filter or *Request.");
+
+    /// <summary>The LS2061 descriptor: Architectural suffix placed in the wrong layer folder.</summary>
+    public static readonly DiagnosticDescriptor LS2061 = Create("LS2061", LayersCategory, RoleSuffixes,
+        "Architectural suffix placed in the wrong folder",
+        "'{0}' uses architectural suffix '{1}' and must live under '{2}'",
+        "Every architectural suffix belongs to one fixed folder: I*Port in Ports/{Port}/, *Adapter in Infrastructure/{Port}/, *ReadModel in ReadModels/{Plural}/, *EventHandler in Application/Reactions/On{Event}/, *ProcessOrchestrator and *ProcessState in Application/Processes/{Process}/, and *ModelConfiguration or *StoreConfiguration in Infrastructure/Persistence/.");
 
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
