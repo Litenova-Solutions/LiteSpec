@@ -433,8 +433,8 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `holds` | actor | role | holds | is held by |
 | `actor` | flow | actor | is taken by | takes |
 | `serves` | flow, process | goal | serves | is served by |
-| `solves` | flow | problem | solves | is solved by |
-| `basedOn` | flow | constraint | is based on | is a basis for |
+| `solves` | flow, process | problem | solves | is solved by |
+| `basedOn` | flow, process | constraint | is based on | is a basis for |
 | `steps.actor` | flow | actor | is performed by | performs |
 | `steps.carries` | flow | requirement | carries | is carried by |
 | `steps.branches.then` | flow | flow step | continues at | is continued from |
@@ -684,11 +684,12 @@ Storage fixes where a record sits. Reachability fixes that it leads to software:
 
 Each Intent type reaches Behavior in its own way:
 
-- A goal reaches a flow serving it or a quality requirement.
+- A goal reaches a flow or process serving it or a quality requirement.
 - A flow serves one goal or answers one problem or constraint, and each step carries the requirements it names.
-- A problem reaches a feature, a requirement, or a flow that answers it.
+- A process serves one goal or answers one problem or constraint.
+- A problem reaches a feature, a requirement, a flow, or a process that answers it.
 - A feature or requirement reaches a use case, screen, flow, or quality scenario in Behavior.
-- A constraint is answered by a requirement or by a flow.
+- A constraint is answered by a requirement, a flow, or a process.
 - Research is cited by a record that reaches Behavior.
 - A decision is named in `basedOn` by a record that reaches Behavior.
 - A direction reaches nothing by design: decisions and requirements cite it, and no reach check reads it, as the [intent page](intent.md#directions) states.
@@ -814,7 +815,7 @@ The book shows each flow as record detail:
 
 Field tables render as tables. A use case's scenarios group under their result. Field names stay out of flow detail as literal text. The book renders each record's explanation file under its fields, anchored at the record.
 
-The book shows each process under its module in Behavior, beside the flows it resembles: its trigger and key, the participants it coordinates, the steps with the command each runs and the steps each waits for, the command that completes it, and the Then clauses of its scenarios, as context.
+The book shows each process under its module in Behavior, beside the flows it resembles: its trigger and key, the participants it coordinates, the steps with the command each runs and the steps each waits for, the command that completes it, the goal, problem or constraint it answers, and the Then clauses of its scenarios, as context.
 
 ### How Record Fields and Explanations Share the Work
 

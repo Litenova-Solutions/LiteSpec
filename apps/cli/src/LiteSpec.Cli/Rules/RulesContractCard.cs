@@ -340,6 +340,8 @@ internal static class RulesContractCard
         }
 
         ListLine(lines, root, RecordFields.Serves);
+        ListLine(lines, root, RecordFields.Solves);
+        ListLine(lines, root, RecordFields.BasedOn);
 
         foreach (var entry in Objects(root, RecordFields.Scenarios))
         {

@@ -20,6 +20,7 @@ completesWith:
 onHeld:
   retryAfter: <ISO 8601 duration, such as P7D, or remove this line>
 erases: <tenant, or remove this line>
+# A process carries serves, solves, or basedOn.
 serves:
 - goal/<name>
 scenarios:

@@ -244,7 +244,7 @@ public static class RecordTypes
     ///     Whether the field names a link, and which record types it may point at.
     ///     An empty set means any record type. A calls target of
     ///     external-system/&lt;name&gt;#&lt;operation&gt; resolves through its system.
-    ///     A flow's serves names one goal, its solves the problems it answers, and its basedOn the constraints it rests on; only serves moves a goal.
+    ///     A flow's or process's serves names one goal, its solves the problems it answers, and its basedOn the constraints it rests on; only serves moves a goal.
     /// </summary>
     public static readonly Dictionary<string, HashSet<string>> LinkTargets =
         new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)

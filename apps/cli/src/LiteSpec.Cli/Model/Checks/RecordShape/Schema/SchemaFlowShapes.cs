@@ -7,7 +7,7 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
 namespace LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 
-/// <summary>The schema flow shapes: every flow states one reason and holds its branches on the steps they leave, every step is reached, and every branch states one condition and continues at a step of its own flow.</summary>
+/// <summary>The schema flow shapes: every flow states one reason and holds its branches on the steps they leave, every step is reached, every branch states one condition and continues at a step of its own flow, and every process states one reason.</summary>
 /// <follows>litespec/core/model#state-the-common-fields-on-every-record</follows>
 internal static class SchemaFlowShapes
 {
@@ -218,6 +218,35 @@ internal static class SchemaFlowShapes
         if (!IsOneIdList(record, field))
         {
             findings.Add(new Finding("record-invalid", $"Flow '{record.Id}' holds its {field} as a list of exactly one identifier.", record.File, record.Line, SubjectOf(record)));
+        }
+    }
+
+    /// <summary>Reports a process that does not state exactly one reason, serves, solves or basedOn, held as a list of one item.</summary>
+    /// <param name="record">The process record whose reason fields are judged.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    internal static void CheckProcessReason(Record record, List<Finding> findings)
+    {
+        var serves = record.Has(RecordFields.Serves);
+        var solves = record.Has(RecordFields.Solves);
+        var basedOn = record.Has(RecordFields.BasedOn);
+        var count = (serves ? 1 : 0) + (solves ? 1 : 0) + (basedOn ? 1 : 0);
+
+        if (count == 0)
+        {
+            findings.Add(new Finding("record-invalid", $"Process '{record.Id}' states neither serves, solves nor basedOn.", record.File, record.Line, SubjectOf(record)));
+            return;
+        }
+
+        if (count > 1)
+        {
+            findings.Add(new Finding("record-invalid", $"Process '{record.Id}' states more than one of serves, solves and basedOn.", record.File, record.Line, SubjectOf(record)));
+            return;
+        }
+
+        var field = serves ? RecordFields.Serves : solves ? RecordFields.Solves : RecordFields.BasedOn;
+        if (!IsOneIdList(record, field))
+        {
+            findings.Add(new Finding("record-invalid", $"Process '{record.Id}' holds its {field} as a list of exactly one identifier.", record.File, record.Line, SubjectOf(record)));
         }
     }
 

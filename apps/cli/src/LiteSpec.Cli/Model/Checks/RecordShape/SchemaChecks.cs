@@ -237,6 +237,10 @@ internal static class SchemaChecks
                 CheckStepBranches(model, record, findings);
                 break;
 
+            case RecordTypes.Process:
+                CheckProcessReason(record, findings);
+                break;
+
             case RecordTypes.Module:
                 RequireArray(record, RecordFields.DependsOn, 0, findings);
                 RequireArray(record, RecordFields.Covers, 1, findings);

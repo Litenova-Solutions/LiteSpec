@@ -19,7 +19,7 @@ public sealed class BookLexiconTests
         Assert.Equal("solves", solves["forward"]!.GetValue<string>());
         Assert.Equal("is solved by", solves["inverse"]!.GetValue<string>());
         Assert.Equal(
-            new List<string> { "flow" },
+            new List<string> { "flow", "process" },
             solves["carriers"]!.AsArray().Select(node => node!.GetValue<string>()).ToList());
     }
 
@@ -216,7 +216,7 @@ public sealed class BookLexiconTests
         var lexicon = BookLexicon.Load(WriteHome(temp, ModelPage(), ToolsPage(), GlossaryPage()));
         var basedOn = lexicon.Links.Single(link => link.Field == "basedOn" && link.Forward == "is based on");
         Assert.Equal(
-            new List<string> { "requirement", "rule", "constraint", "decision", "flow", "external-system" },
+            new List<string> { "requirement", "rule", "constraint", "decision", "flow", "process", "external-system" },
             basedOn.Carriers.ToList());
         Assert.True(lexicon.TryPhrase("basedOn", "decision", out var forward, out var inverse));
         Assert.Equal("is based on", forward);

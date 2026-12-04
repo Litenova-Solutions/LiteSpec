@@ -4567,7 +4567,7 @@
       "anchor": "state-what-each-rule-governs",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060rule-governs-drift\u0060 for \u0060governs\u0060 disagreeing with the links that name the rule, counting a use case\u0027s \u0060computedBy\u0060 as a calculation link that reaches the rule, and counting the second aggregate a command writes only for the rule its consistency \u0060boundBy\u0060 names.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060rule-governs-drift\u0060 for \u0060governs\u0060 disagreeing with the links that name the rule, counting a use case\u0027s \u0060computedBy\u0060 as a calculation link that reaches the rule, counting the second aggregate a command writes only for the rule its consistency \u0060boundBy\u0060 names, and for a module-level command counting only the written aggregate in the rule\u0027s own aggregate folder for any other rule that sits under an aggregate.",
       "stack": "any",
       "concern": "domain",
       "artifact": "record:rule",
@@ -4575,7 +4575,7 @@
       "trace": false,
       "strength": "required",
       "statement": "Each rule MUST name what it constrains in \u0060governs\u0060.",
-      "rationale": "A rule that lists no governed record constrains nothing a reader finds. Naming the constrained aggregates and use cases in \u0060governs\u0060 pins each rule to its records. The governed records match the links that name the rule: input \u0060rules\u0060, consistency bindings, a use case\u0027s \u0060computedBy\u0060 as its calculation link, scenario \u0060exercises\u0060, and result refusals. A calculation rule cited only through \u0060computedBy\u0060 reaches the use case whose value it computes. A rule reaches the aggregates its use cases write, but a command that writes two aggregates brings both only into the reach of the rule its consistency \u0060boundBy\u0060 names; every other rule it links reaches only the aggregate whose folder holds the command. A module rule governs records of its own module; a product-level rule governs records in any module and names each aggregate it governs.",
+      "rationale": "A rule that lists no governed record constrains nothing a reader finds. Naming the constrained aggregates and use cases in \u0060governs\u0060 pins each rule to its records. The governed records match the links that name the rule: input \u0060rules\u0060, consistency bindings, a use case\u0027s \u0060computedBy\u0060 as its calculation link, scenario \u0060exercises\u0060, and result refusals. A calculation rule cited only through \u0060computedBy\u0060 reaches the use case whose value it computes. A rule reaches the aggregates its use cases write, but a command that writes two aggregates brings both only into the reach of the rule its consistency \u0060boundBy\u0060 names; every other rule it links reaches only the aggregate whose folder holds the command. A command at module level sits in no aggregate folder, so every other rule it links reaches only the written aggregate in the rule\u0027s own aggregate folder, while a rule at module level reaches every aggregate it writes. A module rule governs records of its own module; a product-level rule governs records in any module and names each aggregate it governs.",
       "example": "The reimbursed-once rule governs the expense aggregate and the reimburse-expense command, matching the refusal results that cite its refusal."
     },
     {

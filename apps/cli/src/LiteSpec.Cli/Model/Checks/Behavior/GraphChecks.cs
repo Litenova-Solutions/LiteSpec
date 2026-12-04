@@ -672,14 +672,16 @@ internal static class GraphChecks
 
             // An aggregate or store is reached when the rule governs it, or a use case reaching the rule writes it.
             // A use case writing several aggregates reaches all of them only through the rules its consistency
-            // boundBy names; any other rule reaches only the aggregate the use case's folder sits under.
+            // boundBy names; any other rule reaches only the aggregate the use case's folder sits under, or,
+            // when the use case sits at module level, only the written aggregate whose aggregate folder holds
+            // the rule. A rule at module level still reaches every aggregate the use case writes.
             var reachedAggregates = GovernedOfType(model, rule, RecordTypes.Aggregate);
 
             foreach (var useCaseId in linked)
             {
                 if (model.ById.TryGetValue(useCaseId, out var reachingUseCase))
                 {
-                    reachedAggregates.UnionWith(WritesReachedBy(model, reachingUseCase, rule.Id));
+                    reachedAggregates.UnionWith(WritesReachedBy(model, reachingUseCase, rule));
                 }
             }
 
@@ -704,13 +706,14 @@ internal static class GraphChecks
 
     /// <summary>
     ///     The written aggregates a use case brings into one rule's reach: every aggregate it writes when it writes one, or
-    ///     when its consistency boundBy names the rule; otherwise only the written aggregate whose folder holds the use case.
+    ///     when its consistency boundBy names the rule; otherwise only the written aggregate in the rule's own aggregate
+    ///     folder when the use case sits at module level, or only the written aggregate whose folder holds the use case.
     /// </summary>
     /// <param name="model">The loaded project model that resolves each written aggregate.</param>
     /// <param name="useCase">The use case whose links reach the rule.</param>
-    /// <param name="ruleId">The rule whose reach is computed.</param>
+    /// <param name="rule">The rule whose reach is computed.</param>
     /// <returns>The written aggregate identifiers the rule reaches through the use case.</returns>
-    private static List<string> WritesReachedBy(ProjectModel model, Record useCase, string ruleId)
+    private static List<string> WritesReachedBy(ProjectModel model, Record useCase, Record rule)
     {
         var writes = useCase.Ids(RecordFields.Writes).ToList();
 
@@ -722,23 +725,34 @@ internal static class GraphChecks
         if (useCase.Raw.ValueKind == JsonValueKind.Object
             && useCase.Raw.TryGetProperty(RecordFields.Consistency, out var consistency)
             && consistency.ValueKind == JsonValueKind.Object
-            && LinkStrings(consistency, RecordFields.BoundBy).Any(bound => Identifiers.BaseId(bound) == Identifiers.BaseId(ruleId)))
+            && LinkStrings(consistency, RecordFields.BoundBy).Any(bound => Identifiers.BaseId(bound) == Identifiers.BaseId(rule.Id)))
         {
             return writes;
         }
 
+        // A use case at module level has no aggregate folder, so the rule's own aggregate folder decides.
         var home = PlacementPath.PathOf(useCase);
-        var own = writes
-            .Where(id => model.ById.TryGetValue(Identifiers.BaseId(id), out var target)
-                && target.Type == RecordTypes.Aggregate
-                && PlacementPath.PathOf(target) is { } path
-                && path.Module == home.Module
-                && path.Aggregate is not null
-                && path.Aggregate == home.Aggregate)
-            .ToList();
+        var folder = home.Aggregate is null ? PlacementPath.PathOf(rule) : home;
+        var own = WrittenIn(model, writes, folder);
 
         return own.Count > 0 ? own : writes;
     }
+
+    /// <summary>The written aggregates whose aggregate folder is the given placement's module and aggregate.</summary>
+    /// <param name="model">The loaded project model that resolves each written aggregate.</param>
+    /// <param name="writes">The aggregate identifiers a use case writes.</param>
+    /// <param name="folder">The placement whose module and aggregate folder select the writes.</param>
+    /// <returns>The selected writes, or none when the placement sits at module level.</returns>
+    private static List<string> WrittenIn(ProjectModel model, List<string> writes, PlacementPath folder) =>
+        folder.Aggregate is null
+            ? []
+            : writes
+                .Where(id => model.ById.TryGetValue(Identifiers.BaseId(id), out var target)
+                    && target.Type == RecordTypes.Aggregate
+                    && PlacementPath.PathOf(target) is { } path
+                    && path.Module == folder.Module
+                    && path.Aggregate == folder.Aggregate)
+                .ToList();
 
     /// <summary>The use case whose name a scenario's identifier home carries.</summary>
     /// <param name="model">The loaded project model that resolves use cases by name.</param>

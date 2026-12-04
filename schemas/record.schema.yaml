@@ -4266,7 +4266,13 @@ $defs:
     - participants
     - steps
     - completesWith
-    - serves
+    oneOf:
+    - required:
+      - serves
+    - required:
+      - solves
+    - required:
+      - basedOn
     properties:
       type:
         const: process
@@ -4330,6 +4336,14 @@ $defs:
         $ref: '#/$defs/flowServesArray'
         x-reads-as: serves
         x-read-back-as: is served by
+      solves:
+        $ref: '#/$defs/flowSolvesArray'
+        x-reads-as: solves
+        x-read-back-as: is solved by
+      basedOn:
+        $ref: '#/$defs/flowBasedOnArray'
+        x-reads-as: is based on
+        x-read-back-as: is a basis for
       scenarios:
         description: The scenarios of the process, each with its given, when and then.
         type: array

@@ -16,6 +16,7 @@ public sealed class ProcessStepCheckTests
         var model = ModelWith(
             """
             {"participants": ["module/spending", "module/reporting"],
+             "serves": ["goal/closure.company-erased"],
              "steps": [
                {"id": "erase-spending-data", "runs": "use-case/spending.erase-company-data"},
                {"id": "erase-reporting-data", "runs": "use-case/reporting.erase-company-report-data", "after": ["no-such-step"]}],
@@ -36,6 +37,7 @@ public sealed class ProcessStepCheckTests
         var model = ModelWith(
             """
             {"participants": ["module/spending", "module/reporting"],
+             "serves": ["goal/closure.company-erased"],
              "steps": [
                {"id": "erase-spending-data", "runs": "use-case/spending.erase-company-data", "after": ["erase-reporting-data"]},
                {"id": "erase-reporting-data", "runs": "use-case/reporting.erase-company-report-data", "after": ["erase-spending-data"]}],
@@ -54,6 +56,7 @@ public sealed class ProcessStepCheckTests
         var model = ModelWith(
             """
             {"participants": ["module/spending"],
+             "serves": ["goal/closure.company-erased"],
              "steps": [
                {"id": "erase-spending-data", "runs": "use-case/spending.erase-company-data", "after": ["erase-spending-data"]}],
              "completesWith": {"runs": "use-case/spending.erase-company-data"}}
@@ -79,6 +82,7 @@ public sealed class ProcessStepCheckTests
             Process(temp.Path,
                 """
                 {"participants": ["module/spending", "module/reporting"],
+                 "serves": ["goal/closure.company-erased"],
                  "steps": [
                    {"id": "erase-spending-data", "runs": "use-case/spending.erase-company-data"},
                    {"id": "read-reporting-data", "runs": "use-case/reporting.read-company-rows", "after": ["erase-spending-data"]}],
@@ -98,6 +102,7 @@ public sealed class ProcessStepCheckTests
         var model = ModelWith(
             """
             {"participants": ["module/spending"],
+             "serves": ["goal/closure.company-erased"],
              "steps": [
                {"id": "erase-spending-data", "runs": "use-case/spending.erase-company-data"},
                {"id": "erase-reporting-data", "runs": "use-case/reporting.erase-company-report-data", "after": ["erase-spending-data"]}],
@@ -124,6 +129,7 @@ public sealed class ProcessStepCheckTests
             Process(temp.Path,
                 """
                 {"participants": ["module/spending", "module/reporting"],
+                 "serves": ["goal/closure.company-erased"],
                  "steps": [
                    {"id": "erase-spending-data", "runs": "use-case/spending.erase-company-data"},
                    {"id": "erase-reporting-data", "runs": "use-case/reporting.erase-company-report-data", "after": ["erase-spending-data"]}],
@@ -149,6 +155,7 @@ public sealed class ProcessStepCheckTests
             Process(temp.Path,
                 """
                 {"participants": ["module/spending"],
+                 "serves": ["goal/closure.company-erased"],
                  "steps": [
                    {"id": "erase-spending-data", "runs": "use-case/spending.erase-company-data"}],
                  "completesWith": {"runs": "use-case/spending.read-company-data"}}
@@ -166,6 +173,7 @@ public sealed class ProcessStepCheckTests
         var model = ModelWith(
             """
             {"participants": ["module/spending", "module/reporting"],
+             "serves": ["goal/closure.company-erased"],
              "steps": [
                {"id": "erase-spending-data", "runs": "use-case/spending.erase-company-data"},
                {"id": "erase-reporting-data", "runs": "use-case/reporting.erase-company-report-data", "after": ["erase-spending-data"]}],
@@ -173,6 +181,66 @@ public sealed class ProcessStepCheckTests
             """);
 
         Assert.Empty(Findings(model));
+    }
+
+    /// <summary>A process naming a constraint in basedOn and no goal passes.</summary>
+    /// <proves>litespec/core/backend-architecture#run-every-spanning-process-from-its-most-downstream-participant</proves>
+    [Fact]
+    public void ProcessWithBasedOnAndNoServesPasses()
+    {
+        var model = ModelWith(
+            """
+            {"participants": ["module/spending", "module/reporting"],
+             "basedOn": ["constraint/tax-receipt-retention"],
+             "steps": [
+               {"id": "erase-spending-data", "runs": "use-case/spending.erase-company-data"},
+               {"id": "erase-reporting-data", "runs": "use-case/reporting.erase-company-report-data", "after": ["erase-spending-data"]}],
+             "completesWith": {"runs": "use-case/reporting.erase-company-report-data"}}
+            """);
+
+        Assert.Empty(ReasonFindings(model));
+    }
+
+    /// <summary>A process stating neither serves, solves nor basedOn reports.</summary>
+    /// <proves>litespec/core/backend-architecture#run-every-spanning-process-from-its-most-downstream-participant</proves>
+    [Fact]
+    public void ProcessWithNoReasonReports()
+    {
+        var model = ModelWith(
+            """
+            {"participants": ["module/spending", "module/reporting"],
+             "steps": [
+               {"id": "erase-spending-data", "runs": "use-case/spending.erase-company-data"},
+               {"id": "erase-reporting-data", "runs": "use-case/reporting.erase-company-report-data", "after": ["erase-spending-data"]}],
+             "completesWith": {"runs": "use-case/reporting.erase-company-report-data"}}
+            """);
+
+        var finding = Assert.Single(ReasonFindings(model));
+        Assert.Equal("record-invalid", finding.Code);
+        Assert.Equal("Process 'process/closure.account-closure' states neither serves, solves nor basedOn.", finding.Message);
+        Assert.Equal("process/closure.account-closure", finding.Subject);
+    }
+
+    /// <summary>A process stating serves and solves together reports.</summary>
+    /// <proves>litespec/core/backend-architecture#run-every-spanning-process-from-its-most-downstream-participant</proves>
+    [Fact]
+    public void ProcessWithServesAndSolvesReports()
+    {
+        var model = ModelWith(
+            """
+            {"participants": ["module/spending", "module/reporting"],
+             "serves": ["goal/closure.company-erased"],
+             "solves": ["problem/closure.legal-duty"],
+             "steps": [
+               {"id": "erase-spending-data", "runs": "use-case/spending.erase-company-data"},
+               {"id": "erase-reporting-data", "runs": "use-case/reporting.erase-company-report-data", "after": ["erase-spending-data"]}],
+             "completesWith": {"runs": "use-case/reporting.erase-company-report-data"}}
+            """);
+
+        var finding = Assert.Single(ReasonFindings(model));
+        Assert.Equal("record-invalid", finding.Code);
+        Assert.Equal("Process 'process/closure.account-closure' states more than one of serves, solves and basedOn.", finding.Message);
+        Assert.Equal("process/closure.account-closure", finding.Subject);
     }
 
     /// <summary>A model with the closure process module driving participant commands.</summary>
@@ -234,4 +302,12 @@ public sealed class ProcessStepCheckTests
     /// <returns>The findings whose code is process-step-invalid.</returns>
     static List<Finding> Findings(ProjectModel model) =>
         Checker.Check(model).Findings.Where(found => found.Code == "process-step-invalid").ToList();
+
+    /// <summary>The record-invalid findings of the process.</summary>
+    /// <param name="model">The model under test.</param>
+    /// <returns>The findings whose code is record-invalid and whose subject is the process.</returns>
+    static List<Finding> ReasonFindings(ProjectModel model) =>
+        Checker.Check(model).Findings
+            .Where(found => found.Code == "record-invalid" && found.Subject == "process/closure.account-closure")
+            .ToList();
 }
