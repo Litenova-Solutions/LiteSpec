@@ -98,6 +98,63 @@ public sealed class ErasureParticipantCheckTests
         Assert.Empty(Findings(model));
     }
 
+    /// <summary>Two modules whose only erasing aggregates hold account data report nothing.</summary>
+    /// <proves>litespec/core/privacy#name-every-erasing-module-in-the-tenant-erasure-process</proves>
+    [Fact]
+    public void AccountScopedErasingAggregatesReportNothing()
+    {
+        var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            Module(temp.Path, "lending", "[]"),
+            Module(temp.Path, "finance", "[]"),
+            AccountErasingAggregate(temp.Path, "lending", "loan"),
+            AccountErasingAggregate(temp.Path, "finance", "fine"));
+
+        Assert.Empty(Findings(model));
+    }
+
+    /// <summary>A module with one tenant and one account erasing aggregate still needs a participant.</summary>
+    /// <proves>litespec/core/privacy#name-every-erasing-module-in-the-tenant-erasure-process</proves>
+    [Fact]
+    public void TenantAndAccountErasingModuleStillNeedsParticipant()
+    {
+        var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            Module(temp.Path, "lending", "[]"),
+            Module(temp.Path, "finance", "[]"),
+            Module(temp.Path, "closure", """["module/lending", "module/finance"]""", "process"),
+            ErasingAggregate(temp.Path, "lending", "loan"),
+            AccountErasingAggregate(temp.Path, "lending", "session"),
+            RetainedAggregate(temp.Path, "finance", "fine"),
+            TenantErasure(temp.Path, """["module/finance"]"""));
+
+        var finding = Assert.Single(Findings(model));
+        Assert.Equal("G", finding.Tier);
+        Assert.Equal("module/lending", finding.Subject);
+    }
+
+    /// <summary>An aggregate with no data scope still counts as tenant.</summary>
+    /// <proves>litespec/core/privacy#name-every-erasing-module-in-the-tenant-erasure-process</proves>
+    [Fact]
+    public void AggregateWithoutDataScopeCountsAsTenant()
+    {
+        var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            Module(temp.Path, "lending", "[]"),
+            Module(temp.Path, "finance", "[]"),
+            Module(temp.Path, "closure", """["module/lending", "module/finance"]""", "process"),
+            ErasingAggregate(temp.Path, "lending", "loan"),
+            TenantErasingAggregate(temp.Path, "finance", "fine"),
+            TenantErasure(temp.Path, """["module/finance"]"""));
+
+        var finding = Assert.Single(Findings(model));
+        Assert.Equal("G", finding.Tier);
+        Assert.Equal("module/lending", finding.Subject);
+    }
+
     /// <summary>A module record of the name, with the dependencies and kind.</summary>
     /// <param name="root">The fixture root folder.</param>
     /// <param name="name">The module name.</param>
@@ -134,6 +191,30 @@ public sealed class ErasureParticipantCheckTests
             $"aggregate/{module}.{name}",
             Path.Combine(root, ".litespec", "behavior", "modules", module, "aggregates", name + "s", "aggregate.yaml"),
             """{"dataClasses": [{"name": "Ledger entry", "classification": "internal", "onErasure": "retain"}]}""");
+
+    /// <summary>An aggregate record with one personal data class that erases account data.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="name">The aggregate name.</param>
+    /// <returns>The aggregate record.</returns>
+    static Record AccountErasingAggregate(string root, string module, string name) =>
+        TestModel.Record(
+            "aggregate",
+            $"aggregate/{module}.{name}",
+            Path.Combine(root, ".litespec", "behavior", "modules", module, "aggregates", name + "s", "aggregate.yaml"),
+            """{"dataScope": "account", "dataClasses": [{"name": "Borrower identity", "classification": "personal", "onErasure": "erase"}]}""");
+
+    /// <summary>An aggregate record with one personal data class that erases tenant data.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="name">The aggregate name.</param>
+    /// <returns>The aggregate record.</returns>
+    static Record TenantErasingAggregate(string root, string module, string name) =>
+        TestModel.Record(
+            "aggregate",
+            $"aggregate/{module}.{name}",
+            Path.Combine(root, ".litespec", "behavior", "modules", module, "aggregates", name + "s", "aggregate.yaml"),
+            """{"dataScope": "tenant", "dataClasses": [{"name": "Borrower identity", "classification": "personal", "onErasure": "erase"}]}""");
 
     /// <summary>The tenant-erasure process record with the participants.</summary>
     /// <param name="root">The fixture root folder.</param>

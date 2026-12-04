@@ -207,6 +207,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `dataClasses` field.</summary>
     public const string DataClasses = "dataClasses";
 
+    /// <summary>Gets the name of the `dataScope` field.</summary>
+    public const string DataScope = "dataScope";
+
     /// <summary>Gets the name of the `dataschema` field.</summary>
     public const string Dataschema = "dataschema";
 

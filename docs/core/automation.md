@@ -177,13 +177,13 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Applies to:** artifact: record:module-event
 
-**Statement:** Each module event MUST be named by a reaction, a read model projection or another consumer that answers or copies it.
+**Statement:** Each module event MUST be named by a reaction, a read model projection, a process trigger or another consumer that answers or copies it.
 
-**Rationale:** A module event is a contract between modules. Publishing one nobody consumes stages an event on every commit that no work reads, and a reader tells poorly whether the fact matters or the consumer was forgotten. Naming the consumer makes the crossing complete: the reaction answers the fact, or the projection copies it into the reading module's own store.
+**Rationale:** A module event is a contract between modules. Publishing one nobody consumes stages an event on every commit that no work reads, and a reader tells poorly whether the fact matters or the consumer was forgotten. Naming the consumer makes the crossing complete: the reaction answers the fact, the projection copies it into the reading module's own store, or the process trigger starts the downstream process that carries the work.
 
-**Example:** Claimwick's `module-event/spending.expense-approved` is named by the payouts reaction paying the reimbursement. A second event with no reaction or read model is reported until its consumer is written or the event is removed.
+**Example:** Claimwick's `module-event/spending.expense-approved` is named by the payouts reaction paying the reimbursement. Claimwick's `module-event/spending.company-closed` starts `process/closure.account-closure`, which counts as its consumer. A third event with no reaction, read model or process trigger is reported until its consumer is written or the event is removed.
 
-**Checked by:** `litespec model check` reports `module-event-unused` (level G) for a module event that no reaction in `triggeredBy`, no read model field in `from`, `erasedBy` or `removedBy`, and no other consumer names.
+**Checked by:** `litespec model check` reports `module-event-unused` (level G) for a module event that no reaction or process in `triggeredBy`, no read model field in `from`, `erasedBy` or `removedBy`, and no other consumer names.
 
 ### Run Every Job from Its Declared Kind
 

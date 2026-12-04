@@ -4,6 +4,7 @@ title: <Title in Title Case>
 terms:
   - <term id, or remove this line>
 summary: <what this aggregate keeps true, or remove this line>
+dataScope: <tenant|account|product, or remove this line>
 parts:
   - <child entity or value object name, or remove this line>
 states:

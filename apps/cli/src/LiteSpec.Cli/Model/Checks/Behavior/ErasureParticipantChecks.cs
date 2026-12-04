@@ -71,7 +71,13 @@ internal static class ErasureParticipantChecks
         }
     }
 
-    /// <summary>The domain modules that erase tenant data: each holds an aggregate with an erasing data class.</summary>
+    /// <summary>The data scope of an aggregate record: tenant, account, or product. An absent scope reads as tenant.</summary>
+    /// <param name="aggregate">The aggregate record whose data scope is read.</param>
+    /// <returns>The data scope as written, or tenant when the record states none.</returns>
+    internal static string DataScopeOf(Record aggregate) =>
+        aggregate.Field(RecordFields.DataScope) is { Length: > 0 } scope ? scope : "tenant";
+
+    /// <summary>The domain modules that erase tenant data: each holds a tenant-scoped aggregate with an erasing data class.</summary>
     /// <param name="model">The loaded project model that holds every module and aggregate record.</param>
     /// <returns>Each erasing domain module, in identifier order.</returns>
     private static List<Record> ErasingModules(ProjectModel model)
@@ -105,11 +111,16 @@ internal static class ErasureParticipantChecks
         return erasing;
     }
 
-    /// <summary>Whether an aggregate erases tenant data: one of its data classes carries an erasing onErasure position.</summary>
-    /// <param name="aggregate">The aggregate record whose data classes are read.</param>
-    /// <returns>True when a data class erases tenant data; otherwise false.</returns>
+    /// <summary>Whether an aggregate erases tenant data: a tenant-scoped aggregate with an erasing data class.</summary>
+    /// <param name="aggregate">The aggregate record whose data scope and data classes are read.</param>
+    /// <returns>True when the aggregate is tenant-scoped and a data class erases tenant data; otherwise false.</returns>
     private static bool ErasesTenantData(Record aggregate)
     {
+        if (!DataScopeOf(aggregate).Equals("tenant", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         if (aggregate.Raw.ValueKind != System.Text.Json.JsonValueKind.Object
             || !aggregate.Raw.TryGetProperty(RecordFields.DataClasses, out var classes))
         {

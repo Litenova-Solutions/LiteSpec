@@ -8,12 +8,12 @@ namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>
 ///     The module event subscriber check: each module event a module publishes is named by a
-///     reaction or a read model projection that answers or copies it.
+///     reaction, a read model projection or a process trigger that answers, copies or starts from it.
 /// </summary>
 /// <follows>litespec/core/automation#subscribe-to-every-module-event</follows>
 internal static class ModuleEventSubscriberChecks
 {
-    /// <summary>Reports each module event that no reaction, read model or other consumer names.</summary>
+    /// <summary>Reports each module event that no reaction, read model, process trigger or other consumer names.</summary>
     /// <param name="model">The loaded project model that holds every record.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
@@ -54,6 +54,14 @@ internal static class ModuleEventSubscriberChecks
             }
         }
 
+        foreach (var process in model.Records.Where(record => record.Type == RecordTypes.Process && !record.Derived))
+        {
+            if (process.Field(RecordFields.TriggeredBy) is { Length: > 0 } triggeredBy)
+            {
+                Add(named, Identifiers.BaseId(triggeredBy));
+            }
+        }
+
         foreach (var published in model.Records.Where(record => record.Type == RecordTypes.ModuleEvent && !record.Derived))
         {
             if (named.Contains(published.Id))
@@ -62,7 +70,7 @@ internal static class ModuleEventSubscriberChecks
             }
 
             findings.Add(new Finding("module-event-unused",
-                $"Module event '{published.Id}' is named by no reaction, read model or other consumer.",
+                $"Module event '{published.Id}' is named by no reaction, read model, process trigger or other consumer.",
                 published.File, published.Line, SubjectOf(published)));
         }
     }

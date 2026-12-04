@@ -102,6 +102,7 @@ internal static class FieldCatalog
         new("aggregatePage", "concurrency", FieldWordClass.Mechanics, "object", "How the aggregate orders concurrent writes"),
         new("aggregatePage", "data", FieldWordClass.Structure, "array", "The data the aggregate holds"),
         new("aggregatePage", "dataClasses", FieldWordClass.Structure, "array", "The retention classes of the aggregate data"),
+        new("aggregatePage", "dataScope", FieldWordClass.Classification, "string", "Whose data the aggregate holds"),
         new("aggregatePage", "excludes", FieldWordClass.Scope, "array", "What the record does not cover"),
         new("aggregatePage", "id", FieldWordClass.Identity, "string", "The record identifier"),
         new("aggregatePage", "parts", FieldWordClass.Structure, "array", "The child entities and value objects of an aggregate"),

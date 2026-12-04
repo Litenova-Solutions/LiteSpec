@@ -2061,16 +2061,16 @@
       "anchor": "subscribe-to-every-module-event",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060module-event-unused\u0060 (level G) for a module event that no reaction in \u0060triggeredBy\u0060, no read model field in \u0060from\u0060, \u0060erasedBy\u0060 or \u0060removedBy\u0060, and no other consumer names.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060module-event-unused\u0060 (level G) for a module event that no reaction or process in \u0060triggeredBy\u0060, no read model field in \u0060from\u0060, \u0060erasedBy\u0060 or \u0060removedBy\u0060, and no other consumer names.",
       "stack": "any",
       "concern": "application",
       "artifact": "record:module-event",
       "layer": "any",
       "trace": false,
       "strength": "required",
-      "statement": "Each module event MUST be named by a reaction, a read model projection or another consumer that answers or copies it.",
-      "rationale": "A module event is a contract between modules. Publishing one nobody consumes stages an event on every commit that no work reads, and a reader tells poorly whether the fact matters or the consumer was forgotten. Naming the consumer makes the crossing complete: the reaction answers the fact, or the projection copies it into the reading module\u0027s own store.",
-      "example": "Claimwick\u0027s \u0060module-event/spending.expense-approved\u0060 is named by the payouts reaction paying the reimbursement. A second event with no reaction or read model is reported until its consumer is written or the event is removed."
+      "statement": "Each module event MUST be named by a reaction, a read model projection, a process trigger or another consumer that answers or copies it.",
+      "rationale": "A module event is a contract between modules. Publishing one nobody consumes stages an event on every commit that no work reads, and a reader tells poorly whether the fact matters or the consumer was forgotten. Naming the consumer makes the crossing complete: the reaction answers the fact, the projection copies it into the reading module\u0027s own store, or the process trigger starts the downstream process that carries the work.",
+      "example": "Claimwick\u0027s \u0060module-event/spending.expense-approved\u0060 is named by the payouts reaction paying the reimbursement. Claimwick\u0027s \u0060module-event/spending.company-closed\u0060 starts \u0060process/closure.account-closure\u0060, which counts as its consumer. A third event with no reaction, read model or process trigger is reported until its consumer is written or the event is removed."
     },
     {
       "id": "litespec/core/automation#trigger-every-reaction-from-its-declared-events",
@@ -8366,16 +8366,16 @@
       "anchor": "name-every-erasing-module-in-the-tenant-erasure-process",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060erasure-participant-missing\u0060 for a module that erases tenant data and takes no part in the tenant-erasure process.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060erasure-participant-missing\u0060 for a module with a tenant-scoped aggregate that erases tenant data and takes no part in the tenant-erasure process.",
       "stack": "any",
       "concern": "records",
       "artifact": "record:module",
       "layer": "any",
       "trace": false,
       "strength": "required",
-      "statement": "Every module that erases tenant data MUST take part in the tenant-erasure process.",
-      "rationale": "A module outside the process keeps its rows after the process raises completion, so erased data returns and the closure reopens. Naming every erasing module in the process keeps the completion honest: the process raises its completion fact only after every participant reports its part done, under \u0060litespec/core/automation#raise-completion-only-when-every-module-is-done\u0060. Settled by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds).",
-      "example": "In Claimwick, spending and reporting each erase company\u0027s data, so the account-closure process names both. Without reporting, report rows stay behind after closure."
+      "statement": "Every module that erases tenant-scoped data MUST take part in the tenant-erasure process.",
+      "rationale": "A module outside the process keeps its rows after the process raises completion, so erased data returns and the closure reopens. Naming every erasing module in the process keeps the completion honest: the process raises its completion fact only after every participant reports its part done, under \u0060litespec/core/automation#raise-completion-only-when-every-module-is-done\u0060. An aggregate with \u0060dataScope: account\u0060 holds one person or caller account across tenants and erases on a data-subject request; tenant erasure never touches it, so the check counts only \u0060tenant\u0060-scoped aggregates, with an absent scope reading as \u0060tenant\u0060. Settled by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds).",
+      "example": "In Claimwick, spending and reporting each erase company data, so the account-closure process names both. Without reporting, report rows stay behind after closure. The spending reminder-preference carries \u0060dataScope: account\u0060, so closure leaves one manager\u0027s choice in place while the company data goes."
     },
     {
       "id": "litespec/core/privacy#pause-deletion-while-a-hold-stands",

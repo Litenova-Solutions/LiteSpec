@@ -162,13 +162,13 @@ A restore brings back rows erased since the backup, so the restore runbook names
 
 **Applies to:** artifact: record:module
 
-**Statement:** Every module that erases tenant data MUST take part in the tenant-erasure process.
+**Statement:** Every module that erases tenant-scoped data MUST take part in the tenant-erasure process.
 
-**Rationale:** A module outside the process keeps its rows after the process raises completion, so erased data returns and the closure reopens. Naming every erasing module in the process keeps the completion honest: the process raises its completion fact only after every participant reports its part done, under `litespec/core/automation#raise-completion-only-when-every-module-is-done`. Settled by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds).
+**Rationale:** A module outside the process keeps its rows after the process raises completion, so erased data returns and the closure reopens. Naming every erasing module in the process keeps the completion honest: the process raises its completion fact only after every participant reports its part done, under `litespec/core/automation#raise-completion-only-when-every-module-is-done`. An aggregate with `dataScope: account` holds one person or caller account across tenants and erases on a data-subject request; tenant erasure never touches it, so the check counts only `tenant`-scoped aggregates, with an absent scope reading as `tenant`. Settled by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds).
 
-**Example:** In Claimwick, spending and reporting each erase company's data, so the account-closure process names both. Without reporting, report rows stay behind after closure.
+**Example:** In Claimwick, spending and reporting each erase company data, so the account-closure process names both. Without reporting, report rows stay behind after closure. The spending reminder-preference carries `dataScope: account`, so closure leaves one manager's choice in place while the company data goes.
 
-**Checked by:** `litespec model check` reports `erasure-participant-missing` for a module that erases tenant data and takes no part in the tenant-erasure process.
+**Checked by:** `litespec model check` reports `erasure-participant-missing` for a module with a tenant-scoped aggregate that erases tenant data and takes no part in the tenant-erasure process.
 
 ## Conventions
 

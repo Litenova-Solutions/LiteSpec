@@ -46,6 +46,34 @@ public sealed class ModuleEventSubscriberCheckTests
         Assert.DoesNotContain("module-event-unused", TestModel.Codes(model));
     }
 
+    /// <summary>A module event named only by a process trigger passes.</summary>
+    [Fact]
+    public void ModuleEventWithProcessTriggerConsumerPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            Published(temp.Path),
+            TestModel.Record("process", "process/closure.account-closure", Path.Combine(temp.Path, "closure.yaml"),
+                """{"triggeredBy": "module-event/spending.expense-approved"}"""));
+
+        Assert.DoesNotContain("module-event-unused", TestModel.Codes(model));
+    }
+
+    /// <summary>A process trigger naming a different module event leaves this one reported.</summary>
+    [Fact]
+    public void ModuleEventWithProcessTriggerOnOtherEventReports()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            Published(temp.Path),
+            TestModel.Record("process", "process/closure.account-closure", Path.Combine(temp.Path, "closure.yaml"),
+                """{"triggeredBy": "module-event/spending.company-closed"}"""));
+
+        Assert.Contains("module-event-unused", TestModel.Codes(model));
+    }
+
     /// <summary>A module event named only by a source of another event still reports.</summary>
     [Fact]
     public void ModuleEventNamedByOtherEventReports()

@@ -8,7 +8,7 @@ Explains `states`, `transitions`. Say each state it can hold and what moves it f
 
 ## Data and Retention
 
-Explains `data`, `dataClasses`. Say what data the aggregate keeps, how sensitive it is and how long it is kept.
+Explains `dataScope`, `data`, `dataClasses`. Say whose data the aggregate holds, what data it keeps, how sensitive it is and how long it is kept.
 
 ## Example
 

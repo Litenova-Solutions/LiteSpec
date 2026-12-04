@@ -2,6 +2,7 @@ type: aggregate
 id: aggregate/spending.reminder-preference
 title: Reminder Preference
 summary: One manager's choice to skip approval reminders.
+dataScope: account
 states:
 - name: Active
   meaning: The preference applies.

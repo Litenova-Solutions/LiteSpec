@@ -16,6 +16,8 @@ The preference holds three fields: the manager field is personal data, and the r
 | `reason` | internal | `preference-record` | Until reminders are asked for again, then erased |
 | `updatedAt` | internal | `preference-record` | Until reminders are asked for again, then erased |
 
+The preference carries `dataScope: account`: it holds one manager's account across companies, so closing one company leaves it, and erasure answers the manager's own request through `use-case/spending.change-reminder-preference`.
+
 When the manager asks for reminders again, `use-case/spending.change-reminder-preference` removes the preference, erasing the manager link, the reason and the update time together. A preference stays until the manager asks for reminders again; the records state no fixed period for it.
 
 ## Example

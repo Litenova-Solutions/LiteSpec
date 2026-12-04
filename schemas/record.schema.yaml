@@ -4440,6 +4440,12 @@ $defs:
         x-read-back-as: is used by
       summary:
         $ref: '#/$defs/nonEmptyString'
+      dataScope:
+        description: "The data scope: tenant for data of one tenant erased with the tenant, account for data of a person or caller account across tenants erased on a data-subject request and never with a tenant, or product for data the product holds for every tenant. An absent dataScope reads as tenant."
+        enum:
+        - tenant
+        - account
+        - product
       parts:
         description: The child entities and value objects inside the aggregate that use cases act on, each with its kebab-case name and whether it carries its own identity.
         type: array

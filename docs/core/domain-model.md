@@ -59,6 +59,12 @@ A part without `identity` is a value the aggregate holds without its own identit
 
 `transitions` lists each allowed change with the use case or job moving it. Each entry names the state left in `from`, the state entered in `to`, and the moving use case or job in `movedBy`. A creation, the change that brings an instance into being, writes `-` as the state left. A transition moved by time carries `after` with the ISO 8601 duration counted from entering its source state, and `movedBy` names the job.
 
+An aggregate states whose data it holds in the optional `dataScope` field. `tenant` holds data of one tenant that goes with that tenant, `account` holds data of one person or caller account across tenants that goes on a data-subject request and never with a tenant, and `product` holds data the product keeps for every tenant. An absent `dataScope` reads as `tenant`, the common case. Claimwick's expense aggregate states no `dataScope` and reads as `tenant`, while the spending reminder-preference carries `dataScope: account`: one manager's choice outlives any one company's closure, so the tenant-erasure check counts only `tenant`-scoped aggregates.
+
+| Field | Meaning |
+|:---|:---|
+| `dataScope` | `tenant`, `account`, or `product`; absent reads as `tenant`. |
+
 `data` lists the fields the aggregate keeps, each with its name, meaning, classification, and data class. Each data class declares how its fields erase and how long they are kept:
 
 | Field | Meaning |
