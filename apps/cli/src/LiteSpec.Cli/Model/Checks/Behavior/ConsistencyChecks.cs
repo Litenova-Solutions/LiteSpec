@@ -176,18 +176,20 @@ internal static class ConsistencyChecks
         }
     }
 
-    /// <summary>Reports an atomic group binding more than four aggregates.</summary>
+    /// <summary>Reports an atomic group binding more than four aggregates, except a group a step of the tenant-erasure process runs.</summary>
     /// <param name="model">The loaded project model that holds every use case and rule record.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void RunAtomicityInvalid(ProjectModel model, List<Finding> findings)
     {
+        var tenantErasureSteps = ProcessStepChecks.TenantErasureSteps(model);
+
         foreach (var rule in model.Records.Where(record => record.Type == RecordTypes.Rule && record.Field(RecordFields.Kind) == "atomicity"))
         {
             var binds = rule.Ids(RecordFields.Governs)
                 .Where(id => Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Aggregate)
                 .ToList();
 
-            if (binds.Count > 4)
+            if (binds.Count > 4 && !CommittedByTenantErasureStep(model, rule, tenantErasureSteps))
             {
                 findings.Add(new Finding("atomicity-invalid", $"Rule '{rule.Id}' governs {binds.Count} aggregates.", rule.File, rule.Line, SubjectOf(rule)));
             }
@@ -202,11 +204,37 @@ internal static class ConsistencyChecks
 
             var writes = useCase.Ids(RecordFields.Writes);
 
-            if (writes.Count > 4 && BoundByOf(useCase).Count == 0)
+            if (writes.Count > 4 && BoundByOf(useCase).Count == 0 && !tenantErasureSteps.Contains(Identifiers.BaseId(useCase.Id)))
             {
                 findings.Add(new Finding("atomicity-invalid", $"Use case '{useCase.Id}' writes {writes.Count} aggregates atomically.", useCase.File, useCase.Line, SubjectOf(useCase)));
             }
         }
+    }
+
+    /// <summary>Whether every use case bound to the rule runs as a step of the tenant-erasure process, so the group carries no contention bound.</summary>
+    /// <param name="model">The loaded project model that holds every use case record.</param>
+    /// <param name="rule">The atomicity rule whose bound use cases are read.</param>
+    /// <param name="tenantErasureSteps">The use cases the tenant-erasure steps run.</param>
+    /// <returns>True when at least one use case binds the rule and each bound use case runs as a tenant-erasure step; otherwise false.</returns>
+    private static bool CommittedByTenantErasureStep(ProjectModel model, Record rule, HashSet<string> tenantErasureSteps)
+    {
+        if (tenantErasureSteps.Count == 0)
+        {
+            return false;
+        }
+
+        var ruleId = Identifiers.BaseId(rule.Id);
+        var bound = new List<string>();
+
+        foreach (var useCase in model.Records.Where(record => record.Type == RecordTypes.UseCase))
+        {
+            if (BoundByOf(useCase).Select(Identifiers.BaseId).Contains(ruleId, StringComparer.Ordinal))
+            {
+                bound.Add(Identifiers.BaseId(useCase.Id));
+            }
+        }
+
+        return bound.Count > 0 && bound.All(id => tenantErasureSteps.Contains(id, StringComparer.Ordinal));
     }
 
     /// <summary>The rule identifiers a use case's consistency boundBy names.</summary>

@@ -292,13 +292,13 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Applies to:** artifact: record:rule
 
-**Statement:** Each atomicity rule MUST name the aggregates it governs in `governs` and the decision behind the group in `basedOn`.
+**Statement:** Each atomicity rule MUST name in `governs` the aggregates of its group, at most 4 unless a step of the tenant-erasure process runs the use case committing the group, and in `basedOn` the decision behind the group.
 
-**Rationale:** An atomic write across aggregates stays allowed only through its rule and its decision. The rule states the group and why, such as an order without its hold overselling, names in `basedOn` the decision recording why the invariant needs one transaction, and the use case commits exactly that group, as the [use-cases page](use-cases.md) states. A group above 4 aggregates is a coordination candidate, and the check reports it at level G.
+**Rationale:** An atomic write across aggregates stays allowed only through its rule and its decision. The rule states the group and why, such as an order without its hold overselling, names in `basedOn` the decision recording why the invariant needs one transaction, and the use case commits exactly that group, as the [use-cases page](use-cases.md) states. A group above 4 aggregates is a coordination candidate, and the check reports it at level G. A tenant teardown holds no concurrent writers because the requesting state blocks new writes to the tenant before any step runs.
 
 **Example:** The library's hold rule governs the hold and the copy aggregates, so a hold without its copy stands nowhere.
 
-**Checked by:** `litespec model check` reports `atomicity-drift` (level G) for an atomic use case whose `writes` differs from its rule's `governs`, and `atomicity-invalid` (level G) for a group governing more than 4 aggregates.
+**Checked by:** `litespec model check` reports `atomicity-drift` (level G) for an atomic use case whose `writes` differs from its rule's `governs`, and `atomicity-invalid` (level G) for a group governing more than 4 aggregates, except where a step of the tenant-erasure process runs the committing use case.
 
 ### Name Every Aggregate a Rule Spans
 

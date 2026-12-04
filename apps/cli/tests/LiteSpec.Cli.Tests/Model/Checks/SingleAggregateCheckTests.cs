@@ -182,6 +182,44 @@ public sealed class SingleAggregateCheckTests
         Assert.DoesNotContain(Checker.Check(model).Findings, found => found.Code == "record-placement-invalid" && found.Subject == "use-case/lending.borrow-copy");
     }
 
+    /// <summary>Two Aggregate Atomic Command At Module Level Passes Placement.</summary>
+    /// <proves>litespec/core/use-cases#change-one-aggregate-in-each-command</proves>
+    [Fact]
+    public void TwoAggregateAtomicCommandAtModuleLevelPassesPlacement()
+    {
+        using var temp = TestCli.Temp("checks");
+        var file = ModuleUseCaseFile(temp.Path, "lending", "move-copy");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("module", "module/lending", Path.Combine(temp.Path, "module.yaml"), """{"dependsOn": []}"""),
+            TestModel.Record("aggregate", "aggregate/lending.loan", Path.Combine(temp.Path, "loan.yaml"), "{}"),
+            TestModel.Record("aggregate", "aggregate/lending.copy", Path.Combine(temp.Path, "copy.yaml"), "{}"),
+            TestModel.Record("use-case", "use-case/lending.move-copy", file, """{"kind": "command", "writes": ["aggregate/lending.loan", "aggregate/lending.copy"], "consistency": {"mode": "atomic", "boundBy": ["rule/lending.move-keeps-loan"]}}"""),
+            TestModel.Record("rule", "rule/lending.move-keeps-loan", Path.Combine(temp.Path, "rules.yaml"), """{"kind": "atomicity", "governs": ["use-case/lending.move-copy"], "basedOn": ["decision/0002-move-writes-two-aggregates"]}"""),
+            TestModel.Record("decision", "decision/0002-move-writes-two-aggregates", Path.Combine(temp.Path, "decisions.yaml"), """{"consequences": "Moving a copy writes both aggregates in one transaction."}"""));
+
+        Assert.DoesNotContain(Checker.Check(model).Findings, found => found.Code == "record-placement-invalid" && found.Subject == "use-case/lending.move-copy");
+    }
+
+    /// <summary>Two Aggregate Command Under One Aggregate Reports Placement.</summary>
+    /// <proves>litespec/core/use-cases#change-one-aggregate-in-each-command</proves>
+    [Fact]
+    public void TwoAggregateCommandUnderOneAggregateReportsPlacement()
+    {
+        using var temp = TestCli.Temp("checks");
+        var file = AggregateUseCaseFile(temp.Path, "lending", "loans", "move-copy");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("module", "module/lending", Path.Combine(temp.Path, "module.yaml"), """{"dependsOn": []}"""),
+            TestModel.Record("aggregate", "aggregate/lending.loan", Path.Combine(temp.Path, "loan.yaml"), "{}"),
+            TestModel.Record("aggregate", "aggregate/lending.copy", Path.Combine(temp.Path, "copy.yaml"), "{}"),
+            TestModel.Record("use-case", "use-case/lending.move-copy", file, """{"kind": "command", "writes": ["aggregate/lending.loan", "aggregate/lending.copy"]}"""));
+
+        var finding = Assert.Single(Checker.Check(model).Findings, found => found.Code == "record-placement-invalid" && found.Subject == "use-case/lending.move-copy");
+
+        Assert.Equal(file, finding.Path);
+    }
+
     /// <summary>A module-level use-case file under the record root, with its folders created.</summary>
     /// <param name="root">The consumer root folder.</param>
     /// <param name="module">The module name.</param>

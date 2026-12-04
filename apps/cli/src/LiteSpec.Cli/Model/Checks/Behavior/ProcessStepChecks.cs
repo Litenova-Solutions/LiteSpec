@@ -82,6 +82,32 @@ internal static class ProcessStepChecks
         return steps;
     }
 
+    /// <summary>The use cases that a step of the tenant-erasure process runs: their handlers erase through the repository, and their atomic groups may bind more than four aggregates.</summary>
+    /// <param name="model">The loaded project model that holds every process record.</param>
+    /// <returns>The identifiers of the use cases the tenant-erasure steps run.</returns>
+    internal static HashSet<string> TenantErasureSteps(ProjectModel model)
+    {
+        var steps = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var process in model.Records.Where(record => !record.Derived && record.Type == RecordTypes.Process))
+        {
+            if (process.Field(RecordFields.Erases) != "tenant")
+            {
+                continue;
+            }
+
+            foreach (var step in StepsOf(process))
+            {
+                if (step.Runs.Length > 0)
+                {
+                    steps.Add(Identifiers.BaseId(step.Runs));
+                }
+            }
+        }
+
+        return steps;
+    }
+
     /// <summary>The command the process runs to complete, or null when it states none.</summary>
     /// <param name="process">The process record whose completion is read.</param>
     /// <returns>The completion run target, or null when the record states none.</returns>

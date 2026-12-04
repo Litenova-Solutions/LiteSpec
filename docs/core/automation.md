@@ -379,6 +379,22 @@ A use case names the read model in `reads`, and a read model no use case reads i
 
 **Reviewed for:** Does spanning work raise completion only after every module reports done, with progress in a record the work does not delete? Check the completion reactions beside the module reports.
 
+### Retry a Refused Step After Its Held Wait
+
+**ID:** `litespec/core/automation#retry-a-refused-step-after-its-held-wait`
+
+**Strength:** required
+
+**Applies to:** artifact: record:process
+
+**Statement:** A step whose command answers with a refusal MUST hold the process pending and retry after the `retryAfter` its process names in `onHeld`, while a step of a process naming no `onHeld` faults the process on a refusal and a step ending in any other failure faults.
+
+**Rationale:** A refusal answers the business question with a no for now: the records stay while the reason stands, and the driver tries again after the wait. Any other failure answers nothing about the business, so the step faults instead of retrying a call that may have committed halfway. A process naming no `onHeld` states no wait to retry after, so a refusal faults it the same way.
+
+**Example:** The Claimwick spending erase command refuses with `tax-audit-hold` while the tax office audits the year. Account closure keeps the step pending and retries it after `P7D`, and completes only after the hold lifts and the erasure reports done.
+
+**Reviewed for:** Does every step whose command answers with a refusal hold the process and retry after its held wait, and does every other failure fault the step? Check the steps beside their refusals and the `onHeld` of the process.
+
 ### Name the Step a Compensating Reaction Undoes
 
 **ID:** `litespec/core/automation#name-the-step-a-compensating-reaction-undoes`

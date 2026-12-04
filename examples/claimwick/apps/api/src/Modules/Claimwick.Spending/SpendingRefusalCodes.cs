@@ -26,4 +26,6 @@ public static class SpendingRefusalCodes
     public const string ReceiptMissing = "spending.receipt-missing";
     /// <summary>The retention of the expense has not ended.</summary>
     public const string RetentionNotEnded = "spending.retention-not-ended";
+    /// <summary>The tax office audits the year.</summary>
+    public const string TaxAuditHold = "spending.tax-audit-hold";
 }

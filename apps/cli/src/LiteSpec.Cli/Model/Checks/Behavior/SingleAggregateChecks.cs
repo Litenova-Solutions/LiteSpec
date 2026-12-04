@@ -6,11 +6,11 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
-/// <summary>The single-aggregate checks: a command changes one aggregate instance, and every command belongs to the aggregate it changes.</summary>
+/// <summary>The single-aggregate checks: a command changes one aggregate instance, a command writing one aggregate sits under that aggregate, and a command writing two or more aggregates sits at module level.</summary>
 /// <follows>litespec/core/use-cases#change-one-aggregate-in-each-command</follows>
 internal static class SingleAggregateChecks
 {
-    /// <summary>Reports a command writing more than one aggregate without a boundBy rule governing it and naming a decision, and a command use case at module level.</summary>
+    /// <summary>Reports a command writing more than one aggregate without a boundBy rule governing it and naming a decision, a command writing one aggregate at module level, and a command writing two or more aggregates under one aggregate.</summary>
     /// <param name="model">The loaded project model that holds every use case and decision.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
@@ -30,12 +30,7 @@ internal static class SingleAggregateChecks
     private static void CheckWrites(ProjectModel model, Record useCase, List<Finding> findings)
     {
         // A name no aggregate holds is reference-unknown, so only held aggregates count here.
-        var written = useCase.Ids(RecordFields.Writes)
-            .Select(Identifiers.BaseId)
-            .Distinct(StringComparer.Ordinal)
-            .Where(id => model.ById.TryGetValue(id, out var target) && target.Type == RecordTypes.Aggregate)
-            .Order(StringComparer.Ordinal)
-            .ToList();
+        var written = WrittenAggregates(model, useCase);
 
         if (written.Count < 2)
         {
@@ -58,7 +53,7 @@ internal static class SingleAggregateChecks
             SubjectOf(useCase)));
     }
 
-    /// <summary>Reports a command use case at module level, where only module-wide reads sit.</summary>
+    /// <summary>Reports a command writing one aggregate at module level, where only commands writing two or more aggregates sit, and a command writing two or more aggregates under one aggregate.</summary>
     /// <param name="model">The loaded project model that holds the project configuration.</param>
     /// <param name="useCase">The command whose folder is judged.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -69,16 +64,48 @@ internal static class SingleAggregateChecks
             return;
         }
 
+        var written = WrittenAggregates(model, useCase);
+
         if (segments is ["behavior", "modules", _, "use-cases", ..])
+        {
+            if (written.Count >= 2)
+            {
+                return;
+            }
+
+            findings.Add(new Finding(
+                "record-placement-invalid",
+                written.Count == 1
+                    ? $"Command '{useCase.Id}' writes '{written[0]}' but sits at module level; a command writing one aggregate sits under that aggregate."
+                    : $"Command '{useCase.Id}' sits at module level; every command belongs to the aggregate it changes.",
+                useCase.File,
+                useCase.Line,
+                SubjectOf(useCase)));
+            return;
+        }
+
+        if (segments is ["behavior", "modules", _, "aggregates", _, "use-cases", ..] && written.Count >= 2)
         {
             findings.Add(new Finding(
                 "record-placement-invalid",
-                $"Command '{useCase.Id}' sits at module level; every command belongs to the aggregate it changes.",
+                $"Command '{useCase.Id}' writes {written.Count} aggregates ('{string.Join("', '", written)}') but sits under one aggregate; a command writing two or more aggregates sits at module level.",
                 useCase.File,
                 useCase.Line,
                 SubjectOf(useCase)));
         }
     }
+
+    /// <summary>The aggregates a command writes that the model holds, in identifier order.</summary>
+    /// <param name="model">The loaded project model that resolves each written aggregate.</param>
+    /// <param name="useCase">The command whose writes are read.</param>
+    /// <returns>The held aggregate identifiers without duplicates, in identifier order.</returns>
+    private static List<string> WrittenAggregates(ProjectModel model, Record useCase) =>
+        useCase.Ids(RecordFields.Writes)
+            .Select(Identifiers.BaseId)
+            .Distinct(StringComparer.Ordinal)
+            .Where(id => model.ById.TryGetValue(id, out var target) && target.Type == RecordTypes.Aggregate)
+            .Order(StringComparer.Ordinal)
+            .ToList();
 
     /// <summary>Whether the use case's consistency boundBy names a rule that governs it and names, in its basedOn, a decision record the model holds.</summary>
     /// <param name="model">The loaded project model that holds every rule and decision.</param>

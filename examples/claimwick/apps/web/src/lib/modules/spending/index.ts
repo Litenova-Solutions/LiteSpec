@@ -16,5 +16,5 @@ export { toReadExpenseRecord } from "./expenses/read-expense/record.ts";
 export type { ReadExpenseRecord } from "./expenses/read-expense/record.ts";
 export { refuseExpenseCommand } from "./expenses/refuse-expense/commands.ts";
 export { reimburseExpenseCommand } from "./expenses/reimburse-expense/commands.ts";
-export { attachReceiptCommand } from "./receipts/attach-receipt/commands.ts";
+export { attachReceiptCommand } from "./attach-receipt/commands.ts";
 export { submitExpenseCommand } from "./expenses/submit-expense/commands.ts";

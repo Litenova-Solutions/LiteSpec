@@ -419,13 +419,13 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Applies to:** artifact: record:use-case; when: command
 
-**Statement:** Each command MUST name one aggregate in `writes`, live under that aggregate, and change one instance, unless a rule that governs the use case is named in its consistency `boundBy` and names in `basedOn` the decision recording the invariant needing more than one in one transaction, its record states `consistency: per-record` for independent instances, or it changes no aggregate and declares `writes: []`.
+**Statement:** Each command MUST name its written aggregates in `writes`, change one instance, and live under the aggregate it writes when it writes one, or at module level when a rule that governs the use case is named in its consistency `boundBy` and names in `basedOn` the decision recording the invariant needing more than one aggregate in one transaction; its record states `consistency: per-record` for independent instances, and it declares `writes: []` where it changes no aggregate.
 
-**Rationale:** A command changing two aggregate types in one transaction couples their consistency boundaries: one failing part rolls back work with no reason to fail with it. One aggregate type per command keeps each transaction on one boundary. A command changing nothing, because it verifies or reports and raises a fact, declares `writes: []`.
+**Rationale:** A command changing two aggregate types in one transaction couples their consistency boundaries: one failing part rolls back work with no reason to fail with it. One aggregate type per command keeps each transaction on one boundary. A command writing two or more aggregates spans them, so it sits at the lowest scope node holding all of them, the module, instead of under one aggregate it only partly changes. A command changing nothing, because it verifies or reports and raises a fact, declares `writes: []`.
 
-**Example:** The reimburse-expense command names `aggregate/spending.expense` in `writes` and lives under the expenses aggregate. The reporting reaction to its reimbursed fact answers in its own transaction instead of joining the write. The attach-receipt command names two aggregates with its atomicity rule in `boundBy` naming the decision recording the invariant.
+**Example:** The reimburse-expense command names `aggregate/spending.expense` in `writes` and lives under the expenses aggregate. The reporting reaction to its reimbursed fact answers in its own transaction instead of joining the write. The attach-receipt command names two aggregates with its atomicity rule in `boundBy` naming the decision recording the invariant, and sits at module level.
 
-**Checked by:** `litespec model check` reports `use-case-writes-invalid` for a command whose `writes` names more than one aggregate without a `boundBy` rule that governs the use case and names a decision in `basedOn`, and `record-placement-invalid` for a command use case at module level.
+**Checked by:** `litespec model check` reports `use-case-writes-invalid` for a command whose `writes` names more than one aggregate without a `boundBy` rule that governs the use case and names a decision in `basedOn`, `record-placement-invalid` for a command writing one aggregate at module level, and `record-placement-invalid` for a command writing two or more aggregates under one aggregate.
 
 ### Cite the Invariants Most Writers Cite
 
@@ -451,13 +451,13 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Applies to:** artifact: record:use-case
 
-**Statement:** Each command writing two or more aggregates, or reading an aggregate whose rule guards its write, MUST declare its write consistency in `consistency`.
+**Statement:** Each command writing two or more aggregates, or reading an aggregate whose rule guards its write, MUST declare its write consistency in `consistency`, and an atomic command writing more than 4 aggregates is allowed only where a step of the tenant-erasure process runs the command.
 
 **Rationale:** Consistency left unsaid reads as atomic until a multi-aggregate write fails halfway. Declaring the mode states the promise: `atomic` commits every write in `writes` as one group, and `per-record` commits each write on its own. A guarded command declares `atomic` with the guarding aggregates in `guards`.
 
 **Example:** The reimburse-expense command declares atomic consistency citing the reimbursed-once rule. The self-checkout scan declares per-record consistency across its attempts. The submit-expense command writes the expense and reads the report, so it declares atomic consistency citing the open-report rule with the report in `guards`.
 
-**Checked by:** `litespec model check` reports `consistency-cites-missing` for an atomic multi-aggregate write with no `boundBy`, `atomicity-drift` for `writes` differing from the bound group, `atomicity-invalid` (level G) for a group above 4 aggregates, and `atomicity-duplicate` (level G) for a command saving more than one atomic write group; `litespec model check` reports `record-invalid` for a query carrying `consistency`.
+**Checked by:** `litespec model check` reports `consistency-cites-missing` for an atomic multi-aggregate write with no `boundBy`, `atomicity-drift` for `writes` differing from the bound group, `atomicity-invalid` (level G) for a group above 4 aggregates, except where a step of the tenant-erasure process runs the command, and `atomicity-duplicate` (level G) for a command saving more than one atomic write group; `litespec model check` reports `record-invalid` for a query carrying `consistency`.
 
 ### Hold Every Cross-Aggregate Guard Until Commit
 

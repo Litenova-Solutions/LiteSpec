@@ -4314,7 +4314,7 @@ $defs:
             x-reads-as: completes with
             x-read-back-as: completes
       onHeld:
-        description: The wait before the driver retries a held step.
+        description: The wait before the driver retries a held step. A step whose command answers with a refusal holds the process, and the driver keeps the step pending and retries it after retryAfter.
         type: object
         additionalProperties: false
         required:

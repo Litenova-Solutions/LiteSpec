@@ -139,6 +139,200 @@ public sealed class ActCheckTests
         Assert.Equal("use-case/lending.abandon-loan", finding.Subject);
     }
 
+    /// <summary>Tenant Erase Step Use Case With No Act Reports Nothing.</summary>
+    /// <proves>litespec/core/backend-domain#change-each-aggregate-through-its-marked-act</proves>
+    [Fact]
+    public void TenantEraseStepUseCaseWithNoActReportsNothing()
+    {
+        using var temp = WriteTenantEraseConsumer(erasesTenant: true);
+        var uncalled = MarksFixture.WithCode(MarksFixture.Check(temp.Path), "use-case-act-missing");
+
+        Assert.DoesNotContain(uncalled, finding => finding.Subject == "use-case/lending.erase-loans");
+    }
+
+    /// <summary>Process Step Use Case With No Act Still Reports Without Tenant Erasure.</summary>
+    /// <proves>litespec/core/backend-domain#change-each-aggregate-through-its-marked-act</proves>
+    [Fact]
+    public void ProcessStepUseCaseWithNoActStillReportsWithoutTenantErasure()
+    {
+        using var temp = WriteTenantEraseConsumer(erasesTenant: false);
+        var uncalled = MarksFixture.WithCode(MarksFixture.Check(temp.Path), "use-case-act-missing");
+
+        var finding = Assert.Single(uncalled);
+        Assert.Equal("use-case/lending.erase-loans", finding.Subject);
+    }
+
+    /// <summary>Writes a consumer where one handler erases through the repository with no marked act, run by a process step that erases tenant data only when asked.</summary>
+    /// <param name="erasesTenant">Whether the process carries <c>erases: tenant</c>.</param>
+    /// <returns>The temporary folder holding the consumer.</returns>
+    static TempFolder WriteTenantEraseConsumer(bool erasesTenant)
+    {
+        var temp = TestCli.Temp("marks");
+
+        try
+        {
+            Write(temp.Path, ".litespec/project.yaml", """
+                {
+                  "project": {
+                    "name": "Marks Fixture"
+                  },
+                  "size": "small",
+                  "shape": "server",
+                  "stacks": [
+                    "dotnet"
+                  ],
+                  "layers": {"intent": "litespec", "behavior": "litespec", "implementation": "litespec", "proof": "litespec"},
+                  "reviewedLiteSpecVersion": "7.0.0",
+                  "owners": [
+                    "lending-team"
+                  ],
+                  "paths": {
+                    "docs": ".litespec",
+                    "behaviorDocs": ".litespec/behavior",
+                    "glossary": ".litespec/glossary.yaml",
+                    "testRoots": [
+                      "apps/api/tests"
+                    ],
+                    "frontends": []
+                  },
+                  "stackConfig": {
+                    "dotnet": {
+                      "modules": "apps/api/src/Modules/Library.Lending",
+                      "webapi": "apps/api/src/Library.WebApi",
+                    }
+                  },
+                  "vocabulary": {
+                    "verbs": [
+                      "erase"
+                    ]
+                  }
+                }
+                """);
+            Write(temp.Path, ".litespec/glossary.yaml", """
+                schemaVersion: 2
+                terms: []
+                mannered: []
+                """);
+            TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/aggregate.yaml", """
+                {
+                  "type": "aggregate",
+                  "id": "aggregate/lending.loan",
+                  "title": "Loan",
+                  "states": [
+                    {
+                      "name": "Active",
+                      "meaning": "The loan is open."
+                    }
+                  ]
+                }
+                """);
+            TestRecords.Explain(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/aggregate.md", """
+                # Loan
+
+                A loan lends one copy to one reader.
+                """);
+            TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/erase-loans.yaml", """
+                {
+                  "type": "use-case",
+                  "id": "use-case/lending.erase-loans",
+                  "title": "Erase loans",
+                  "owner": "lending-team",
+                  "status": "reviewed",
+                  "kind": "command",
+                  "writes": [
+                    "aggregate/lending.loan"
+                  ],
+                  "results": [
+                    {
+                      "id": "result/erase-loans.erased",
+                      "title": "Erased",
+                      "owner": "lending-team",
+                      "outcome": "success",
+                      "meaning": "The loans of the reader are erased."
+                    }
+                  ]
+                }
+                """);
+            TestRecords.Explain(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/erase-loans.md", """
+                # Erase loans
+
+                A reader erases the loans of one reader.
+                """);
+            var processJson = """
+                {
+                  "type": "process",
+                  "id": "process/lending.purge-expired-loans",
+                  "title": "Purge expired loans",
+                  "summary": "The lending module erases the data of expired loans.",
+                  "triggeredBy": "module-event/lending.loans-expired",
+                  "correlationKey": "lendingId",
+                  "participants": [
+                    "module/lending"
+                  ],
+                  "steps": [
+                    {
+                      "id": "erase-loans",
+                      "runs": "use-case/lending.erase-loans"
+                    }
+                  ],
+                  "completesWith": {
+                    "runs": "use-case/lending.erase-loans"
+                  },
+                  "serves": [
+                    "goal/lending-data-erased"
+                  ]
+                }
+                """;
+            if (erasesTenant)
+            {
+                processJson = processJson.Replace(
+                    "\"serves\": [",
+                    "\"erases\": \"tenant\",\n                  \"serves\": [");
+            }
+
+            TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/processes/purge-expired-loans/purge-expired-loans.yaml", processJson);
+            TestRecords.Explain(temp.Path, ".litespec/behavior/modules/lending/processes/purge-expired-loans/purge-expired-loans.md", """
+                # Purge expired loans
+
+                The lending module erases the data of expired loans.
+                """);
+            Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/EraseLoans/EraseLoansCommand.cs", """
+                namespace Library.Lending.Application.EraseLoans;
+
+                public sealed record EraseLoansCommand(Guid ReaderId);
+
+                public sealed record EraseLoansCommandResult(Guid ReaderId);
+                """);
+            Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/EraseLoans/EraseLoansCommandHandler.cs", """
+                namespace Library.Lending.Application.EraseLoans;
+
+                /// <implements>use-case/lending.erase-loans</implements>
+                public sealed class EraseLoansCommandHandler
+                    : ICommandHandler<EraseLoansCommand, EraseLoansCommandResult>
+                {
+                    private readonly ILoanRepository loanRepository;
+
+                    public EraseLoansCommandHandler(ILoanRepository loanRepository)
+                    {
+                        this.loanRepository = loanRepository;
+                    }
+
+                    public async Task<EraseLoansCommandResult> HandleAsync(EraseLoansCommand command, CancellationToken cancellationToken)
+                    {
+                        await loanRepository.EraseWorkspaceAsync(command.ReaderId, cancellationToken);
+                        return new EraseLoansCommandResult(command.ReaderId);
+                    }
+                }
+                """);
+            return temp;
+        }
+        catch
+        {
+            temp.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>Writes a consumer in the module layout where three handlers call the marked act through an awaited load, a helper parameter, and a loop, and one calls nothing.</summary>
     /// <returns>The temporary folder holding the consumer.</returns>
     static TempFolder WriteModuleConsumer()

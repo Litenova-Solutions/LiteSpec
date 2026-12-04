@@ -16,6 +16,8 @@ steps:
   - erase-spending-data
 completesWith:
   runs: use-case/reporting.erase-company-report-data
+onHeld:
+  retryAfter: P7D
 erases: tenant
 serves:
 - goal/company-data-erased

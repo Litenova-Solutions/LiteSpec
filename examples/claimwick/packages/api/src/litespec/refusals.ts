@@ -10,5 +10,6 @@ export const refusals = [
   "spending.own-expense",
   "spending.receipt-missing",
   "spending.retention-not-ended",
+  "spending.tax-audit-hold",
 ] as const;
 export type RefusalCode = (typeof refusals)[number];

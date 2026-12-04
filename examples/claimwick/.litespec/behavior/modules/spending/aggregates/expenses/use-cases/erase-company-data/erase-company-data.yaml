@@ -37,6 +37,10 @@ steps:
   cites:
   - result/erase-company-data.retention-not-ended
   - rule/expense.erased-after-retention
+- statement: Spending refuses the erasure with `spending.tax-audit-hold` while the tax office audits the year.
+  cites:
+  - result/erase-company-data.tax-audit-hold
+  - rule/expense.erased-after-retention
 - statement: Spending pseudonymizes every decided expense of the company and raises the erased event.
   cites:
   - result/erase-company-data.erased
@@ -54,6 +58,13 @@ results:
   message: The retention of these expenses has not ended, so their personal data stays.
   translations:
     nl: De bewaartermijn van deze uitgaven is nog niet verstreken, dus de persoonsgegevens blijven bewaard.
+- id: result/erase-company-data.tax-audit-hold
+  title: Tax Audit Hold
+  outcome: refusal
+  refusal: refusal/spending.tax-audit-hold
+  message: The tax office audits this year, so the personal data stays until the audit ends.
+  translations:
+    nl: De Belastingdienst controleert dit jaar, dus de persoonsgegevens blijven bewaard tot de controle is afgerond.
 scenarios:
 - id: scenario/erase-company-data.erasing-company-data-succeeds
   title: Erasing Company Data Succeeds
@@ -69,5 +80,13 @@ scenarios:
   when: Finance erases the personal data of the company.
   then: The erasure is refused because the retention of the expenses has not ended.
   result: result/erase-company-data.retention-not-ended
+  exercises:
+  - rule/expense.erased-after-retention
+- id: scenario/erase-company-data.erasing-during-tax-audit-is-refused
+  title: Erasing During Tax Audit Is Refused
+  given: A company closed its account while the tax office audits the year.
+  when: Finance erases the personal data of the company.
+  then: The erasure is refused until the audit ends and the closure retries.
+  result: result/erase-company-data.tax-audit-hold
   exercises:
   - rule/expense.erased-after-retention

@@ -100,4 +100,60 @@ public sealed class AtomicityCheckTests
 
         Assert.DoesNotContain("atomicity-duplicate", TestModel.Codes(model));
     }
+
+    /// <summary>Atomic Use Case Writing Five Aggregates As A Tenant Erasure Step Passes.</summary>
+    /// <proves>litespec/core/use-cases#declare-consistency-on-multi-aggregate-commands</proves>
+    [Fact]
+    public void AtomicUseCaseWritingFiveAggregatesAsTenantErasureStepPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/sales.place-order", Path.Combine(temp.Path, "order.yaml"), """{"kind": "command", "writes": ["aggregate/sales.order", "aggregate/sales.line", "aggregate/sales.charge", "aggregate/sales.shipment", "aggregate/sales.invoice"], "consistency": {"mode": "atomic"}}"""),
+            TestModel.Record("process", "process/sales.purge-tenant", Path.Combine(temp.Path, "purge.yaml"), """{"participants": ["module/sales"], "steps": [{"id": "place-order", "runs": "use-case/sales.place-order"}], "erases": "tenant"}"""));
+
+        Assert.DoesNotContain("atomicity-invalid", TestModel.Codes(model));
+    }
+
+    /// <summary>Atomic Use Case Writing Five Aggregates As A Plain Process Step Reports Invalid.</summary>
+    /// <proves>litespec/core/use-cases#declare-consistency-on-multi-aggregate-commands</proves>
+    [Fact]
+    public void AtomicUseCaseWritingFiveAggregatesAsPlainProcessStepReportsInvalid()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/sales.place-order", Path.Combine(temp.Path, "order.yaml"), """{"kind": "command", "writes": ["aggregate/sales.order", "aggregate/sales.line", "aggregate/sales.charge", "aggregate/sales.shipment", "aggregate/sales.invoice"], "consistency": {"mode": "atomic"}}"""),
+            TestModel.Record("process", "process/sales.purge-tenant", Path.Combine(temp.Path, "purge.yaml"), """{"participants": ["module/sales"], "steps": [{"id": "place-order", "runs": "use-case/sales.place-order"}]}"""));
+
+        Assert.Contains("atomicity-invalid", TestModel.Codes(model));
+    }
+
+    /// <summary>Atomic Use Case Writing Four Aggregates Passes.</summary>
+    /// <proves>litespec/core/use-cases#declare-consistency-on-multi-aggregate-commands</proves>
+    [Fact]
+    public void AtomicUseCaseWritingFourAggregatesPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/sales.place-order", Path.Combine(temp.Path, "order.yaml"), """{"kind": "command", "writes": ["aggregate/sales.order", "aggregate/sales.line", "aggregate/sales.charge", "aggregate/sales.shipment"], "consistency": {"mode": "atomic"}}"""));
+
+        Assert.DoesNotContain("atomicity-invalid", TestModel.Codes(model));
+    }
+
+    /// <summary>Rule Governing Five Aggregates Bound By A Tenant Erasure Step Passes.</summary>
+    /// <proves>litespec/core/domain-model#bind-every-atomic-write-group-in-its-rule</proves>
+    [Fact]
+    public void RuleGoverningFiveAggregatesBoundByTenantErasureStepPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("rule", "rule/sales.big-order", Path.Combine(temp.Path, "sales.yaml"), """{"kind": "atomicity", "statement": "A big order ships together.", "governs": ["aggregate/sales.order", "aggregate/sales.line", "aggregate/sales.charge", "aggregate/sales.shipment", "aggregate/sales.invoice"]}"""),
+            TestModel.Record("use-case", "use-case/sales.place-order", Path.Combine(temp.Path, "order.yaml"), """{"kind": "command", "writes": ["aggregate/sales.order", "aggregate/sales.line", "aggregate/sales.charge", "aggregate/sales.shipment", "aggregate/sales.invoice"], "consistency": {"mode": "atomic", "boundBy": ["rule/sales.big-order"]}}"""),
+            TestModel.Record("process", "process/sales.purge-tenant", Path.Combine(temp.Path, "purge.yaml"), """{"participants": ["module/sales"], "steps": [{"id": "place-order", "runs": "use-case/sales.place-order"}], "erases": "tenant"}"""));
+
+        Assert.DoesNotContain("atomicity-invalid", TestModel.Codes(model));
+    }
 }

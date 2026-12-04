@@ -4,7 +4,7 @@ Finance erases the personal data of every decided expense of one closed company.
 
 ## Flow
 
-Finance names one closed company. Spending refuses the erasure with `spending.retention-not-ended` when retention stands. Spending pseudonymizes every decided expense of the company and raises the erased event for each erased expense. A second run finds nothing to erase.
+Finance names one closed company. Spending refuses the erasure with `spending.retention-not-ended` when retention stands, and with `spending.tax-audit-hold` while the tax office audits the year. Spending pseudonymizes every decided expense of the company and raises the erased event for each erased expense. A second run finds nothing to erase.
 
 ## Example
 

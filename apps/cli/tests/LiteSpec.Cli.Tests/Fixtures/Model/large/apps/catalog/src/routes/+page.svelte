@@ -7,7 +7,7 @@
 
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { HomePage } from "@litespec/ui-svelte";
+  import { HomePage, workList } from "@litespec/ui-svelte";
   import type { Column } from "@litespec/ui-svelte";
   import {
     listLoansQueryOptions,
@@ -22,8 +22,8 @@
   const listLoans = createQuery(() => listLoansQueryOptions());
   const activeLoans = $derived(toListLoansRows(listLoans.data?.loans ?? []));
   const activeLoansColumns: Column<ListLoansRow>[] = [
-    { key: "dueDate", label: screen.workLists["active-loans"].columns.dueDate, as: "date" },
-    { key: "reader", label: screen.workLists["active-loans"].columns.reader, as: "text" },
+    { key: "dueDate", label: screen.workLists.activeLoans.columns.dueDate, as: "date" },
+    { key: "reader", label: screen.workLists.activeLoans.columns.reader, as: "text" },
   ];
 </script>
 
@@ -36,17 +36,17 @@
   title={screen.title}
   description={screen.description}
   workLists={[
-    {
+    workList({
       key: "active-loans",
-      title: screen.workLists["active-loans"].title,
+      title: screen.workLists.activeLoans.title,
       columns: activeLoansColumns,
       rows: activeLoans,
       rowKey: (row) => row.loan,
       rowHref: (row) => `/loans/${row.loan}`,
       state: listLoans.isPending ? "loading" : listLoans.isError ? "error" : "ready",
-      empty: screen.workLists["active-loans"].empty,
-      errorText: screen.workLists["active-loans"].failed,
+      empty: screen.workLists.activeLoans.empty,
+      errorText: screen.workLists.activeLoans.failed,
       onRetry: () => void listLoans.refetch(),
-    },
+    }),
   ]}
 />

@@ -557,7 +557,7 @@ internal static class MarkChecks
         return false;
     }
 
-    /// <summary>Reports each guarded use case whose handler calls no aggregate method marked with the use case.</summary>
+    /// <summary>Reports each guarded use case whose handler calls no aggregate method marked with the use case, except a use case that a step of the tenant-erasure process runs, whose handler erases through the repository instead.</summary>
     /// <param name="model">The loaded project model that holds each handler and aggregate method.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckUseCaseActCalled(ProjectModel model, List<Finding> findings)
@@ -566,6 +566,7 @@ internal static class MarkChecks
             .Where(element => element.Kind == CodeKind.AggregateRoot)
             .Select(element => element.Class)
             .ToHashSet(StringComparer.Ordinal);
+        var tenantErasureSteps = Behavior.ProcessStepChecks.TenantErasureSteps(model);
 
         foreach (var handler in model.Code.Handlers)
         {
@@ -575,6 +576,11 @@ internal static class MarkChecks
             }
 
             if (!model.ById.TryGetValue(handler.UseCaseId, out var useCase) || useCase.Type != RecordTypes.UseCase)
+            {
+                continue;
+            }
+
+            if (tenantErasureSteps.Contains(handler.UseCaseId))
             {
                 continue;
             }

@@ -29,3 +29,7 @@ refusals:
   title: Retention Not Ended
   meaning: The retention of the expense has not ended.
   status: 422
+- id: refusal/spending.tax-audit-hold
+  title: Tax Audit Hold
+  meaning: The tax office audits the year.
+  status: 422

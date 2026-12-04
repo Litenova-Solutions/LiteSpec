@@ -111,15 +111,17 @@ The project glossary is the record that defines each business term: its meaning,
 
 **Applies to:** artifact: command-handler
 
-**Statement:** A command handler changing an aggregate MUST change it by calling a root method marked with the handler's use case.
+**Statement:** A command handler changing an aggregate MUST change it by calling a root method marked with the handler's use case, unless a step of the process with `erases: tenant` runs the use case, whose handler erases through the repository.
 
 **Rationale:** The use case declares an act, and the aggregate performs it. The mark on the root method says which act the method performs. A handler that changes its aggregate only through methods marked for other use cases performs an act its record describes nowhere, and a reader finds no path from the use case to the method. The use-case verb, the method name, and the raised event's tense agree with each other. This provision states the marked form of `litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage`.
 
 A command that only runs other commands and lists nothing in `writes` performs no act on a root, so it needs no marked call.
 
+A use case that a step of the tenant-erasure process runs performs no act on a root either: its handler erases through the repository `EraseWorkspaceAsync`, as `litespec/packs/dotnet/application#stage-aggregates-through-single-capability-repository-verbs` requires, so it needs no marked call.
+
 **Example:** The handler for `use-case/spending.reimburse-expense` calls `Reimburse` on the expense root, and `Reimburse` carries the mark `use-case/spending.reimburse-expense`.
 
-**Checked by:** `litespec model check` reports `use-case-act-missing` (level S) for a command handler changing an aggregate that calls no root method marked with its use case. The check runs in the CLI only, with no analyzer rule: the handler and the root method sit in different projects, and one compilation sees one project.
+**Checked by:** `litespec model check` reports `use-case-act-missing` (level S) for a command handler changing an aggregate that calls no root method marked with its use case, unless a step of the process with `erases: tenant` runs the use case. The check runs in the CLI only, with no analyzer rule: the handler and the root method sit in different projects, and one compilation sees one project.
 
 ### Give Each Use Case Its Own Act
 
