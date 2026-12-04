@@ -8,10 +8,10 @@ using LiteSpec.Standards;
 namespace LiteSpec.Maintain.PublishLocal;
 
 /// <summary>
-///     The <c>litespec-maintain publish-local</c> command: packs the checkout's CLI, analyzers,
-///     and npm packages at one dev version into a local feed, moves a consumer onto that build,
-///     and restores its tool and its npm packages, or pins the consumer to a CI-published
-///     dev version instead of packing locally.
+///     The <c>litespec-maintain publish-local</c> command: builds the frontend reader bundle,
+///     packs the checkout's CLI, analyzers, and npm packages at one dev version into a local
+///     feed, moves a consumer onto that build, and restores its tool and its npm packages,
+///     or pins the consumer to a CI-published dev version instead of packing locally.
 /// </summary>
 /// <follows>litespec/core/release#run-one-litespec-build</follows>
 static class PublishLocalCommand
@@ -21,7 +21,8 @@ static class PublishLocalCommand
         Usage: litespec-maintain publish-local --consumer <path> [--feed <dir>] [--from-ci <run>] [--fast] [--help]
 
         Hands the current checkout's CLI and analyzers to a consumer without waiting for
-        NuGet: it packs LiteSpec.Cli and LiteSpec.Analyzers at one dev version, the manifest
+        NuGet: it builds the frontend reader bundle the tool embeds, then packs
+        LiteSpec.Cli and LiteSpec.Analyzers at one dev version, the manifest
         release with a -dev.<yyyyMMddHHmmss> suffix in UTC, into the feed, points the
         consumer's nuget.config at the feed, moves the tool manifest and every central
         package file declaring LiteSpec.Analyzers to that version, and runs
@@ -31,16 +32,19 @@ static class PublishLocalCommand
         @litespec/ui-svelte and @litespec/eslint-plugin with pnpm pack at the same dev
         version into <feed>/npm, rewrites every consumer package.json naming them to
         file: tarball paths relative to that package, and runs
-        pnpm install --no-frozen-lockfile in the consumer.
+        pnpm install --no-frozen-lockfile in the consumer. Building the reader first
+        keeps a stale bundle out of the tool package; a failed reader build stops
+        the run before the first pack.
 
-        With --fast, the command packs the analyzers, the top-level tool package
+        With --fast, the command still builds the frontend reader, then packs the
+        analyzers, the top-level tool package
         pointing at the framework-dependent runtime only, and the framework-dependent
         tool package, skipping the native package of the machine. A fast run still packs
         both npm packages and pins the consumer exactly as a full run does, and dotnet
         tool restore installs the framework-dependent package without needing a native
         package in the feed.
 
-        With --from-ci <run>, the command packs nothing: it pins the consumer to the
+        With --from-ci <run>, the command builds and packs nothing: it pins the consumer to the
         manifest release with a -dev.<run> suffix, the build the dev-feed workflow
         published to GitHub Packages, leaving the feed and the NuGet config alone,
         and runs dotnet tool restore in the consumer. The restore needs the
@@ -72,6 +76,9 @@ static class PublishLocalCommand
 
     /// <summary>The minutes the npm install may run before the command stops it.</summary>
     const int NpmInstallTimeoutMinutes = 5;
+
+    /// <summary>The minutes the frontend reader build may run before the command stops it.</summary>
+    const int ReaderBuildTimeoutMinutes = 10;
 
     /// <summary>Runs the command and returns its exit code.</summary>
     /// <param name="args">The command arguments.</param>
@@ -387,6 +394,14 @@ static class PublishLocalCommand
 
         if (!fromCi)
         {
+            // The tool package embeds the reader bundle, so the reader builds from its
+            // sources before the first pack: a stale bundle never reaches the feed.
+            if (BuildReader(root) is { } readerFailure)
+            {
+                Console.Error.WriteLine(readerFailure);
+                return 1;
+            }
+
             try
             {
                 Directory.CreateDirectory(feed);
@@ -770,6 +785,29 @@ static class PublishLocalCommand
             return $"dotnet pack {Path.GetFileName(project)} failed:{LastLine(packed)}";
         }
 
+        return null;
+    }
+
+    /// <summary>Builds the frontend reader bundle the tool package embeds, from its sources.</summary>
+    /// <param name="root">The LiteSpec repository root the command packs from.</param>
+    /// <returns>The failure message, or null when the build succeeded.</returns>
+    static string? BuildReader(string root)
+    {
+        var folder = Path.Combine(root, "apps", "cli", "fe-reader");
+        Console.WriteLine("Building the frontend reader...");
+        var built = Run("pnpm", ["build"], folder, TimeSpan.FromMinutes(ReaderBuildTimeoutMinutes));
+
+        if (built.TimedOut)
+        {
+            return $"pnpm build in '{folder}' did not finish in {ReaderBuildTimeoutMinutes} minutes.";
+        }
+
+        if (built.Status != 0)
+        {
+            return $"The frontend reader build failed:{LastLine(built)}";
+        }
+
+        Console.WriteLine("Built the frontend reader.");
         return null;
     }
 
