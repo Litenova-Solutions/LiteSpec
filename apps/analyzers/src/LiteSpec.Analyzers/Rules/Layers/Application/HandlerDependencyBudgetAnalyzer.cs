@@ -121,13 +121,14 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
         return DefaultMaximum;
     }
 
-    /// <summary>Returns true when the type is execution context or parsed message plumbing; otherwise false.</summary>
+    /// <summary>Returns true when the type is execution context, parsed message, or audit scope plumbing; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type is IExecutionContext or IParsedMessage plumbing the pipeline supplies.</returns>
+    /// <returns>True when the type is IExecutionContext, IParsedMessage, or IAuditScope plumbing the pipeline supplies.</returns>
     private static bool IsPlumbing(ITypeSymbol type) =>
         type is INamedTypeSymbol named
         && (named.Name.Equals("IExecutionContext", StringComparison.Ordinal)
-            || named.Name.Equals("IParsedMessage", StringComparison.Ordinal));
+            || named.Name.Equals("IParsedMessage", StringComparison.Ordinal)
+            || named.Name.Equals("IAuditScope", StringComparison.Ordinal));
 
     /// <summary>Returns true when the type is command or query handler; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

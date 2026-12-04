@@ -526,7 +526,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS2043 = Create("LS2043", LayersCategory, CommandHandlerStages,
         "Handler exceeds constructor dependency budget",
         "Handler '{0}' injects {1} dependencies, exceeding the maximum of {2}",
-        "Keep handlers focused by injecting at most the configured maximum number of business dependencies (excluding IExecutionContext and IParsedMessage<T> plumbing).");
+        "Keep handlers focused by injecting at most the configured maximum number of business dependencies (excluding IExecutionContext, IParsedMessage<T> and IAuditScope plumbing).");
 
     /// <summary>The LS2044 descriptor: Ambient execution context read in Application or WebApi.</summary>
     public static readonly DiagnosticDescriptor LS2044 = Create("LS2044", LayersCategory, InjectedExecutionContext,

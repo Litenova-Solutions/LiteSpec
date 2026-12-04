@@ -269,6 +269,113 @@ public sealed class HandlerDependencyBudgetAnalyzerTests
             }
             """, path: "Claimwick.Spending/Application/SubmitExpense/SubmitExpenseCommandHandler.cs");
 
+    /// <summary>LS2043 excludes the audit scope a pre-handler opens for each message from the budget.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2043 excludes the audit scope from the budget")]
+    public Task ExcludesTheAuditScope() =>
+        Verify.AnalyzerAsync<HandlerDependencyBudgetAnalyzer>("""
+            namespace Claimwick.Spending;
+
+            public interface IAuditScope
+            {
+            }
+
+            public interface IExpenseRepository
+            {
+            }
+
+            public interface IEmployeeReader
+            {
+            }
+
+            public interface IPolicyReader
+            {
+            }
+
+            public interface IReceiptStore
+            {
+            }
+
+            public interface ICurrencyRates
+            {
+            }
+
+            public interface IAuditTrail
+            {
+            }
+
+            internal sealed class SubmitExpenseCommandHandler
+            {
+                public SubmitExpenseCommandHandler(
+                    IAuditScope auditScope,
+                    IExpenseRepository expenseRepository,
+                    IEmployeeReader employeeReader,
+                    IPolicyReader policyReader,
+                    IReceiptStore receiptStore,
+                    ICurrencyRates currencyRates,
+                    IAuditTrail auditTrail)
+                {
+                }
+            }
+            """, path: "Claimwick.Spending/Application/SubmitExpense/SubmitExpenseCommandHandler.cs");
+
+    /// <summary>LS2043 still reports seven business dependencies beside the audit scope.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2043 reports seven business dependencies beside the audit scope")]
+    public Task ReportsSevenBusinessDependenciesBesideTheAuditScope() =>
+        Verify.AnalyzerAsync<HandlerDependencyBudgetAnalyzer>("""
+            namespace Claimwick.Spending;
+
+            public interface IAuditScope
+            {
+            }
+
+            public interface IExpenseRepository
+            {
+            }
+
+            public interface IEmployeeReader
+            {
+            }
+
+            public interface IPolicyReader
+            {
+            }
+
+            public interface IReceiptStore
+            {
+            }
+
+            public interface ICurrencyRates
+            {
+            }
+
+            public interface IAuditTrail
+            {
+            }
+
+            public interface INotificationQueue
+            {
+            }
+
+            internal sealed class {|LS2043:SubmitExpenseCommandHandler|}
+            {
+                public SubmitExpenseCommandHandler(
+                    IAuditScope auditScope,
+                    IExpenseRepository expenseRepository,
+                    IEmployeeReader employeeReader,
+                    IPolicyReader policyReader,
+                    IReceiptStore receiptStore,
+                    ICurrencyRates currencyRates,
+                    IAuditTrail auditTrail,
+                    INotificationQueue notificationQueue)
+                {
+                }
+            }
+            """, path: "Claimwick.Spending/Application/SubmitExpense/SubmitExpenseCommandHandler.cs");
+
     /// <summary>LS2043 accepts a handler with no declared constructor.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
