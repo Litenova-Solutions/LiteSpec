@@ -433,6 +433,12 @@ $defs:
           - link
         - type: string
           pattern: '^cell:[A-Z][A-Za-z0-9]*$'
+      options:
+        description: The query whose rows the form field offers as its choices.
+        $ref: '#/$defs/slotFieldOptions'
+      suggestedBy:
+        description: The query that proposes the form field's value before the reader changes it.
+        $ref: '#/$defs/slotFieldSuggestion'
   slotFieldGroup:
     description: One titled group of fields a slot shows together.
     type: object
@@ -468,6 +474,81 @@ $defs:
           anyOf:
           - $ref: '#/$defs/nonEmptyString'
           - $ref: '#/$defs/slotOutputColumn'
+          - $ref: '#/$defs/slotInputColumn'
+      rowOpens:
+        description: The screen an item of a record slot opens, whose address inputs the item fields of the same name fill.
+        $ref: '#/$defs/screenId'
+        x-reads-as: opens
+        x-read-back-as: is opened by
+      rowInputs:
+        $ref: '#/$defs/slotInputSources'
+        description: The item field that fills each address input of the opened screen, by input name, when the names differ.
+  slotInputSources:
+    description: The field that fills each input, by input name, for the inputs whose name differs from the field that fills them; every other input fills by its own name.
+    type: object
+    minProperties: 1
+    propertyNames:
+      pattern: '^[a-z][A-Za-z0-9]*$'
+    additionalProperties:
+      $ref: '#/$defs/nonEmptyString'
+  slotInputColumn:
+    description: One item input a form line shows, with the query that offers its choices.
+    type: object
+    additionalProperties: false
+    required:
+    - field
+    - options
+    properties:
+      field:
+        description: The item input as the command spells it.
+        $ref: '#/$defs/nonEmptyString'
+      options:
+        $ref: '#/$defs/slotFieldOptions'
+  slotFieldOptions:
+    description: The query whose rows a form field offers as its choices, with the row fields that give each choice its value and its label.
+    type: object
+    additionalProperties: false
+    required:
+    - query
+    - value
+    - label
+    properties:
+      query:
+        description: The offered query that lists the choices. Its inputs fill by name from the page address, the loaded record and the form values.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: takes its choices from
+        x-read-back-as: gives the choices of
+      list:
+        description: The list output whose rows are the choices, when the query outputs more than one list.
+        $ref: '#/$defs/nonEmptyString'
+      value:
+        description: The row field the command receives when the reader picks the choice.
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The row field the reader reads for the choice.
+        $ref: '#/$defs/nonEmptyString'
+      inputs:
+        $ref: '#/$defs/slotInputSources'
+        description: The page, record or form field that fills each query input, by input name, when the names differ.
+  slotFieldSuggestion:
+    description: The query that proposes a form field's value, with the output field that holds the proposal.
+    type: object
+    additionalProperties: false
+    required:
+    - query
+    - field
+    properties:
+      query:
+        description: The offered query that proposes the value. Its inputs fill by name from the page address, the loaded record and the form values.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: takes its proposal from
+        x-read-back-as: proposes the value of
+      field:
+        description: The output field holding the proposed value.
+        $ref: '#/$defs/nonEmptyString'
+      inputs:
+        $ref: '#/$defs/slotInputSources'
+        description: The page, record or form field that fills each query input, by input name, when the names differ.
   slotWorkList:
     description: One titled list a home slot shows, with the query that fills it.
     type: object
@@ -623,11 +704,14 @@ $defs:
         x-reads-as: reads
         x-read-back-as: is read by
       field:
-        description: The output field holding the value.
+        description: The output field holding the value, or a list output whose item count is the value.
         $ref: '#/$defs/nonEmptyString'
       label:
         description: The label the page shows for the value.
         $ref: '#/$defs/nonEmptyString'
+      inputs:
+        $ref: '#/$defs/slotInputSources'
+        description: The page or record field that fills each query input, by input name, when the names differ.
   slotChartSeries:
     description: One series a chart slot draws.
     type: object
@@ -1235,14 +1319,16 @@ $defs:
       fields:
         $ref: '#/$defs/contractObjectFields'
   contractScalarItem:
-    description: One scalar item of a list value, with its type and the properties that type needs.
+    description: One scalar item of a list value, with its type and the properties that type needs; a list of files holds items of type file.
     type: object
     additionalProperties: false
     required:
     - type
     properties:
       type:
-        $ref: '#/$defs/contractScalarType'
+        anyOf:
+        - $ref: '#/$defs/contractScalarType'
+        - const: file
       identifies:
         $ref: '#/$defs/identifiesId'
         x-reads-as: identifies
@@ -5729,10 +5815,19 @@ $defs:
             x-reads-as: opens
             x-read-back-as: is opened by
           export:
-            description: The command a report slot runs to export its rows.
+            description: The query a list or report slot reads for the reader to save, or the command it runs to produce and record the export.
             $ref: '#/$defs/useCaseId'
             x-reads-as: runs
             x-read-back-as: is run by
+          exports:
+            description: The queries a record slot reads for the reader to save, each returning one file of the record.
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/useCaseId'
+            x-reads-as: offers the file of
+            x-read-back-as: is saved from
           facet:
             description: The area of the product a settings slot configures.
             $ref: '#/$defs/nonEmptyString'
@@ -5764,7 +5859,7 @@ $defs:
             x-reads-as: reads
             x-read-back-as: is read by
           metrics:
-            description: The values a home slot shows.
+            description: The values a home, record or report slot shows.
             type: array
             minItems: 1
             items:

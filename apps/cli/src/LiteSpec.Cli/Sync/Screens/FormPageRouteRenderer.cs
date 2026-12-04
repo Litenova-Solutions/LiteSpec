@@ -55,6 +55,220 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
     /// <returns>True when the load region names a query use case.</returns>
     static bool HasLoad(FormSlots screen) => screen.QueryModule.Length > 0;
 
+    /// <summary>Whether the screen fills a field from a lookup query: choices, a proposal or line choices.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <returns>True when the screen names an options or suggestedBy lookup.</returns>
+    static bool HasLookups(FormSlots screen) =>
+        (screen.Choices ?? []).Count > 0 || (screen.Proposals ?? []).Count > 0 || (screen.LineChoices ?? []).Count > 0;
+
+    /// <summary>One distinct lookup query of a form screen: the options helper with the inputs the route passes.</summary>
+    /// <param name="Module">The module the query lives in.</param>
+    /// <param name="Options">The query options helper name.</param>
+    /// <param name="Inputs">The query inputs with their value source, in input order.</param>
+    sealed record LookupQuery(string Module, string Options, IReadOnlyList<ScreenSlotLookup.SlotLookupInput> Inputs);
+
+    /// <summary>The distinct lookup queries one form screen reads: each options and suggestion query once, in first-use order.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <returns>The lookup queries with their inputs.</returns>
+    static List<LookupQuery> DistinctLookups(FormSlots screen)
+    {
+        var lookups = new List<LookupQuery>();
+
+        void Add(string module, string options, IReadOnlyList<ScreenSlotLookup.SlotLookupInput> inputs)
+        {
+            if (lookups.All(candidate => !string.Equals(candidate.Options, options, StringComparison.Ordinal)))
+            {
+                lookups.Add(new LookupQuery(module, options, inputs));
+            }
+        }
+
+        foreach (var choice in screen.Choices ?? [])
+        {
+            Add(choice.QueryModule, choice.QueryOptions, choice.Inputs);
+        }
+
+        foreach (var proposal in screen.Proposals ?? [])
+        {
+            Add(proposal.QueryModule, proposal.QueryOptions, proposal.Inputs);
+        }
+
+        foreach (var line in screen.LineChoices ?? [])
+        {
+            Add(line.QueryModule, line.QueryOptions, line.Inputs);
+        }
+
+        return lookups;
+    }
+
+    /// <summary>The query base name behind query options: the options name without its QueryOptions suffix.</summary>
+    /// <param name="options">The query options helper name.</param>
+    /// <returns>The base name.</returns>
+    static string QueryBase(string options) =>
+        options.EndsWith("QueryOptions", StringComparison.Ordinal)
+            ? options.Substring(0, options.Length - "QueryOptions".Length)
+            : options;
+
+    /// <summary>The query result name of one lookup: the camelCase base the derived rows and proposals read.</summary>
+    /// <param name="queryBase">The query base name.</param>
+    /// <returns>The result name.</returns>
+    static string LookupResult(string queryBase) => Camel(queryBase);
+
+    /// <summary>The rows name of one lookup: the camelCase base with a Rows suffix.</summary>
+    /// <param name="queryBase">The query base name.</param>
+    /// <returns>The rows name.</returns>
+    static string LookupRows(string queryBase) => Camel(queryBase) + "Rows";
+
+    /// <summary>The value expression of one lookup input: the route const, the loaded record field, or the form field.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <param name="input">The lookup input with its value source.</param>
+    /// <returns>The Svelte expression reading the input value.</returns>
+    static string LookupInputValue(FormSlots screen, ScreenSlotLookup.SlotLookupInput input) =>
+        input.Source switch
+        {
+            "route" => Camel(input.Reference),
+            "loaded" => HasLoad(screen) ? $"record.data?.{input.Reference} ?? \"\"" : "\"\"",
+            _ => input.Reference,
+        };
+
+    /// <summary>The choices expression of one field: the lookup rows mapped to the value the command receives with the label the reader reads.</summary>
+    /// <param name="choice">The resolved field choice.</param>
+    /// <returns>The Svelte expression reading the choice options.</returns>
+    static string ChoicesExpression(ScreenSlotLookup.SlotFieldChoice choice) =>
+        $"{LookupRows(QueryBase(choice.QueryOptions))}.map((row) => ({{ value: String(row.{choice.Value} ?? \"\"), label: String(row.{choice.Label} ?? \"\") }}))";
+
+    /// <summary>The choices expression of one line column: the lookup rows mapped to the value the command receives with the label the reader reads.</summary>
+    /// <param name="choice">The resolved line choice.</param>
+    /// <returns>The Svelte expression reading the choice options.</returns>
+    static string LineChoicesExpression(ScreenSlotLookup.SlotLineChoice choice) =>
+        $"{LookupRows(QueryBase(choice.QueryOptions))}.map((row) => ({{ value: String(row.{choice.Value} ?? \"\"), label: String(row.{choice.Label} ?? \"\") }}))";
+
+    /// <summary>The field choice of one section field, or null when the field holds no options lookup.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <param name="field">The section field name.</param>
+    /// <returns>The resolved choice, or null.</returns>
+    static ScreenSlotLookup.SlotFieldChoice? ChoiceOf(FormSlots screen, string field) =>
+        (screen.Choices ?? []).FirstOrDefault(choice => string.Equals(choice.Field, field, StringComparison.Ordinal));
+
+    /// <summary>Whether one section field fills from a proposal query until the reader edits it.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <param name="field">The section field name.</param>
+    /// <returns>True for a field a suggestion query proposes.</returns>
+    static bool HasProposal(FormSlots screen, string field) =>
+        (screen.Proposals ?? []).Any(proposal => string.Equals(proposal.Field, field, StringComparison.Ordinal));
+
+    /// <summary>The proposal of one section field, or null when the field holds no suggestion lookup.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <param name="field">The section field name.</param>
+    /// <returns>The resolved proposal, or null.</returns>
+    static ScreenSlotLookup.SlotFieldProposal? ProposalOf(FormSlots screen, string field) =>
+        (screen.Proposals ?? []).FirstOrDefault(proposal => string.Equals(proposal.Field, field, StringComparison.Ordinal));
+
+    /// <summary>The line choice of one lines column, or null when the column holds no options lookup.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <param name="linesField">The collection field holding the lines.</param>
+    /// <param name="column">The item input field.</param>
+    /// <returns>The resolved line choice, or null.</returns>
+    static ScreenSlotLookup.SlotLineChoice? LineChoiceOf(FormSlots screen, string linesField, string column) =>
+        (screen.LineChoices ?? []).FirstOrDefault(choice =>
+            string.Equals(choice.LinesField, linesField, StringComparison.Ordinal)
+            && string.Equals(choice.Column, column, StringComparison.Ordinal));
+
+    /// <summary>Whether a lookup query reads the page address: an input filled from a route parameter.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <returns>True when a lookup input fills from the route.</returns>
+    static bool LookupUsesRoute(FormSlots screen) =>
+        DistinctLookups(screen).Any(lookup => lookup.Inputs.Any(input => string.Equals(input.Source, "route", StringComparison.Ordinal)));
+
+    /// <summary>The lookup lines of one form screen: each options and suggestion query with its rows, proposals and fill effects.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <returns>The script lines reading the lookup queries.</returns>
+    static List<string> LookupLines(FormSlots screen)
+    {
+        var lines = new List<string>();
+
+        foreach (var lookup in DistinctLookups(screen))
+        {
+            var queryBase = QueryBase(lookup.Options);
+            var result = LookupResult(queryBase);
+            var argument = lookup.Inputs.Count == 0
+                ? ""
+                : "{ " + string.Join(", ", lookup.Inputs.Select(input => $"{input.Name}: {LookupInputValue(screen, input)}")) + " }";
+
+            lines.Add($"  const {result} = createQuery(() => {lookup.Options}({argument}));");
+        }
+
+        foreach (var lookup in DistinctLookups(screen))
+        {
+            var queryBase = QueryBase(lookup.Options);
+            var result = LookupResult(queryBase);
+
+            var rowMapper = (screen.Choices ?? [])
+                .Where(choice => string.Equals(choice.QueryOptions, lookup.Options, StringComparison.Ordinal))
+                .Select(choice => choice.RowMapper)
+                .FirstOrDefault(mapper => mapper.Length > 0)
+                ?? (screen.LineChoices ?? [])
+                    .Where(choice => string.Equals(choice.QueryOptions, lookup.Options, StringComparison.Ordinal))
+                    .Select(choice => choice.RowMapper)
+                    .FirstOrDefault(mapper => mapper.Length > 0)
+                ?? "";
+
+            if (rowMapper.Length == 0)
+            {
+                continue;
+            }
+
+            var items = (screen.Choices ?? [])
+                .Where(choice => string.Equals(choice.QueryOptions, lookup.Options, StringComparison.Ordinal))
+                .Select(choice => choice.Items)
+                .FirstOrDefault(items => items.Length > 0)
+                ?? (screen.LineChoices ?? [])
+                    .Where(choice => string.Equals(choice.QueryOptions, lookup.Options, StringComparison.Ordinal))
+                    .Select(choice => choice.Items)
+                    .FirstOrDefault(items => items.Length > 0)
+                ?? "";
+
+            if (items.Length == 0)
+            {
+                continue;
+            }
+
+            lines.Add($"  const {LookupRows(queryBase)} = $derived({rowMapper}({result}.data?.{Camel(items)} ?? []));");
+        }
+
+        foreach (var proposal in screen.Proposals ?? [])
+        {
+            var queryBase = QueryBase(proposal.QueryOptions);
+            var result = LookupResult(queryBase);
+
+            lines.Add($"  const {proposal.Field}Proposal = $derived(String({result}.data?.{proposal.ProposalField} ?? \"\"));");
+        }
+
+        if ((screen.Proposals ?? []).Count > 0)
+        {
+            lines.Add("");
+        }
+
+        foreach (var proposal in screen.Proposals ?? [])
+        {
+            if (HasLoad(screen))
+            {
+                lines.Add($"  $effect(() => {{ if (draft.{proposal.Field} === undefined && {proposal.Field}Proposal !== \"\") draft.{proposal.Field} = {proposal.Field}Proposal; }});");
+            }
+            else
+            {
+                lines.Add($"  let {proposal.Field}Touched = $state(false);");
+                lines.Add($"  $effect(() => {{ if (!{proposal.Field}Touched && {proposal.Field}Proposal !== \"\") {proposal.Field} = {proposal.Field}Proposal; }});");
+            }
+        }
+
+        if ((screen.Proposals ?? []).Count > 0)
+        {
+            lines.Add("");
+        }
+
+        return lines;
+    }
+
     /// <summary>The page file lines of one form screen.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
     /// <returns>The page file lines.</returns>
@@ -81,6 +295,10 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
         {
             lines.Add("  import { createQuery, useQueryClient } from \"@tanstack/svelte-query\";");
         }
+        else if (HasLookups(screen))
+        {
+            lines.Add("  import { createQuery } from \"@tanstack/svelte-query\";");
+        }
 
         lines.AddRange(ModuleImportLines(screen));
         lines.Add("  import { readerWords } from \"#lib/app/i18n/reader-words.svelte.ts\";");
@@ -106,6 +324,13 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
                 lines.Add("  let draft = $state<Record<string, string>>({});");
             }
         }
+        else if (HasLookups(screen) && LookupUsesRoute(screen))
+        {
+            if (LoadParamLine(screen) is { } lookupParamLine)
+            {
+                lines.Add(lookupParamLine);
+            }
+        }
 
         foreach (var field in FieldVars(screen))
         {
@@ -126,6 +351,8 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
         {
             lines.Add("");
         }
+
+        lines.AddRange(LookupLines(screen));
 
         if (screen.Lines is not null)
         {
@@ -237,6 +464,27 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
             AddHelper(helpers, screen.QueryModule, screen.QueryOptions);
         }
 
+        foreach (var lookup in DistinctLookups(screen))
+        {
+            AddHelper(helpers, lookup.Module, lookup.Options);
+        }
+
+        foreach (var choice in screen.Choices ?? [])
+        {
+            if (choice.RowMapper.Length > 0)
+            {
+                AddHelper(helpers, choice.QueryModule, choice.RowMapper);
+            }
+        }
+
+        foreach (var line in screen.LineChoices ?? [])
+        {
+            if (line.RowMapper.Length > 0)
+            {
+                AddHelper(helpers, line.QueryModule, line.RowMapper);
+            }
+        }
+
         var lines = new List<string>();
 
         foreach (var (module, names) in helpers)
@@ -317,6 +565,7 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
     static bool NeedsPage(FormSlots screen, string cancel) =>
         cancel.Contains("page.params", StringComparison.Ordinal)
         || (HasLoad(screen) && ScreenRouteRenderers.RouteParameters(screen.Route).Count > 0)
+        || ((screen.Choices ?? []).Count + (screen.Proposals ?? []).Count + (screen.LineChoices ?? []).Count > 0 && ScreenRouteRenderers.RouteParameters(screen.Route).Count > 0)
         || screen.CommandInputs.Any(input => input.PageParam is not null)
         || screen.Variants.Any(variant => variant.CommandInputs.Any(input => input.PageParam is not null));
 
@@ -395,19 +644,21 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
     static bool IsBoolean(FormSlots screen, string field) =>
         screen.FieldTypes.TryGetValue(field, out var type) && string.Equals(type, "boolean", StringComparison.Ordinal);
 
-    /// <summary>The FormPage field kind of one section field: a checkbox for a boolean input, a date field for a date input, and a text field for any other.</summary>
+    /// <summary>The FormPage field kind of one section field: a select for a field with choices, a checkbox for a boolean input, a date field for a date input, and a text field for any other.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
     /// <param name="field">The section field name.</param>
     /// <returns>The field kind.</returns>
     static string FieldKind(FormSlots screen, string field) =>
-        screen.FieldTypes.TryGetValue(field, out var type)
-            ? type switch
-            {
-                "boolean" => "checkbox",
-                "date" => "date",
-                _ => "text",
-            }
-            : "text";
+        ChoiceOf(screen, field) is not null
+            ? "select"
+            : screen.FieldTypes.TryGetValue(field, out var type)
+                ? type switch
+                {
+                    "boolean" => "checkbox",
+                    "date" => "date",
+                    _ => "text",
+                }
+                : "text";
 
     /// <summary>The sections prop entries of one section list: the dictionary title with one text input per field, omitting a section whose fields the route supplies.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
@@ -439,7 +690,17 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
                 lines.Add($"          id: \"{SyncNaming.EscapeLiteral(field)}\",");
                 lines.Add($"          label: screen.sections.{key}.{field},");
 
-                if (IsBoolean(screen, field))
+                if (ChoiceOf(screen, field) is { } choice)
+                {
+                    lines.Add($"          value: {field},");
+                    lines.Add($"          options: {ChoicesExpression(choice)},");
+                    lines.Add(HasLoad(screen)
+                        ? $"          onSelect: (value: string | null) => (draft.{field} = value ?? \"\"),"
+                        : HasProposal(screen, field)
+                            ? $"          onSelect: (value: string | null) => {{ {field} = value ?? \"\"; {field}Touched = true; }},"
+                            : $"          onSelect: (value: string | null) => ({field} = value ?? \"\"),");
+                }
+                else if (IsBoolean(screen, field))
                 {
                     lines.Add($"          checked: {field},");
                     lines.Add(HasLoad(screen)
@@ -451,7 +712,9 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
                     lines.Add($"          value: {field},");
                     lines.Add(HasLoad(screen)
                         ? $"          onInput: (value: string) => (draft.{field} = value),"
-                        : $"          onInput: (value: string) => ({field} = value),");
+                        : HasProposal(screen, field)
+                            ? $"          onInput: (value: string) => {{ {field} = value; {field}Touched = true; }},"
+                            : $"          onInput: (value: string) => ({field} = value),");
                 }
 
                 lines.Add("        },");
@@ -470,7 +733,7 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
     static string SectionKey(string title) =>
         ScreenSlotLookup.ToCamel(Naming.Kebab(title));
 
-    /// <summary>The lines prop of one form screen: the collection title with one text or date input per column.</summary>
+    /// <summary>The lines prop of one form screen: the collection title with one text, date or select input per column.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
     /// <param name="lines">The slot collection input field with its columns.</param>
     /// <returns>The prop lines.</returns>
@@ -485,6 +748,12 @@ internal sealed class FormPageRouteRenderer : IScreenRouteRenderer
 
         foreach (var column in lines.Columns)
         {
+            if (LineChoiceOf(screen, lines.Field, column.Field) is { } lineChoice)
+            {
+                rendered.Add($"      {{ key: \"{SyncNaming.EscapeLiteral(column.Field)}\", label: screen.lines.{lines.Field}.columns.{column.Field}, kind: \"select\", options: {LineChoicesExpression(lineChoice)} }},");
+                continue;
+            }
+
             var kind = column.As == "date" ? "date" : "text";
             rendered.Add($"      {{ key: \"{SyncNaming.EscapeLiteral(column.Field)}\", label: screen.lines.{lines.Field}.columns.{column.Field}, kind: \"{kind}\" }},");
         }

@@ -84,7 +84,7 @@ internal sealed class HomePageRouteRenderer : IScreenRouteRenderer
 
         foreach (var query in DistinctQueries(screen))
         {
-            lines.Add($"  const {ResultVar(query.Base)} = createQuery(() => {query.Options}());");
+            lines.Add($"  const {ResultVar(query.Base, query.Inputs)} = createQuery(() => {query.Options}({HomeBesideInput(query.Inputs)}));");
         }
 
         foreach (var list in lists)
@@ -95,14 +95,10 @@ internal sealed class HomePageRouteRenderer : IScreenRouteRenderer
 
             if (ScreenRouteRenderers.CellNamesOf(list.Columns).Count == 0)
             {
-                lines.Add($"  const {ColumnsVar(list.Key)}: Column<{list.RowType}>[] = [");
-
-                foreach (var column in list.Columns)
-                {
-                    lines.Add($"    {ColumnEntry(list.Key, column)},");
-                }
-
-                lines.Add("  ];");
+                lines.AddRange(ScreenRouteRenderers.DerivedColumnArrayLines(
+                    ColumnsVar(list.Key),
+                    list.RowType,
+                    list.Columns.Select(column => $"    {ColumnEntry(list.Key, column)},")));
             }
         }
 
@@ -145,7 +141,7 @@ internal sealed class HomePageRouteRenderer : IScreenRouteRenderer
 
             foreach (var metric in metrics)
             {
-                var result = ResultVar(QueryBase(metric.QueryOptions));
+                var result = ResultVar(QueryBase(metric.QueryOptions), metric.Inputs ?? []);
 
                 lines.Add($"    {{ key: \"{metric.Field}\", label: {MetricLabel(metric)}, value: {ScreenRouteRenderers.MetricValue(result, metric)} }},");
             }
@@ -270,13 +266,23 @@ internal sealed class HomePageRouteRenderer : IScreenRouteRenderer
             return lines;
         }
 
-        lines.Add("export const load: PageLoad = async ({ parent }) => {");
+        var needsParams = queries.Any(query => query.Inputs.Any(input => input.PageParam is { Length: > 0 }));
+
+        lines.Add(needsParams ? "export const load: PageLoad = async ({ parent, params }) => {" : "export const load: PageLoad = async ({ parent }) => {");
         lines.Add("  const { queryClient } = await parent();");
+
+        if (needsParams)
+        {
+            foreach (var parameter in queries.SelectMany(query => query.Inputs).Select(input => input.PageParam).Where(param => param is { Length: > 0 }).Distinct(StringComparer.Ordinal).OrderBy(param => param, StringComparer.Ordinal))
+            {
+                lines.Add($"  const {parameter} = params.{parameter} ?? \"\";");
+            }
+        }
 
         foreach (var query in queries)
         {
-            lines.Add($"  const {PrefetchVar(query.Base)} = {query.Options}();");
-            lines.Add($"  await queryClient.query({{ queryKey: {PrefetchVar(query.Base)}.queryKey, queryFn: {PrefetchVar(query.Base)}.queryFn }}).catch(noop);");
+            lines.Add($"  const {PrefetchVar(query.Base, query.Inputs)} = {query.Options}({HomePrefetchInput(query.Inputs)});");
+            lines.Add($"  await queryClient.query({{ queryKey: {PrefetchVar(query.Base, query.Inputs)}.queryKey, queryFn: {PrefetchVar(query.Base, query.Inputs)}.queryFn }}).catch(noop);");
         }
 
         lines.Add("  return {};");
@@ -285,34 +291,36 @@ internal sealed class HomePageRouteRenderer : IScreenRouteRenderer
         return lines;
     }
 
-    /// <summary>The distinct queries one home screen reads, in first-use order: the metrics, then the work lists, then the chart.</summary>
+    /// <summary>The distinct queries one home screen reads, in first-use order: the metrics, then the work lists, then the chart. Metrics with inputs read through their own call.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
-    /// <returns>The queries with their module, options and base names.</returns>
-    static List<(string Module, string Options, string Base)> DistinctQueries(HomeSlots screen)
+    /// <returns>The queries with their module, options, base names and metric inputs.</returns>
+    static List<(string Module, string Options, string Base, IReadOnlyList<ScreenSlotLookup.SlotCommandInput> Inputs)> DistinctQueries(HomeSlots screen)
     {
-        var queries = new List<(string Module, string Options, string Base)>();
+        var queries = new List<(string Module, string Options, string Base, IReadOnlyList<ScreenSlotLookup.SlotCommandInput> Inputs)>();
 
-        void Add(string module, string options)
+        void Add(string module, string options, IReadOnlyList<ScreenSlotLookup.SlotCommandInput> inputs)
         {
-            if (queries.All(query => query.Options != options))
+            var key = options + "|" + string.Join(",", inputs.Select(input => input.Name + "=" + (input.PageParam ?? input.LoadedField ?? "")));
+
+            if (queries.All(query => query.Options + "|" + string.Join(",", query.Inputs.Select(input => input.Name + "=" + (input.PageParam ?? input.LoadedField ?? ""))) != key))
             {
-                queries.Add((module, options, QueryBase(options)));
+                queries.Add((module, options, QueryBase(options), inputs));
             }
         }
 
         foreach (var metric in screen.Metrics)
         {
-            Add(metric.QueryModule, metric.QueryOptions);
+            Add(metric.QueryModule, metric.QueryOptions, metric.Inputs ?? []);
         }
 
         foreach (var list in screen.WorkLists)
         {
-            Add(list.QueryModule, list.QueryOptions);
+            Add(list.QueryModule, list.QueryOptions, []);
         }
 
         if (screen.SummaryChart is { } chart)
         {
-            Add(chart.QueryModule, chart.QueryOptions);
+            Add(chart.QueryModule, chart.QueryOptions, []);
         }
 
         return queries;
@@ -416,11 +424,28 @@ internal sealed class HomePageRouteRenderer : IScreenRouteRenderer
     static string SeriesLabel(ScreenSlotLookup.SlotChartSeries series) =>
         $"screen.summaryChart.series.{series.Field}";
 
-    /// <summary>Whether the page reads its address parameters: an onboarding step target fills from the current page.</summary>
+    /// <summary>Whether the page reads its address parameters: an onboarding step target fills from the current page, or a metric input reads them.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
-    /// <returns>True when a step address reads the page parameters.</returns>
+    /// <returns>True when a step address or a metric input reads the page parameters.</returns>
     static bool NeedsPage(HomeSlots screen) =>
-        screen.OnboardingSteps.Any(step => ScreenRouteRenderers.RouteParameters(step.Href).Count > 0);
+        screen.OnboardingSteps.Any(step => ScreenRouteRenderers.RouteParameters(step.Href).Count > 0)
+        || screen.Metrics.Any(metric => (metric.Inputs ?? []).Any(input => input.PageParam is { Length: > 0 }));
+
+    /// <summary>The input of one home metric query: each address input read from the page params, keyed by input name when the names differ.</summary>
+    /// <param name="inputs">The caller inputs of the metric query, each supplied by an address parameter.</param>
+    /// <returns>The input object expression, or nothing when the query takes no caller input.</returns>
+    static string HomeBesideInput(IReadOnlyList<ScreenSlotLookup.SlotCommandInput> inputs) =>
+        inputs.Count == 0
+            ? ""
+            : "{ " + string.Join(", ", inputs.Select(static input => input.PageParam is { Length: > 0 } supplier && !string.Equals(supplier, input.Name, StringComparison.Ordinal) ? $"{input.Name}: page.params.{supplier} ?? \"\"" : $"{input.Name}: page.params.{input.PageParam ?? input.Name} ?? \"\"")) + " }";
+
+    /// <summary>The prefetch input of one home metric query: each address input read from the load params, keyed by input name when the names differ.</summary>
+    /// <param name="inputs">The caller inputs of the metric query, each supplied by an address parameter.</param>
+    /// <returns>The input object expression, or nothing when the query takes no caller input.</returns>
+    static string HomePrefetchInput(IReadOnlyList<ScreenSlotLookup.SlotCommandInput> inputs) =>
+        inputs.Count == 0
+            ? ""
+            : "{ " + string.Join(", ", inputs.Select(static input => input.PageParam is { Length: > 0 } supplier && !string.Equals(supplier, input.Name, StringComparison.Ordinal) ? $"{input.Name}: {supplier}" : input.PageParam ?? input.Name)) + " }";
 
     /// <summary>The load state expression of one query result: loading, error or ready.</summary>
     /// <param name="result">The query result name.</param>
@@ -436,15 +461,23 @@ internal sealed class HomePageRouteRenderer : IScreenRouteRenderer
             ? options.Substring(0, options.Length - "QueryOptions".Length)
             : options;
 
-    /// <summary>The query result name: the camelCase base of one distinct query, which the derived rows read.</summary>
+    /// <summary>The query result name: the camelCase base of one distinct query, with the input names when the query reads inputs.</summary>
     /// <param name="queryBase">The query base name.</param>
+    /// <param name="inputs">The caller inputs of the distinct query, or null for a query without inputs.</param>
     /// <returns>The result name.</returns>
-    static string ResultVar(string queryBase) => Camel(queryBase);
+    static string ResultVar(string queryBase, IReadOnlyList<ScreenSlotLookup.SlotCommandInput>? inputs = null) =>
+        inputs is { Count: > 0 } filled
+            ? Camel(queryBase + string.Concat(filled.Select(input => Naming.Pascal(input.Name))))
+            : Camel(queryBase);
 
     /// <summary>The prefetch name of one distinct query in the load file.</summary>
     /// <param name="queryBase">The query base name.</param>
+    /// <param name="inputs">The caller inputs of the distinct query, or null for a query without inputs.</param>
     /// <returns>The prefetch name.</returns>
-    static string PrefetchVar(string queryBase) => "prefetch" + Naming.Pascal(queryBase);
+    static string PrefetchVar(string queryBase, IReadOnlyList<ScreenSlotLookup.SlotCommandInput>? inputs = null) =>
+        inputs is { Count: > 0 } filled
+            ? "prefetch" + Naming.Pascal(queryBase) + string.Concat(filled.Select(input => Naming.Pascal(input.Name)))
+            : "prefetch" + Naming.Pascal(queryBase);
 
     /// <summary>The rows name of one work list: the camelCase list key with a Rows suffix.</summary>
     /// <param name="key">The work list key.</param>

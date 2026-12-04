@@ -78,6 +78,23 @@ public sealed class SettingsPageRouteRendererTests
         Assert.Contains("export const load", rendered.TypeScript, StringComparison.Ordinal);
     }
 
+    /// <summary>A columns group label array follows the screen dictionary: a derived constant re-reads each label when the reader changes language.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ColumnsGroupLabelArrayFollowsTheScreenDictionary()
+    {
+        using var temp = TestCli.Temp("settings-route-derived");
+        var model = SettingsModel(temp.Path);
+        var screen = model.ById["screen/claimwick-app.organization-settings"];
+
+        var rendered = SettingsPageRouteRenderer.Render(SettingsSlots.From(screen, model), SettingsType(), Frontend());
+
+        Assert.Contains("const columnsApprovalThresholds: Column<ListPoliciesRow>[] = $derived([", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("label: screen.groups.approvalThresholds.updatedAt, as: \"date\"", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("columns: columnsApprovalThresholds,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("const columnsApprovalThresholds: Column<ListPoliciesRow>[] = [", rendered.Svelte, StringComparison.Ordinal);
+    }
+
     /// <summary>A settings screen with one fields group and no command renders without a command or a table.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

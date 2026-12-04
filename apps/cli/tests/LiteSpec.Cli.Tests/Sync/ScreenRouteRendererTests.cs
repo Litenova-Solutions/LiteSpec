@@ -253,6 +253,112 @@ public sealed class ScreenRouteRendererTests
         Assert.Contains("format", failure.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A list primary whose only reader input is one file renders the in-place upload sending the command with the picked file and the minted key, and reading the list again.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void InPlacePrimaryRendersUploadWithPickedFileAndMintedKey()
+    {
+        using var temp = TestCli.Temp("list-upload");
+        var model = UploadModel(temp.Path);
+        var screen = model.ById["screen/test-app.scan-inbox"];
+
+        var rendered = ListPageRouteRenderer.Render(ListSlots.From(screen, model), ListPageType(), Frontend());
+
+        Assert.Contains("uploadScanCommand({ scanId: crypto.randomUUID(), scan: file })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("onSend: () => void uploadPrimary()", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("await loans.refetch()", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("primaryUpload={{ label: screen.primary", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("uploadScanCommand,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("primary={{ label: screen.primary", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A list primary with a file and a text input nothing supplies fails loudly naming the screen, the command and the input.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void UploadPrimaryWithUnfillableInputFailsLoud()
+    {
+        using var temp = TestCli.Temp("list-upload-unfillable");
+        var model = UploadModel(temp.Path, """[{"name":"scanId","origin":"caller"},{"name":"scan","origin":"caller","type":"file","contentTypes":["image/png"],"maxSize":"5 MB"},{"name":"note","origin":"caller","type":"text"}]""");
+        var screen = model.ById["screen/test-app.scan-inbox"];
+
+        var failure = Assert.Throws<InvalidOperationException>(() => ListSlots.From(screen, model));
+
+        Assert.Contains("screen/test-app.scan-inbox", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("use-case/test.upload-scan", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("runs nowhere in place", failure.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A list primary whose only reader input is a list of files renders the multi-select picker and sends the picked files as the list value, reading the list again.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void InPlacePrimaryWithFileListRendersMultiPickerAndListSend()
+    {
+        using var temp = TestCli.Temp("list-upload-list");
+        var model = UploadModel(temp.Path, """[{"name":"scanId","origin":"caller"},{"name":"scans","origin":"caller","type":"list","items":{"type":"file","contentTypes":["image/png"],"maxSize":"5 MB"}}]""");
+        var screen = model.ById["screen/test-app.scan-inbox"];
+
+        var rendered = ListPageRouteRenderer.Render(ListSlots.From(screen, model), ListPageType(), Frontend());
+
+        Assert.Contains("uploadScanCommand({ scanId: crypto.randomUUID(), scans: files })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("multiple: true", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("primaryFiles = files", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("primaryFiles.length === 0", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("onSend: () => void uploadPrimary()", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("await loans.refetch()", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("primaryUpload={{ label: screen.primary", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("primaryFile = files[0]", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>One project model holding a scan inbox whose primary uploads a scan with a picked file and a minted key.</summary>
+    /// <param name="root">The temporary project root.</param>
+    /// <param name="commandInputs">The caller inputs of the upload use case.</param>
+    /// <returns>The model with the scan inbox screen.</returns>
+    static ProjectModel UploadModel(
+        string root,
+        string commandInputs = """[{"name":"scanId","origin":"caller"},{"name":"scan","origin":"caller","type":"file","contentTypes":["image/png"],"maxSize":"5 MB"}]""")
+    {
+        if (!File.Exists(Path.Combine(root, ".litespec/project.yaml")))
+        {
+            Directory.CreateDirectory(Path.Combine(root, ".litespec"));
+            File.WriteAllText(
+                Path.Combine(root, ".litespec/project.yaml"),
+                """
+                {
+                  "owners": ["test-team"],
+                  "frontends": [
+                      { "name": "web", "path": "apps/web", "platform": "svelte" }
+                    ], "paths": {
+                  }
+                }
+                """);
+        }
+
+        var model = new ProjectModel { Config = ConsumerConfig.Load(root) };
+
+        model.Records.Add(Rec(
+            "entry-point",
+            "entry-point/test-app",
+            """{"kind":"browser","languages":["en"]}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.list-loans",
+            """{"kind":"query","via":["entry-point/test-app"],"reads":["aggregate/test.loan"],"outputs":{"loans":{"name":"loans","items":{"fields":[{"name":"loanId"},{"name":"reader"}]}},"unique":["loanId"]}}""",
+            root));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.upload-scan",
+            "{\"kind\":\"command\",\"via\":[\"entry-point/test-app\"],\"inputs\":" + commandInputs + ",\"idempotency\":{\"mode\":\"key\",\"key\":\"{scanId}\",\"scope\":\"account\",\"replay\":\"returns-first-result\"}}",
+            root));
+        model.Records.Add(Rec(
+            "screen",
+            "screen/test-app.scan-inbox",
+            """{"entryPoint":"entry-point/test-app","route":"/inbox","offers":["use-case/test.list-loans","use-case/test.upload-scan"],"serves":[],"leadsTo":[],"job":"The reader files each scan as it arrives.","pageType":"ListPage","slots":{"query":"use-case/test.list-loans","primary":"use-case/test.upload-scan","columns":[{"field":"reader"}],"empty":"No scans."},"states":[{"name":"Ready","shows":"The screen shows its ready state."}]}""",
+            root));
+
+        return model;
+    }
+
     /// <summary>One project model holding a list screen with a range filter and an export command.</summary>
     /// <param name="root">The temporary project root.</param>
     /// <param name="commandInputs">The caller inputs of the export use case.</param>
@@ -467,6 +573,28 @@ public sealed class ScreenRouteRendererTests
         Assert.DoesNotContain("as: \"cell:ReceiptMark\"", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("import type { Column }", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("const columns", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A label array over plain columns follows the screen dictionary: a derived constant re-reads each label when the reader changes language.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlainColumnsRenderADerivedLabelArray()
+    {
+        var screen = Slots(
+            queryModule: "spending",
+            filters: [],
+            columns: [new ScreenSlotLookup.SlotColumn("spentOn", "date", null)],
+            inputs: [],
+            hasPrimary: false,
+            rowHref: null,
+            rowKey: "id");
+
+        var rendered = ListPageRouteRenderer.Render(screen, ListPageType(), Frontend());
+
+        Assert.Contains("const columns: Column<ListExpensesRow>[] = $derived([", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("{ key: \"spentOn\", label: screen.columns.spentOn, as: \"date\" },", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("  {columns}", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("const columns: Column<ListExpensesRow>[] = [", rendered.Svelte, StringComparison.Ordinal);
     }
 
     /// <summary>The value helper names one filter reads: the module import names of the rendered page, in read order.</summary>

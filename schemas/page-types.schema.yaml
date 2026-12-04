@@ -110,6 +110,7 @@ $defs:
     - command
     - commands
     - export
+    - exports
     - field
     - inputField
     - outputFields

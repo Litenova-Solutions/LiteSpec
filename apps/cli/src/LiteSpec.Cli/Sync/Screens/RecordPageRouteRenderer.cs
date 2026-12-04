@@ -89,7 +89,9 @@ internal sealed class RecordPageRouteRenderer : IScreenRouteRenderer
         lines.Add("  let { data }: PageProps = $props();");
         lines.Add("");
         lines.Add($"  const {result} = createQuery(() => {screen.QueryOptions}({QueryInput(screen)}));");
+        lines.AddRange(MetricQueryLines(screen));
         lines.Add($"  const record = $derived({result}.data == null ? null : {screen.QueryMapper}({result}.data));");
+        lines.AddRange(UploadStateLines(screen));
         lines.Add("</script>");
         lines.Add("");
         lines.Add("<svelte:head>");
@@ -116,10 +118,35 @@ internal sealed class RecordPageRouteRenderer : IScreenRouteRenderer
             lines.Add($"  recordState={{record?.{state}}}");
         }
 
-        if (screen.Commands.Count > 0)
+        if (screen.Metrics.Count > 0)
+        {
+            lines.Add("  metrics={[");
+            lines.AddRange(MetricLines(screen));
+            lines.Add("  ]}");
+        }
+
+        var plainCommands = screen.Commands.Where(command => command.FileInput is null).ToList();
+
+        if (plainCommands.Count > 0)
         {
             lines.Add("  commands={[");
-            lines.AddRange(CommandLines(screen, screen.Commands, result, command => $"screen.commands.{command.Key}"));
+            lines.AddRange(CommandLines(screen, plainCommands, result, command => $"screen.commands.{command.Key}"));
+            lines.Add("  ]}");
+        }
+
+        var uploads = UploadEntries(screen);
+
+        if (uploads.Count > 0)
+        {
+            lines.Add("  uploads={[");
+            lines.AddRange(uploads);
+            lines.Add("  ]}");
+        }
+
+        if (screen.Exports.Count > 0)
+        {
+            lines.Add("  exports={[");
+            lines.AddRange(ExportLines(screen));
             lines.Add("  ]}");
         }
 
@@ -204,11 +231,75 @@ internal sealed class RecordPageRouteRenderer : IScreenRouteRenderer
 
         lines.Add($"  const options = {screen.QueryOptions}({LoadInput(parameters)});");
         lines.Add("  await queryClient.query({ queryKey: options.queryKey, queryFn: options.queryFn }).catch(noop);");
+        lines.AddRange(PrefetchLines(screen));
         lines.Add($"  return {{ {string.Join(", ", parameters)} }};");
         lines.Add("};");
 
         return lines;
     }
+
+    /// <summary>The prefetch lines of one record screen: one prefetch per metric and export query whose inputs the page address supplies, so the parent cache holds the figure queries the page shows. Exports stay on demand: the reader fetches each file by choosing its control.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <returns>The prefetch lines, skipping each query an input of the loaded record fills.</returns>
+    static List<string> PrefetchLines(RecordSlots screen)
+    {
+        var lines = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var metric in screen.Metrics)
+        {
+            if (metric.Inputs.Any(static input => input.LoadedField is not null || input.Mint))
+            {
+                continue;
+            }
+
+            var call = PrefetchCall(metric.Metric.QueryOptions, metric.Inputs);
+
+            if (seen.Add(call))
+            {
+                var name = "prefetch" + Naming.Pascal(MetricPrefetchBase(metric.Metric.QueryOptions, metric.Inputs));
+                lines.Add($"  const {name} = {call};");
+                lines.Add($"  await queryClient.query({{ queryKey: {name}.queryKey, queryFn: {name}.queryFn }}).catch(noop);");
+            }
+        }
+
+        return lines;
+    }
+
+    /// <summary>The prefetch call of one metric query: its options with each address input reading the page params, keyed by input name when the names differ.</summary>
+    /// <param name="options">The query options helper name.</param>
+    /// <param name="inputs">The caller inputs of the query, each supplied by an address parameter.</param>
+    /// <returns>The options call expression.</returns>
+    static string PrefetchCall(string options, IReadOnlyList<ScreenSlotLookup.SlotCommandInput> inputs)
+    {
+        if (inputs.Count == 0)
+        {
+            return options + "()";
+        }
+
+        var parts = new List<string>();
+
+        foreach (var input in inputs)
+        {
+            if (input.PageParam is { Length: > 0 } supplier && !string.Equals(supplier, input.Name, StringComparison.Ordinal))
+            {
+                parts.Add(input.Name + ": " + supplier);
+            }
+            else
+            {
+                parts.Add(input.PageParam ?? input.Name);
+            }
+        }
+
+        return options + "({ " + string.Join(", ", parts) + " })";
+    }
+
+    /// <summary>The prefetch base of one metric query: the options name with the input names, for the prefetch variable.</summary>
+    /// <param name="options">The query options helper name.</param>
+    /// <param name="inputs">The caller inputs of the query.</param>
+    /// <returns>The base name in PascalCase.</returns>
+    static string MetricPrefetchBase(string options, IReadOnlyList<ScreenSlotLookup.SlotCommandInput> inputs) =>
+        options + string.Concat(inputs.Select(static input => Naming.Pascal(input.Name)));
 
     /// <summary>Whether the page reads its address: a tab fills from the current page, or a command target fills from it.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
@@ -239,6 +330,16 @@ internal sealed class RecordPageRouteRenderer : IScreenRouteRenderer
             {
                 AddHelper(helpers, command.Module, command.Method);
             }
+        }
+
+        foreach (var metric in screen.Metrics)
+        {
+            AddHelper(helpers, metric.Metric.QueryModule, metric.Metric.QueryOptions);
+        }
+
+        foreach (var export in screen.Exports)
+        {
+            AddHelper(helpers, export.Module, export.Method);
         }
 
         var lines = new List<string>();
@@ -318,6 +419,206 @@ internal sealed class RecordPageRouteRenderer : IScreenRouteRenderer
             _ => $"{input.Name}: data.{input.PageParam}",
         })) + " }";
 
+    /// <summary>Whether one record command runs in place with a picked file.</summary>
+    /// <param name="command">The slot command.</param>
+    /// <returns>True when the route picks a file for the command.</returns>
+    static bool IsUpload(ScreenSlotLookup.SlotRecordCommand command) =>
+        command is { Href: null, FileInput: { Length: > 0 } };
+
+    /// <summary>The file state name of one in-place file command: the picked files the reader chose, one file or the list of files.</summary>
+    /// <param name="command">The slot command running in place with picked files.</param>
+    /// <returns>The state name.</returns>
+    static string UploadFileVar(ScreenSlotLookup.SlotRecordCommand command) =>
+        command.IsList ? command.Key + "Files" : command.Key + "File";
+
+    /// <summary>The send function name of one in-place file command.</summary>
+    /// <param name="command">The slot command running in place with a picked file.</param>
+    /// <returns>The function name.</returns>
+    static string UploadFunction(ScreenSlotLookup.SlotRecordCommand command) => "upload" + Naming.Pascal(command.Key);
+
+    /// <summary>The upload state and send function lines of one record screen: one picked file or list of files with its pending flag, refusal message and send per in-place file command, each stated once.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <returns>The script lines reading each picked file or list of files and sending its command.</returns>
+    static List<string> UploadStateLines(RecordSlots screen)
+    {
+        var lines = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var command in screen.Commands.Concat(screen.Modes.SelectMany(static mode => mode.Commands)))
+        {
+            if (!IsUpload(command) || !seen.Add(command.Command))
+            {
+                continue;
+            }
+
+            var file = UploadFileVar(command);
+            var send = UploadFunction(command);
+
+            lines.Add(command.IsList ? $"  let {file}: File[] = $state([]);" : $"  let {file}: File | null = $state(null);");
+            lines.Add($"  let {send}Pending = $state(false);");
+            lines.Add($"  let {send}Error: string | null = $state(null);");
+            lines.Add("");
+            lines.Add($"  async function {send}(): Promise<void> {{");
+            lines.Add($"    const picked = {file};");
+            lines.Add(command.IsList ? "    if (picked.length === 0) return;" : "    if (picked === null) return;");
+            lines.Add($"    {send}Pending = true;");
+            lines.Add($"    {send}Error = null;");
+            lines.Add("    try {");
+            lines.Add($"      await {command.Method}({UploadInput(command)});");
+            lines.Add(command.IsList ? $"      {file} = [];" : $"      {file} = null;");
+            lines.Add($"      await {ResultVar(screen)}.refetch();");
+            lines.Add("    } catch (error) {");
+            lines.Add($"      {send}Error = error instanceof Error && error.message.length > 0 ? error.message : screen.failed;");
+            lines.Add("    } finally {");
+            lines.Add($"      {send}Pending = false;");
+            lines.Add("    }");
+            lines.Add("  }");
+            lines.Add("");
+        }
+
+        return lines;
+    }
+
+    /// <summary>The in-place input of one in-place file command: the supplied inputs with the picked files.</summary>
+    /// <param name="command">The slot command running in place with picked files.</param>
+    /// <returns>The input object expression.</returns>
+    static string UploadInput(ScreenSlotLookup.SlotRecordCommand command)
+    {
+        var entries = command.Inputs
+            .Select(static input => input switch
+            {
+                { Mint: true } => $"{input.Name}: crypto.randomUUID()",
+                { LoadedField: { } field } => $"{input.Name}: record.{field}",
+                _ => $"{input.Name}: data.{input.PageParam}",
+            })
+            .ToList();
+        entries.Add($"{command.FileInput}: picked");
+
+        return "{ " + string.Join(", ", entries) + " }";
+    }
+
+    /// <summary>The upload prop entries of one record screen: one picker with its send per in-place file command from the commands and the modes, each with the dictionary label of where it is offered.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <returns>The entry lines.</returns>
+    static List<string> UploadEntries(RecordSlots screen)
+    {
+        var lines = new List<string>();
+
+        foreach (var command in screen.Commands)
+        {
+            if (IsUpload(command))
+            {
+                lines.Add($"    {UploadEntry(command, $"screen.commands.{command.Key}")},");
+            }
+        }
+
+        foreach (var mode in screen.Modes)
+        {
+            var key = SyncNaming.EscapeLiteral(mode.Key);
+
+            foreach (var command in mode.Commands)
+            {
+                if (IsUpload(command))
+                {
+                    lines.Add($"    {UploadEntry(command, $"screen.modes[\"{key}\"].{command.Key}")},");
+                }
+            }
+        }
+
+        return lines;
+    }
+
+    /// <summary>One upload prop entry: the dictionary label and picker sentences with the picked files and the send of the in-place file command.</summary>
+    /// <param name="command">The slot command running in place with picked files.</param>
+    /// <param name="label">The dictionary label of where the command is offered.</param>
+    /// <returns>The entry expression.</returns>
+    static string UploadEntry(ScreenSlotLookup.SlotRecordCommand command, string label)
+    {
+        var file = UploadFileVar(command);
+        var send = UploadFunction(command);
+        var accept = command.Accept is { Length: > 0 } types ? $", accept: \"{types}\"" : "";
+
+        if (command.IsList)
+        {
+            return $"{{ label: {label}, dropPrompt: screen.uploads.{command.Key}.dropPrompt, chosenLabel: screen.uploads.{command.Key}.chosenLabel{accept}, multiple: true, error: {send}Error ?? undefined, disabled: {file}.length === 0 || {send}Pending, pending: {send}Pending, onFiles: (files) => {{ {file} = files; {send}Error = null; }}, onSend: () => void {send}() }}";
+        }
+
+        return $"{{ label: {label}, dropPrompt: screen.uploads.{command.Key}.dropPrompt, chosenLabel: screen.uploads.{command.Key}.chosenLabel{accept}, error: {send}Error ?? undefined, disabled: {file} === null || {send}Pending, pending: {send}Pending, onFiles: (files) => {{ {file} = files[0] ?? null; {send}Error = null; }}, onSend: () => void {send}() }}";
+    }
+
+    /// <summary>The query creations of one record screen: one query per metric with its inputs filled from the page data and the loaded record.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <returns>The query creation lines.</returns>
+    static List<string> MetricQueryLines(RecordSlots screen)
+    {
+        var lines = new List<string>();
+
+        foreach (var metric in screen.Metrics)
+        {
+            lines.Add($"  const {MetricResultVar(metric)} = createQuery(() => {metric.Metric.QueryOptions}({BesideInput(metric.Inputs)}));");
+        }
+
+        return lines;
+    }
+
+    /// <summary>The metric entries of one record screen: the dictionary label with the figure the metric query returns.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <returns>The entry lines.</returns>
+    static List<string> MetricLines(RecordSlots screen)
+    {
+        var lines = new List<string>();
+
+        foreach (var metric in screen.Metrics)
+        {
+            var result = MetricResultVar(metric);
+            lines.Add($"    {{ key: \"{metric.Metric.Field}\", label: screen.metrics.{metric.Metric.Field}, value: {ScreenRouteRenderers.MetricValue(result, metric.Metric)} }},");
+        }
+
+        return lines;
+    }
+
+    /// <summary>The export entries of one record screen: the dictionary label with the download the export query returns for the browser to save.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <returns>The entry lines.</returns>
+    static List<string> ExportLines(RecordSlots screen)
+    {
+        var lines = new List<string>();
+
+        foreach (var export in screen.Exports)
+        {
+            lines.Add($"    {{ label: screen.exports.{export.Key}, onSelect: () => void {export.Method}({BesideInput(export.Inputs)}) }},");
+        }
+
+        return lines;
+    }
+
+    /// <summary>The input of one metric or export query: each address input read from the page data with each loaded record input read from the record, keyed by input name.</summary>
+    /// <param name="inputs">The caller inputs of the query.</param>
+    /// <returns>The input object expression, or nothing when the query takes no caller input.</returns>
+    static string BesideInput(IReadOnlyList<ScreenSlotLookup.SlotCommandInput> inputs) =>
+        inputs.Count == 0
+            ? ""
+            : "{ " + string.Join(", ", inputs.Select(static input => input switch
+            {
+                { Mint: true } => $"{input.Name}: crypto.randomUUID()",
+                { LoadedField: { } field } => $"{input.Name}: record?.{field} ?? \"\"",
+                _ => $"{input.Name}: data.{input.PageParam}",
+            })) + " }";
+
+    /// <summary>The query result name of one record metric: the camelCase query base with the field name.</summary>
+    /// <param name="metric">The slot metric.</param>
+    /// <returns>The result name.</returns>
+    static string MetricResultVar(RecordSlots.SlotRecordMetric metric) =>
+        Camel(QueryBase(metric.Metric.QueryOptions) + Naming.Pascal(metric.Metric.Field));
+
+    /// <summary>The query base name behind query options: the options name without its QueryOptions suffix.</summary>
+    /// <param name="options">The query options helper name.</param>
+    /// <returns>The base name.</returns>
+    static string QueryBase(string options) =>
+        options.EndsWith("QueryOptions", StringComparison.Ordinal)
+            ? options.Substring(0, options.Length - "QueryOptions".Length)
+            : options;
+
     /// <summary>The mode entries of one record screen: the dictionary label with the commands the mode offers.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
     /// <param name="result">The query result name an in-place run refetches.</param>
@@ -336,7 +637,7 @@ internal sealed class RecordPageRouteRenderer : IScreenRouteRenderer
 
             foreach (var entry in CommandLines(
                 screen,
-                mode.Commands,
+                mode.Commands.Where(static command => !IsUpload(command)).ToList(),
                 result,
                 command => $"screen.modes[\"{key}\"].{command.Key}"))
             {
@@ -486,6 +787,12 @@ internal sealed class RecordPageRouteRenderer : IScreenRouteRenderer
             lines.Add($"      title: screen.lines.{field}.title,");
             lines.Add($"      rows: (record?.{field} ?? []).map((item) => ({{");
             lines.Add($"        title: String(item.{first} ?? \"\"),");
+
+            if (collection.RowHref is { Length: > 0 } href)
+            {
+                lines.Add($"        href: {href},");
+            }
+
             lines.Add("        fields: [");
 
             foreach (var column in collection.Columns)

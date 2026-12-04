@@ -121,16 +121,17 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
         lines.Add($"  const {result} = createQuery(() => {screen.QueryOptions}({QueryInput(screen)}));");
         lines.Add($"  const rows = $derived({screen.Mapper}({raw}));");
 
+        if (screen.PrimaryCommand is { } inPlace)
+        {
+            lines.AddRange(UploadLines(screen, inPlace));
+        }
+
         if (cells.Count == 0)
         {
-            lines.Add($"  const columns: Column<{screen.RowType}>[] = [");
-
-            foreach (var column in screen.Columns)
-            {
-                lines.Add($"    {ColumnEntry(screen, column)},");
-            }
-
-            lines.Add("  ];");
+            lines.AddRange(ScreenRouteRenderers.DerivedColumnArrayLines(
+                "columns",
+                screen.RowType,
+                screen.Columns.Select(column => $"    {ColumnEntry(screen, column)},")));
         }
 
         lines.Add("</script>");
@@ -154,7 +155,11 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
         lines.Add("<ListPage");
         lines.Add("  title={screen.title}");
 
-        if (screen.HasPrimary)
+        if (screen.PrimaryCommand is { } upload)
+        {
+            lines.Add(PrimaryUploadLine(upload));
+        }
+        else if (screen.HasPrimary)
         {
             lines.Add(PrimaryLine(screen));
         }
@@ -261,6 +266,11 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
             AddHelper(groups, export.Module, export.Method);
         }
 
+        if (screen.PrimaryCommand is { } upload)
+        {
+            AddHelper(groups, upload.Module, upload.Method);
+        }
+
         return groups.Select(group => (group.Key, group.Value.ToList())).ToList();
     }
 
@@ -348,15 +358,17 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
     static string ColumnLabel(ListSlots screen, ScreenSlotLookup.SlotColumn column) =>
         $"screen.columns.{column.Field}";
 
-    /// <summary>Whether the page reads its address parameters: the primary target fills from the current page, the views read the active view from it, or the export command reads one from it.</summary>
+    /// <summary>Whether the page reads its address parameters: the primary target fills from the current page, the views read the active view from it, the export command reads one from it, or the in-place primary reads one from it.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
-    /// <returns>True when the primary address reads the page parameters, the screen fills views, or the export command reads a route parameter.</returns>
+    /// <returns>True when the primary address reads the page parameters, the screen fills views, the export command reads a route parameter, or the in-place primary reads one.</returns>
     static bool NeedsPage(ListSlots screen) =>
         screen.Views.Count > 0
         || (screen.PrimaryHref is { Length: > 0 } href
             && ScreenRouteRenderers.RouteParameters(href).Count > 0)
         || (screen.Export is { } export
-            && export.Inputs.Any(input => input.PageParam is not null));
+            && export.Inputs.Any(input => input.PageParam is not null))
+        || (screen.PrimaryCommand is { } upload
+            && upload.Inputs.Any(input => input.PageParam is not null));
 
     /// <summary>The view entries of one list screen: the dictionary label with the view address and the active view from the address.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>
@@ -402,6 +414,96 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
         screen.PrimaryHref is { Length: > 0 } href
             ? $"  primary={{{{ label: screen.primary, href: {ScreenRouteRenderers.PageAddress(screen.Id, screen.Route, href)} }}}}"
             : "  primary={{ label: screen.primary }}";
+
+    /// <summary>The upload state and send function of one in-place primary: the picked files, the pending flag, the refusal message, and the send that posts the command with the chosen files and reads the list again.</summary>
+    /// <param name="screen">The resolved slot values of the screen.</param>
+    /// <param name="primary">The in-place primary command with the picked files.</param>
+    /// <returns>The script lines reading the picked files and sending the command.</returns>
+    static List<string> UploadLines(ListSlots screen, ListSlots.SlotListPrimary primary)
+    {
+        var result = ResultVar(screen);
+
+        if (primary.IsList)
+        {
+            return
+            [
+                "  let primaryFiles: File[] = $state([]);",
+                "  let primaryUploadPending = $state(false);",
+                "  let primaryUploadError: string | null = $state(null);",
+                "",
+                "  async function uploadPrimary(): Promise<void> {",
+                "    const files = primaryFiles;",
+                "    if (files.length === 0) return;",
+                "    primaryUploadPending = true;",
+                "    primaryUploadError = null;",
+                "    try {",
+                $"      await {primary.Method}({PrimaryUploadInput(primary)});",
+                "      primaryFiles = [];",
+                $"      await {result}.refetch();",
+                "    } catch (error) {",
+                "      primaryUploadError = error instanceof Error && error.message.length > 0 ? error.message : screen.failed;",
+                "    } finally {",
+                "      primaryUploadPending = false;",
+                "    }",
+                "  }",
+                "",
+            ];
+        }
+
+        return
+        [
+            "  let primaryFile: File | null = $state(null);",
+            "  let primaryUploadPending = $state(false);",
+            "  let primaryUploadError: string | null = $state(null);",
+            "",
+            "  async function uploadPrimary(): Promise<void> {",
+            "    const file = primaryFile;",
+            "    if (file === null) return;",
+            "    primaryUploadPending = true;",
+            "    primaryUploadError = null;",
+            "    try {",
+            $"      await {primary.Method}({PrimaryUploadInput(primary)});",
+            "      primaryFile = null;",
+            $"      await {result}.refetch();",
+            "    } catch (error) {",
+            "      primaryUploadError = error instanceof Error && error.message.length > 0 ? error.message : screen.failed;",
+            "    } finally {",
+            "      primaryUploadPending = false;",
+            "    }",
+            "  }",
+            "",
+        ];
+    }
+
+    /// <summary>The in-place input of one in-place primary: each created key value from the random source, each address parameter from the current page, and the picked files.</summary>
+    /// <param name="primary">The in-place primary command with the picked files.</param>
+    /// <returns>The input object expression.</returns>
+    static string PrimaryUploadInput(ListSlots.SlotListPrimary primary)
+    {
+        var entries = primary.Inputs
+            .Select(input => input.Mint
+                ? $"{input.Name}: crypto.randomUUID()"
+                : $"{input.Name}: page.params.{input.PageParam} ?? \"\"")
+            .ToList();
+        entries.Add(primary.IsList ? $"{primary.FileInput}: files" : $"{primary.FileInput}: file");
+
+        return "{ " + string.Join(", ", entries) + " }";
+    }
+
+    /// <summary>The upload prop line of one screen: the dictionary label and picker sentences with the picked files and the send that posts the in-place primary command.</summary>
+    /// <param name="primary">The in-place primary command with the picked files.</param>
+    /// <returns>The prop line.</returns>
+    static string PrimaryUploadLine(ListSlots.SlotListPrimary primary)
+    {
+        var accept = primary.Accept is { Length: > 0 } types ? $", accept: \"{types}\"" : "";
+
+        if (primary.IsList)
+        {
+            return $"  primaryUpload={{{{ label: screen.primary, dropPrompt: screen.primaryUpload.dropPrompt, chosenLabel: screen.primaryUpload.chosenLabel{accept}, multiple: true, error: primaryUploadError ?? undefined, disabled: primaryFiles.length === 0 || primaryUploadPending, pending: primaryUploadPending, onFiles: (files) => {{ primaryFiles = files; primaryUploadError = null; }}, onSend: () => void uploadPrimary() }}}}";
+        }
+
+        return $"  primaryUpload={{{{ label: screen.primary, dropPrompt: screen.primaryUpload.dropPrompt, chosenLabel: screen.primaryUpload.chosenLabel{accept}, error: primaryUploadError ?? undefined, disabled: primaryFile === null || primaryUploadPending, pending: primaryUploadPending, onFiles: (files) => {{ primaryFile = files[0] ?? null; primaryUploadError = null; }}, onSend: () => void uploadPrimary() }}}}";
+    }
 
     /// <summary>The export prop line of one screen: the dictionary label with the in-place run over the supplied inputs. A command that records the export reads the list again after it; a query the reader only saves leaves the list as it is.</summary>
     /// <param name="screen">The resolved slot values of the screen.</param>

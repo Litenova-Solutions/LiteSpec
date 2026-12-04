@@ -26,7 +26,10 @@ internal sealed record FormSlots(
     IReadOnlyList<ScreenSlotLookup.SlotCommandInput> CommandInputs,
     string CancelHref,
     IReadOnlyDictionary<string, string> FieldTypes,
-    IReadOnlyList<string> LoadedFields)
+    IReadOnlyList<string> LoadedFields,
+    IReadOnlyList<ScreenSlotLookup.SlotFieldChoice>? Choices = null,
+    IReadOnlyList<ScreenSlotLookup.SlotFieldProposal>? Proposals = null,
+    IReadOnlyList<ScreenSlotLookup.SlotLineChoice>? LineChoices = null)
 {
     /// <summary>
     ///     Resolves the slot values of one form screen against the built model: the module and
@@ -67,6 +70,8 @@ internal sealed record FormSlots(
         var suppliedFields = SuppliedFieldsOf(sectionFields, lines);
         var routeParameters = ScreenRouteRenderers.RouteParameters(screen.Field(RecordFields.Route) ?? "");
         var queryInputs = ScreenSlotLookup.QueryInputsOf(loadRecord).Select(static input => input.Name).ToList();
+        var loadedFields = ScreenSlotLookup.LoadedFieldsOf(loadRecord);
+        var commandInputNames = CommandInputNamesOf([commandRecord, .. variants.Select(variant => ScreenSlotLookup.CommandRecordOf(variant.Command, model))]);
 
         return new FormSlots(
             screen.Id,
@@ -82,7 +87,10 @@ internal sealed record FormSlots(
             ScreenSlotLookup.CommandInputsOf(commandRecord, new ScreenSlotLookup.CommandInputSources(routeParameters, suppliedFields, queryInputs, ScreenSlotLookup.SessionHeldOf(screen, model), []), screen.Id, command ?? "", "command"),
             CancelHrefOf(slots, model, screen),
             ScreenSlotLookup.InputTypesOf([commandRecord, .. variants.Select(variant => ScreenSlotLookup.CommandRecordOf(variant.Command, model))]),
-            ScreenSlotLookup.LoadedFieldsOf(loadRecord));
+            loadedFields,
+            ChoicesOf(slots, model, screen, routeParameters, loadedFields, sectionFields, commandInputNames),
+            ProposalsOf(slots, model, screen, routeParameters, loadedFields, sectionFields, commandInputNames),
+            LineChoicesOf(slots, model, screen, routeParameters, loadedFields, sectionFields, commandInputNames));
     }
 
     /// <summary>One parsed variant with its command id, before its inputs resolve.</summary>
@@ -290,6 +298,456 @@ internal sealed record FormSlots(
             {
                 fields.Add(field);
             }
+        }
+    }
+
+    /// <summary>Every input name the form commands accept: the base command with each variant command, in input order without repeats.</summary>
+    /// <param name="commands">The command use case records, null where the slot names none the model holds.</param>
+    /// <returns>The input names.</returns>
+    static List<string> CommandInputNamesOf(IEnumerable<Record?> commands)
+    {
+        var names = new List<string>();
+
+        foreach (var command in commands)
+        {
+            foreach (var name in ScreenSlotLookup.CommandInputNamesOf(command))
+            {
+                if (!names.Contains(name, StringComparer.Ordinal))
+                {
+                    names.Add(name);
+                }
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>The form fields whose choices come from an offered query: each sections and variant field naming options, in slot order without repeats.</summary>
+    /// <param name="slots">The slots object holding the sections and variants arrays.</param>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="screen">The screen record holding the slots, for the failure message.</param>
+    /// <param name="routeParameters">The screen route address parameters.</param>
+    /// <param name="loadedFields">The top-level output fields of the loaded record.</param>
+    /// <param name="formFields">Every section field of the screen, in slot order.</param>
+    /// <param name="commandInputNames">Every input name the form commands accept.</param>
+    /// <returns>The choices in slot order.</returns>
+    static List<ScreenSlotLookup.SlotFieldChoice> ChoicesOf(
+        JsonElement slots,
+        ProjectModel model,
+        Record screen,
+        IReadOnlyList<string> routeParameters,
+        IReadOnlyList<string> loadedFields,
+        IReadOnlyList<string> formFields,
+        IReadOnlyList<string> commandInputNames)
+    {
+        var choices = new List<ScreenSlotLookup.SlotFieldChoice>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var (field, options) in FieldLookupsOf(slots))
+        {
+            if (options.ValueKind != JsonValueKind.Object
+                || ScreenSlotLookup.TextOf(options, "query") is not { Length: > 0 } query
+                || ScreenSlotLookup.TextOf(options, "value") is not { Length: > 0 } value
+                || ScreenSlotLookup.TextOf(options, "label") is not { Length: > 0 } label
+                || !seen.Add(field))
+            {
+                continue;
+            }
+
+            choices.Add(ResolveChoice(screen, model, field, null, query, ScreenSlotLookup.TextOf(options, "list"), value, label, options, routeParameters, loadedFields, formFields, commandInputNames));
+        }
+
+        return choices;
+    }
+
+    /// <summary>The form fields an offered query proposes: each sections and variant field naming suggestedBy, in slot order without repeats.</summary>
+    /// <param name="slots">The slots object holding the sections and variants arrays.</param>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="screen">The screen record holding the slots, for the failure message.</param>
+    /// <param name="routeParameters">The screen route address parameters.</param>
+    /// <param name="loadedFields">The top-level output fields of the loaded record.</param>
+    /// <param name="formFields">Every section field of the screen, in slot order.</param>
+    /// <param name="commandInputNames">Every input name the form commands accept.</param>
+    /// <returns>The proposals in slot order.</returns>
+    static List<ScreenSlotLookup.SlotFieldProposal> ProposalsOf(
+        JsonElement slots,
+        ProjectModel model,
+        Record screen,
+        IReadOnlyList<string> routeParameters,
+        IReadOnlyList<string> loadedFields,
+        IReadOnlyList<string> formFields,
+        IReadOnlyList<string> commandInputNames)
+    {
+        var proposals = new List<ScreenSlotLookup.SlotFieldProposal>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var (field, suggestion) in FieldSuggestionsOf(slots))
+        {
+            if (suggestion.ValueKind != JsonValueKind.Object
+                || ScreenSlotLookup.TextOf(suggestion, "query") is not { Length: > 0 } query
+                || ScreenSlotLookup.TextOf(suggestion, "field") is not { Length: > 0 } proposalField
+                || !seen.Add(field))
+            {
+                continue;
+            }
+
+            var queryRecord = ScreenSlotLookup.QueryRecordOf(query, model)
+                ?? throw new InvalidOperationException(
+                    $"Screen '{screen.Id}' names query '{query}' in 'suggestedBy' of field '{field}', which resolves to no use case.");
+
+            var (queryModule, queryOptions, _, _, _, _, _) = ScreenSlotLookup.QueryNamesOf(query, queryRecord);
+
+            if (queryModule.Length == 0)
+            {
+                throw new InvalidOperationException(
+                    $"Screen '{screen.Id}' names query '{query}' in 'suggestedBy' of field '{field}', which names no query module.");
+            }
+
+            proposals.Add(new ScreenSlotLookup.SlotFieldProposal(
+                field,
+                query,
+                proposalField,
+                queryModule,
+                queryOptions,
+                LookupInputsOf(screen, query, queryRecord, routeParameters, loadedFields, formFields, commandInputNames, ScreenSlotLookup.InputMapOf(suggestion))));
+        }
+
+        return proposals;
+    }
+
+    /// <summary>The form line columns whose choices come from an offered query: each lines column naming options, in slot order.</summary>
+    /// <param name="slots">The slots object holding the lines array.</param>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="screen">The screen record holding the slots, for the failure message.</param>
+    /// <param name="routeParameters">The screen route address parameters.</param>
+    /// <param name="loadedFields">The top-level output fields of the loaded record.</param>
+    /// <param name="formFields">Every section field of the screen, in slot order.</param>
+    /// <param name="commandInputNames">Every input name the form commands accept.</param>
+    /// <returns>The line choices in slot order.</returns>
+    static List<ScreenSlotLookup.SlotLineChoice> LineChoicesOf(
+        JsonElement slots,
+        ProjectModel model,
+        Record screen,
+        IReadOnlyList<string> routeParameters,
+        IReadOnlyList<string> loadedFields,
+        IReadOnlyList<string> formFields,
+        IReadOnlyList<string> commandInputNames)
+    {
+        var choices = new List<ScreenSlotLookup.SlotLineChoice>();
+
+        if (slots.ValueKind != JsonValueKind.Object
+            || !slots.TryGetProperty("lines", out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return choices;
+        }
+
+        foreach (var entry in listed.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || ScreenSlotLookup.TextOf(entry, RecordFields.Field) is not { Length: > 0 } linesField
+                || !entry.TryGetProperty("columns", out var columns)
+                || columns.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var column in columns.EnumerateArray())
+            {
+                if (column.ValueKind != JsonValueKind.Object
+                    || ScreenSlotLookup.TextOf(column, RecordFields.Field) is not { Length: > 0 } columnField
+                    || !column.TryGetProperty("options", out var options)
+                    || options.ValueKind != JsonValueKind.Object
+                    || ScreenSlotLookup.TextOf(options, "query") is not { Length: > 0 } query
+                    || ScreenSlotLookup.TextOf(options, "value") is not { Length: > 0 } value
+                    || ScreenSlotLookup.TextOf(options, "label") is not { Length: > 0 } label)
+                {
+                    continue;
+                }
+
+                var resolved = ResolveChoice(screen, model, columnField, linesField, query, ScreenSlotLookup.TextOf(options, "list"), value, label, options, routeParameters, loadedFields, formFields, commandInputNames);
+                choices.Add(new ScreenSlotLookup.SlotLineChoice(
+                    linesField,
+                    resolved.Field,
+                    resolved.Query,
+                    resolved.List,
+                    resolved.Value,
+                    resolved.Label,
+                    resolved.QueryModule,
+                    resolved.QueryOptions,
+                    resolved.RowMapper,
+                    resolved.Items,
+                    resolved.Inputs));
+            }
+        }
+
+        return choices;
+    }
+
+    /// <summary>Resolves one choice lookup against the built model: the module helper, row mapper and items with the query inputs.</summary>
+    /// <param name="screen">The screen record holding the slots, for the failure message.</param>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="field">The field the choice fills.</param>
+    /// <param name="linesField">The collection field holding the lines, or null for a section field.</param>
+    /// <param name="query">The offered query listing the choices.</param>
+    /// <param name="list">The named list output, or null for the only list output.</param>
+    /// <param name="value">The row field the command receives.</param>
+    /// <param name="label">The row field the reader reads.</param>
+    /// <param name="options">The options entry holding the optional inputs map.</param>
+    /// <param name="routeParameters">The screen route address parameters.</param>
+    /// <param name="loadedFields">The top-level output fields of the loaded record.</param>
+    /// <param name="formFields">Every section field of the screen, in slot order.</param>
+    /// <param name="commandInputNames">Every input name the form commands accept.</param>
+    /// <returns>The resolved choice.</returns>
+    static ScreenSlotLookup.SlotFieldChoice ResolveChoice(
+        Record screen,
+        ProjectModel model,
+        string field,
+        string? linesField,
+        string query,
+        string? list,
+        string value,
+        string label,
+        JsonElement options,
+        IReadOnlyList<string> routeParameters,
+        IReadOnlyList<string> loadedFields,
+        IReadOnlyList<string> formFields,
+        IReadOnlyList<string> commandInputNames)
+    {
+        var queryRecord = ScreenSlotLookup.QueryRecordOf(query, model)
+            ?? throw new InvalidOperationException(
+                $"Screen '{screen.Id}' names query '{query}' in 'options' of field '{field}', which resolves to no use case.");
+
+        var (queryModule, queryOptions, _, _, _, _, _) = ScreenSlotLookup.QueryNamesOf(query, queryRecord);
+
+        if (queryModule.Length == 0)
+        {
+            throw new InvalidOperationException(
+                $"Screen '{screen.Id}' names query '{query}' in 'options' of field '{field}', which names no query module.");
+        }
+
+        var (items, mapper) = ScreenSlotLookup.ChoiceNamesOf(queryRecord, list);
+
+        if (items.Length == 0 || mapper.Length == 0)
+        {
+            throw new InvalidOperationException(
+                $"Screen '{screen.Id}' names query '{query}' in 'options' of field '{field}', which outputs no matching list.");
+        }
+
+        return new ScreenSlotLookup.SlotFieldChoice(
+            field,
+            query,
+            list,
+            value,
+            label,
+            queryModule,
+            queryOptions,
+            mapper,
+            items,
+            LookupInputsOf(screen, query, queryRecord, routeParameters, loadedFields, formFields, commandInputNames, ScreenSlotLookup.InputMapOf(options)));
+    }
+
+    /// <summary>The caller inputs one lookup query reads: each caller input the page fills from the route, the loaded record or the form, with a mapped input reading its mapped field from the same sources.</summary>
+    /// <param name="screen">The screen record holding the slots, for the failure message.</param>
+    /// <param name="query">The lookup query use case id, for the failure message.</param>
+    /// <param name="queryRecord">The lookup query use case record.</param>
+    /// <param name="routeParameters">The screen route address parameters.</param>
+    /// <param name="loadedFields">The top-level output fields of the loaded record.</param>
+    /// <param name="formFields">Every section field of the screen, in slot order.</param>
+    /// <param name="commandInputNames">Every input name the form commands accept.</param>
+    /// <param name="inputMap">The entry input map, by input name, or null when the entry maps none.</param>
+    /// <returns>The lookup inputs in input order, omitting each optional input nothing supplies.</returns>
+    static List<ScreenSlotLookup.SlotLookupInput> LookupInputsOf(
+        Record screen,
+        string query,
+        Record? queryRecord,
+        IReadOnlyList<string> routeParameters,
+        IReadOnlyList<string> loadedFields,
+        IReadOnlyList<string> formFields,
+        IReadOnlyList<string> commandInputNames,
+        IReadOnlyDictionary<string, string>? inputMap = null)
+    {
+        var inputs = new List<ScreenSlotLookup.SlotLookupInput>();
+
+        if (queryRecord?.Raw.ValueKind != JsonValueKind.Object
+            || !queryRecord.Raw.TryGetProperty(RecordFields.Inputs, out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return inputs;
+        }
+
+        var combinedForm = new HashSet<string>(formFields, StringComparer.Ordinal);
+
+        foreach (var name in commandInputNames)
+        {
+            combinedForm.Add(name);
+        }
+
+        foreach (var entry in listed.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || ScreenSlotLookup.TextOf(entry, RecordFields.Name) is not { Length: > 0 } name
+                || !string.Equals(ScreenSlotLookup.TextOf(entry, "origin"), "caller", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var required = true;
+
+            if (entry.TryGetProperty("required", out var flag) && flag.ValueKind == JsonValueKind.False)
+            {
+                required = false;
+            }
+
+            if (ScreenSlotLookup.BesideSourceOf(name, inputMap, routeParameters, loadedFields, combinedForm) is { } source)
+            {
+                inputs.Add(new ScreenSlotLookup.SlotLookupInput(name, source.Source, source.Reference));
+                continue;
+            }
+
+            if (!required)
+            {
+                continue;
+            }
+
+            throw new InvalidOperationException(
+                $"Screen '{screen.Id}' names query '{query}' with input '{name}' that no route parameter, no loaded record field and no form field supplies.");
+        }
+
+        return inputs;
+    }
+
+    /// <summary>The field lookups of the sections and variant sections: each field entry naming an options object, in slot order.</summary>
+    /// <param name="slots">The slots object holding the sections and variants arrays.</param>
+    /// <returns>Each field name with its options object.</returns>
+    static List<(string Field, JsonElement Options)> FieldLookupsOf(JsonElement slots)
+    {
+        var lookups = new List<(string Field, JsonElement Options)>();
+
+        if (slots.ValueKind != JsonValueKind.Object)
+        {
+            return lookups;
+        }
+
+        if (slots.TryGetProperty("sections", out var sections) && sections.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var group in sections.EnumerateArray())
+            {
+                CollectFieldLookups(group, lookups);
+            }
+        }
+
+        if (slots.TryGetProperty(RecordFields.Variants, out var variants) && variants.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var variant in variants.EnumerateArray())
+            {
+                if (variant.ValueKind != JsonValueKind.Object
+                    || !variant.TryGetProperty("sections", out var variantSections)
+                    || variantSections.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (var group in variantSections.EnumerateArray())
+                {
+                    CollectFieldLookups(group, lookups);
+                }
+            }
+        }
+
+        return lookups;
+    }
+
+    /// <summary>The field suggestions of the sections and variant sections: each field entry naming a suggestedBy object, in slot order.</summary>
+    /// <param name="slots">The slots object holding the sections and variants arrays.</param>
+    /// <returns>Each field name with its suggestion object.</returns>
+    static List<(string Field, JsonElement Suggestion)> FieldSuggestionsOf(JsonElement slots)
+    {
+        var suggestions = new List<(string Field, JsonElement Suggestion)>();
+
+        if (slots.ValueKind != JsonValueKind.Object)
+        {
+            return suggestions;
+        }
+
+        if (slots.TryGetProperty("sections", out var sections) && sections.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var group in sections.EnumerateArray())
+            {
+                CollectFieldSuggestions(group, suggestions);
+            }
+        }
+
+        if (slots.TryGetProperty(RecordFields.Variants, out var variants) && variants.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var variant in variants.EnumerateArray())
+            {
+                if (variant.ValueKind != JsonValueKind.Object
+                    || !variant.TryGetProperty("sections", out var variantSections)
+                    || variantSections.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (var group in variantSections.EnumerateArray())
+                {
+                    CollectFieldSuggestions(group, suggestions);
+                }
+            }
+        }
+
+        return suggestions;
+    }
+
+    /// <summary>Collects the options lookups of one field group: each object field entry naming an options object.</summary>
+    /// <param name="group">The field group entry whose fields are read.</param>
+    /// <param name="lookups">The lookups found so far, appended in place.</param>
+    static void CollectFieldLookups(JsonElement group, List<(string Field, JsonElement Options)> lookups)
+    {
+        if (group.ValueKind != JsonValueKind.Object
+            || !group.TryGetProperty(RecordFields.Fields, out var fields)
+            || fields.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        foreach (var field in fields.EnumerateArray())
+        {
+            if (field.ValueKind != JsonValueKind.Object
+                || ScreenSlotLookup.TextOf(field, RecordFields.Field) is not { Length: > 0 } name
+                || !field.TryGetProperty("options", out var options)
+                || options.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            lookups.Add((name, options));
+        }
+    }
+
+    /// <summary>Collects the suggestions of one field group: each object field entry naming a suggestedBy object.</summary>
+    /// <param name="group">The field group entry whose fields are read.</param>
+    /// <param name="suggestions">The suggestions found so far, appended in place.</param>
+    static void CollectFieldSuggestions(JsonElement group, List<(string Field, JsonElement Suggestion)> suggestions)
+    {
+        if (group.ValueKind != JsonValueKind.Object
+            || !group.TryGetProperty(RecordFields.Fields, out var fields)
+            || fields.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        foreach (var field in fields.EnumerateArray())
+        {
+            if (field.ValueKind != JsonValueKind.Object
+                || ScreenSlotLookup.TextOf(field, RecordFields.Field) is not { Length: > 0 } name
+                || !field.TryGetProperty("suggestedBy", out var suggestion)
+                || suggestion.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            suggestions.Add((name, suggestion));
         }
     }
 

@@ -938,6 +938,993 @@ public sealed class UiSlotCheckTests
         Assert.Contains(Checker.Check(model).Findings, problem => problem.Code == "screen-slot-unresolved");
     }
 
+    /// <summary>A record metric naming a query no record holds reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordMetricNamingUnknownQueryReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"state"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "metrics":[{"query":"use-case/lending.ghost","field":"count","label":"Waiting"}]}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("use-case/lending.ghost", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A record metric naming an offered query with no unfillable input reports nothing.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordMetricNamingOfferedQueryReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"state"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.count-mine",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader counts the loans.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"count"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan", "use-case/lending.count-mine"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "metrics":[{"query":"use-case/lending.count-mine","field":"count","label":"Waiting"}]}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
+    /// <summary>A record export naming a command reports screen-slot-unresolved: exports offer queries that each return one file.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordExportNamingCommandReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"state"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan", "use-case/lending.borrow-copy"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "exports":["use-case/lending.borrow-copy"]}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("use-case/lending.borrow-copy", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("not a query", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A record export naming an offered query filled from the address reports nothing.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordExportNamingOfferedQueryReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"state"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.read-receipt",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads the receipt file.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"receipt"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan", "use-case/lending.read-receipt"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "exports":["use-case/lending.read-receipt"]}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
+    /// <summary>A record metric whose required input neither the address nor the loaded record fills reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordMetricWithUnfillableInputReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"state"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.count-waiting",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader counts the waiting loans.","cites":[]}],
+             "inputs":[{"name":"borrower","origin":"caller"}],
+             "outputs":[{"name":"count"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan", "use-case/lending.count-waiting"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "metrics":[{"query":"use-case/lending.count-waiting","field":"count","label":"Waiting"}]}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("borrower", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Record metrics filled from the address and from the loaded record report nothing, and an optional input nothing fills stays silent.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordMetricsWithFillableInputsReportNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"state"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.count-mine",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader counts the loans.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"count"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.count-state",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader counts the loans in a state.","cites":[]}],
+             "inputs":[{"name":"state","origin":"caller"}],
+             "outputs":[{"name":"count"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.count-optional",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader counts the loans with a filter.","cites":[]}],
+             "inputs":[{"name":"borrower","origin":"caller","required":false}],
+             "outputs":[{"name":"count"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan", "use-case/lending.count-mine", "use-case/lending.count-state", "use-case/lending.count-optional"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "metrics":[{"query":"use-case/lending.count-mine","field":"count","label":"Mine"},
+                        {"query":"use-case/lending.count-state","field":"count","label":"In state"},
+                        {"query":"use-case/lending.count-optional","field":"count","label":"Filtered"}]}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
+    /// <summary>A record line row target whose route needs an address input with no item field of the same name in the line reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordLineRowOpensWithUnfillableAddressReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-shelf",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one shelf.","cites":[]}],
+             "inputs":[{"name":"shelfId","origin":"caller"}],
+             "outputs":[{"name":"shelfId"},{"name":"copies","type":"list","items":{"fields":[{"name":"copyId"},{"name":"state"}]}}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.copy", "/copies/{copyId}/holds/{holdId}",
+            ["use-case/lending.read-shelf"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-shelf","title":"shelfId"}
+            """));
+        model.Records.Add(Screen(
+            "screen/app.shelf", "/shelves/{shelfId}",
+            ["use-case/lending.read-shelf"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-shelf","title":"shelfId",
+             "lines":[{"field":"copies","columns":[{"field":"copyId"},{"field":"state"}],"rowOpens":"screen/app.copy"}]}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("holdId", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A record line row target whose route fills every address input from the line item fields reports nothing.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordLineRowOpensWithFillableAddressReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-shelf",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one shelf.","cites":[]}],
+             "inputs":[{"name":"shelfId","origin":"caller"}],
+             "outputs":[{"name":"shelfId"},{"name":"copies","type":"list","items":{"fields":[{"name":"copyId"},{"name":"state"}]}}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.copy", "/copies/{copyId}",
+            ["use-case/lending.read-shelf"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-shelf","title":"shelfId"}
+            """));
+        model.Records.Add(Screen(
+            "screen/app.shelf", "/shelves/{shelfId}",
+            ["use-case/lending.read-shelf"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-shelf","title":"shelfId",
+             "lines":[{"field":"copies","columns":[{"field":"copyId"},{"field":"state"}],"rowOpens":"screen/app.copy"}]}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
+    /// <summary>A form field options naming a query the screen does not offer reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void FormOptionsQueryOutsideOffersReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddCategoryLookups(model, temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.borrow", "/borrow",
+            ["use-case/lending.borrow-copy"],
+            "FormPage",
+            """
+            {"command":"use-case/lending.borrow-copy",
+             "sections":[{"title":"Loan","fields":[{"field":"reference","options":{"query":"use-case/lending.list-categories","value":"categoryId","label":"title"}}]}],
+             "cancelTo":"screen/app.loans"}
+            """));
+        model.Records.Add(Screen(
+            "screen/app.loans", "/loans",
+            ["use-case/lending.list-loans"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans",
+             "columns":[{"field":"state"}],"empty":"The list holds no loans."}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("use-case/lending.list-categories", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("does not offer", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A form field options value naming no row field reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void FormOptionsValueOutsideRowsReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddCategoryLookups(model, temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.borrow", "/borrow",
+            ["use-case/lending.borrow-copy", "use-case/lending.list-categories"],
+            "FormPage",
+            """
+            {"command":"use-case/lending.borrow-copy",
+             "sections":[{"title":"Loan","fields":[{"field":"reference","options":{"query":"use-case/lending.list-categories","value":"ghost","label":"title"}}]}],
+             "cancelTo":"screen/app.loans"}
+            """));
+        model.Records.Add(Screen(
+            "screen/app.loans", "/loans",
+            ["use-case/lending.list-loans"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans",
+             "columns":[{"field":"state"}],"empty":"The list holds no loans."}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("ghost", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A form field options label naming no row field reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void FormOptionsLabelOutsideRowsReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddCategoryLookups(model, temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.borrow", "/borrow",
+            ["use-case/lending.borrow-copy", "use-case/lending.list-categories"],
+            "FormPage",
+            """
+            {"command":"use-case/lending.borrow-copy",
+             "sections":[{"title":"Loan","fields":[{"field":"reference","options":{"query":"use-case/lending.list-categories","value":"categoryId","label":"ghost"}}]}],
+             "cancelTo":"screen/app.loans"}
+            """));
+        model.Records.Add(Screen(
+            "screen/app.loans", "/loans",
+            ["use-case/lending.list-loans"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans",
+             "columns":[{"field":"state"}],"empty":"The list holds no loans."}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("ghost", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A form field suggestion naming no output field reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void FormSuggestedByFieldOutsideOutputsReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddCategoryLookups(model, temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.borrow", "/borrow",
+            ["use-case/lending.borrow-copy", "use-case/lending.propose-category"],
+            "FormPage",
+            """
+            {"command":"use-case/lending.borrow-copy",
+             "sections":[{"title":"Loan","fields":[{"field":"reason","suggestedBy":{"query":"use-case/lending.propose-category","field":"ghost"}}]}],
+             "cancelTo":"screen/app.loans"}
+            """));
+        model.Records.Add(Screen(
+            "screen/app.loans", "/loans",
+            ["use-case/lending.list-loans"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans",
+             "columns":[{"field":"state"}],"empty":"The list holds no loans."}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("ghost", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A form lookup with a required input nothing supplies reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void FormLookupInputNothingSuppliesReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.list-categories-needing-company",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader lists the categories.","cites":[]}],
+             "inputs":[{"name":"company","origin":"caller"}],
+             "outputs":{"include":{"rows":{"fields":[{"name":"categories","type":"list","items":{"fields":[{"name":"categoryId"},{"name":"title"}]}}]}}}}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.borrow", "/borrow",
+            ["use-case/lending.borrow-copy", "use-case/lending.list-categories-needing-company"],
+            "FormPage",
+            """
+            {"command":"use-case/lending.borrow-copy",
+             "sections":[{"title":"Loan","fields":[{"field":"reference","options":{"query":"use-case/lending.list-categories-needing-company","value":"categoryId","label":"title"}}]}],
+             "cancelTo":"screen/app.loans"}
+            """));
+        model.Records.Add(Screen(
+            "screen/app.loans", "/loans",
+            ["use-case/lending.list-loans"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans",
+             "columns":[{"field":"state"}],"empty":"The list holds no loans."}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("company", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>An options lookup on another page type reports screen-slot-unresolved: only a FormPage fills options.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void LookupOnAnotherPageTypeReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddCategoryLookups(model, temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.loans", "/loans",
+            ["use-case/lending.list-loans", "use-case/lending.list-categories"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans",
+             "columns":[{"field":"state","options":{"query":"use-case/lending.list-categories","value":"categoryId","label":"title"}}],
+             "empty":"The list holds no loans."}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("only a FormPage", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A form line column options value naming no row field reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void FormLineColumnOptionsValueOutsideRowsReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddOrderLookups(model, temp.Path);
+        model.Records.Add(Screen(
+            "screen/app.order", "/orders/new",
+            ["use-case/lending.submit-order", "use-case/lending.list-kinds"],
+            "FormPage",
+            """
+            {"command":"use-case/lending.submit-order",
+             "sections":[{"title":"Order","fields":[{"field":"note"}]}],
+             "lines":[{"field":"items","columns":[{"field":"kind","options":{"query":"use-case/lending.list-kinds","value":"ghost","label":"kindName"}}]}],
+             "cancelTo":"screen/app.loans"}
+            """));
+        model.Records.Add(Screen(
+            "screen/app.loans", "/loans",
+            ["use-case/lending.list-loans"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans",
+             "columns":[{"field":"state"}],"empty":"The list holds no loans."}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("ghost", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A form with options in its sections and variants and a suggestion filled from the command reports nothing.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void FormLookupsWithFillableInputsReportNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddCategoryLookups(model, temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.list-categories-for-reference",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader lists the categories for the loan.","cites":[]}],
+             "inputs":[{"name":"reference","origin":"caller"}],
+             "outputs":{"include":{"rows":{"fields":[{"name":"categories","type":"list","items":{"fields":[{"name":"categoryId"},{"name":"title"}]}}]}}}}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.borrow", "/borrow",
+            ["use-case/lending.borrow-copy", "use-case/lending.list-categories", "use-case/lending.propose-category", "use-case/lending.list-categories-for-reference"],
+            "FormPage",
+            """
+            {"command":"use-case/lending.borrow-copy",
+             "sections":[{"title":"Loan","fields":[{"field":"reference","options":{"query":"use-case/lending.list-categories-for-reference","value":"categoryId","label":"title"}},{"field":"reason","suggestedBy":{"query":"use-case/lending.propose-category","field":"proposedCategory"}}]}],
+             "variants":[{"label":"Rush","command":"use-case/lending.borrow-copy",
+                          "sections":[{"title":"Loan","fields":[{"field":"amount","options":{"query":"use-case/lending.list-categories","value":"categoryId","label":"title"}}]}]}],
+             "cancelTo":"screen/app.loans"}
+            """));
+        model.Records.Add(Screen(
+            "screen/app.loans", "/loans",
+            ["use-case/lending.list-loans"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans",
+             "columns":[{"field":"state"}],"empty":"The list holds no loans."}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
+    /// <summary>A list primary whose only reader input is one file passes with no leads-to form: the page picks the file and mints the key.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void ListPrimaryWithSingleFileInputReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddUploadCommand(model, temp.Path, """[{"name":"scanId","origin":"caller"},{"name":"scan","origin":"caller","type":"file","contentTypes":["image/png"],"maxSize":"5 MB"}]""");
+        model.Records.Add(Screen(
+            "screen/app.inbox", "/inbox",
+            ["use-case/lending.list-loans", "use-case/lending.upload-scan"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans","primary":"use-case/lending.upload-scan",
+             "columns":[{"field":"state"}],"empty":"The inbox holds no scans."}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
+    /// <summary>A list primary with a file and a text input the page cannot fill reports screen-slot-unresolved: the command needs a form.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void ListPrimaryWithFileAndTextInputsReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddUploadCommand(model, temp.Path, """[{"name":"scanId","origin":"caller"},{"name":"scan","origin":"caller","type":"file","contentTypes":["image/png"],"maxSize":"5 MB"},{"name":"note","origin":"caller","type":"text"}]""");
+        model.Records.Add(Screen(
+            "screen/app.inbox", "/inbox",
+            ["use-case/lending.list-loans", "use-case/lending.upload-scan"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans","primary":"use-case/lending.upload-scan",
+             "columns":[{"field":"state"}],"empty":"The inbox holds no scans."}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("'primary'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("runs nowhere in place", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("lead to the screen", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A list primary with two file inputs reports screen-slot-unresolved: the page picks one file only.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void ListPrimaryWithTwoFileInputsReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddUploadCommand(model, temp.Path, """[{"name":"scanId","origin":"caller"},{"name":"front","origin":"caller","type":"file","contentTypes":["image/png"],"maxSize":"5 MB"},{"name":"back","origin":"caller","type":"file","contentTypes":["image/png"],"maxSize":"5 MB"}]""");
+        model.Records.Add(Screen(
+            "screen/app.inbox", "/inbox",
+            ["use-case/lending.list-loans", "use-case/lending.upload-scan"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans","primary":"use-case/lending.upload-scan",
+             "columns":[{"field":"state"}],"empty":"The inbox holds no scans."}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("'primary'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("runs nowhere in place", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A list primary whose only reader input is one list of files passes with no leads-to form: the page picks the files and mints the key.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void ListPrimaryWithFileListInputReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddUploadCommand(model, temp.Path, """[{"name":"scanId","origin":"caller"},{"name":"scans","origin":"caller","type":"list","items":{"type":"file","contentTypes":["image/png"],"maxSize":"5 MB"}}]""");
+        model.Records.Add(Screen(
+            "screen/app.inbox", "/inbox",
+            ["use-case/lending.list-loans", "use-case/lending.upload-scan"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans","primary":"use-case/lending.upload-scan",
+             "columns":[{"field":"state"}],"empty":"The inbox holds no scans."}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
+    /// <summary>A list primary whose only reader input is a list of text reports screen-slot-unresolved: the page picks files only.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void ListPrimaryWithTextListInputReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddUploadCommand(model, temp.Path, """[{"name":"scanId","origin":"caller"},{"name":"tags","origin":"caller","type":"list","items":{"type":"text"}}]""");
+        model.Records.Add(Screen(
+            "screen/app.inbox", "/inbox",
+            ["use-case/lending.list-loans", "use-case/lending.upload-scan"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans","primary":"use-case/lending.upload-scan",
+             "columns":[{"field":"state"}],"empty":"The inbox holds no scans."}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("'primary'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("runs nowhere in place", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A list primary with one file and one server-filled verified claim passes: the server fills the claim, so the page needs no form for it.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void ListPrimaryWithVerifiedClaimBesideFileReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddUploadCommand(model, temp.Path, """[{"name":"scanId","origin":"caller"},{"name":"scan","origin":"caller","type":"file","contentTypes":["image/png"],"maxSize":"5 MB"},{"name":"workspace","origin":"verified-claim","verifiedBy":"entry-point/app"}]""");
+        model.Records.Add(Screen(
+            "screen/app.inbox", "/inbox",
+            ["use-case/lending.list-loans", "use-case/lending.upload-scan"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans","primary":"use-case/lending.upload-scan",
+             "columns":[{"field":"state"}],"empty":"The inbox holds no scans."}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
+    /// <summary>A list primary with one file and one list of files reports screen-slot-unresolved: the page picks the files of one input only.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void ListPrimaryWithFileAndFileListInputsReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        AddUploadCommand(model, temp.Path, """[{"name":"scanId","origin":"caller"},{"name":"scan","origin":"caller","type":"file","contentTypes":["image/png"],"maxSize":"5 MB"},{"name":"scans","origin":"caller","type":"list","items":{"type":"file","contentTypes":["image/png"],"maxSize":"5 MB"}}]""");
+        model.Records.Add(Screen(
+            "screen/app.inbox", "/inbox",
+            ["use-case/lending.list-loans", "use-case/lending.upload-scan"],
+            "ListPage",
+            """
+            {"query":"use-case/lending.list-loans","primary":"use-case/lending.upload-scan",
+             "columns":[{"field":"state"}],"empty":"The inbox holds no scans."}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("'primary'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("runs nowhere in place", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A record metric whose query input maps to a loaded record field of another name reports nothing.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordMetricWithMappedInputReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"periodStart"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.count-lines",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader counts the lines.","cites":[]}],
+             "inputs":[{"name":"from","origin":"caller"}],
+             "outputs":[{"name":"count"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan", "use-case/lending.count-lines"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "metrics":[{"query":"use-case/lending.count-lines","field":"count","label":"Lines","inputs":{"from":"periodStart"}}]}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
+    /// <summary>A record metric whose inputs key names no query input reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordMetricWithUnknownInputKeyReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"periodStart"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.count-lines",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader counts the lines.","cites":[]}],
+             "inputs":[{"name":"from","origin":"caller"}],
+             "outputs":[{"name":"count"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan", "use-case/lending.count-lines"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "metrics":[{"query":"use-case/lending.count-lines","field":"count","label":"Lines","inputs":{"from":"periodStart","ghost":"periodStart"}}]}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("ghost", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A record metric whose mapped field no source holds reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordMetricWithMappedFieldMissingReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"periodStart"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.count-lines",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader counts the lines.","cites":[]}],
+             "inputs":[{"name":"from","origin":"caller"}],
+             "outputs":[{"name":"count"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan", "use-case/lending.count-lines"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "metrics":[{"query":"use-case/lending.count-lines","field":"count","label":"Lines","inputs":{"from":"ghostField"}}]}
+            """));
+
+        var findings = WithCode(model, "screen-slot-unresolved");
+        Assert.Contains(findings, finding => finding.Message.Contains("ghostField", StringComparison.Ordinal));
+    }
+
+    /// <summary>A record line whose row inputs map the opened screen address to an item field of another name reports nothing.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordLineWithMappedRowInputsReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-shelf",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one shelf.","cites":[]}],
+             "inputs":[{"name":"shelfId","origin":"caller"}],
+             "outputs":[{"name":"shelfId"},{"name":"copies","type":"list","items":{"fields":[{"name":"code"},{"name":"state"}]}}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.box", "/boxes/{box}",
+            ["use-case/lending.read-shelf"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-shelf","title":"shelfId"}
+            """));
+        model.Records.Add(Screen(
+            "screen/app.shelf", "/shelves/{shelfId}",
+            ["use-case/lending.read-shelf"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-shelf","title":"shelfId",
+             "lines":[{"field":"copies","columns":[{"field":"code"},{"field":"state"}],"rowOpens":"screen/app.box","rowInputs":{"box":"code"}}]}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
+    /// <summary>A record line whose row inputs key names no address input of the opened screen reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordLineWithUnknownRowInputKeyReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-shelf",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one shelf.","cites":[]}],
+             "inputs":[{"name":"shelfId","origin":"caller"}],
+             "outputs":[{"name":"shelfId"},{"name":"copies","type":"list","items":{"fields":[{"name":"code"},{"name":"state"}]}}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.box", "/boxes/{box}",
+            ["use-case/lending.read-shelf"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-shelf","title":"shelfId"}
+            """));
+        model.Records.Add(Screen(
+            "screen/app.shelf", "/shelves/{shelfId}",
+            ["use-case/lending.read-shelf"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-shelf","title":"shelfId",
+             "lines":[{"field":"copies","columns":[{"field":"code"},{"field":"state"}],"rowOpens":"screen/app.box","rowInputs":{"box":"code","ghost":"code"}}]}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("ghost", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A record metric whose field names a list output reports nothing: the tile shows the item count.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordMetricCountingListReportsNothing()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"state"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.list-waiting",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader lists the waiting loans.","cites":[]}],
+             "inputs":[{"name":"state","origin":"caller"}],
+             "outputs":[{"name":"waiting","type":"list","items":{"fields":[{"name":"loanId"},{"name":"state"}]}}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan", "use-case/lending.list-waiting"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "metrics":[{"query":"use-case/lending.list-waiting","field":"waiting","label":"Waiting"}]}
+            """));
+
+        Assert.Empty(WithCode(model, "screen-slot-unresolved"));
+    }
+
+    /// <summary>A record metric whose field names neither a scalar output nor a list output reports screen-slot-unresolved.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    [Fact]
+    public void RecordMetricWithUnknownFieldReportsUnresolved()
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"state"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.list-waiting",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader lists the waiting loans.","cites":[]}],
+             "inputs":[{"name":"state","origin":"caller"}],
+             "outputs":[{"name":"waiting","type":"list","items":{"fields":[{"name":"loanId"},{"name":"state"}]}}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan", "use-case/lending.list-waiting"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "metrics":[{"query":"use-case/lending.list-waiting","field":"ghost","label":"Waiting"}]}
+            """));
+
+        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
+        Assert.Contains("ghost", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Adds the upload command one in-place primary test reads, with the given caller inputs and a minted key.</summary>
+    /// <param name="model">The hand-built project model.</param>
+    /// <param name="root">The temporary project root, for the record file.</param>
+    /// <param name="inputs">The caller inputs JSON array of the upload command.</param>
+    static void AddUploadCommand(ProjectModel model, string root, string inputs)
+    {
+        model.Records.Add(Rec("use-case", "use-case/lending.upload-scan",
+            "{\"kind\":\"command\",\"via\":[\"entry-point/app\"],"
+            + "\"steps\":[{\"statement\":\"The reader uploads a scan.\",\"cites\":[]}],"
+            + "\"inputs\":" + inputs + ","
+            + "\"idempotency\":{\"mode\":\"key\",\"key\":\"{scanId}\",\"scope\":\"account\",\"replay\":\"returns-first-result\"}}",
+            root));
+    }
+
+    /// <summary>Adds the category choices and proposal queries one form lookup test reads.</summary>
+    /// <param name="model">The hand-built project model.</param>
+    /// <param name="root">The temporary project root, for the record file.</param>
+    static void AddCategoryLookups(ProjectModel model, string root)
+    {
+        model.Records.Add(Rec("use-case", "use-case/lending.list-categories",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader lists the categories.","cites":[]}],
+             "outputs":{"include":{"rows":{"fields":[{"name":"categories","type":"list","items":{"fields":[{"name":"categoryId"},{"name":"title"}]}}]}}}}
+            """,
+            root));
+        model.Records.Add(Rec("use-case", "use-case/lending.propose-category",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader proposes a category.","cites":[]}],
+             "outputs":[{"name":"proposedCategory"}]}
+            """,
+            root));
+    }
+
+    /// <summary>Adds the order command and kind choices one form lines test reads.</summary>
+    /// <param name="model">The hand-built project model.</param>
+    /// <param name="root">The temporary project root, for the record file.</param>
+    static void AddOrderLookups(ProjectModel model, string root)
+    {
+        model.Records.Add(Rec("use-case", "use-case/lending.submit-order",
+            """
+            {"kind":"command","via":["entry-point/app"],
+             "steps":[{"statement":"The reader submits an order.","cites":[]}],
+             "inputs":[{"name":"note"},{"name":"items","items":{"fields":[{"name":"kind"},{"name":"quantity"}]}}]}
+            """,
+            root));
+        model.Records.Add(Rec("use-case", "use-case/lending.list-kinds",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader lists the kinds.","cites":[]}],
+             "outputs":{"include":{"rows":{"fields":[{"name":"kinds","type":"list","items":{"fields":[{"name":"kindId"},{"name":"kindName"}]}}]}}}}
+            """,
+            root));
+    }
+
     static List<Finding> WithCode(ProjectModel model, string code)
     {
         var findings = new List<Finding>();

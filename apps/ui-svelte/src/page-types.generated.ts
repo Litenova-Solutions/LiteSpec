@@ -51,7 +51,9 @@ export type RecordPageRegions = {
   query: { holds: "detailQuery"; required: true };
   title: { holds: "field"; required: true; of: "query" };
   state?: { holds: "field"; of: "query" };
+  metrics?: { holds: "metrics"; max: 4 };
   commands?: { holds: "commands"; max: 4 };
+  exports?: { holds: "exports"; max: 3 };
   modes?: { holds: "modes" };
   document?: { holds: "field"; of: "query" };
   tabs?: { holds: "tabs"; of: "query"; excludes: ["sections"] };

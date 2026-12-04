@@ -226,6 +226,189 @@ public sealed class FormPageRouteRendererTests
         Assert.Contains("let amount = $state(\"\");", rendered.Svelte, StringComparison.Ordinal);
     }
 
+    /// <summary>A field with choices loads its options query with the address, loaded and form inputs and renders a select sending the option value.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FieldWithChoicesLoadsItsQueryAndRendersASelect()
+    {
+        var screen = Slots(
+            route: "/expenses/{companyId}/new",
+            queryModule: "spending",
+            queryOptions: "loadExpenseQueryOptions",
+            sections: [new ScreenSlotLookup.SlotSection("Expense", ["merchant", "category"])],
+            inputs:
+            [
+                new ScreenSlotLookup.SlotCommandInput("companyId", false, "companyId"),
+                new ScreenSlotLookup.SlotCommandInput("merchant", false),
+                new ScreenSlotLookup.SlotCommandInput("category", false),
+            ],
+            loadedFields: ["employee"],
+            choices:
+            [
+                new ScreenSlotLookup.SlotFieldChoice(
+                    "category",
+                    "use-case/spending.list-categories",
+                    null,
+                    "categoryId",
+                    "title",
+                    "spending",
+                    "listCategoriesQueryOptions",
+                    "toListCategoriesRows",
+                    "Categories",
+                    [
+                        new ScreenSlotLookup.SlotLookupInput("companyId", "route", "companyId"),
+                        new ScreenSlotLookup.SlotLookupInput("employee", "loaded", "employee"),
+                        new ScreenSlotLookup.SlotLookupInput("merchant", "form", "merchant"),
+                    ]),
+            ]);
+
+        var rendered = FormPageRouteRenderer.Render(screen, FormPageType(), Frontend());
+
+        Assert.Contains("listCategoriesQueryOptions({ companyId: companyId, employee: record.data?.employee ?? \"\", merchant: merchant })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const listCategories = createQuery(() => listCategoriesQueryOptions(", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const listCategoriesRows = $derived(toListCategoriesRows(listCategories.data?.categories ?? []));", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("kind: \"select\",", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("options: listCategoriesRows.map((row) => ({ value: String(row.categoryId ?? \"\"), label: String(row.title ?? \"\") }))", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("onSelect: (value: string | null) => (draft.category = value ?? \"\"),", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("from \"#lib/modules/spending/index.ts\";", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A field with a proposal runs its suggestion query with the form input and fills the field until the reader edits it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FieldWithProposalFillsFromItsSuggestionQueryUntilEdited()
+    {
+        var screen = Slots(
+            sections: [new ScreenSlotLookup.SlotSection("Expense", ["merchant", "category"])],
+            inputs:
+            [
+                new ScreenSlotLookup.SlotCommandInput("merchant", false),
+                new ScreenSlotLookup.SlotCommandInput("category", false),
+            ],
+            proposals:
+            [
+                new ScreenSlotLookup.SlotFieldProposal(
+                    "category",
+                    "use-case/spending.propose-category",
+                    "proposedCategory",
+                    "spending",
+                    "proposeCategoryQueryOptions",
+                    [new ScreenSlotLookup.SlotLookupInput("merchant", "form", "merchant")]),
+            ]);
+
+        var rendered = FormPageRouteRenderer.Render(screen, FormPageType(), Frontend());
+
+        Assert.Contains("proposeCategoryQueryOptions({ merchant: merchant })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const proposeCategory = createQuery(() => proposeCategoryQueryOptions(", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const categoryProposal = $derived(String(proposeCategory.data?.proposedCategory ?? \"\"));", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("$effect(() => { if (!categoryTouched && categoryProposal !== \"\") category = categoryProposal; });", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("let categoryTouched = $state(false);", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A field whose lookup input maps to another form field sends the mapped field value.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FieldWithMappedChoiceInputRendersMappedValue()
+    {
+        var screen = Slots(
+            route: "/expenses/{companyId}/new",
+            queryModule: "spending",
+            queryOptions: "loadExpenseQueryOptions",
+            sections: [new ScreenSlotLookup.SlotSection("Expense", ["merchant", "category"])],
+            inputs:
+            [
+                new ScreenSlotLookup.SlotCommandInput("companyId", false, "companyId"),
+                new ScreenSlotLookup.SlotCommandInput("merchant", false),
+                new ScreenSlotLookup.SlotCommandInput("category", false),
+            ],
+            loadedFields: ["employee"],
+            choices:
+            [
+                new ScreenSlotLookup.SlotFieldChoice(
+                    "category",
+                    "use-case/spending.list-categories",
+                    null,
+                    "categoryId",
+                    "title",
+                    "spending",
+                    "listCategoriesQueryOptions",
+                    "toListCategoriesRows",
+                    "Categories",
+                    [
+                        new ScreenSlotLookup.SlotLookupInput("from", "form", "merchant"),
+                    ]),
+            ]);
+
+        var rendered = FormPageRouteRenderer.Render(screen, FormPageType(), Frontend());
+
+        Assert.Contains("listCategoriesQueryOptions({ from: merchant })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const listCategoriesRows = $derived(toListCategoriesRows(listCategories.data?.categories ?? []));", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A line column with choices renders the same select per row from its options query.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void LineColumnWithChoicesRendersASelectPerRow()
+    {
+        var screen = Slots(
+            sections: [new ScreenSlotLookup.SlotSection("Expense", ["note"])],
+            lines: new ScreenSlotLookup.SlotLines(
+                "items",
+                [new ScreenSlotLookup.SlotColumn("kind", "text", null)]),
+            inputs:
+            [
+                new ScreenSlotLookup.SlotCommandInput("note", false),
+                new ScreenSlotLookup.SlotCommandInput("items", false),
+            ],
+            lineChoices:
+            [
+                new ScreenSlotLookup.SlotLineChoice(
+                    "items",
+                    "kind",
+                    "use-case/spending.list-kinds",
+                    null,
+                    "kindId",
+                    "kindName",
+                    "spending",
+                    "listKindsQueryOptions",
+                    "toListKindsRows",
+                    "Kinds",
+                    []),
+            ]);
+
+        var rendered = FormPageRouteRenderer.Render(screen, FormPageType(), Frontend());
+
+        Assert.Contains("listKindsQueryOptions()", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("const listKindsRows = $derived(toListKindsRows(listKinds.data?.kinds ?? []));", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("kind: \"select\", options: listKindsRows.map((row) => ({ value: String(row.kindId ?? \"\"), label: String(row.kindName ?? \"\") }))", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("items: lineRows", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A form route captures no screen label in a plain binding: every top-level binding that reads the screen dictionary derives from it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FormPageReadsScreenLabelsOnlyThroughDerivedBindings()
+    {
+        var created = FormPageRouteRenderer.Render(Slots(), FormPageType(), Frontend());
+        var edited = FormPageRouteRenderer.Render(
+            Slots(
+                route: "/expenses/{expenseId}/edit",
+                queryModule: "spending",
+                queryOptions: "loadExpenseQueryOptions",
+                sections: [new ScreenSlotLookup.SlotSection("Expense", ["amount"])],
+                inputs:
+                [
+                    new ScreenSlotLookup.SlotCommandInput("expenseId", false, "expenseId"),
+                    new ScreenSlotLookup.SlotCommandInput("amount", false),
+                ],
+                cancelHref: "/expenses"),
+            FormPageType(),
+            Frontend());
+
+        Assert.Empty(StaleScreenCaptures(created.Svelte));
+        Assert.Empty(StaleScreenCaptures(edited.Svelte));
+    }
+
     /// <summary>The FormPage definition the renderer reads, with the regions the route fills.</summary>
     /// <returns>The page type definition.</returns>
     static LiteSpec.Cli.Model.Ui.PageTypeDefinition FormPageType() =>
@@ -240,6 +423,17 @@ public sealed class FormPageRouteRendererTests
                 new("cancelTo", "screen", true, null, null, null, null, null, []),
             ],
             null);
+
+    /// <summary>The top-level script bindings of one rendered page that read the screen dictionary without deriving from it.</summary>
+    /// <param name="svelte">The rendered page file.</param>
+    /// <returns>The stale binding lines, empty when every screen label is read through a derived binding.</returns>
+    static List<string> StaleScreenCaptures(string svelte) =>
+        svelte.Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => (line.StartsWith("const ", StringComparison.Ordinal) || line.StartsWith("let ", StringComparison.Ordinal))
+                && line.Contains("screen.", StringComparison.Ordinal)
+                && !line.Contains("$derived(", StringComparison.Ordinal))
+            .ToList();
 
     /// <summary>One frontend the renderer reads, rooted at the working directory.</summary>
     /// <returns>The frontend paths.</returns>
@@ -258,6 +452,9 @@ public sealed class FormPageRouteRendererTests
     /// <param name="commandModule">The command module, empty for no command.</param>
     /// <param name="fieldTypes">The declared type of each command input, by input name.</param>
     /// <param name="loadedFields">The top-level output fields of the load, every section field when null.</param>
+    /// <param name="choices">The field choices, or null for none.</param>
+    /// <param name="proposals">The field proposals, or null for none.</param>
+    /// <param name="lineChoices">The line column choices, or null for none.</param>
     /// <returns>The resolved slot values.</returns>
     static FormSlots Slots(
         string route = "/expenses/new",
@@ -270,7 +467,10 @@ public sealed class FormPageRouteRendererTests
         string cancelHref = "/expenses",
         string commandModule = "spending",
         IReadOnlyDictionary<string, string>? fieldTypes = null,
-        IReadOnlyList<string>? loadedFields = null) =>
+        IReadOnlyList<string>? loadedFields = null,
+        IReadOnlyList<ScreenSlotLookup.SlotFieldChoice>? choices = null,
+        IReadOnlyList<ScreenSlotLookup.SlotFieldProposal>? proposals = null,
+        IReadOnlyList<ScreenSlotLookup.SlotLineChoice>? lineChoices = null) =>
         new(
             "screen/claimwick-app.new-expense",
             "new-expense",
@@ -291,5 +491,8 @@ public sealed class FormPageRouteRendererTests
             ],
             cancelHref,
             fieldTypes ?? new Dictionary<string, string>(StringComparer.Ordinal),
-            loadedFields ?? [.. (sections ?? []).SelectMany(static section => section.Fields)]);
+            loadedFields ?? [.. (sections ?? []).SelectMany(static section => section.Fields)],
+            choices,
+            proposals,
+            lineChoices);
 }

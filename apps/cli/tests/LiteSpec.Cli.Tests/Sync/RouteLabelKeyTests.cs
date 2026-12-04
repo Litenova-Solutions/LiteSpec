@@ -329,6 +329,7 @@ public sealed partial class RouteLabelKeyTests
             "Loan",
             "loanId",
             "state",
+            [],
             [
                 new ScreenSlotLookup.SlotRecordCommand(
                     "use-case/spending.approve-loan",
@@ -338,6 +339,7 @@ public sealed partial class RouteLabelKeyTests
                     "/loans/{loanId}/decision",
                     []),
             ],
+            [],
             [
                 new ScreenSlotLookup.SlotRecordMode(
                     "Submitted",
@@ -361,9 +363,10 @@ public sealed partial class RouteLabelKeyTests
             ],
             [],
             [
-                new ScreenSlotLookup.SlotLines(
+                new RecordSlots.SlotRecordLine(
                     "receiptLines",
-                    [new ScreenSlotLookup.SlotColumn("description", "text", null)]),
+                    [new ScreenSlotLookup.SlotColumn("description", "text", null)],
+                    null),
             ],
             [new ScreenSlotLookup.SlotFieldGroup("Audit", [new ScreenSlotLookup.SlotField("note", null)])],
             new Dictionary<string, string>(StringComparer.Ordinal) { ["placedOn"] = "date-time" });

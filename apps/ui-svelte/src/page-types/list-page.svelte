@@ -5,12 +5,13 @@
   // one list region per prop; it never passes layout. A column with a cell
   // snippet renders its own cell.
   import type { RowData } from "@tanstack/table-core";
-  import type { Column, Command, Filter, Href, Label, LoadState } from "../types";
+  import type { Column, Command, FileUpload, Filter, Href, Label, LoadState } from "../types";
   import DataTable from "../data/data-table.svelte";
   import EmptyState from "../data/empty-state.svelte";
   import FilterBar from "../data/filter-bar.svelte";
   import Pagination from "../data/pagination.svelte";
   import Button from "../fields/button.svelte";
+  import FileField from "../fields/file-field.svelte";
   import { uiLabels } from "../labels";
 
   type View = {
@@ -31,6 +32,7 @@
     title: Label;
     description?: Label | undefined;
     primary?: Command | undefined;
+    primaryUpload?: FileUpload | undefined;
     export?: Command | undefined;
     views?: View[] | undefined;
     filters?: Filter[] | undefined;
@@ -52,6 +54,7 @@
     title,
     description,
     primary,
+    primaryUpload,
     export: exportCommand,
     views,
     filters,
@@ -85,6 +88,7 @@
   );
   const moreShown = $derived(moreOpen || moreSet);
   const moreId = $props.id();
+  const primaryUploadId = `${moreId}-upload`;
 </script>
 
 <div data-page-type="ListPage" class="ui-page-regions mx-auto grid w-full max-w-7xl">
@@ -101,7 +105,26 @@
             disabled={exportCommand.disabled ?? false}
           />
         {/if}
-        {#if primary}
+        {#if primaryUpload}
+          <FileField
+            id={primaryUploadId}
+            label={primaryUpload.label}
+            dropPrompt={primaryUpload.dropPrompt}
+            chosenLabel={primaryUpload.chosenLabel}
+            onFiles={primaryUpload.onFiles}
+            accept={primaryUpload.accept}
+            multiple={primaryUpload.multiple ?? false}
+            error={primaryUpload.error}
+            disabled={primaryUpload.disabled ?? false}
+          />
+          <Button
+            label={primaryUpload.label}
+            onSelect={primaryUpload.onSend}
+            tone="primary"
+            disabled={primaryUpload.disabled ?? false}
+            pending={primaryUpload.pending ?? false}
+          />
+        {:else if primary}
           <Button
             label={primary.label}
             href={primary.href}

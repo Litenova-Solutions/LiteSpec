@@ -97,7 +97,7 @@ A reaction takes its name from its trigger, and a job takes its name from the us
 
 ### Inputs and Access
 
-Each input declares its name, meaning, type, origin, and classification. The type comes from `text`, `integer`, `decimal`, `money`, `boolean`, `date`, `date-time`, `duration`, `email`, `choice`, `file`, `list`, `object`, or `id`. The origin is `caller`, `claim`, `verified-claim`, or `derived`, and it shows how far the value is trusted.
+Each input declares its name, meaning, type, origin, and classification. The type comes from `text`, `integer`, `decimal`, `money`, `boolean`, `date`, `date-time`, `duration`, `email`, `choice`, `file`, `list`, `object`, or `id`. The origin is `caller`, `claim`, `verified-claim`, or `derived`, and it shows how far the value is trusted. A `file` input states its `contentTypes` and `maxSize`, and an input that takes several files is a `list` whose `items` are `{type: file, contentTypes, maxSize}`, as a Claimwick receipt upload taking several scanned receipts is.
 
 An `id` field names the record it refers to in `identifies`, or an identified part of an aggregate as `aggregate/<module>.<aggregate>#<part>`. A `choice` field names its allowed values in `choices`. A `file` field names its media types in `contentTypes` with its limit in `maxSize`.
 

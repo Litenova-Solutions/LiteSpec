@@ -31,7 +31,8 @@ internal sealed record ListSlots(
     IReadOnlyList<ScreenSlotLookup.SlotView> Views,
     string? RowHref,
     string RowKey,
-    ListSlots.SlotListExport? Export)
+    ListSlots.SlotListExport? Export,
+    ListSlots.SlotListPrimary? PrimaryCommand = null)
 {
     /// <summary>
     ///     One list export of a generated route: the command use case with the supplied inputs
@@ -48,6 +49,26 @@ internal sealed record ListSlots(
         string Method,
         IReadOnlyList<ScreenSlotLookup.SlotCommandInput> Inputs,
         bool Records);
+
+    /// <summary>
+    ///     One in-place list primary of a generated route: the command use case with the picked files
+    ///     the reader chooses and the other supplied inputs that run it in place.
+    /// </summary>
+    /// <param name="Command">The command use case id the slot runs.</param>
+    /// <param name="Module">The module the command lives in.</param>
+    /// <param name="Method">The command helper name.</param>
+    /// <param name="Inputs">The caller inputs besides the picked files, each supplied by an address parameter or a created key value.</param>
+    /// <param name="FileInput">The required caller input the reader picks, of type file or a list whose items are of type file.</param>
+    /// <param name="Accept">The comma-joined content types the picked files accept, or null when the input states none.</param>
+    /// <param name="IsList">True when the picked input is a list of files the reader picks several of; false for one picked file.</param>
+    internal sealed record SlotListPrimary(
+        string Command,
+        string Module,
+        string Method,
+        IReadOnlyList<ScreenSlotLookup.SlotCommandInput> Inputs,
+        string FileInput,
+        string? Accept,
+        bool IsList = false);
 
     /// <summary>
     ///     Resolves the slot values of one list screen against the built model: the module and
@@ -75,11 +96,12 @@ internal sealed record ListSlots(
         FailOnUnknownFilterField(screen, query, queryRecord, inputs, moreFilters);
         var primary = ScreenSlotLookup.TextOf(slots, "primary");
         var primaryHref = ScreenSlotLookup.PrimaryHrefOf(screen, slots, model);
+        var primaryCommand = PrimaryCommandOf(screen, model, primary, primaryHref);
 
-        if (primary is not null && primaryHref is null)
+        if (primary is not null && primaryHref is null && primaryCommand is null)
         {
             throw new InvalidOperationException(
-                $"Screen '{screen.Id}' names command '{primary}' in slot 'primary', which no screen it leads to offers.");
+                $"Screen '{screen.Id}' names command '{primary}' in slot 'primary', which runs nowhere in place and no screen it leads to offers.");
         }
 
         var rowTarget = ScreenSlotLookup.TextOf(slots, "rowOpens");
@@ -122,7 +144,40 @@ internal sealed record ListSlots(
             ViewsOf(slots),
             rowHref,
             rowKey,
-            ExportOf(screen, model, slots, filters, moreFilters, inputs));
+            ExportOf(screen, model, slots, filters, moreFilters, inputs),
+            primaryCommand);
+    }
+
+    /// <summary>Resolves the in-place primary command of one list screen: the module helper with the picked file and each other caller input supplied by a route parameter or a created key value, or null when the primary links to a screen or states none.</summary>
+    /// <param name="screen">The screen record holding the page type slots.</param>
+    /// <param name="model">The built project model holding the use cases the slots name.</param>
+    /// <param name="primary">The primary command use case id the slot names, or null when the slot states none.</param>
+    /// <param name="primaryHref">The link target route, or null when no screen the screen leads to offers the command.</param>
+    /// <returns>The in-place primary command, or null.</returns>
+    static SlotListPrimary? PrimaryCommandOf(
+        Record screen,
+        ProjectModel model,
+        string? primary,
+        string? primaryHref)
+    {
+        if (primary is not { Length: > 0 } || primaryHref is not null)
+        {
+            return null;
+        }
+
+        var commandRecord = ScreenSlotLookup.CommandRecordOf(primary, model);
+        var route = screen.Field(RecordFields.Route) ?? "";
+
+        if (ScreenSlotLookup.InPlaceFileCommandOf(
+            commandRecord,
+            new ScreenSlotLookup.CommandInputSources(ScreenRouteRenderers.RouteParameters(route), [], [], [], [])) is not { } inPlace)
+        {
+            return null;
+        }
+
+        var (module, method) = ScreenSlotLookup.CommandOf(primary);
+
+        return new SlotListPrimary(primary, module, method, inPlace.Inputs, inPlace.FileInput, inPlace.Accept, inPlace.IsList);
     }
 
     /// <summary>Resolves the export command of one list screen: the module helper with each caller input supplied by a route parameter, a filter value or a created key value.</summary>

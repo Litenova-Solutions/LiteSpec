@@ -6,12 +6,24 @@
   // one record region per prop; it never passes layout. A field with a cell
   // snippet renders that snippet with the record, and a field with a value
   // outside its kind draws as plain text.
-  import type { Command, Field, FieldGroup, Href, Label, LoadState, MoneyValue, StateValue } from "../types";
+  import type {
+    Command,
+    Field,
+    FieldGroup,
+    FileUpload,
+    Href,
+    Label,
+    LoadState,
+    MoneyValue,
+    StateValue,
+  } from "../types";
   import { stateValueOf } from "../values/state-value";
   import ActionBar from "../layout/action-bar.svelte";
+  import MetricGrid from "../layout/metric-grid.svelte";
   import Section from "../layout/section.svelte";
   import Subsection from "../layout/subsection.svelte";
   import Button from "../fields/button.svelte";
+  import FileField from "../fields/file-field.svelte";
   import TextLink from "../fields/text-link.svelte";
   import DateTime from "../values/date-time.svelte";
   import Money from "../values/money.svelte";
@@ -37,16 +49,29 @@
     openLabel: Label;
   };
 
+  type Metric = {
+    key: string;
+    label: Label;
+    value: Label | MoneyValue;
+  };
+
+  type LineRow = FieldGroup & {
+    href?: Href | undefined;
+  };
+
   type LineBlock = {
     key: string;
     title: Label;
-    rows: FieldGroup[];
+    rows: LineRow[];
   };
 
   type Props = {
     title: Label;
     recordState?: StateValue | undefined;
+    metrics?: Metric[] | undefined;
     commands?: Command[] | undefined;
+    uploads?: FileUpload[] | undefined;
+    exports?: Command[] | undefined;
     modes?: Mode[] | undefined;
     activeMode?: string | undefined;
     document?: Document | undefined;
@@ -63,7 +88,10 @@
   let {
     title,
     recordState,
+    metrics,
     commands,
+    uploads,
+    exports: exportCommands,
     modes,
     activeMode,
     document,
@@ -146,9 +174,9 @@
           <StateBadge label={recordState.label} tone={recordState.tone} />
         {/if}
       </div>
-      {#if visibleCommands !== undefined && visibleCommands.length > 0}
+      {#if (visibleCommands !== undefined && visibleCommands.length > 0) || (uploads !== undefined && uploads.length > 0) || (exportCommands !== undefined && exportCommands.length > 0)}
         <ActionBar>
-          {#each visibleCommands as command}
+          {#each visibleCommands ?? [] as command}
             <Button
               label={command.label}
               href={command.href}
@@ -157,7 +185,36 @@
               disabled={command.disabled ?? false}
             />
           {/each}
+          {#each exportCommands ?? [] as exportCommand}
+            <Button
+              label={exportCommand.label}
+              href={exportCommand.href}
+              onSelect={exportCommand.onSelect}
+              tone={exportCommand.tone ?? "secondary"}
+              disabled={exportCommand.disabled ?? false}
+            />
+          {/each}
         </ActionBar>
+        {#each uploads ?? [] as upload, index}
+          <FileField
+            id={`record-upload-${index}`}
+            label={upload.label}
+            dropPrompt={upload.dropPrompt}
+            chosenLabel={upload.chosenLabel}
+            onFiles={upload.onFiles}
+            accept={upload.accept}
+            multiple={upload.multiple ?? false}
+            error={upload.error}
+            disabled={upload.disabled ?? false}
+          />
+          <Button
+            label={upload.label}
+            onSelect={upload.onSend}
+            tone="secondary"
+            disabled={upload.disabled ?? false}
+            pending={upload.pending ?? false}
+          />
+        {/each}
       {/if}
     </div>
   </header>
@@ -171,6 +228,9 @@
       {/if}
     </div>
   {:else}
+    {#if metrics !== undefined && metrics.length > 0}
+      <MetricGrid items={metrics} />
+    {/if}
     <div class="grid items-start gap-4 {document !== undefined ? "md:grid-cols-2" : ""}">
       {#if document !== undefined}
         <div class="grid content-start gap-4 self-start md:sticky md:top-4">
@@ -203,7 +263,7 @@
         {#each lines ?? [] as block (block.key)}
           <Section heading={block.title}>
             {#each block.rows as row (row.title)}
-              <Subsection title={row.title}>
+              <Subsection title={row.title} href={row.href}>
                 {@render fieldList(row.fields)}
               </Subsection>
             {/each}

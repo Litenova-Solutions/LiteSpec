@@ -108,6 +108,45 @@ public sealed class HomePageRouteRendererTests
         Assert.Contains("export const load", rendered.TypeScript, StringComparison.Ordinal);
     }
 
+    /// <summary>A home metric whose input maps to the page address sends the mapped address value, and a metric over a list shows its count.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HomeWithMappedInputsAndCountRendersMappedValues()
+    {
+        var screen = Slots(
+            [
+                new ScreenSlotLookup.SlotMetric(
+                    "reporting",
+                    "countLinesQueryOptions",
+                    "count",
+                    null,
+                    false,
+                    false,
+                    [new ScreenSlotLookup.SlotCommandInput("from", false, "periodStart")]),
+                new ScreenSlotLookup.SlotMetric("reporting", "listWaitingQueryOptions", "waiting", null, false, true),
+            ],
+            [
+                new ScreenSlotLookup.SlotWorkList(
+                    "waiting-approval",
+                    "spending",
+                    "listExpensesQueryOptions",
+                    "ListExpensesRow",
+                    "toListExpensesRows",
+                    "Expenses",
+                    [new ScreenSlotLookup.SlotColumn("state", "stateBadge", null)],
+                    "`/expenses/${row.expenseId}`",
+                    "expenseId"),
+            ],
+            null,
+            []);
+
+        var rendered = HomePageRouteRenderer.Render(screen with { Route = "/{periodStart}" }, HomePageType(), Frontend());
+
+        Assert.Contains("countLinesQueryOptions({ from: page.params.periodStart ?? \"\" })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("String(countLinesFrom.data?.count ?? \"\")", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("String(listWaiting.data?.waiting?.length ?? 0)", rendered.Svelte, StringComparison.Ordinal);
+    }
+
     /// <summary>A home screen naming no work list fails loudly instead of writing a page with no list.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -224,6 +263,40 @@ public sealed class HomePageRouteRendererTests
         Assert.Contains("String(expenseTotals.data?.submitted ?? \"\")", rendered.Svelte, StringComparison.Ordinal);
         Assert.Contains("Number(row.spent.amount)", rendered.Svelte, StringComparison.Ordinal);
         Assert.DoesNotContain("Number(row.count.amount)", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A work list label array follows the screen dictionary: a derived constant re-reads each label when the reader changes language.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void WorkListLabelArrayFollowsTheScreenDictionary()
+    {
+        var screen = Slots(
+            [],
+            [
+                new ScreenSlotLookup.SlotWorkList(
+                    "waiting-approval",
+                    "spending",
+                    "listExpensesQueryOptions",
+                    "ListExpensesRow",
+                    "toListExpensesRows",
+                    "Expenses",
+                    [
+                        new ScreenSlotLookup.SlotColumn("submittedAt", "date", null),
+                        new ScreenSlotLookup.SlotColumn("state", "stateBadge", null),
+                    ],
+                    "`/expenses/${row.expenseId}`",
+                    "expenseId"),
+            ],
+            null,
+            []);
+
+        var rendered = HomePageRouteRenderer.Render(screen, HomePageType(), Frontend());
+
+        Assert.Contains("const waitingApprovalColumns: Column<ListExpensesRow>[] = $derived([", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("{ key: \"submittedAt\", label: screen.workLists.waitingApproval.columns.submittedAt, as: \"date\" },", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("{ key: \"state\", label: screen.workLists.waitingApproval.columns.state, as: \"stateBadge\" },", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("columns: waitingApprovalColumns,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("const waitingApprovalColumns: Column<ListExpensesRow>[] = [", rendered.Svelte, StringComparison.Ordinal);
     }
 
     /// <summary>The HomePage definition the renderer reads, with the regions the route fills.</summary>

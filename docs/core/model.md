@@ -519,9 +519,12 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `slots.drill` | screen | screen | drills to | is drilled to from |
 | `slots.entryPoints` | screen | entry point | opens | is opened by |
 | `slots.export` | screen | use case | runs | is run by |
+| `slots.exports` | screen | use case | offers the file of | is saved from |
 | `slots.groups.query` | screen | use case | reads | is read by |
 | `slots.groups.command` | screen | use case | runs | is run by |
 | `slots.groups.rowOpens` | screen | screen | opens | is opened by |
+| `slots.lines.columns.options.query` | screen | use case | takes its choices from | gives the choices of |
+| `slots.lines.rowOpens` | screen | screen | opens | is opened by |
 | `slots.load` | screen | use case | reads | is read by |
 | `slots.metrics.query` | screen | use case | reads | is read by |
 | `slots.modes.offers` | screen | use case | offers | is offered by |

@@ -80,6 +80,8 @@ internal static class UiSlotChecks
             CheckLimits(screen, definition, region, value, findings);
             CheckResolved(model, screen, definition, region, value, filled, findings);
         }
+
+        CheckFormFieldLookups(model, screen, definition, slots, findings);
     }
 
     /// <summary>The page type definition one screen is checked against: the named LiteSpec or project page type, or the inline custom layout.</summary>
@@ -403,6 +405,14 @@ internal static class UiSlotChecks
             case "export":
                 CheckUseCase(model, screen, region, StringOf(value), ExportKinds, findings);
                 break;
+            case "exports":
+                foreach (var id in StringsOf(value))
+                {
+                    CheckUseCase(model, screen, region, id, "query", findings);
+                    CheckBesideQueryInputs(model, screen, definition, region, slots, id, default, findings);
+                }
+
+                break;
             case "commands":
                 foreach (var id in StringsOf(value))
                 {
@@ -427,6 +437,7 @@ internal static class UiSlotChecks
                 break;
             case "lines":
                 CheckSlotField(model, screen, region, slots, value, inputs: null, findings);
+                CheckLinesRowOpens(model, screen, region, slots, value, findings);
                 break;
             case "screen":
                 CheckSlotScreen(model, screen, region, StringOf(value), findings);
@@ -464,6 +475,9 @@ internal static class UiSlotChecks
                 CheckSettingGroupRowOpens(model, screen, region, value, findings);
                 break;
             case "metrics":
+                CheckComposite(model, screen, region, value, findings);
+                CheckMetricsInputs(model, screen, definition, region, slots, value, findings);
+                break;
             case "workLists":
             case "chart":
             case "onboarding":
@@ -476,8 +490,9 @@ internal static class UiSlotChecks
     }
 
     /// <summary>
-    ///     Reports the primary command of a generated list page that no screen the page leads to offers: the generated
-    ///     route opens that command on the screen offering it, so without one the route has nowhere to go.
+    ///     Reports the primary command of a generated list page that runs neither in place with a picked
+    ///     file nor through a screen the page leads to: the generated route runs the command in place when
+    ///     the page fills every input, so without a filled input or a leads-to screen the route has nowhere to go.
     /// </summary>
     /// <param name="model">The loaded project model that holds the screens the page leads to.</param>
     /// <param name="screen">The screen record whose slot is read.</param>
@@ -497,16 +512,25 @@ internal static class UiSlotChecks
             || !definition.Generated
             || !string.Equals(definition.Name, ListPageRouteRenderer.Name, StringComparison.Ordinal)
             || !string.Equals(region.Name, "primary", StringComparison.Ordinal)
-            || !model.ById.ContainsKey(command)
+            || !model.ById.TryGetValue(command, out var useCase)
             || !screen.Ids(RecordFields.Offers).Contains(command, StringComparer.Ordinal)
             || ScreenSlotLookup.CommandHrefOf(screen, command, model) is not null)
         {
             return;
         }
 
+        var routeParameters = ScreenRouteRenderers.RouteParameters(screen.Field(RecordFields.Route) ?? "");
+
+        if (ScreenSlotLookup.InPlaceFileCommandOf(
+            useCase,
+            new ScreenSlotLookup.CommandInputSources(routeParameters, [], [], [], [])) is not null)
+        {
+            return;
+        }
+
         findings.Add(new Finding(
             "screen-slot-unresolved",
-            $"Screen '{screen.Id}' names command '{command}' in slot 'primary', which no screen it leads to offers. Lead to the screen that offers the command.",
+            $"Screen '{screen.Id}' names command '{command}' in slot 'primary', which runs nowhere in place and no screen it leads to offers. Run the command in place from the page, or lead to the screen that offers the command.",
             screen.File, screen.Line, SubjectOf(screen)));
     }
 
@@ -1019,6 +1043,369 @@ internal static class UiSlotChecks
         }
     }
 
+    /// <summary>Reports each record metric query input the page cannot fill from its address or the loaded record.</summary>
+    /// <param name="model">The loaded project model that holds every use case.</param>
+    /// <param name="screen">The screen record whose slot is read.</param>
+    /// <param name="definition">The page type definition holding the region query.</param>
+    /// <param name="region">The metrics region whose slot is read.</param>
+    /// <param name="slots">The slots object holding the region query the loaded record comes from.</param>
+    /// <param name="value">The slot value.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckMetricsInputs(
+        ProjectModel model,
+        Record screen,
+        PageTypeDefinition definition,
+        PageTypeRegion region,
+        JsonElement slots,
+        JsonElement value,
+        List<Finding> findings)
+    {
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        foreach (var entry in value.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.Object
+                && Str(entry, QueryField) is { Length: > 0 } query)
+            {
+                CheckBesideQueryInputs(model, screen, definition, region, slots, query, entry, findings);
+            }
+        }
+    }
+
+    /// <summary>Reports each required caller input of one query beside the region source that the page cannot fill, with each mapped input reading its mapped field from the same sources.</summary>
+    /// <param name="model">The loaded project model that holds every use case.</param>
+    /// <param name="screen">The screen record whose slot is read.</param>
+    /// <param name="definition">The page type definition holding the region query.</param>
+    /// <param name="region">The region whose slot names the query.</param>
+    /// <param name="slots">The slots object holding the region query the loaded record comes from.</param>
+    /// <param name="query">The query use case identifier the slot names.</param>
+    /// <param name="entry">The metric entry holding the optional inputs map, or the default element for an export without one.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckBesideQueryInputs(
+        ProjectModel model,
+        Record screen,
+        PageTypeDefinition definition,
+        PageTypeRegion region,
+        JsonElement slots,
+        string query,
+        JsonElement entry,
+        List<Finding> findings)
+    {
+        if (!model.ById.TryGetValue(query, out var useCase) || useCase.Type != RecordTypes.UseCase)
+        {
+            return;
+        }
+
+        var (routeParameters, loadedFields) = FillableBesideInputs(screen, definition, slots, model);
+        var map = entry.ValueKind == JsonValueKind.Object ? ScreenSlotLookup.InputMapOf(entry) : new Dictionary<string, string>(StringComparer.Ordinal);
+        var callerInputs = new HashSet<string>(ScreenSlotLookup.QueryInputsOf(useCase).Select(input => input.Name), StringComparer.Ordinal);
+
+        foreach (var key in map.Keys.OrderBy(name => name, StringComparer.Ordinal))
+        {
+            if (!callerInputs.Contains(key))
+            {
+                findings.Add(new Finding(
+                    "screen-slot-unresolved",
+                    $"Screen '{screen.Id}' names input '{key}' in 'inputs' of query '{query}' in slot '{region.Name}', which the query takes nowhere.",
+                    screen.File, screen.Line, SubjectOf(screen)));
+            }
+            else if (ScreenSlotLookup.BesideSourceOf(key, map, routeParameters, loadedFields, []) is null)
+            {
+                findings.Add(new Finding(
+                    "screen-slot-unresolved",
+                    $"Screen '{screen.Id}' names query '{query}' in slot '{region.Name}' with mapped field '{map[key]}' for input '{key}' that no page address and no loaded record field supplies.",
+                    screen.File, screen.Line, SubjectOf(screen)));
+            }
+        }
+
+        foreach (var input in RequiredCallerInputs(useCase))
+        {
+            if (ScreenSlotLookup.BesideSourceOf(input, map, routeParameters, loadedFields, []) is null)
+            {
+                findings.Add(new Finding(
+                    "screen-slot-unresolved",
+                    $"Screen '{screen.Id}' names query '{query}' in slot '{region.Name}' with required input '{input}' that the page cannot fill from its address or the loaded record.",
+                    screen.File, screen.Line, SubjectOf(screen)));
+            }
+        }
+    }
+
+    /// <summary>The sources one query beside the region source fills its inputs from: the page address parameters, read with the module helper's name rule, with the top-level output fields of the loaded record.</summary>
+    /// <param name="screen">The screen record whose route and slots are read.</param>
+    /// <param name="definition">The page type definition holding the region query.</param>
+    /// <param name="slots">The slots object holding the region query.</param>
+    /// <param name="model">The loaded project model that holds the region query use case.</param>
+    /// <returns>The address parameters with the loaded record fields.</returns>
+    private static (IReadOnlyList<string> RouteParameters, IReadOnlyList<string> LoadedFields) FillableBesideInputs(
+        Record screen,
+        PageTypeDefinition definition,
+        JsonElement slots,
+        ProjectModel model)
+    {
+        var routeParameters = ScreenRouteRenderers.RouteParameters(screen.Field(RecordFields.Route) ?? "");
+        var loadedFields = new List<string>();
+
+        foreach (var region in definition.Regions)
+        {
+            if (!string.Equals(region.Holds, "detailQuery", StringComparison.Ordinal)
+                && !string.Equals(region.Holds, "listQuery", StringComparison.Ordinal)
+                && !string.Equals(region.Holds, "query", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (slots.ValueKind == JsonValueKind.Object
+                && slots.TryGetProperty(region.Name, out var sibling)
+                && sibling.ValueKind == JsonValueKind.String
+                && sibling.GetString() is { Length: > 0 } source
+                && model.ById.TryGetValue(source, out var useCase))
+            {
+                foreach (var field in ScreenSlotLookup.LoadedFieldsOf(useCase))
+                {
+                    if (!loadedFields.Contains(field, StringComparer.OrdinalIgnoreCase))
+                    {
+                        loadedFields.Add(field);
+                    }
+                }
+            }
+        }
+
+        return (routeParameters, loadedFields);
+    }
+
+    /// <summary>The required caller inputs of one use case: every input with a caller origin that states no optional flag.</summary>
+    /// <param name="query">The use case record, or null when the slot names none the model holds.</param>
+    /// <returns>The required input names in input order.</returns>
+    private static List<string> RequiredCallerInputs(Record? query)
+    {
+        var inputs = new List<string>();
+
+        if (query?.Raw.ValueKind != JsonValueKind.Object
+            || !query.Raw.TryGetProperty(RecordFields.Inputs, out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return inputs;
+        }
+
+        foreach (var entry in listed.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || Str(entry, RecordFields.Name) is not { Length: > 0 } name
+                || !string.Equals(Str(entry, "origin"), "caller", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (entry.TryGetProperty("required", out var flag) && flag.ValueKind == JsonValueKind.False)
+            {
+                continue;
+            }
+
+            inputs.Add(name);
+        }
+
+        return inputs;
+    }
+
+    /// <summary>Reports each record line row target whose opened screen address needs an item field the line does not hold.</summary>
+    /// <param name="model">The loaded project model that holds every use case and screen.</param>
+    /// <param name="screen">The screen record whose slot is read.</param>
+    /// <param name="region">The lines region whose slot is read.</param>
+    /// <param name="slots">The slots object holding the region query the line items come from.</param>
+    /// <param name="value">The slot value.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckLinesRowOpens(
+        ProjectModel model,
+        Record screen,
+        PageTypeRegion region,
+        JsonElement slots,
+        JsonElement value,
+        List<Finding> findings)
+    {
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        foreach (var entry in value.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || Str(entry, "rowOpens") is not { Length: > 0 } target)
+            {
+                continue;
+            }
+
+            CheckSlotScreen(model, screen, region, target, findings);
+
+            if (!model.ById.TryGetValue(target, out var opened)
+                || opened.Type != RecordTypes.Screen
+                || opened.Field(RecordFields.Route) is not { Length: > 0 } route)
+            {
+                continue;
+            }
+
+            var items = LineItemFields(model, screen, region, slots, entry);
+            var rowInputs = ScreenSlotLookup.RowInputsMapOf(entry);
+            var addressInputs = new HashSet<string>(ScreenRouteRenderers.RouteParameters(route), StringComparer.Ordinal);
+
+            foreach (var key in rowInputs.Keys.OrderBy(name => name, StringComparer.Ordinal))
+            {
+                if (!addressInputs.Contains(key))
+                {
+                    findings.Add(new Finding(
+                        "screen-slot-unresolved",
+                        $"Screen '{screen.Id}' names input '{key}' in 'rowInputs' of slot '{region.Name}', which the route of screen '{target}' takes nowhere.",
+                        screen.File, screen.Line, SubjectOf(screen)));
+                }
+                else if (!items.Contains(rowInputs[key], StringComparer.OrdinalIgnoreCase))
+                {
+                    findings.Add(new Finding(
+                        "screen-slot-unresolved",
+                        $"Screen '{screen.Id}' names screen '{target}' in slot '{region.Name}' with mapped field '{rowInputs[key]}' for address input '{key}' that no item field of the line supplies.",
+                        screen.File, screen.Line, SubjectOf(screen)));
+                }
+            }
+
+            foreach (var parameter in ScreenRouteRenderers.RouteParameters(route))
+            {
+                var effective = ScreenSlotLookup.MappedFieldOf(parameter, rowInputs);
+
+                if (!items.Contains(effective, StringComparer.OrdinalIgnoreCase))
+                {
+                    findings.Add(new Finding(
+                        "screen-slot-unresolved",
+                        $"Screen '{screen.Id}' names screen '{target}' in slot '{region.Name}' whose route needs '{parameter}' with no item field of the same name in the line.",
+                        screen.File, screen.Line, SubjectOf(screen)));
+                }
+            }
+        }
+    }
+
+    /// <summary>The item fields of one record line: the columns the entry shows with the collection item fields of the region source use case.</summary>
+    /// <param name="model">The loaded project model that holds the region source use case.</param>
+    /// <param name="screen">The screen record whose slots are read.</param>
+    /// <param name="region">The lines region whose slot holds the entry.</param>
+    /// <param name="slots">The slots object holding the region source.</param>
+    /// <param name="entry">The line entry holding the collection field and columns.</param>
+    /// <returns>The item field names without repeats.</returns>
+    private static List<string> LineItemFields(
+        ProjectModel model,
+        Record screen,
+        PageTypeRegion region,
+        JsonElement slots,
+        JsonElement entry)
+    {
+        var items = new List<string>();
+
+        if (entry.TryGetProperty("columns", out var columns) && columns.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var column in columns.EnumerateArray())
+            {
+                string? field = column.ValueKind switch
+                {
+                    JsonValueKind.String => column.GetString(),
+                    JsonValueKind.Object => Str(column, RecordFields.Field),
+                    _ => null,
+                };
+
+                if (field is { Length: > 0 }
+                    && !items.Contains(field, StringComparer.OrdinalIgnoreCase))
+                {
+                    items.Add(field);
+                }
+            }
+        }
+
+        if (Str(entry, RecordFields.Field) is { Length: > 0 } collection
+            && SourceCollectionFields(model, screen, region, slots, collection) is { } declared)
+        {
+            foreach (var field in declared)
+            {
+                if (!items.Contains(field, StringComparer.OrdinalIgnoreCase))
+                {
+                    items.Add(field);
+                }
+            }
+        }
+
+        return items;
+    }
+
+    /// <summary>The collection item fields one use case declares for a line collection: the item fields of the list output or caller input of that name.</summary>
+    /// <param name="model">The loaded project model that holds the region source use case.</param>
+    /// <param name="screen">The screen record whose slots are read.</param>
+    /// <param name="region">The lines region whose slot holds the entry.</param>
+    /// <param name="slots">The slots object holding the region source.</param>
+    /// <param name="collection">The line collection field.</param>
+    /// <returns>The declared item field names, or null when the source names no such collection.</returns>
+    private static List<string>? SourceCollectionFields(
+        ProjectModel model,
+        Record screen,
+        PageTypeRegion region,
+        JsonElement slots,
+        string collection)
+    {
+        if (SourceUseCaseId(screen, region, slots, entry: null) is not { Length: > 0 } source
+            || !model.ById.TryGetValue(source, out var useCase)
+            || useCase.Raw.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var names = new List<string>();
+
+        if (useCase.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
+        {
+            CollectCollectionFields(outputs, collection, names);
+        }
+
+        if (names.Count == 0 && useCase.Raw.TryGetProperty(RecordFields.Inputs, out var inputs))
+        {
+            CollectCollectionFields(inputs, collection, names);
+        }
+
+        return names.Count > 0 ? names : null;
+
+        static void CollectCollectionFields(JsonElement node, string collection, List<string> names)
+        {
+            if (node.ValueKind == JsonValueKind.Object)
+            {
+                if (string.Equals(Str(node, RecordFields.Name), collection, StringComparison.Ordinal)
+                    && node.TryGetProperty(RecordFields.Items, out var items)
+                    && items.ValueKind == JsonValueKind.Object
+                    && items.TryGetProperty(RecordFields.Fields, out var fields)
+                    && fields.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var field in fields.EnumerateArray())
+                    {
+                        if (Str(field, RecordFields.Name) is { Length: > 0 } name
+                            && !names.Contains(name, StringComparer.OrdinalIgnoreCase))
+                        {
+                            names.Add(name);
+                        }
+                    }
+
+                    return;
+                }
+
+                foreach (var property in node.EnumerateObject())
+                {
+                    CollectCollectionFields(property.Value, collection, names);
+                }
+            }
+            else if (node.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var child in node.EnumerateArray())
+                {
+                    CollectCollectionFields(child, collection, names);
+                }
+            }
+        }
+    }
+
     /// <summary>Reports one slot screen that resolves to no screen of the expected page type.</summary>
     /// <param name="model">The loaded project model that holds every screen.</param>
     /// <param name="screen">The screen record whose slot is read.</param>
@@ -1284,5 +1671,442 @@ internal static class UiSlotChecks
                 }
             }
         }
+    }
+
+    /// <summary>Reports the form field lookups of one screen: each options and suggestedBy on a FormPage with an unresolvable query, row field, proposal field or required input, and any options or suggestedBy on another page type.</summary>
+    /// <param name="model">The loaded project model that holds every use case.</param>
+    /// <param name="screen">The screen record whose slots are read.</param>
+    /// <param name="definition">The page type definition holding the region.</param>
+    /// <param name="slots">The slots object, or null when the screen holds none.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckFormFieldLookups(
+        ProjectModel model,
+        Record screen,
+        PageTypeDefinition definition,
+        JsonElement? slots,
+        List<Finding> findings)
+    {
+        if (slots is not { } filled || filled.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        var isForm = string.Equals(definition.Name, "FormPage", StringComparison.Ordinal);
+
+        foreach (var (region, field, options, suggestion, _) in FormLookupsOf(filled))
+        {
+            if (!isForm)
+            {
+                findings.Add(new Finding(
+                    "screen-slot-unresolved",
+                    $"Screen '{screen.Id}' names '{(options.ValueKind == JsonValueKind.Object ? "options" : "suggestedBy")}' of field '{field}' in slot '{region}', which only a FormPage screen fills.",
+                    screen.File, screen.Line, SubjectOf(screen)));
+                continue;
+            }
+
+            if (!string.Equals(region, "sections", StringComparison.Ordinal)
+                && !string.Equals(region, "variants", StringComparison.Ordinal)
+                && !string.Equals(region, "lines", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding(
+                    "screen-slot-unresolved",
+                    $"Screen '{screen.Id}' names '{(options.ValueKind == JsonValueKind.Object ? "options" : "suggestedBy")}' of field '{field}' in slot '{region}', which a FormPage screen fills only in 'sections', 'variants' or 'lines'.",
+                    screen.File, screen.Line, SubjectOf(screen)));
+                continue;
+            }
+
+            if (options.ValueKind == JsonValueKind.Object)
+            {
+                CheckFieldOptions(model, screen, definition, region, field, options, filled, findings);
+            }
+
+            if (suggestion.ValueKind == JsonValueKind.Object)
+            {
+                CheckFieldSuggestion(model, screen, definition, region, field, suggestion, filled, findings);
+            }
+        }
+    }
+
+    /// <summary>The options and suggestedBy entries of one slots object: each field entry naming either, with its region.</summary>
+    /// <param name="slots">The slots object holding the page regions.</param>
+    /// <returns>Each region with the field name, its options and suggestion objects, and the lines field for line columns.</returns>
+    private static List<(string Region, string Field, JsonElement Options, JsonElement Suggestion, string? LinesField)> FormLookupsOf(JsonElement slots)
+    {
+        var lookups = new List<(string Region, string Field, JsonElement Options, JsonElement Suggestion, string? LinesField)>();
+
+        foreach (var slot in slots.EnumerateObject())
+        {
+            ScanSlotValue(slot.Name, slot.Value, null, lookups);
+        }
+
+        return lookups;
+    }
+
+    /// <summary>Scans one slot value for field entries naming options or suggestedBy, recording the region of each.</summary>
+    /// <param name="region">The slot region holding the value.</param>
+    /// <param name="value">The slot value to scan.</param>
+    /// <param name="linesField">The collection field holding the lines, or null outside a lines entry.</param>
+    /// <param name="lookups">The lookups found so far, appended in place.</param>
+    private static void ScanSlotValue(
+        string region,
+        JsonElement value,
+        string? linesField,
+        List<(string Region, string Field, JsonElement Options, JsonElement Suggestion, string? LinesField)> lookups)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                if (Str(value, RecordFields.Field) is { Length: > 0 } field
+                    && (HasLookup(value, "options") || HasLookup(value, "suggestedBy")))
+                {
+                    lookups.Add((
+                        region,
+                        field,
+                        LookupOf(value, "options"),
+                        LookupOf(value, "suggestedBy"),
+                        linesField ?? (string.Equals(region, "lines", StringComparison.Ordinal) ? field : null)));
+                }
+
+                foreach (var property in value.EnumerateObject())
+                {
+                    if (string.Equals(property.Name, "options", StringComparison.Ordinal)
+                        || string.Equals(property.Name, "suggestedBy", StringComparison.Ordinal)
+                        || string.Equals(property.Name, RecordFields.Field, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    string? nestedLines = linesField;
+
+                    if (string.Equals(region, "lines", StringComparison.Ordinal)
+                        && string.Equals(property.Name, RecordFields.Field, StringComparison.Ordinal)
+                        && property.Value.ValueKind == JsonValueKind.String
+                        && property.Value.GetString() is { Length: > 0 } collection)
+                    {
+                        nestedLines = collection;
+                    }
+
+                    ScanSlotValue(region, property.Value, nestedLines, lookups);
+                }
+
+                break;
+            case JsonValueKind.Array:
+                foreach (var entry in value.EnumerateArray())
+                {
+                    ScanSlotValue(region, entry, linesField, lookups);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>Whether one slot entry names a lookup object under a key.</summary>
+    /// <param name="entry">The slot entry to read.</param>
+    /// <param name="key">The lookup key.</param>
+    /// <returns>True when the entry holds an object under the key.</returns>
+    private static bool HasLookup(JsonElement entry, string key) =>
+        entry.ValueKind == JsonValueKind.Object
+            && entry.TryGetProperty(key, out var lookup)
+            && lookup.ValueKind == JsonValueKind.Object;
+
+    /// <summary>The lookup object one slot entry holds under a key, or the default element when it holds none.</summary>
+    /// <param name="entry">The slot entry to read.</param>
+    /// <param name="key">The lookup key.</param>
+    /// <returns>The lookup object, or the default element.</returns>
+    private static JsonElement LookupOf(JsonElement entry, string key) =>
+        entry.ValueKind == JsonValueKind.Object
+            && entry.TryGetProperty(key, out var lookup)
+            && lookup.ValueKind == JsonValueKind.Object
+                ? lookup
+                : default;
+
+    /// <summary>Reports one options lookup that resolves to no offered query, row field or fillable required input.</summary>
+    /// <param name="model">The loaded project model that holds every use case.</param>
+    /// <param name="screen">The screen record whose slots are read.</param>
+    /// <param name="definition">The page type definition holding the region.</param>
+    /// <param name="region">The region naming the lookup, for the finding message.</param>
+    /// <param name="field">The form field the lookup fills.</param>
+    /// <param name="options">The options object holding the query, list, value and label.</param>
+    /// <param name="slots">The slots object holding the page address, load query and commands the inputs fill from.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckFieldOptions(
+        ProjectModel model,
+        Record screen,
+        PageTypeDefinition definition,
+        string region,
+        string field,
+        JsonElement options,
+        JsonElement slots,
+        List<Finding> findings)
+    {
+        var query = Str(options, QueryField);
+        var list = Str(options, "list");
+        var value = Str(options, "value");
+        var label = Str(options, "label");
+        var useCase = query is { Length: > 0 } && model.ById.TryGetValue(query, out var candidate) ? candidate : null;
+
+        CheckLookupQuery(model, screen, definition, region, field, "options", query, useCase, findings);
+
+        if (useCase is null || useCase.Type != RecordTypes.UseCase)
+        {
+            return;
+        }
+
+        var rows = ScreenSlotLookup.ChoiceRowFieldsOf(useCase, list);
+
+        if (rows is null)
+        {
+            findings.Add(new Finding(
+                "screen-slot-unresolved",
+                list is { Length: > 0 }
+                    ? $"Screen '{screen.Id}' names list '{list}' in 'options' of field '{field}' in slot '{region}', which query '{query}' outputs nowhere."
+                    : $"Screen '{screen.Id}' names 'options' of field '{field}' in slot '{region}', which query '{query}' answers with no single list output; name the list in 'list'.",
+                screen.File, screen.Line, SubjectOf(screen)));
+            return;
+        }
+
+        if (value is { Length: > 0 } && !rows.Contains(value, StringComparer.Ordinal))
+        {
+            findings.Add(new Finding(
+                "screen-slot-unresolved",
+                $"Screen '{screen.Id}' names value '{value}' in 'options' of field '{field}' in slot '{region}', which the rows of query '{query}' output nowhere.",
+                screen.File, screen.Line, SubjectOf(screen)));
+        }
+
+        if (label is { Length: > 0 } && !rows.Contains(label, StringComparer.Ordinal))
+        {
+            findings.Add(new Finding(
+                "screen-slot-unresolved",
+                $"Screen '{screen.Id}' names label '{label}' in 'options' of field '{field}' in slot '{region}', which the rows of query '{query}' output nowhere.",
+                screen.File, screen.Line, SubjectOf(screen)));
+        }
+
+        CheckLookupInputs(model, screen, region, field, "options", query, useCase, slots, options, findings);
+    }
+
+    /// <summary>Reports one suggestedBy lookup that resolves to no offered query, proposal field or fillable required input.</summary>
+    /// <param name="model">The loaded project model that holds every use case.</param>
+    /// <param name="screen">The screen record whose slots are read.</param>
+    /// <param name="definition">The page type definition holding the region.</param>
+    /// <param name="region">The region naming the lookup, for the finding message.</param>
+    /// <param name="field">The form field the lookup fills.</param>
+    /// <param name="suggestion">The suggestedBy object holding the query and proposal field.</param>
+    /// <param name="slots">The slots object holding the page address, load query and commands the inputs fill from.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckFieldSuggestion(
+        ProjectModel model,
+        Record screen,
+        PageTypeDefinition definition,
+        string region,
+        string field,
+        JsonElement suggestion,
+        JsonElement slots,
+        List<Finding> findings)
+    {
+        var query = Str(suggestion, QueryField);
+        var proposal = Str(suggestion, RecordFields.Field);
+        var useCase = query is { Length: > 0 } && model.ById.TryGetValue(query, out var candidate) ? candidate : null;
+
+        CheckLookupQuery(model, screen, definition, region, field, "suggestedBy", query, useCase, findings);
+
+        if (useCase is null || useCase.Type != RecordTypes.UseCase)
+        {
+            return;
+        }
+
+        if (proposal is { Length: > 0 } && !OutputNamesOf(useCase).Contains(proposal))
+        {
+            findings.Add(new Finding(
+                "screen-slot-unresolved",
+                $"Screen '{screen.Id}' names field '{proposal}' in 'suggestedBy' of field '{field}' in slot '{region}', which query '{query}' outputs nowhere.",
+                screen.File, screen.Line, SubjectOf(screen)));
+        }
+
+        CheckLookupInputs(model, screen, region, field, "suggestedBy", query, useCase, slots, suggestion, findings);
+    }
+
+    /// <summary>Reports one lookup query that is no offered query use case.</summary>
+    /// <param name="model">The loaded project model that holds every use case.</param>
+    /// <param name="screen">The screen record whose slots are read.</param>
+    /// <param name="definition">The page type definition holding the region.</param>
+    /// <param name="region">The region naming the lookup, for the finding message.</param>
+    /// <param name="field">The form field the lookup fills.</param>
+    /// <param name="kind">The lookup kind: options or suggestedBy.</param>
+    /// <param name="query">The query use case id the lookup names, or null when it names none.</param>
+    /// <param name="useCase">The use case record the query names, or null when none resolves.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckLookupQuery(
+        ProjectModel model,
+        Record screen,
+        PageTypeDefinition definition,
+        string region,
+        string field,
+        string kind,
+        string? query,
+        Record? useCase,
+        List<Finding> findings)
+    {
+        var slot = definition.Region(region);
+
+        if (query is not { Length: > 0 })
+        {
+            findings.Add(new Finding(
+                "screen-slot-unresolved",
+                $"Screen '{screen.Id}' names '{kind}' of field '{field}' in slot '{region}' with no query.",
+                screen.File, screen.Line, SubjectOf(screen)));
+            return;
+        }
+
+        if (useCase is null)
+        {
+            findings.Add(new Finding(
+                "screen-slot-unresolved",
+                $"Screen '{screen.Id}' names query '{query}' in '{kind}' of field '{field}' in slot '{region}', which no record holds.",
+                screen.File, screen.Line, SubjectOf(screen)));
+            return;
+        }
+
+        if (useCase.Type != RecordTypes.UseCase)
+        {
+            findings.Add(new Finding(
+                "screen-slot-unresolved",
+                $"Screen '{screen.Id}' names '{query}' in '{kind}' of field '{field}' in slot '{region}', which is a {useCase.Type}, not a use case.",
+                screen.File, screen.Line, SubjectOf(screen)));
+            return;
+        }
+
+        if (!screen.Ids(RecordFields.Offers).Contains(query, StringComparer.Ordinal))
+        {
+            findings.Add(new Finding(
+                "screen-slot-unresolved",
+                $"Screen '{screen.Id}' names query '{query}' in '{kind}' of field '{field}' in slot '{region}', which the screen does not offer.",
+                screen.File, screen.Line, SubjectOf(screen)));
+            return;
+        }
+
+        if (useCase.Field(RecordFields.Kind) is { Length: > 0 } kindName
+            && !string.Equals(kindName, "query", StringComparison.Ordinal))
+        {
+            findings.Add(new Finding(
+                "screen-slot-unresolved",
+                $"Screen '{screen.Id}' names use case '{query}' in '{kind}' of field '{field}' in slot '{region}', which is a {kindName} use case, not a query one.",
+                screen.File, screen.Line, SubjectOf(screen)));
+            return;
+        }
+
+        _ = slot;
+        _ = model;
+    }
+
+    /// <summary>Reports each required input of one lookup query the page cannot fill, with each mapped input reading its mapped field from the same sources.</summary>
+    /// <param name="model">The loaded project model that holds every use case.</param>
+    /// <param name="screen">The screen record whose slots and route are read.</param>
+    /// <param name="region">The region naming the lookup, for the finding message.</param>
+    /// <param name="field">The form field the lookup fills.</param>
+    /// <param name="kind">The lookup kind: options or suggestedBy.</param>
+    /// <param name="query">The lookup query use case id.</param>
+    /// <param name="useCase">The lookup query use case record.</param>
+    /// <param name="slots">The slots object holding the page address, load query and commands the inputs fill from.</param>
+    /// <param name="entry">The options or suggestedBy entry holding the optional inputs map.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckLookupInputs(
+        ProjectModel model,
+        Record screen,
+        string region,
+        string field,
+        string kind,
+        string? query,
+        Record useCase,
+        JsonElement slots,
+        JsonElement entry,
+        List<Finding> findings)
+    {
+        if (query is not { Length: > 0 })
+        {
+            return;
+        }
+
+        var routeParameters = ScreenRouteRenderers.RouteParameters(screen.Field(RecordFields.Route) ?? "");
+        var load = slots.ValueKind == JsonValueKind.Object ? ScreenSlotLookup.TextOf(slots, "load") : null;
+        var loadRecord = ScreenSlotLookup.QueryRecordOf(load, model);
+        var loadedFields = loadRecord is not null ? ScreenSlotLookup.LoadedFieldsOf(loadRecord) : new List<string>();
+        var commandNames = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var command in LookupCommandIds(slots))
+        {
+            if (model.ById.TryGetValue(command, out var commandRecord))
+            {
+                foreach (var name in ScreenSlotLookup.CommandInputNamesOf(commandRecord))
+                {
+                    commandNames.Add(name);
+                }
+            }
+        }
+
+        var formFields = new HashSet<string>(commandNames, StringComparer.Ordinal);
+        var map = entry.ValueKind == JsonValueKind.Object ? ScreenSlotLookup.InputMapOf(entry) : new Dictionary<string, string>(StringComparer.Ordinal);
+        var callerInputs = new HashSet<string>(ScreenSlotLookup.QueryInputsOf(useCase).Select(input => input.Name), StringComparer.Ordinal);
+
+        foreach (var key in map.Keys.OrderBy(name => name, StringComparer.Ordinal))
+        {
+            if (!callerInputs.Contains(key))
+            {
+                findings.Add(new Finding(
+                    "screen-slot-unresolved",
+                    $"Screen '{screen.Id}' names input '{key}' in '{kind}' of field '{field}' in slot '{region}', which query '{query}' takes nowhere.",
+                    screen.File, screen.Line, SubjectOf(screen)));
+            }
+            else if (ScreenSlotLookup.BesideSourceOf(key, map, routeParameters, loadedFields, formFields) is null)
+            {
+                findings.Add(new Finding(
+                    "screen-slot-unresolved",
+                    $"Screen '{screen.Id}' names query '{query}' in '{kind}' of field '{field}' in slot '{region}' with mapped field '{map[key]}' for input '{key}' that no page address, no loaded record field and no command input supplies.",
+                    screen.File, screen.Line, SubjectOf(screen)));
+            }
+        }
+
+        foreach (var input in ScreenSlotLookup.RequiredCallerInputsOf(useCase))
+        {
+            if (ScreenSlotLookup.BesideSourceOf(input, map, routeParameters, loadedFields, formFields) is null)
+            {
+                findings.Add(new Finding(
+                    "screen-slot-unresolved",
+                    $"Screen '{screen.Id}' names query '{query}' in '{kind}' of field '{field}' in slot '{region}' with required input '{input}' that no page address, no loaded record field and no command input supplies.",
+                    screen.File, screen.Line, SubjectOf(screen)));
+            }
+        }
+    }
+
+    /// <summary>The command use case ids one form slots object runs: the command with each variant command.</summary>
+    /// <param name="slots">The slots object holding the command and variants arrays.</param>
+    /// <returns>Each command id the slots name, in slot order.</returns>
+    private static List<string> LookupCommandIds(JsonElement slots)
+    {
+        var commands = new List<string>();
+
+        if (slots.ValueKind != JsonValueKind.Object)
+        {
+            return commands;
+        }
+
+        if (ScreenSlotLookup.TextOf(slots, "command") is { Length: > 0 } command)
+        {
+            commands.Add(command);
+        }
+
+        if (slots.TryGetProperty(RecordFields.Variants, out var variants) && variants.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var variant in variants.EnumerateArray())
+            {
+                if (variant.ValueKind == JsonValueKind.Object
+                    && ScreenSlotLookup.TextOf(variant, "command") is { Length: > 0 } variantCommand
+                    && !commands.Contains(variantCommand, StringComparer.Ordinal))
+                {
+                    commands.Add(variantCommand);
+                }
+            }
+        }
+
+        return commands;
     }
 }

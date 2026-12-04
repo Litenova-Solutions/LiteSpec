@@ -116,14 +116,10 @@ internal sealed class SettingsPageRouteRenderer : IScreenRouteRenderer
 
             if (ScreenRouteRenderers.CellNamesOf(group.Columns).Count == 0)
             {
-                lines.Add($"  const {ColumnsVar(group)}: Column<{group.RowType}>[] = [");
-
-                foreach (var column in group.Columns)
-                {
-                    lines.Add($"    {ColumnEntry(group, column)},");
-                }
-
-                lines.Add("  ];");
+                lines.AddRange(ScreenRouteRenderers.DerivedColumnArrayLines(
+                    ColumnsVar(group),
+                    group.RowType,
+                    group.Columns.Select(column => $"    {ColumnEntry(group, column)},")));
             }
         }
 

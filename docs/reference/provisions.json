@@ -9862,7 +9862,7 @@
       "anchor": "resolve-every-slot-reference-against-its-source",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060screen-slot-unresolved\u0060 (level S) for a field, use case, or screen in a slot that does not resolve, or a use case not in \u0060offers\u0060.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060screen-slot-unresolved\u0060 (level S) for a field, use case, or screen in a slot that does not resolve, a use case not in \u0060offers\u0060, a required input of a query beside the region source that the page cannot fill, or a list \u0060primary\u0060 command that neither runs in place nor opens a screen in \u0060leadsTo\u0060.",
       "stack": "any",
       "concern": "frontend-ui",
       "artifact": "record:screen",

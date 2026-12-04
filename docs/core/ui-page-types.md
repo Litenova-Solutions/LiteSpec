@@ -67,6 +67,7 @@ Each region definition names what the screen record writes in that slot in `hold
 | `command` | A use case id | An offered command use case |
 | `commands` | A list of use case ids | Offered command use cases |
 | `export` | A use case id | An offered query whose result the reader saves, or an offered command that produces and records the export |
+| `exports` | A list of use case ids | Offered queries that each return one file of the record |
 | `field` | One output field name | A field of the region query output |
 | `inputField` | One input field name | An input field of the region query or command |
 | `outputFields` | A list of output fields | Fields of the region query output |
@@ -93,9 +94,35 @@ Each region definition names what the screen record writes in that slot in `hold
 
 An output field shows with `as` as `text`, `money`, `date`, `stateBadge`, `link`, or `cell:<Name>`, where `text` is the default and `cell:<Name>` names a product cell component. In a table whose rows open a screen (`rowOpens`), the `link` column carries each row's link, and the first column carries it when no column is a `link`, so every row the reader can open shows a link.
 
-Several regions share entry shapes: `inputFields` entries are field names or `{from, to}` date ranges counting as one filter each, and `fieldGroups` entries carry `{title, fields}` where each field is `{field, span?, as?}` with `span` of 3, 4, 6, 8, or 12 and `as` naming how the page renders the field.
+Several regions share entry shapes: `inputFields` entries are field names or `{from, to}` date ranges counting as one filter each, and `fieldGroups` entries carry `{title, fields}` where each field is `{field, span?, as?, options?, suggestedBy?}` with `span` of 3, 4, 6, 8, or 12 and `as` naming how the page renders the field.
+On a form, `options` carries `{query, list?, value, label, inputs?}` and offers the rows of an offered query as the field's choices, and `suggestedBy` carries `{query, field, inputs?}` and fills the field with an offered query's proposal until the reader changes it. The Claimwick expense form offers the categories of the company as choices for an expense's category, and proposes a category from the merchant the reader typed.
 
-`workLists` entries carry `{title, query, columns, rowOpens}`, `variants` entries carry `{label, command, sections}`, `groups` entries carry `{title, query, command, fields}` or `{title, query, list?, columns, rowOpens}` but never both `fields` and `columns`, where `list` names the list output the columns read when the query outputs more than one list, `lines` entries carry `{field, columns}`, `metrics` entries carry `{query, field, label}`, `chart` entries carry `{query, series}`, `onboarding` entries carry `{sentence, steps}`, and `context` entries carry `{query, fields}`.
+The list regions take entries of these shapes.
+
+| Entries | Shape | Notes |
+|:---|:---|:---|
+| `workLists` | `{title, query, columns, rowOpens}` | - |
+| `variants` | `{label, command, sections}` | - |
+| `groups` | `{title, query, command, fields}` or `{title, query, list?, columns, rowOpens}` | Never both `fields` and `columns`; `list` names the list output the columns read when the query outputs more than one list |
+| `lines` | `{field, columns, rowOpens?, rowInputs?}` | A form line column is a field name or `{field, options}`; a record line's `rowOpens` names the screen an item opens, and `rowInputs` maps an address input of that screen to the item field that fills it when the names differ |
+| `metrics` | `{query, field, label, inputs?}` | - |
+| `chart` | `{query, series}` | - |
+| `onboarding` | `{sentence, steps}` | - |
+| `context` | `{query, fields}` | - |
+
+### Queries Beside the Region Source
+
+A record `metrics` entry, an `options` entry and a `suggestedBy` entry each name a query beside the region source, and the page fills each of its inputs by name from the page address, then the loaded record, then the form values.
+
+When a query input and the field that fills it have different names, the entry maps them in `inputs`, written as `{<input>: <field>}`, and every other input still fills by its own name. An input that none of them fills leaves the query unanswerable, so the check reports it as unresolved. The Claimwick expense record shows the number of the employee's expenses still waiting for a receipt, and the query takes the employee from the loaded expense.
+
+A `metrics` entry whose `field` names a list output shows the number of items in the list, as a Claimwick manager's record of a team shows how many expenses still wait for a decision from the team's waiting list.
+These queries change nothing, so they never count toward the four commands a screen offers.
+
+### Commands That Run in Place
+
+A command in `primary` or `commands` runs in place when the page fills every input it needs from the page address, the loaded record, a minted key, or the files the reader picks, and the server fills each input whose `origin` is `verified-claim` or `derived`. The files are one input of type `file`, or one `list` input whose items are of type `file`. A command that needs any other input opens the screen in `leadsTo` that offers it.
+The Claimwick receipt inbox runs its upload command in place from the list: the reader picks one or more scanned receipts, and the page mints the receipt keys and refreshes the list.
 
 ### The Page Type Regions
 
@@ -132,13 +159,16 @@ A list that offers one export names it in `export`: a query when the reader only
 ### RecordPage Regions
 
 A `RecordPage` answers what one item is and what to do with it now, as the Claimwick expense record does with the receipt beside the facts.
+A record names in `exports` the queries that each return one file of it, as the Claimwick expense record offers the original receipt, and its line items open their own screen through `rowOpens`, as a library loan record opens each borrowed copy.
 
 | Region | Holds | Required | Limit | Source | Also |
 |:---|:---|:---|:---|:---|:---|
 | `query` | `detailQuery` | `true` | - | - | - |
 | `title` | `field` | `true` | - | `query` | - |
 | `state` | `field` | - | - | `query` | - |
+| `metrics` | `metrics` | - | max 4 | - | - |
 | `commands` | `commands` | - | max 4 | - | - |
+| `exports` | `exports` | - | max 3 | - | - |
 | `modes` | `modes` | - | - | - | - |
 | `document` | `field` | - | - | `query` | - |
 | `tabs` | `tabs` | - | - | `query` | excludes `sections` |
@@ -297,7 +327,7 @@ A custom page type that two unlike products declare with the same regions is evi
 
 **Example:** The Claimwick expense list `columns` name fields of the list query output, `rowOpens` names the expense record screen, and both use cases appear in `offers`, so a column naming a missing field fails the check.
 
-**Checked by:** `litespec model check` reports `screen-slot-unresolved` (level S) for a field, use case, or screen in a slot that does not resolve, or a use case not in `offers`.
+**Checked by:** `litespec model check` reports `screen-slot-unresolved` (level S) for a field, use case, or screen in a slot that does not resolve, a use case not in `offers`, a required input of a query beside the region source that the page cannot fill, or a list `primary` command that neither runs in place nor opens a screen in `leadsTo`.
 
 ### Keep Each Region Within Its Declared Limit
 

@@ -32,22 +32,29 @@ internal sealed record HomeSlots(
     public static HomeSlots From(Record screen, ProjectModel model)
     {
         var slots = ScreenSlotLookup.SlotsOf(screen);
+        var routeParameters = ScreenRouteRenderers.RouteParameters(screen.Field(RecordFields.Route) ?? "");
 
         return new HomeSlots(
             screen.Id,
             ScreenSlotLookup.NameOf(screen.Id),
             screen.Field(RecordFields.Route) ?? "",
-            MetricsOf(slots, model),
+            MetricsOf(screen, slots, model, routeParameters),
             WorkListsOf(slots, model, screen),
             ChartOf(slots, model),
             OnboardingStepsOf(slots, model, screen));
     }
 
-    /// <summary>The metric tiles of the slots: one metric per entry with the helper names of its query.</summary>
+    /// <summary>The metric tiles of the slots: one metric per entry with the helper names of its query and the inputs the page address supplies.</summary>
+    /// <param name="screen">The screen record holding the slots, for the failure message.</param>
     /// <param name="slots">The slots object holding the metrics array.</param>
     /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="routeParameters">The screen route address parameters supplying the metric inputs.</param>
     /// <returns>The metrics in slot order.</returns>
-    static List<ScreenSlotLookup.SlotMetric> MetricsOf(JsonElement slots, ProjectModel model)
+    static List<ScreenSlotLookup.SlotMetric> MetricsOf(
+        Record screen,
+        JsonElement slots,
+        ProjectModel model,
+        IReadOnlyList<string> routeParameters)
     {
         var metrics = new List<ScreenSlotLookup.SlotMetric>();
 
@@ -70,13 +77,22 @@ internal sealed record HomeSlots(
             var queryRecord = ScreenSlotLookup.QueryRecordOf(query, model);
             var (module, options, _, _, _, _, _) =
                 ScreenSlotLookup.QueryNamesOf(query, queryRecord);
+            var map = ScreenSlotLookup.InputMapOf(entry);
 
             metrics.Add(new ScreenSlotLookup.SlotMetric(
                 module,
                 options,
                 field,
                 ScreenSlotLookup.LabelOf(entry),
-                ScreenSlotLookup.IsMoneyOutput(queryRecord, field)));
+                ScreenSlotLookup.IsMoneyOutput(queryRecord, field),
+                ScreenSlotLookup.IsListField(queryRecord, field),
+                ScreenSlotLookup.CommandInputsOf(
+                    queryRecord,
+                    new ScreenSlotLookup.CommandInputSources(routeParameters, [], [], [], []),
+                    screen.Id,
+                    query,
+                    "metrics",
+                    map)));
         }
 
         return metrics;

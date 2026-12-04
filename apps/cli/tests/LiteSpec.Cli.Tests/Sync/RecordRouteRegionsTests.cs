@@ -153,6 +153,119 @@ public sealed partial class RecordRouteRegionsTests
         Assert.Contains("NoteMark", failure.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A record screen with metrics, exports and a line row target calls each beside query and links each row to the opened screen route.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RecordWithMetricsExportsAndLineLinksRendersEachRegion()
+    {
+        using var temp = TestCli.Temp("record-regions");
+        var model = RegionModel(temp.Path);
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.read-invoice",
+            """{"kind":"query","via":["entry-point/test-app"],"reads":["aggregate/test.order"],"inputs":[{"name":"invoiceId","type":"id","origin":"caller"}],"outputs":[{"name":"invoiceId"},{"name":"customer"},{"name":"copies","type":"list","items":{"fields":[{"name":"copyId"},{"name":"state"}]}}]}""",
+            temp.Path));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.count-lines",
+            """{"kind":"query","via":["entry-point/test-app"],"reads":["aggregate/test.order"],"inputs":[{"name":"customer","type":"id","origin":"caller"}],"outputs":[{"name":"count"}]}""",
+            temp.Path));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.count-address",
+            """{"kind":"query","via":["entry-point/test-app"],"reads":["aggregate/test.order"],"inputs":[{"name":"invoiceId","type":"id","origin":"caller"}],"outputs":[{"name":"total"}]}""",
+            temp.Path));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.read-receipt",
+            """{"kind":"query","via":["entry-point/test-app"],"reads":["aggregate/test.order"],"inputs":[{"name":"customer","type":"id","origin":"caller"}],"outputs":[{"name":"receipt"}]}""",
+            temp.Path));
+        model.Records.Add(RegionScreen(
+            "screen/test-app.receipt-copy",
+            "/copies/{copyId}",
+            [],
+            ["use-case/test.read-invoice"],
+            """{"query":"use-case/test.read-invoice","title":"invoiceId"}""",
+            temp.Path));
+        model.Records.Add(RegionScreen(
+            "screen/test-app.invoice-full",
+            "/invoices/{invoiceId}",
+            [],
+            ["use-case/test.read-invoice", "use-case/test.count-lines", "use-case/test.count-address", "use-case/test.read-receipt"],
+            """{"query":"use-case/test.read-invoice","title":"invoiceId","metrics":[{"query":"use-case/test.count-lines","field":"count","label":"Lines"},{"query":"use-case/test.count-address","field":"total","label":"Address"}],"exports":["use-case/test.read-receipt"],"lines":[{"field":"copies","columns":[{"field":"copyId"},{"field":"state"}],"rowOpens":"screen/test-app.receipt-copy"}]}""",
+            temp.Path));
+
+        var screen = model.ById["screen/test-app.invoice-full"];
+
+        var rendered = RecordPageRouteRenderer.Render(
+            RecordSlots.From(screen, model), RecordPageType(), Frontend());
+
+        Assert.Contains("countLinesQueryOptions({ customer: record?.customer ?? \"\" })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("countAddressQueryOptions({ invoiceId: data.invoiceId })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("screen.metrics.count", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("screen.metrics.total", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("value: String(countLinesCount.data?.count ?? \"\")", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("value: String(countAddressTotal.data?.total ?? \"\")", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("screen.exports.readReceipt", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("readReceiptDownload({ customer: record?.customer ?? \"\" })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("href: `/copies/${item.copyId}`", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("countLinesQueryOptions,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("countAddressQueryOptions,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("readReceiptDownload,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("countAddressQueryOptions({ invoiceId })", rendered.TypeScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("countLinesQueryOptions({ customer", rendered.TypeScript, StringComparison.Ordinal);
+        AssertNoPrefixCollision(CollectKeys(rendered.Svelte));
+    }
+
+    /// <summary>A record metric whose input maps to another field sends the mapped field value, a line with row inputs links through the mapped item field, and a metric over a list shows its count.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RecordWithMappedInputsAndCountRendersMappedValues()
+    {
+        using var temp = TestCli.Temp("record-regions");
+        var model = RegionModel(temp.Path);
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.read-return",
+            """{"kind":"query","via":["entry-point/test-app"],"reads":["aggregate/test.order"],"inputs":[{"name":"returnId","type":"id","origin":"caller"}],"outputs":[{"name":"returnId"},{"name":"periodStart"},{"name":"boxes","type":"list","items":{"fields":[{"name":"code"},{"name":"state"}]}}]}""",
+            temp.Path));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.count-lines",
+            """{"kind":"query","via":["entry-point/test-app"],"reads":["aggregate/test.order"],"inputs":[{"name":"from","type":"id","origin":"caller"}],"outputs":[{"name":"count"}]}""",
+            temp.Path));
+        model.Records.Add(Rec(
+            "use-case",
+            "use-case/test.list-waiting",
+            """{"kind":"query","via":["entry-point/test-app"],"reads":["aggregate/test.order"],"inputs":[{"name":"returnId","type":"id","origin":"caller"}],"outputs":[{"name":"waiting","type":"list","items":{"fields":[{"name":"code"},{"name":"state"}]}}]}""",
+            temp.Path));
+        model.Records.Add(RegionScreen(
+            "screen/test-app.return-box",
+            "/boxes/{box}",
+            [],
+            ["use-case/test.read-return"],
+            """{"query":"use-case/test.read-return","title":"returnId"}""",
+            temp.Path));
+        model.Records.Add(RegionScreen(
+            "screen/test-app.tax-return",
+            "/returns/{returnId}",
+            [],
+            ["use-case/test.read-return", "use-case/test.count-lines", "use-case/test.list-waiting"],
+            """{"query":"use-case/test.read-return","title":"returnId","metrics":[{"query":"use-case/test.count-lines","field":"count","label":"Lines","inputs":{"from":"periodStart"}},{"query":"use-case/test.list-waiting","field":"waiting","label":"Waiting"}],"lines":[{"field":"boxes","columns":[{"field":"code"},{"field":"state"}],"rowOpens":"screen/test-app.return-box","rowInputs":{"box":"code"}}]}""",
+            temp.Path));
+
+        var screen = model.ById["screen/test-app.tax-return"];
+
+        var rendered = RecordPageRouteRenderer.Render(
+            RecordSlots.From(screen, model), RecordPageType(), Frontend());
+
+        Assert.Contains("countLinesQueryOptions({ from: record?.periodStart ?? \"\" })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("String(countLinesCount.data?.count ?? \"\")", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("String(listWaitingWaiting.data?.waiting?.length ?? 0)", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("href: `/boxes/${item.code}`", rendered.Svelte, StringComparison.Ordinal);
+        AssertNoPrefixCollision(CollectKeys(rendered.Svelte));
+    }
+
     /// <summary>The RecordPage definition the renderer reads, with the regions the route fills.</summary>
     /// <returns>The page type definition.</returns>
     static PageTypeDefinition RecordPageType() =>
@@ -162,7 +275,9 @@ public sealed partial class RecordRouteRegionsTests
                 new("query", "detailQuery", true, null, null, null, null, null, []),
                 new("title", "field", true, null, null, null, "query", null, []),
                 new("state", "field", false, null, null, null, "query", null, []),
+                new("metrics", "metrics", false, null, 4, null, null, null, []),
                 new("commands", "commands", false, null, 4, null, null, null, []),
+                new("exports", "exports", false, null, 3, null, null, null, []),
                 new("modes", "modes", false, null, null, null, null, null, []),
                 new("document", "field", false, null, null, null, "query", null, []),
                 new("tabs", "tabs", false, null, null, null, "query", null, ["sections"]),

@@ -67,6 +67,23 @@ public sealed class RecordPageRouteRendererTests
         Assert.Contains("export const load", rendered.TypeScript, StringComparison.Ordinal);
     }
 
+    /// <summary>A record route captures no screen label in a plain binding: every top-level binding that reads the screen dictionary derives from it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RecordPageReadsScreenLabelsOnlyThroughDerivedBindings()
+    {
+        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        var config = ConsumerConfig.Load(root);
+        var model = ModelBuilder.Build(config);
+        var screen = model.ById["screen/claimwick-app.expense-record"];
+        var types = PageTypeCatalog.ForProject(config);
+        var frontend = model.Config.Frontends.First(candidate => candidate.Platform == "svelte");
+
+        var rendered = RecordPageRouteRenderer.Render(RecordSlots.From(screen, model), types["RecordPage"], FrontendInfo.From(frontend));
+
+        Assert.Empty(StaleScreenCaptures(rendered.Svelte));
+    }
+
     /// <summary>A record screen naming no query module fails loudly instead of writing a broken import.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -76,6 +93,77 @@ public sealed class RecordPageRouteRendererTests
         var screen = Slots(queryModule: "", route: "/expenses/{expenseId}");
 
         Assert.Throws<InvalidOperationException>(() => RecordPageRouteRenderer.Render(screen, RecordPageType(), Frontend()));
+    }
+
+    /// <summary>A record command whose only reader input besides the address and the minted key is one file renders the upload sending the command with the picked file.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FileCommandRendersUploadWithPickedFileAndMintedKey()
+    {
+        var screen = Slots(queryModule: "spending", route: "/expenses/{expenseId}") with
+        {
+            Commands =
+            [
+                new ScreenSlotLookup.SlotRecordCommand(
+                    "use-case/spending.attach-scan",
+                    "attachScan",
+                    "spending",
+                    "attachScanCommand",
+                    null,
+                    [
+                        new ScreenSlotLookup.SlotCommandInput("expense", false, "expenseId"),
+                        new ScreenSlotLookup.SlotCommandInput("receipt", true, null),
+                    ],
+                    "scan",
+                    "image/png"),
+            ],
+        };
+
+        var rendered = RecordPageRouteRenderer.Render(screen, RecordPageType(), Frontend());
+
+        Assert.Contains("attachScanCommand({ expense: data.expenseId, receipt: crypto.randomUUID(), scan: picked })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("onSend: () => void uploadAttachScan()", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("await expense.refetch()", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("uploads={[", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("{ label: screen.commands.attachScan,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("attachScanCommand,", rendered.Svelte, StringComparison.Ordinal);
+    }
+
+    /// <summary>A record command whose only reader input besides the address and the minted key is a list of files renders the multi-select picker and sends the picked files as the list value.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FileListCommandRendersMultiUploadWithListSend()
+    {
+        var screen = Slots(queryModule: "spending", route: "/expenses/{expenseId}") with
+        {
+            Commands =
+            [
+                new ScreenSlotLookup.SlotRecordCommand(
+                    "use-case/spending.attach-scan",
+                    "attachScan",
+                    "spending",
+                    "attachScanCommand",
+                    null,
+                    [
+                        new ScreenSlotLookup.SlotCommandInput("expense", false, "expenseId"),
+                        new ScreenSlotLookup.SlotCommandInput("receipt", true, null),
+                    ],
+                    "scans",
+                    "image/png",
+                    IsList: true),
+            ],
+        };
+
+        var rendered = RecordPageRouteRenderer.Render(screen, RecordPageType(), Frontend());
+
+        Assert.Contains("attachScanCommand({ expense: data.expenseId, receipt: crypto.randomUUID(), scans: picked })", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("multiple: true", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("attachScanFiles = files", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("attachScanFiles.length === 0", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("onSend: () => void uploadAttachScan()", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("await expense.refetch()", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("uploads={[", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("attachScanFile = files[0]", rendered.Svelte, StringComparison.Ordinal);
     }
 
     /// <summary>A record screen with no address parameter fails loudly instead of calling the detail query with no identifier.</summary>
@@ -132,7 +220,9 @@ public sealed class RecordPageRouteRendererTests
                 new("query", "detailQuery", true, null, null, null, null, null, []),
                 new("title", "field", true, null, null, null, "query", null, []),
                 new("state", "field", false, null, null, null, "query", null, []),
+                new("metrics", "metrics", false, null, 4, null, null, null, []),
                 new("commands", "commands", false, null, 4, null, null, null, []),
+                new("exports", "exports", false, null, 3, null, null, null, []),
                 new("modes", "modes", false, null, null, null, null, null, []),
                 new("document", "field", false, null, null, null, "query", null, []),
                 new("tabs", "tabs", false, null, null, null, "query", null, ["sections"]),
@@ -146,6 +236,17 @@ public sealed class RecordPageRouteRendererTests
     /// <returns>The frontend paths.</returns>
     static FrontendInfo Frontend() =>
         new("web", ".", "src/routes", "src/lib/modules", "src/lib/app");
+
+    /// <summary>The top-level script bindings of one rendered page that read the screen dictionary without deriving from it.</summary>
+    /// <param name="svelte">The rendered page file.</param>
+    /// <returns>The stale binding lines, empty when every screen label is read through a derived binding.</returns>
+    static List<string> StaleScreenCaptures(string svelte) =>
+        svelte.Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => (line.StartsWith("const ", StringComparison.Ordinal) || line.StartsWith("let ", StringComparison.Ordinal))
+                && line.Contains("screen.", StringComparison.Ordinal)
+                && !line.Contains("$derived(", StringComparison.Ordinal))
+            .ToList();
 
     /// <summary>One record screen the renderer reads, with the module and record names of the expense record.</summary>
     /// <param name="queryModule">The module the query options import from, empty for no query.</param>
@@ -163,6 +264,8 @@ public sealed class RecordPageRouteRendererTests
             "Expense",
             "bookId",
             state,
+            [],
+            [],
             [],
             [],
             null,

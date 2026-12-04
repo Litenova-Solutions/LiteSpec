@@ -60,10 +60,19 @@ internal static class ScreenSlotLookup
     /// <summary>One metric tile of a home route: the query that answers it and the field it shows.</summary>
     /// <param name="QueryModule">The module the query lives in.</param>
     /// <param name="QueryOptions">The query options helper name.</param>
-    /// <param name="Field">The query output field the tile shows.</param>
+    /// <param name="Field">The query output field the tile shows, or a list output whose item count the tile shows.</param>
     /// <param name="Label">The literal label, or null to read it from the dictionary.</param>
     /// <param name="Money">Whether the query declares the field as money, which the tile draws as an amount.</param>
-    public sealed record SlotMetric(string QueryModule, string QueryOptions, string Field, string? Label, bool Money);
+    /// <param name="IsCount">True when the field names a list output, so the tile shows the number of items.</param>
+    /// <param name="Inputs">The caller inputs of the metric query, each supplied by an address parameter or a loaded record field.</param>
+    public sealed record SlotMetric(
+        string QueryModule,
+        string QueryOptions,
+        string Field,
+        string? Label,
+        bool Money,
+        bool IsCount = false,
+        IReadOnlyList<SlotCommandInput>? Inputs = null);
 
     /// <summary>One titled work list of a home route, with the list names the list route reads.</summary>
     /// <param name="Key">The kebab-case title, which the dictionary keys carry.</param>
@@ -119,6 +128,75 @@ internal static class ScreenSlotLookup
     /// <param name="Field">The command input field holding the lines.</param>
     /// <param name="Columns">The line columns in slot order.</param>
     public sealed record SlotLines(string Field, IReadOnlyList<SlotColumn> Columns);
+
+    /// <summary>One caller input of a form lookup query: the input name with the expression the route passes.</summary>
+    /// <param name="Name">The query input name.</param>
+    /// <param name="Source">Where the route reads the value: route, loaded or form.</param>
+    /// <param name="Reference">The route parameter, loaded field or form field naming the value.</param>
+    public sealed record SlotLookupInput(string Name, string Source, string Reference);
+
+    /// <summary>One form field whose choices come from an offered query: the rows' label with the value the command receives.</summary>
+    /// <param name="Field">The command input field the choice fills.</param>
+    /// <param name="Query">The offered query use case id listing the choices.</param>
+    /// <param name="List">The list output holding the choice rows, or null for the only list output.</param>
+    /// <param name="Value">The row field the command receives.</param>
+    /// <param name="Label">The row field the reader reads.</param>
+    /// <param name="QueryModule">The module the query lives in.</param>
+    /// <param name="QueryOptions">The query options helper name.</param>
+    /// <param name="RowMapper">The module row mapper reading the choice rows.</param>
+    /// <param name="Items">The PascalCase collection field holding the choice rows.</param>
+    /// <param name="Inputs">The query inputs with their value source, in input order.</param>
+    public sealed record SlotFieldChoice(
+        string Field,
+        string Query,
+        string? List,
+        string Value,
+        string Label,
+        string QueryModule,
+        string QueryOptions,
+        string RowMapper,
+        string Items,
+        IReadOnlyList<SlotLookupInput> Inputs);
+
+    /// <summary>One form field an offered query proposes: the proposal output field filling the field until the reader edits it.</summary>
+    /// <param name="Field">The command input field the proposal fills.</param>
+    /// <param name="Query">The offered query use case id proposing the value.</param>
+    /// <param name="ProposalField">The query output field holding the proposal.</param>
+    /// <param name="QueryModule">The module the query lives in.</param>
+    /// <param name="QueryOptions">The query options helper name.</param>
+    /// <param name="Inputs">The query inputs with their value source, in input order.</param>
+    public sealed record SlotFieldProposal(
+        string Field,
+        string Query,
+        string ProposalField,
+        string QueryModule,
+        string QueryOptions,
+        IReadOnlyList<SlotLookupInput> Inputs);
+
+    /// <summary>One form line column whose choices come from an offered query, rendered as the same select per row.</summary>
+    /// <param name="LinesField">The collection field holding the lines.</param>
+    /// <param name="Column">The item input field the choice fills.</param>
+    /// <param name="Query">The offered query use case id listing the choices.</param>
+    /// <param name="List">The list output holding the choice rows, or null for the only list output.</param>
+    /// <param name="Value">The row field the command receives.</param>
+    /// <param name="Label">The row field the reader reads.</param>
+    /// <param name="QueryModule">The module the query lives in.</param>
+    /// <param name="QueryOptions">The query options helper name.</param>
+    /// <param name="RowMapper">The module row mapper reading the choice rows.</param>
+    /// <param name="Items">The PascalCase collection field holding the choice rows.</param>
+    /// <param name="Inputs">The query inputs with their value source, in input order.</param>
+    public sealed record SlotLineChoice(
+        string LinesField,
+        string Column,
+        string Query,
+        string? List,
+        string Value,
+        string Label,
+        string QueryModule,
+        string QueryOptions,
+        string RowMapper,
+        string Items,
+        IReadOnlyList<SlotLookupInput> Inputs);
 
     /// <summary>One named alternative of a form route, running its own command over its own sections.</summary>
     /// <param name="Value">The camelCase command name, which the variant control carries.</param>
@@ -197,19 +275,21 @@ internal static class ScreenSlotLookup
         IReadOnlyCollection<string> SessionHeld,
         IReadOnlyCollection<string> LoadedFields);
 
-    /// <summary>The caller inputs of one command a generated route runs: each required caller input with its address parameter, its field, its created key value or its loaded record field, leaving to the module helper each input the screen query also takes or the session holds.</summary>
+    /// <summary>The caller inputs of one command a generated route runs: each required caller input with its address parameter, its field, its created key value or its loaded record field, leaving to the module helper each input the screen query also takes or the session holds. An input named in the map reads its mapped field from the same sources in the same order.</summary>
     /// <param name="command">The command use case record, or null when the slot names none the model holds.</param>
     /// <param name="sources">The sources the route supplies the inputs from.</param>
     /// <param name="screenId">The screen record id, for the failure message.</param>
     /// <param name="commandId">The command use case id the slot runs, for the failure message.</param>
     /// <param name="region">The slots region the command fills, for the failure message.</param>
+    /// <param name="inputMap">The entry input map, by input name, or null when the entry maps none.</param>
     /// <returns>The caller inputs in input order, omitting each optional input nothing supplies.</returns>
     internal static List<SlotCommandInput> CommandInputsOf(
         Record? command,
         CommandInputSources sources,
         string screenId,
         string commandId,
-        string region)
+        string region,
+        IReadOnlyDictionary<string, string>? inputMap = null)
     {
         var inputs = new List<SlotCommandInput>();
 
@@ -239,6 +319,118 @@ internal static class ScreenSlotLookup
                 {
                     required = false;
                 }
+            }
+
+            var effective = MappedFieldOf(name, inputMap);
+
+            if (SuppliedParamOf(effective, sources.RouteParameters) is { } supplier)
+            {
+                inputs.Add(new SlotCommandInput(name, false, supplier));
+                continue;
+            }
+
+            if (sources.Fields.Contains(effective, StringComparer.Ordinal))
+            {
+                inputs.Add(new SlotCommandInput(name, false, null));
+                continue;
+            }
+
+            if (sources.QueryInputs.Contains(effective, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            if (TextOf(entry, RecordFields.Identifies) is { } identifies && sources.SessionHeld.Contains(identifies, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            if (sources.LoadedFields.Contains(effective, StringComparer.Ordinal))
+            {
+                inputs.Add(new SlotCommandInput(name, false, null, effective));
+                continue;
+            }
+
+            if (keys.Contains(name, StringComparer.Ordinal))
+            {
+                inputs.Add(new SlotCommandInput(name, true, null));
+                continue;
+            }
+
+            if (!required)
+            {
+                continue;
+            }
+
+            throw new InvalidOperationException(
+                $"Screen '{screenId}' runs command '{commandId}' in '{region}' with input '{name}' that no route parameter, no field, no screen query input, no session-held record and no loaded record field supplies.");
+        }
+
+        return inputs;
+    }
+
+    /// <summary>One command a generated route runs in place with picked files: the file input the reader picks with the media types it accepts, and the other caller inputs the page fills.</summary>
+    /// <param name="FileInput">The required caller input the reader picks, of type file or a list whose items are of type file, which no address parameter, field or loaded record field supplies.</param>
+    /// <param name="Accept">The comma-joined content types the picked files accept, or null when the input states none.</param>
+    /// <param name="Inputs">The other caller inputs in input order, each supplied by an address parameter, a loaded record field or a created key value, leaving to the module helper each input the screen query also takes or the session holds.</param>
+    /// <param name="IsList">True when the picked input is a list of files the reader picks several of; false for one picked file.</param>
+    internal sealed record InPlaceFileCommand(string FileInput, string? Accept, IReadOnlyList<SlotCommandInput> Inputs, bool IsList = false);
+
+    /// <summary>Whether one command runs in place with picked files: exactly one required caller input has type file or is a list whose items have type file, and every other caller input fills from the address, a form field, the screen query, the session, a loaded record field or a created key value, as <see cref="CommandInputsOf" /> fills them. Each input whose origin is not caller is filled by the server, so it never blocks running in place.</summary>
+    /// <param name="command">The command use case record, or null when the slot names none the model holds.</param>
+    /// <param name="sources">The sources the route supplies the inputs from.</param>
+    /// <returns>The file input with the other supplied inputs, or null when the command takes no file input, takes two file inputs, or leaves a required input no source supplies.</returns>
+    internal static InPlaceFileCommand? InPlaceFileCommandOf(Record? command, CommandInputSources sources)
+    {
+        if (command?.Raw.ValueKind != JsonValueKind.Object
+            || !command.Raw.TryGetProperty(RecordFields.Inputs, out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var keys = IdempotencyKeysOf(command);
+        var inputs = new List<SlotCommandInput>();
+        string? file = null;
+        JsonElement fileNode = default;
+        var fileIsList = false;
+        var files = 0;
+
+        foreach (var entry in listed.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || TextOf(entry, RecordFields.Name) is not { Length: > 0 } name
+                || !string.Equals(TextOf(entry, "origin"), "caller", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var required = true;
+
+            if (entry.TryGetProperty("required", out var flag))
+            {
+                if (flag.ValueKind == JsonValueKind.False)
+                {
+                    required = false;
+                }
+            }
+
+            if (required && string.Equals(TextOf(entry, RecordFields.Type), "file", StringComparison.Ordinal))
+            {
+                files++;
+                file = name;
+                fileNode = entry;
+                fileIsList = false;
+                continue;
+            }
+
+            if (required && FileListItemsOf(entry) is { } fileItems)
+            {
+                files++;
+                file = name;
+                fileNode = fileItems;
+                fileIsList = true;
+                continue;
             }
 
             if (SuppliedParamOf(name, sources.RouteParameters) is { } supplier)
@@ -280,27 +472,74 @@ internal static class ScreenSlotLookup
                 continue;
             }
 
-            throw new InvalidOperationException(
-                $"Screen '{screenId}' runs command '{commandId}' in '{region}' with input '{name}' that no route parameter, no field, no screen query input, no session-held record and no loaded record field supplies.");
+            return null;
         }
 
-        return inputs;
+        if (files != 1 || file is null)
+        {
+            return null;
+        }
+
+        return new InPlaceFileCommand(file, AcceptOf(fileNode), inputs, fileIsList);
     }
 
-    /// <summary>One record command of a generated route: the use case id with the link target or the supplied inputs that run it in place.</summary>
+    /// <summary>The items node of one list input whose items are of type file, which the reader fills by picking several files, or null for any other input.</summary>
+    /// <param name="entry">The command input entry.</param>
+    /// <returns>The items node holding the accepted content types, or null.</returns>
+    static JsonElement? FileListItemsOf(JsonElement entry)
+    {
+        if (!string.Equals(TextOf(entry, RecordFields.Type), "list", StringComparison.Ordinal)
+            || !entry.TryGetProperty(RecordFields.Items, out var items)
+            || items.ValueKind != JsonValueKind.Object
+            || !string.Equals(TextOf(items, RecordFields.Type), "file", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return items;
+    }
+
+    /// <summary>The media types one file input accepts, comma-joined for the picker, or null when the input states none.</summary>
+    /// <param name="entry">The file input entry, or the items node of a list of files.</param>
+    /// <returns>The comma-joined content types, or null.</returns>
+    static string? AcceptOf(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object
+            || !entry.TryGetProperty("contentTypes", out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var types = listed.EnumerateArray()
+            .Where(candidate => candidate.ValueKind == JsonValueKind.String)
+            .Select(candidate => candidate.GetString() ?? "")
+            .Where(candidate => candidate.Length > 0)
+            .ToList();
+
+        return types.Count > 0 ? string.Join(",", types) : null;
+    }
+
+    /// <summary>One record command of a generated route: the use case id with the link target, the supplied inputs that run it in place, or the picked files that run it in place.</summary>
     /// <param name="Command">The command use case id the slot runs.</param>
     /// <param name="Key">The camelCase command name the dictionary keys carry.</param>
     /// <param name="Module">The module the command lives in.</param>
     /// <param name="Method">The command helper name.</param>
     /// <param name="Href">The link target route, or null when the route runs the command in place.</param>
     /// <param name="Inputs">The caller inputs of the command, each supplied by an address parameter.</param>
+    /// <param name="FileInput">The required caller input the reader picks, of type file or a list whose items are of type file, or null when the command takes no picked files.</param>
+    /// <param name="Accept">The comma-joined content types the picked files accept, or null when the command takes no picked files or the input states none.</param>
+    /// <param name="IsList">True when the picked input is a list of files the reader picks several of; false for one picked file.</param>
     public sealed record SlotRecordCommand(
         string Command,
         string Key,
         string Module,
         string Method,
         string? Href,
-        IReadOnlyList<SlotCommandInput> Inputs);
+        IReadOnlyList<SlotCommandInput> Inputs,
+        string? FileInput = null,
+        string? Accept = null,
+        bool IsList = false);
 
     /// <summary>One named mode of a record route, with the commands the mode offers.</summary>
     /// <param name="Key">The mode name as authored, which the active mode matches.</param>
@@ -974,11 +1213,17 @@ internal static class ScreenSlotLookup
         return record.Field(RecordFields.Route) is { Length: > 0 } route ? route : null;
     }
 
-    /// <summary>The row address of a generated route: the row target route with each parameter reading its row field.</summary>
+    /// <summary>The row address of a generated route: the row target route with each parameter reading its row field. A parameter named in the map reads its mapped item field.</summary>
     /// <param name="route">The route of the screen the row opens.</param>
     /// <param name="query">The query use case record, or null when the slot names none.</param>
+    /// <param name="item">The row variable the address expression reads, row by default and item for record lines.</param>
+    /// <param name="rowInputs">The line rowInputs map, by address input name, or null when the line maps none.</param>
     /// <returns>The address expression and the stable row key field.</returns>
-    internal static (string Href, string Key) RowAddressOf(string route, Record? query)
+    internal static (string Href, string Key) RowAddressOf(
+        string route,
+        Record? query,
+        string item = "row",
+        IReadOnlyDictionary<string, string>? rowInputs = null)
     {
 
         var uniques = new List<string>();
@@ -992,7 +1237,7 @@ internal static class ScreenSlotLookup
 
         var parameters = ScreenRouteRenderers.RouteParameters(route);
         var key = parameters.Count > 0
-            ? RowFieldOf(parameters[0], uniques, names)
+            ? MappedRowFieldOf(parameters[0], uniques, names, rowInputs)
             : uniques.Count > 0 ? uniques[0] : names.Count > 0 ? names[0] : "id";
         var built = new System.Text.StringBuilder();
         var rest = route;
@@ -1016,8 +1261,10 @@ internal static class ScreenSlotLookup
             }
 
             built.Append(EscapeTemplate(rest.Substring(0, open)));
-            built.Append("${row.");
-            built.Append(RowFieldOf(rest.Substring(open + 1, close - open - 1), uniques, names));
+            built.Append("${");
+            built.Append(item);
+            built.Append('.');
+            built.Append(MappedRowFieldOf(rest.Substring(open + 1, close - open - 1), uniques, names, rowInputs));
             built.Append('}');
             rest = rest.Substring(close + 1);
         }
@@ -1152,6 +1399,28 @@ internal static class ScreenSlotLookup
         return names.Count > 0 ? names[0] : parameter;
     }
 
+    /// <summary>The item field one opened-screen address input reads: the mapped field when the line maps it, otherwise the name-matched row field.</summary>
+    /// <param name="parameter">The opened screen address parameter name.</param>
+    /// <param name="uniques">The unique output keys, in document order.</param>
+    /// <param name="names">The output field names, in document order.</param>
+    /// <param name="rowInputs">The line rowInputs map, by address input name, or null when the line maps none.</param>
+    /// <returns>The item field name the row reads.</returns>
+    internal static string MappedRowFieldOf(
+        string parameter,
+        List<string> uniques,
+        List<string> names,
+        IReadOnlyDictionary<string, string>? rowInputs)
+    {
+        if (rowInputs is not null
+            && rowInputs.TryGetValue(parameter, out var mapped)
+            && mapped.Length > 0)
+        {
+            return mapped;
+        }
+
+        return RowFieldOf(parameter, uniques, names);
+    }
+
     /// <summary>The address parameter supplying one identifier input: the parameter naming the input, with or without its identifier suffix.</summary>
     /// <param name="inputName">The command input name.</param>
     /// <param name="routeParameters">The screen route address parameters.</param>
@@ -1176,6 +1445,89 @@ internal static class ScreenSlotLookup
 
         return null;
     }
+
+    /// <summary>The mapped field filling one beside-query input: the field the entry maps the input to, or the input name itself.</summary>
+    /// <param name="input">The query input name.</param>
+    /// <param name="map">The entry input map, by input name, or null when the entry maps none.</param>
+    /// <returns>The field that fills the input.</returns>
+    internal static string MappedFieldOf(string input, IReadOnlyDictionary<string, string>? map) =>
+        map is not null && map.TryGetValue(input, out var mapped) && mapped.Length > 0 ? mapped : input;
+
+    /// <summary>The input map of one beside-query entry: each mapped input with the field that fills it.</summary>
+    /// <param name="entry">The metric, options or suggestion entry holding the optional inputs object.</param>
+    /// <returns>The mapped fields by input name, or an empty map when the entry maps none.</returns>
+    internal static IReadOnlyDictionary<string, string> InputMapOf(JsonElement entry) => MapOf(entry, "inputs");
+
+    /// <summary>The row input map of one record line: each address input of the opened screen with the item field that fills it.</summary>
+    /// <param name="entry">The line entry holding the optional rowInputs object.</param>
+    /// <returns>The mapped item fields by address input name, or an empty map when the line maps none.</returns>
+    internal static IReadOnlyDictionary<string, string> RowInputsMapOf(JsonElement entry) => MapOf(entry, "rowInputs");
+
+    /// <summary>The mapped fields of one entry object: each string value under the named key.</summary>
+    /// <param name="entry">The slot entry holding the map.</param>
+    /// <param name="key">The map key: inputs or rowInputs.</param>
+    /// <returns>The mapped fields by input name.</returns>
+    static Dictionary<string, string> MapOf(JsonElement entry, string key)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        if (entry.ValueKind == JsonValueKind.Object
+            && entry.TryGetProperty(key, out var mapped)
+            && mapped.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var pair in mapped.EnumerateObject())
+            {
+                if (pair.Value.ValueKind == JsonValueKind.String
+                    && pair.Value.GetString() is { Length: > 0 } field)
+                {
+                    map[pair.Name] = field;
+                }
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>Which source fills one beside-query input: the page address, the loaded record or the form values, in that order.</summary>
+    /// <param name="input">The query input name.</param>
+    /// <param name="map">The entry input map, by input name.</param>
+    /// <param name="routeParameters">The screen route address parameters.</param>
+    /// <param name="loadedFields">The top-level output fields of the loaded record.</param>
+    /// <param name="formFields">Every form or command field the page holds, or an empty list outside a form.</param>
+    /// <returns>The source with the field that fills the input, or null when no source holds the mapped field.</returns>
+    internal static (string Source, string Reference)? BesideSourceOf(
+        string input,
+        IReadOnlyDictionary<string, string>? map,
+        IReadOnlyList<string> routeParameters,
+        IReadOnlyCollection<string> loadedFields,
+        IReadOnlyCollection<string> formFields)
+    {
+        var effective = MappedFieldOf(input, map);
+
+        if (SuppliedParamOf(effective, routeParameters) is { } supplier)
+        {
+            return ("route", supplier);
+        }
+
+        if (loadedFields.Contains(effective, StringComparer.Ordinal))
+        {
+            return ("loaded", effective);
+        }
+
+        if (formFields.Contains(effective, StringComparer.Ordinal))
+        {
+            return ("form", effective);
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether one query output field holds a list: the query outputs a list by that name.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
+    /// <param name="field">The metric field name.</param>
+    /// <returns>True when the field names a list output.</returns>
+    internal static bool IsListField(Record? query, string field) =>
+        ListOutputsOf(query).Any(candidate => string.Equals(candidate.Name, field, StringComparison.Ordinal));
 
     /// <summary>Escapes an address literal for a Svelte template string.</summary>
     /// <param name="text">The address text.</param>
@@ -1391,5 +1743,181 @@ internal static class ScreenSlotLookup
         }
 
         return built.ToString();
+    }
+
+    /// <summary>The list outputs of one query: each list field name with the row fields of its items, in document order.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
+    /// <returns>Each list name with its row fields.</returns>
+    internal static List<(string Name, List<string> RowFields)> ListOutputsOf(Record? query)
+    {
+        var lists = new List<(string Name, List<string> RowFields)>();
+
+        if (query?.Raw.ValueKind != JsonValueKind.Object
+            || !query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
+        {
+            return lists;
+        }
+
+        CollectLists(outputs, lists);
+
+        return lists;
+    }
+
+    /// <summary>Collects the list outputs of one outputs node: every entry with a name, a list type and item fields.</summary>
+    /// <param name="node">The outputs node or one of its children.</param>
+    /// <param name="lists">The lists found so far, appended in place.</param>
+    static void CollectLists(JsonElement node, List<(string Name, List<string> RowFields)> lists)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (TextOf(node, RecordFields.Name) is { Length: > 0 } name
+                && string.Equals(TextOf(node, RecordFields.Type), "list", StringComparison.Ordinal)
+                && node.TryGetProperty(RecordFields.Items, out var items)
+                && items.ValueKind == JsonValueKind.Object
+                && items.TryGetProperty(RecordFields.Fields, out var fields)
+                && fields.ValueKind == JsonValueKind.Array)
+            {
+                var rowFields = new List<string>();
+
+                foreach (var field in fields.EnumerateArray())
+                {
+                    if (field.ValueKind == JsonValueKind.Object
+                        && TextOf(field, RecordFields.Name) is { Length: > 0 } rowName
+                        && !rowFields.Contains(rowName, StringComparer.Ordinal))
+                    {
+                        rowFields.Add(rowName);
+                    }
+                }
+
+                if (!lists.Any(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal)))
+                {
+                    lists.Add((name, rowFields));
+                }
+            }
+
+            foreach (var property in node.EnumerateObject())
+            {
+                CollectLists(property.Value, lists);
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in node.EnumerateArray())
+            {
+                CollectLists(entry, lists);
+            }
+        }
+    }
+
+    /// <summary>The row fields of one choice lookup: the named list output, or the only list output of the query.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
+    /// <param name="list">The named list output, or null for the only list output.</param>
+    /// <returns>The row fields, or null when the query outputs no matching list.</returns>
+    internal static List<string>? ChoiceRowFieldsOf(Record? query, string? list)
+    {
+        var lists = ListOutputsOf(query);
+
+        if (list is { Length: > 0 } named)
+        {
+            return lists.FirstOrDefault(candidate => string.Equals(candidate.Name, named, StringComparison.Ordinal)).RowFields;
+        }
+
+        return lists.Count == 1 ? lists[0].RowFields : null;
+    }
+
+    /// <summary>The items collection and row mapper one choice lookup reads: the named list, or the query's only list.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
+    /// <param name="list">The named list output, or null for the only list output.</param>
+    /// <returns>The PascalCase items field with the row mapper name, or nulls when the query outputs no matching list.</returns>
+    internal static (string Items, string RowMapper) ChoiceNamesOf(Record? query, string? list)
+    {
+        var lists = ListOutputsOf(query);
+        string? useCaseName = null;
+
+        if (query is not null && Identifiers.TrySplit(query.Id, out _, out _, out var named) && named.Length > 0)
+        {
+            useCaseName = Naming.Pascal(named);
+        }
+
+        if (list is { Length: > 0 } wanted)
+        {
+            if (!lists.Any(candidate => string.Equals(candidate.Name, wanted, StringComparison.Ordinal)))
+            {
+                return ("", "");
+            }
+
+            var rowName = (useCaseName ?? "") + Naming.Pascal(wanted);
+            return (Naming.Pascal(wanted), "to" + rowName + "Rows");
+        }
+
+        if (lists.Count != 1 || useCaseName is null)
+        {
+            return ("", "");
+        }
+
+        var (_, _, _, _, _, aggregate, items) = QueryNamesOf(query?.Id, query);
+        return (items, "to" + useCaseName + "Rows");
+    }
+
+    /// <summary>The required caller inputs of one query: every caller input the query does not mark optional, in input order.</summary>
+    /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
+    /// <returns>The required input names.</returns>
+    internal static List<string> RequiredCallerInputsOf(Record? query)
+    {
+        var required = new List<string>();
+
+        if (query?.Raw.ValueKind != JsonValueKind.Object
+            || !query.Raw.TryGetProperty(RecordFields.Inputs, out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return required;
+        }
+
+        foreach (var entry in listed.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || TextOf(entry, RecordFields.Name) is not { Length: > 0 } name
+                || !string.Equals(TextOf(entry, "origin"), "caller", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (entry.TryGetProperty("required", out var flag)
+                && flag.ValueKind == JsonValueKind.False)
+            {
+                continue;
+            }
+
+            required.Add(name);
+        }
+
+        return required;
+    }
+
+    /// <summary>The input names one command use case accepts: every named input, in input order without repeats.</summary>
+    /// <param name="command">The command use case record, or null when the slot names none the model holds.</param>
+    /// <returns>The input names.</returns>
+    internal static List<string> CommandInputNamesOf(Record? command)
+    {
+        var names = new List<string>();
+
+        if (command?.Raw.ValueKind != JsonValueKind.Object
+            || !command.Raw.TryGetProperty(RecordFields.Inputs, out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return names;
+        }
+
+        foreach (var entry in listed.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.Object
+                && TextOf(entry, RecordFields.Name) is { Length: > 0 } name
+                && !names.Contains(name, StringComparer.Ordinal))
+            {
+                names.Add(name);
+            }
+        }
+
+        return names;
     }
 }

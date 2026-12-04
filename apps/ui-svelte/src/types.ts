@@ -12,6 +12,22 @@ export type Command = {
   disabled?: boolean | undefined;
 };
 
+// One command a page runs in place with files the reader picks: the picker
+// labels, whether it picks several files, the picked files, and the send the
+// route runs with the picked files.
+export type FileUpload = {
+  label: Label;
+  dropPrompt: Label;
+  chosenLabel: Label;
+  accept?: string | undefined;
+  multiple?: boolean | undefined;
+  error?: Label | undefined;
+  disabled?: boolean | undefined;
+  pending?: boolean | undefined;
+  onFiles: (files: File[]) => void;
+  onSend: () => void;
+};
+
 // The value a money cell holds: a decimal amount as text and its ISO 4217
 // currency, drawn by Money.
 export type MoneyValue = { amount: string; currency: string };

@@ -213,14 +213,31 @@ internal static class ScreenRouteRenderers
             : $"resolve(\"{routeId}\", {{ {string.Join(", ", parameters.Select(parameter => $"{parameter}: page.params.{parameter} ?? \"\""))} }})";
     }
 
-    /// <summary>The value expression of one metric tile: a money field passes its amount and currency for the tile to draw, any other field reads as text.</summary>
+    /// <summary>The script lines of one label array that follows the screen dictionary: a derived constant over the row type, so a language change re-reads each label instead of keeping the first one.</summary>
+    /// <param name="name">The array name.</param>
+    /// <param name="rowType">The row type the array holds.</param>
+    /// <param name="entries">The entry lines the array holds.</param>
+    /// <returns>The derived array lines.</returns>
+    internal static List<string> DerivedColumnArrayLines(string name, string rowType, IEnumerable<string> entries)
+    {
+        var lines = new List<string> { $"  const {name}: Column<{rowType}>[] = $derived([" };
+
+        lines.AddRange(entries);
+        lines.Add("  ]);");
+
+        return lines;
+    }
+
+    /// <summary>The value expression of one metric tile: a list field counts its items, a money field passes its amount and currency for the tile to draw, any other field reads as text.</summary>
     /// <param name="result">The query result variable the tile reads.</param>
     /// <param name="metric">The metric slot.</param>
     /// <returns>The value expression.</returns>
     internal static string MetricValue(string result, ScreenSlotLookup.SlotMetric metric) =>
-        metric.Money
-            ? $"{result}.data?.{metric.Field} ?? \"\""
-            : $"String({result}.data?.{metric.Field} ?? \"\")";
+        metric.IsCount
+            ? $"String({result}.data?.{metric.Field}?.length ?? 0)"
+            : metric.Money
+                ? $"{result}.data?.{metric.Field} ?? \"\""
+                : $"String({result}.data?.{metric.Field} ?? \"\")";
 
     /// <summary>The point value expression of one chart series over a row: a money field plots its amount as a number, any other field its value.</summary>
     /// <param name="series">The chart series slot.</param>
