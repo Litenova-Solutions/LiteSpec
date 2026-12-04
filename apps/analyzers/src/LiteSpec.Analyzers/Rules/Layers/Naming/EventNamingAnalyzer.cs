@@ -60,6 +60,11 @@ public sealed class EventNamingAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (type.ContainingType is not null)
+        {
+            return;
+        }
+
         if (ExpectedSuffixOf(type, context.Compilation, scope, assemblyName) is not (string kind, string suffix))
         {
             return;
@@ -87,12 +92,45 @@ public sealed class EventNamingAnalyzer : LayerAnalyzer
             return SuffixOfContractsMark(type);
         }
 
-        if (scope.LayerOf(type) == ArchitectureLayer.Domain && ImplementsDomainEvent(type))
+        if (scope.LayerOf(type) == ArchitectureLayer.Domain
+            && (ImplementsDomainEvent(type) || IsFiledInEventsFolder(file, type)))
         {
             return ("domain event", "DomainEvent");
         }
 
         return null;
+    }
+
+    /// <summary>Returns true when the type is a record or class filed in a Domain Events folder; otherwise false.</summary>
+    /// <param name="file">The source file declaring the type, or null for metadata.</param>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when a Domain Events folder holds the file.</returns>
+    private static bool IsFiledInEventsFolder(string? file, INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class && type.TypeKind != TypeKind.Struct)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(file))
+        {
+            return false;
+        }
+
+        var seenDomain = false;
+        foreach (var segment in file!.Split('/', '\\'))
+        {
+            if (segment.Equals("Domain", StringComparison.Ordinal))
+            {
+                seenDomain = true;
+            }
+            else if (seenDomain && segment.Equals("Events", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns the kind name and suffix of the first event mark on the type, or null when it carries none.</summary>

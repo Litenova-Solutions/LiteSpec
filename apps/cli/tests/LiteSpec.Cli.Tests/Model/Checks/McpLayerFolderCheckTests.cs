@@ -49,6 +49,28 @@ public sealed class McpLayerFolderCheckTests
         Assert.Null(finding.Subject);
     }
 
+    /// <summary>A tool input that names no use case tool input reports the Inputs home it belongs in.</summary>
+    /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
+    [Fact]
+    public void MisnamedFileInMcpInputsReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path);
+        var useCase = ModuleFolder(temp.Path, "Spending", "Mcp", "Expenses", "SubmitExpense");
+        Directory.CreateDirectory(useCase);
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseMcpTool.cs"), "namespace Library.Spending.Mcp.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseMcpTool\n{\n}\n");
+        var inputs = Path.Combine(useCase, "Inputs");
+        Directory.CreateDirectory(inputs);
+        var file = Path.Combine(inputs, "SubmitExpenseLine.cs");
+        File.WriteAllText(file, "namespace Library.Spending.Mcp.Expenses.SubmitExpense.Inputs;\n\npublic sealed record SubmitExpenseLine(string Description);\n");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Contains("holds only 'SubmitExpenseMcpToolInput*.cs'", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
+    }
+
     /// <summary>A record nested in the Mcp tool reports the Inputs or Outputs home it belongs in.</summary>
     /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
     [Fact]

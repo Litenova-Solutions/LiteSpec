@@ -1,4 +1,4 @@
-using Claimwick.Spending.Application.UseCases.Expenses.ErasePersonalData;
+using Claimwick.Spending.Application.UseCases.Expenses.ErasePersonalData.Inputs;
 using Claimwick.Spending.Contracts.Expenses;
 using Claimwick.Spending.Domain.Expenses;
 using Claimwick.Spending.Domain.Expenses.States;

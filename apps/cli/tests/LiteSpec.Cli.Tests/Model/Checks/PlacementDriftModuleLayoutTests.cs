@@ -19,8 +19,8 @@ public sealed class PlacementDriftModuleLayoutTests
     {
         using var temp = TestCli.Temp("placement");
         var model = DriftModel(temp.Path);
-        var file = ProductFile(temp.Path, "Controls", "WebApi", "ReadFeatureFlag", "ReadFeatureFlagEndpoint.cs");
-        WriteCode(file, "Library.Controls.WebApi.ReadFeatureFlag", "ReadFeatureFlagEndpoint");
+        var file = ProductFile(temp.Path, "Controls", "WebApi", "Module", "ReadFeatureFlag", "ReadFeatureFlagEndpoint.cs");
+        WriteCode(file, "Library.Controls.WebApi.Module.ReadFeatureFlag", "ReadFeatureFlagEndpoint");
         Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(file)!, "Requests"));
         Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(file)!, "Responses"));
         model.Code.Elements.Add(Element(CodeKind.Endpoint, "ReadFeatureFlagEndpoint", file, "use-case/controls.read-feature-flag"));
@@ -29,7 +29,7 @@ public sealed class PlacementDriftModuleLayoutTests
         Assert.Empty(FolderDrift(model));
     }
 
-    /// <summary>A module-level use case handler nested under an aggregate folder reports that folder.</summary>
+    /// <summary>A module-level use case handler outside its Module folder reports the Module home it belongs under.</summary>
     /// <proves>litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case</proves>
     [Fact]
     public void ModuleLevelHandlerNestedUnderAggregateReportsFolder()
@@ -42,7 +42,7 @@ public sealed class PlacementDriftModuleLayoutTests
         var placed = Run(model);
 
         var finding = Assert.Single(placed);
-        Assert.Equal("Handler 'ReadFeatureFlagQueryHandler' sits in folder 'Flags', but marks 'use-case/controls.read-feature-flag'.", finding.Message);
+        Assert.Equal("Handler 'ReadFeatureFlagQueryHandler' sits in folder 'Application', but marks 'use-case/controls.read-feature-flag', so it belongs under 'Application/Module/ReadFeatureFlag/'.", finding.Message);
         Assert.Equal("use-case/controls.read-feature-flag", finding.Subject);
     }
 
@@ -103,9 +103,9 @@ public sealed class PlacementDriftModuleLayoutTests
     {
         using var temp = TestCli.Temp("placement");
         var model = DriftModel(temp.Path);
-        var file = ProductFile(temp.Path, "Events", "Domain", "ComingSoonPages", "Events", "ComingSoonPagePublishedEvent.cs");
-        WriteCode(file, "Library.Events.Domain.ComingSoonPages.Events", "ComingSoonPagePublishedEvent");
-        model.Code.Elements.Add(Element(CodeKind.DomainEvent, "ComingSoonPagePublishedEvent", file, "domain-event/coming-soon-page.published"));
+        var file = ProductFile(temp.Path, "Events", "Domain", "ComingSoonPages", "Events", "ComingSoonPagePublishedDomainEvent.cs");
+        WriteCode(file, "Library.Events.Domain.ComingSoonPages.Events", "ComingSoonPagePublishedDomainEvent");
+        model.Code.Elements.Add(Element(CodeKind.DomainEvent, "ComingSoonPagePublishedDomainEvent", file, "domain-event/coming-soon-page.published"));
 
         Assert.Empty(Run(model));
     }
@@ -185,7 +185,7 @@ public sealed class PlacementDriftModuleLayoutTests
         WriteCode(file, "Library.Lending.Contracts.Exceptions", "LoanNotFoundException");
         model.Code.Elements.Add(Element(CodeKind.RuleException, "LoanNotFoundException", file, "rule/loan.request-names-an-existing-loan"));
 
-        Assert.Contains(Run(model), finding => finding.Message.Contains("names no declared aggregate or public module-level use case", StringComparison.Ordinal));
+        Assert.Contains(Run(model), finding => finding.Message.Contains("names no declared aggregate and no Module/ folder", StringComparison.Ordinal));
     }
 
     /// <summary>A product rule exception in the Kernel reports nothing, wherever its record file sits.</summary>
@@ -203,7 +203,7 @@ public sealed class PlacementDriftModuleLayoutTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A product rule exception in a module reports that it belongs in the Kernel.</summary>
+    /// <summary>A product rule exception in a module reports the Kernel home and the aggregate Exceptions shape it must take.</summary>
     /// <proves>litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case</proves>
     [Fact]
     public void ProductRuleExceptionInAModuleReportsTheKernel()
@@ -215,8 +215,11 @@ public sealed class PlacementDriftModuleLayoutTests
         WriteCode(file, "Library.Lending.Domain.Loans.Exceptions", "TextRequiredException");
         model.Code.Elements.Add(Element(CodeKind.RuleException, "TextRequiredException", file, "rule/library.required-text-is-never-blank"));
 
-        var finding = Assert.Single(Run(model));
-        Assert.Equal("Rule exception 'TextRequiredException' implements the product rule 'rule/library.required-text-is-never-blank', so it belongs in the Kernel.", finding.Message);
+        var placed = Run(model);
+
+        Assert.Equal(2, placed.Count);
+        Assert.Contains(placed, finding => finding.Message == "Rule exception 'TextRequiredException' implements the product rule 'rule/library.required-text-is-never-blank', so it belongs in the Kernel.");
+        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/Domain/Loans/Exceptions/TextRequiredException.cs' sits in 'Exceptions/', which holds only '<Root><Refusal>DomainException.cs' files starting with 'Loan'.");
     }
 
     /// <summary>Adds the product and one rule it holds, with the rule record filed under a module.</summary>
@@ -266,9 +269,9 @@ public sealed class PlacementDriftModuleLayoutTests
     {
         using var temp = TestCli.Temp("placement");
         var model = DriftModel(temp.Path);
-        var file = ProductFile(temp.Path, "Admission", "Domain", "AdmissionGates", "Exceptions", "AdmissionGateEventMismatchException.cs");
-        WriteCode(file, "Library.Admission.Domain.AdmissionGates.Exceptions", "AdmissionGateEventMismatchException");
-        model.Code.Elements.Add(Element(CodeKind.RuleException, "AdmissionGateEventMismatchException", file, "rule/scanner-device.device-stands-at-own-event-gate"));
+        var file = ProductFile(temp.Path, "Admission", "Domain", "AdmissionGates", "Exceptions", "AdmissionGateEventMismatchDomainException.cs");
+        WriteCode(file, "Library.Admission.Domain.AdmissionGates.Exceptions", "AdmissionGateEventMismatchDomainException");
+        model.Code.Elements.Add(Element(CodeKind.RuleException, "AdmissionGateEventMismatchDomainException", file, "rule/scanner-device.device-stands-at-own-event-gate"));
 
         Assert.Empty(Run(model));
     }
@@ -280,9 +283,9 @@ public sealed class PlacementDriftModuleLayoutTests
     {
         using var temp = TestCli.Temp("placement");
         var model = DriftModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanRequestCheck.cs");
-        WriteCode(file, "Library.Lending.Domain.Services", "LoanRequestCheck");
-        model.Code.Elements.Add(Element(CodeKind.DomainService, "LoanRequestCheck", file, "rule/loan.request-names-an-existing-loan"));
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanRequestCheckDomainService.cs");
+        WriteCode(file, "Library.Lending.Domain.Services", "LoanRequestCheckDomainService");
+        model.Code.Elements.Add(Element(CodeKind.DomainService, "LoanRequestCheckDomainService", file, "rule/loan.request-names-an-existing-loan"));
 
         Assert.Empty(Run(model));
     }
@@ -393,9 +396,9 @@ public sealed class PlacementDriftModuleLayoutTests
         using var temp = TestCli.Temp("placement");
         var model = DriftModel(temp.Path);
         RunsBorrowCopy(model);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Reactions", "OnLoanBorrowed", "SendDueNoticeOnLoanBorrowedHandler.cs");
-        WriteCode(file, "Library.Lending.Application.Reactions.OnLoanBorrowed", "SendDueNoticeOnLoanBorrowedHandler");
-        model.Code.Elements.Add(Element(CodeKind.EventHandler, "SendDueNoticeOnLoanBorrowedHandler", file, "reaction/lending.send-due-notice"));
+        var file = ProductFile(temp.Path, "Lending", "Application", "Reactions", "OnLoanBorrowed", "SendDueNoticeOnLoanBorrowedEventHandler.cs");
+        WriteCode(file, "Library.Lending.Application.Reactions.OnLoanBorrowed", "SendDueNoticeOnLoanBorrowedEventHandler");
+        model.Code.Elements.Add(Element(CodeKind.EventHandler, "SendDueNoticeOnLoanBorrowedEventHandler", file, "reaction/lending.send-due-notice"));
 
         Assert.Empty(Run(model));
         Assert.Empty(FolderDrift(model));
@@ -413,9 +416,9 @@ public sealed class PlacementDriftModuleLayoutTests
         var model = DriftModel(temp.Path);
         model.Records.Add(Rec(RecordTypes.Reaction, "reaction/cancellations.borrow-copy-on-event-change", "cancellations/reaction/borrow-copy-on-event-change", temp.Path,
             """{"status": "reviewed", "triggeredBy": ["domain-event/loan.loan-borrowed"], "effects": [{"runs": "use-case/lending.borrow-copy"}]}"""));
-        var file = ProductFile(temp.Path, "Cancellations", "Application", "Reactions", "OnLoanBorrowed", "BorrowCopyOnLoanBorrowedHandler.cs");
-        WriteCode(file, "Library.Cancellations.Application.Reactions.OnLoanBorrowed", "BorrowCopyOnLoanBorrowedHandler");
-        model.Code.Elements.Add(Element(CodeKind.EventHandler, "BorrowCopyOnLoanBorrowedHandler", file, "reaction/cancellations.borrow-copy-on-event-change"));
+        var file = ProductFile(temp.Path, "Cancellations", "Application", "Reactions", "OnLoanBorrowed", "BorrowCopyOnLoanBorrowedEventHandler.cs");
+        WriteCode(file, "Library.Cancellations.Application.Reactions.OnLoanBorrowed", "BorrowCopyOnLoanBorrowedEventHandler");
+        model.Code.Elements.Add(Element(CodeKind.EventHandler, "BorrowCopyOnLoanBorrowedEventHandler", file, "reaction/cancellations.borrow-copy-on-event-change"));
 
         Assert.Empty(Run(model));
     }
@@ -429,9 +432,9 @@ public sealed class PlacementDriftModuleLayoutTests
         var model = DriftModel(temp.Path);
         model.Records.Add(Rec(RecordTypes.Reaction, "reaction/cancellations.borrow-copy-on-event-change", "cancellations/reaction/borrow-copy-on-event-change", temp.Path,
             """{"status": "reviewed", "triggeredBy": ["domain-event/loan.loan-borrowed"], "effects": [{"runs": "use-case/lending.borrow-copy"}]}"""));
-        var file = ProductFile(temp.Path, "Cancellations", "Application", "Reactions", "OnLoanBorrowed", "BorrowCopyOnLoanBorrowedHandler.cs");
-        WriteCode(file, "Library.Cancellations.Application.Reactions.OnLoanBorrowed", "BorrowCopyOnLoanBorrowedHandler");
-        model.Code.Elements.Add(Element(CodeKind.EventHandler, "BorrowCopyOnLoanBorrowedHandler", file, "reaction/cancellations.borrow-copy-on-event-change"));
+        var file = ProductFile(temp.Path, "Cancellations", "Application", "Reactions", "OnLoanBorrowed", "BorrowCopyOnLoanBorrowedEventHandler.cs");
+        WriteCode(file, "Library.Cancellations.Application.Reactions.OnLoanBorrowed", "BorrowCopyOnLoanBorrowedEventHandler");
+        model.Code.Elements.Add(Element(CodeKind.EventHandler, "BorrowCopyOnLoanBorrowedEventHandler", file, "reaction/cancellations.borrow-copy-on-event-change"));
         Directory.CreateDirectory(ProductFile(temp.Path, "Cancellations", "Application", "Reactions", "OnReturnCopy"));
 
         var finding = Assert.Single(Run(model));
@@ -446,13 +449,13 @@ public sealed class PlacementDriftModuleLayoutTests
         using var temp = TestCli.Temp("placement");
         var model = DriftModel(temp.Path);
         RunsBorrowCopy(model);
-        var file = ProductFile(temp.Path, "Lending", "Application", "Reactions", "OnLoanVanished", "SendDueNoticeOnLoanBorrowedHandler.cs");
-        WriteCode(file, "Library.Lending.Application.Reactions.OnLoanVanished", "SendDueNoticeOnLoanBorrowedHandler");
-        model.Code.Elements.Add(Element(CodeKind.EventHandler, "SendDueNoticeOnLoanBorrowedHandler", file, "reaction/lending.send-due-notice"));
+        var file = ProductFile(temp.Path, "Lending", "Application", "Reactions", "OnLoanVanished", "SendDueNoticeOnLoanBorrowedEventHandler.cs");
+        WriteCode(file, "Library.Lending.Application.Reactions.OnLoanVanished", "SendDueNoticeOnLoanBorrowedEventHandler");
+        model.Code.Elements.Add(Element(CodeKind.EventHandler, "SendDueNoticeOnLoanBorrowedEventHandler", file, "reaction/lending.send-due-notice"));
 
         var placed = Run(model);
 
-        Assert.Contains(placed, finding => finding.Message == "Event handler 'SendDueNoticeOnLoanBorrowedHandler' sits in folder 'OnLoanVanished', but its trigger 'reaction/lending.send-due-notice' belongs in 'Lending/Application/Reactions/OnLoanBorrowed'.");
+        Assert.Contains(placed, finding => finding.Message == "Event handler 'SendDueNoticeOnLoanBorrowedEventHandler' sits in folder 'OnLoanVanished', but its trigger 'reaction/lending.send-due-notice' belongs in 'Lending/Application/Reactions/OnLoanBorrowed'.");
         Assert.Contains(placed, finding => finding.Message.StartsWith("Folder ", StringComparison.Ordinal) && finding.Message.EndsWith("OnLoanVanished' names no fact a reaction of module 'Lending' reacts to.", StringComparison.Ordinal));
     }
 
@@ -490,7 +493,7 @@ public sealed class PlacementDriftModuleLayoutTests
         var placed = Run(model);
 
         var finding = Assert.Single(placed);
-        Assert.Equal("File 'apps/api/src/Library.Modules/Lending/Contracts/LoanId.cs' sits directly in Contracts/, which holds only one folder per aggregate and public module-level use case.", finding.Message);
+        Assert.Equal("File 'apps/api/src/Library.Modules/Lending/Contracts/LoanId.cs' sits directly in Contracts/, which holds only one folder per aggregate with a Module/ folder for module-level use cases.", finding.Message);
         Assert.Null(finding.Subject);
     }
 
@@ -510,7 +513,7 @@ public sealed class PlacementDriftModuleLayoutTests
         var placed = Run(model);
 
         var finding = Assert.Single(placed);
-        Assert.Equal("File 'apps/api/src/Library.Modules/Lending/Contracts/LoanId.cs' sits directly in Contracts/, which holds only one folder per aggregate and public module-level use case.", finding.Message);
+        Assert.Equal("File 'apps/api/src/Library.Modules/Lending/Contracts/LoanId.cs' sits directly in Contracts/, which holds only one folder per aggregate with a Module/ folder for module-level use cases.", finding.Message);
     }
 
     /// <summary>A flat model, a flat row, a handler and an Mcp tool in a use case WebApi folder report, and a flat result part in an Application use case folder reports.</summary>
@@ -538,9 +541,9 @@ public sealed class PlacementDriftModuleLayoutTests
 
         var placed = Run(model);
 
-        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyLineModel.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'BorrowCopyRequest.cs', 'BorrowCopyResponse.cs', 'Requests/' and 'Responses/'.");
-        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyRow.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'BorrowCopyRequest.cs', 'BorrowCopyResponse.cs', 'Requests/' and 'Responses/'.");
-        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyCommandHandler.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'BorrowCopyRequest.cs', 'BorrowCopyResponse.cs', 'Requests/' and 'Responses/'.");
+        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyLineModel.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'Requests/' and 'Responses/'.");
+        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyRow.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'Requests/' and 'Responses/'.");
+        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyCommandHandler.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'Requests/' and 'Responses/'.");
         Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyMcpTool.cs' holds an Mcp tool, which sits in Mcp/, not WebApi/.");
         Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyResultRow.cs' sits flat in use case 'BorrowCopy'; its sub-type moves into 'Inputs/' or 'Outputs/' under its use case name.");
     }

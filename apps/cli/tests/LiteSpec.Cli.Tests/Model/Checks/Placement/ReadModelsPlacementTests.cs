@@ -33,8 +33,7 @@ public sealed class ReadModelsPlacementTests
         var model = ReadModelsModel(temp.Path);
         var plural = ModuleFolder(temp.Path, "Reporting", "ReadModels", "ReimbursedExpenses");
         Directory.CreateDirectory(plural);
-        File.WriteAllText(Path.Combine(plural, "ReimbursedExpense.cs"), "namespace Library.Reporting.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpense(Guid ExpenseId);\n");
-        Directory.CreateDirectory(Path.Combine(plural, "Models"));
+        File.WriteAllText(Path.Combine(plural, "ReimbursedExpenseReadModel.cs"), "namespace Library.Reporting.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpenseReadModel(Guid ExpenseId);\n");
         Directory.CreateDirectory(Path.Combine(plural, "Projections"));
 
         Assert.Empty(FolderDrift(model));

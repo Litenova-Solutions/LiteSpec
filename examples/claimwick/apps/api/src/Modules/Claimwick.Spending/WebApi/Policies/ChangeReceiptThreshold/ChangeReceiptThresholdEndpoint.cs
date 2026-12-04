@@ -1,4 +1,6 @@
 using Claimwick.Platform.Http;
+using Claimwick.Spending.Application.UseCases.Policies.ChangeReceiptThreshold.Outputs;
+using Claimwick.Spending.Application.UseCases.Policies.ChangeReceiptThreshold.Inputs;
 using Claimwick.Spending.Application.UseCases.Policies.ChangeReceiptThreshold;
 using LiteBus.Commands.Abstractions;
 using Microsoft.AspNetCore.Builder;

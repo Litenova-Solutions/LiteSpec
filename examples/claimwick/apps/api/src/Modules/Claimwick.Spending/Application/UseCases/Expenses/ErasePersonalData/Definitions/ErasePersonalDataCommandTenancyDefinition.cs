@@ -1,4 +1,6 @@
 using LiteBus.Messaging.Abstractions.Tenancy;
+using Claimwick.Spending.Application.UseCases.Expenses.ErasePersonalData.Outputs;
+using Claimwick.Spending.Application.UseCases.Expenses.ErasePersonalData.Inputs;
 
 namespace Claimwick.Spending.Application.UseCases.Expenses.ErasePersonalData.Definitions;
 

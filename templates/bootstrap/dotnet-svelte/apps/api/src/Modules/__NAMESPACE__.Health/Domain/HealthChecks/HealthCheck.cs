@@ -8,14 +8,14 @@ namespace __NAMESPACE__.Health.Domain.HealthChecks;
 /// One recorded check-in: the moment the sample recorded, with its note and lifecycle.
 /// </summary>
 /// <implements>aggregate/health.health-check</implements>
-internal sealed class HealthCheck : AggregateRoot<CheckInId>
+internal sealed class HealthCheck : AggregateRoot<HealthCheckId>
 {
-    private HealthCheck(CheckInId id, DateTimeOffset recordedAt, string? note)
+    private HealthCheck(HealthCheckId id, DateTimeOffset recordedAt, string? note)
         : base(id)
     {
         RecordedAt = recordedAt;
         Note = note;
-        State = new RecordedState();
+        State = new HealthCheckRecordedState();
     }
 
     /// <summary>The moment the check-in was recorded.</summary>
@@ -33,7 +33,7 @@ internal sealed class HealthCheck : AggregateRoot<CheckInId>
     /// <param name="note">The note recorded with the check-in, if any.</param>
     /// <exception cref="ArgumentOutOfRangeException">The recorded moment is unset.</exception>
     /// <implements>use-case/health.record-check-in</implements>
-    public static HealthCheck Record(CheckInId id, DateTimeOffset recordedAt, string? note)
+    public static HealthCheck Record(HealthCheckId id, DateTimeOffset recordedAt, string? note)
     {
         if (recordedAt == default)
         {
@@ -41,7 +41,7 @@ internal sealed class HealthCheck : AggregateRoot<CheckInId>
         }
 
         var checkIn = new HealthCheck(id, recordedAt, note);
-        checkIn.RaiseDomainEvent(new Events.CheckInRecordedDomainEvent(id, recordedAt));
+        checkIn.RaiseDomainEvent(new Events.HealthCheckRecordedDomainEvent(id, recordedAt));
         return checkIn;
     }
 }

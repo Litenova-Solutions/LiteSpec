@@ -21,10 +21,10 @@
 
   const listCheckIns = createQuery(() => listCheckInsQueryOptions());
   const recentCheckIns = $derived(toListCheckInsRows(listCheckIns.data?.checkIns ?? []));
-  const recentCheckInsColumns: Column<ListCheckInsRow>[] = [
+  const recentCheckInsColumns: Column<ListCheckInsRow>[] = $derived([
     { key: "recordedAt", label: screen.workLists.recentCheckIns.columns.recordedAt, as: "date" },
     { key: "state", label: screen.workLists.recentCheckIns.columns.state, as: "stateBadge" },
-  ];
+  ]);
 </script>
 
 <svelte:head>

@@ -3,7 +3,7 @@ using Library.Lending.Ports.TextGateway;
 namespace Library.Lending.Infrastructure.TextGateway;
 
 /// <implements>external-system/text-gateway</implements>
-public sealed class TextGatewayAdapter : ITextGateway
+public sealed class TextGatewayAdapter : ITextGatewayPort
 {
     public Task SendOverdueNoticeAsync(Guid readerId, CancellationToken cancellationToken)
     {

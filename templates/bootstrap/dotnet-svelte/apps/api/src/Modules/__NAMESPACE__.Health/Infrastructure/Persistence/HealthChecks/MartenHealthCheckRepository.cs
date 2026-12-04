@@ -22,12 +22,12 @@ internal sealed class MartenHealthCheckRepository : IHealthCheckRepository
     }
 
     /// <inheritdoc />
-    public async Task<HealthCheck> GetByIdAsync(CheckInId id, CancellationToken cancellationToken)
+    public async Task<HealthCheck> GetByIdAsync(HealthCheckId id, CancellationToken cancellationToken)
     {
         var checkIn = await _sessions.LoadAsync<HealthCheck>(id, cancellationToken).ConfigureAwait(false);
         if (checkIn is null)
         {
-            throw new CheckInUnknownException();
+            throw new HealthCheckUnknownDomainException();
         }
 
         return checkIn;

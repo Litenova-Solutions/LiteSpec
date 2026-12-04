@@ -10,7 +10,7 @@ namespace LiteSpec.Cli.Tests.Model.Checks;
 /// <summary>Proves the Application use case folder closed set: only the pure use case files with Inputs, Outputs and Definitions, no invented helper, no flat sub-type and no nested record.</summary>
 public sealed class UseCaseLayerFolderCheckTests
 {
-    /// <summary>A use case folder with its message, handler, inputs, outputs and definitions reports nothing.</summary>
+    /// <summary>A use case folder with its actor, inputs, outputs and definitions reports nothing.</summary>
     /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
     [Fact]
     public void UseCaseFolderWithInputsOutputsAndDefinitionsReportsNothing()
@@ -19,16 +19,38 @@ public sealed class UseCaseLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var useCase = ModuleFolder(temp.Path, "Spending", "Application", "UseCases", "Expenses", "SubmitExpense");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommand.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseCommand(Guid ExpenseId);\n");
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommandResult.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseCommandResult(Guid ExpenseId);\n");
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseHandler.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseHandler\n{\n}\n");
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommandHandler.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseCommandHandler\n{\n}\n");
         var inputs = Path.Combine(useCase, "Inputs");
         Directory.CreateDirectory(inputs);
-        File.WriteAllText(Path.Combine(inputs, "SubmitExpenseLine.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;\n\npublic sealed record SubmitExpenseLine(string Description);\n");
-        Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
+        File.WriteAllText(Path.Combine(inputs, "SubmitExpenseCommand.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;\n\npublic sealed record SubmitExpenseCommand(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(inputs, "SubmitExpenseCommandLine.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;\n\npublic sealed record SubmitExpenseCommandLine(string Description);\n");
+        var outputs = Path.Combine(useCase, "Outputs");
+        Directory.CreateDirectory(outputs);
+        File.WriteAllText(Path.Combine(outputs, "SubmitExpenseCommandResult.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense.Outputs;\n\npublic sealed record SubmitExpenseCommandResult(Guid ExpenseId);\n");
         Directory.CreateDirectory(Path.Combine(useCase, "Definitions"));
 
         Assert.Empty(Run(model));
+    }
+
+    /// <summary>A message beside the actor reports the Inputs home it belongs in.</summary>
+    /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
+    [Fact]
+    public void MessageBesideActorReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path);
+        var useCase = ModuleFolder(temp.Path, "Spending", "Application", "UseCases", "Expenses", "SubmitExpense");
+        Directory.CreateDirectory(useCase);
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommandHandler.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseCommandHandler\n{\n}\n");
+        Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
+        var file = Path.Combine(useCase, "SubmitExpenseCommand.cs");
+        File.WriteAllText(file, "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseCommand(Guid ExpenseId);\n");
+
+        var finding = Assert.Single(Run(model), found => found.Path == file);
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Contains("belongs in 'Inputs/'", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
     }
 
     /// <summary>An invented helper beside the handler reports the Inputs or Outputs home it belongs in.</summary>
@@ -40,7 +62,7 @@ public sealed class UseCaseLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var useCase = ModuleFolder(temp.Path, "Spending", "Application", "UseCases", "Expenses", "SubmitExpense");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseHandler.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseHandler\n{\n}\n");
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommandHandler.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseCommandHandler\n{\n}\n");
         Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
         Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
         File.WriteAllText(Path.Combine(useCase, "SubmitExpenseEnrichment.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseEnrichment\n{\n}\n");
@@ -51,7 +73,7 @@ public sealed class UseCaseLayerFolderCheckTests
         Assert.Null(finding.Subject);
     }
 
-    /// <summary>A record nested in the use case message reports the part folder it belongs in.</summary>
+    /// <summary>A record nested in the use case handler reports the part folder it belongs in.</summary>
     /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
     [Fact]
     public void NestedRecordInUseCaseMessageReportsDrift()
@@ -60,8 +82,10 @@ public sealed class UseCaseLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var useCase = ModuleFolder(temp.Path, "Spending", "Application", "UseCases", "Expenses", "SubmitExpense");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommand.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseCommand(Guid ExpenseId)\n{\n    public sealed record NestedLine(string Description);\n}\n");
-        Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommandHandler.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseCommandHandler\n{\n    public sealed record NestedLine(string Description);\n}\n");
+        var inputs = Path.Combine(useCase, "Inputs");
+        Directory.CreateDirectory(inputs);
+        File.WriteAllText(Path.Combine(inputs, "SubmitExpenseCommand.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;\n\npublic sealed record SubmitExpenseCommand(Guid ExpenseId);\n");
         Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
 
         var finding = Assert.Single(Run(model));
@@ -79,13 +103,13 @@ public sealed class UseCaseLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var useCase = ModuleFolder(temp.Path, "Spending", "Application", "UseCases", "Expenses", "SubmitExpense");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseHandler.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseHandler\n{\n}\n");
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommandHandler.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseCommandHandler\n{\n}\n");
         var inputs = Path.Combine(useCase, "Inputs");
         Directory.CreateDirectory(inputs);
 
         for (var index = 0; index < 10; index++)
         {
-            File.WriteAllText(Path.Combine(inputs, $"SubmitExpenseLine{index}.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;\n\npublic sealed record SubmitExpenseLine(int Index);\n");
+            File.WriteAllText(Path.Combine(inputs, $"SubmitExpenseCommandLine{index}.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;\n\npublic sealed record SubmitExpenseCommandLine(int Index);\n");
         }
 
         Directory.CreateDirectory(Path.Combine(inputs, "Lines"));

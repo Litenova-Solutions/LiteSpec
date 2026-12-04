@@ -20,12 +20,16 @@ public sealed class ApplicationLayerFolderCheckTests
         var application = ModuleFolder(temp.Path, "Spending", "Application");
         var useCase = Path.Combine(application, "UseCases", "Expenses", "SubmitExpense");
         Directory.CreateDirectory(useCase);
-        Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
-        Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommand.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseCommand(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommandHandler.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseCommandHandler\n{\n}\n");
+        var inputs = Path.Combine(useCase, "Inputs");
+        Directory.CreateDirectory(inputs);
+        File.WriteAllText(Path.Combine(inputs, "SubmitExpenseCommand.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;\n\npublic sealed record SubmitExpenseCommand(Guid ExpenseId);\n");
+        var outputs = Path.Combine(useCase, "Outputs");
+        Directory.CreateDirectory(outputs);
+        File.WriteAllText(Path.Combine(outputs, "SubmitExpenseCommandResult.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense.Outputs;\n\npublic sealed record SubmitExpenseCommandResult(Guid ExpenseId);\n");
         var reactions = Path.Combine(application, "Reactions", "OnExpenseSubmitted");
         Directory.CreateDirectory(reactions);
-        File.WriteAllText(Path.Combine(reactions, "SendReceiptOnExpenseSubmittedHandler.cs"), "namespace Library.Spending.Application.Reactions.OnExpenseSubmitted;\n\npublic sealed class SendReceiptOnExpenseSubmittedHandler\n{\n}\n");
+        File.WriteAllText(Path.Combine(reactions, "SendReceiptOnExpenseSubmittedEventHandler.cs"), "namespace Library.Spending.Application.Reactions.OnExpenseSubmitted;\n\npublic sealed class SendReceiptOnExpenseSubmittedEventHandler\n{\n}\n");
         var jobs = Path.Combine(application, "Jobs", "CloseExpensePeriod");
         Directory.CreateDirectory(jobs);
         File.WriteAllText(Path.Combine(jobs, "CloseExpensePeriodJob.cs"), "namespace Library.Spending.Application.Jobs.CloseExpensePeriod;\n\npublic sealed class CloseExpensePeriodJob\n{\n}\n");
@@ -96,9 +100,45 @@ public sealed class ApplicationLayerFolderCheckTests
         var model = SpendingModel(temp.Path, withTrigger: false, withProcess: true);
         var process = ModuleFolder(temp.Path, "Spending", "Application", "Processes", "CloseCompanyData");
         Directory.CreateDirectory(process);
-        File.WriteAllText(Path.Combine(process, "CloseCompanyDataOrchestrator.cs"), "namespace Library.Spending.Application.Processes.CloseCompanyData;\n\npublic sealed class CloseCompanyDataOrchestrator\n{\n}\n");
+        File.WriteAllText(Path.Combine(process, "CloseCompanyDataProcessOrchestrator.cs"), "namespace Library.Spending.Application.Processes.CloseCompanyData;\n\npublic sealed class CloseCompanyDataProcessOrchestrator\n{\n}\n");
+        File.WriteAllText(Path.Combine(process, "CloseCompanyDataProcessState.cs"), "namespace Library.Spending.Application.Processes.CloseCompanyData;\n\npublic sealed class CloseCompanyDataProcessState\n{\n}\n");
 
         Assert.Empty(Run(model));
+    }
+
+    /// <summary>A process file that names no process orchestrator or process state reports the Processes home.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes</proves>
+    [Fact]
+    public void ProcessFileWithoutProcessSuffixReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path, withTrigger: false, withProcess: true);
+        var process = ModuleFolder(temp.Path, "Spending", "Application", "Processes", "CloseCompanyData");
+        Directory.CreateDirectory(process);
+        var file = Path.Combine(process, "CloseCompanyDataRunner.cs");
+        File.WriteAllText(file, "namespace Library.Spending.Application.Processes.CloseCompanyData;\n\npublic sealed class CloseCompanyDataRunner\n{\n}\n");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Contains("ProcessOrchestrator.cs", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A reaction handler that names no event handler suffix reports the Reactions home.</summary>
+    /// <proves>litespec/workspace/naming#place-each-trigger-with-what-it-runs</proves>
+    [Fact]
+    public void ReactionHandlerWithoutEventHandlerSuffixReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path, withTrigger: true);
+        var reactions = ModuleFolder(temp.Path, "Spending", "Application", "Reactions", "OnExpenseSubmitted");
+        Directory.CreateDirectory(reactions);
+        var file = Path.Combine(reactions, "SendReceiptOnExpenseSubmittedHandler.cs");
+        File.WriteAllText(file, "namespace Library.Spending.Application.Reactions.OnExpenseSubmitted;\n\npublic sealed class SendReceiptOnExpenseSubmittedHandler\n{\n}\n");
+
+        var finding = Assert.Single(Run(model), found => found.Path == file);
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Contains("EventHandler.cs", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A Processes folder naming no process the module drives reports drift.</summary>

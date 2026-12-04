@@ -1,4 +1,4 @@
-using Claimwick.Spending.Contracts.Expenses.ReadExpense;
+using Claimwick.Spending.Contracts.Expenses.ReadExpense.Inputs;
 using Claimwick.Spending.Contracts.Expenses.ReadExpense.Outputs;
 using Claimwick.Spending.Domain.Expenses;
 using Claimwick.Spending.Domain.Expenses.States;

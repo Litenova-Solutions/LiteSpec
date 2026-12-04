@@ -27,7 +27,7 @@ internal sealed class Policy : AggregateRoot<PolicyId>
     {
         if (threshold.Amount < 0)
         {
-            throw new PolicyNegativeThresholdException();
+            throw new PolicyNegativeThresholdDomainException();
         }
 
         return new Policy(id, threshold);
@@ -39,7 +39,7 @@ internal sealed class Policy : AggregateRoot<PolicyId>
     {
         if (threshold.Amount < 0)
         {
-            throw new PolicyNegativeThresholdException();
+            throw new PolicyNegativeThresholdDomainException();
         }
 
         State = new PolicyActiveState(threshold);

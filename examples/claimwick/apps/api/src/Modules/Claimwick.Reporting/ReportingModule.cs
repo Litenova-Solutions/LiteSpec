@@ -11,6 +11,6 @@ public sealed class ReportingModule : IModule
 {
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton<IStoreContribution, ReportingStoreContribution>();
+        services.AddSingleton<IStoreConfiguration, ReportingStoreConfiguration>();
     }
 }

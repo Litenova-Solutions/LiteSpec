@@ -65,6 +65,57 @@ public sealed class HandlerNamingAnalyzerTests
             }
             """, path: "Shop.Spending/Application/Source.cs");
 
+    /// <summary>LS2005 reports a reaction without the event handler suffix.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2005 reports a reaction without the event handler suffix")]
+    public Task ReportsAReactionWithoutTheEventHandlerSuffix() =>
+        Verify.AnalyzerAsync<HandlerNamingAnalyzer>("""
+            namespace Shop.Orders;
+
+            public interface IEventHandler<TEvent> { }
+
+            public sealed record OrderPlacedEvent(int OrderId);
+
+            internal sealed class {|LS2005:NotifySubscribersOnOrderPlacedHandler|} : IEventHandler<OrderPlacedEvent>
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2005 accepts a reaction with the event handler suffix.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2005 accepts a reaction with the event handler suffix")]
+    public Task AcceptsAReactionWithTheEventHandlerSuffix() =>
+        Verify.AnalyzerAsync<HandlerNamingAnalyzer>("""
+            namespace Shop.Orders;
+
+            public interface IEventHandler<TEvent> { }
+
+            public sealed record OrderPlacedEvent(int OrderId);
+
+            internal sealed class NotifySubscribersOnOrderPlacedEventHandler : IEventHandler<OrderPlacedEvent>
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2005 ignores a projection that implements the event handler contract.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2005 ignores a projection that implements the event handler contract")]
+    public Task IgnoresAProjectionThatImplementsTheEventHandlerContract() =>
+        Verify.AnalyzerAsync<HandlerNamingAnalyzer>("""
+            namespace Shop.Orders;
+
+            public interface IEventHandler<TEvent> { }
+
+            public sealed record OrderPlacedEvent(int OrderId);
+
+            internal sealed class ReimbursedExpenseOnOrderPlacedProjection : IEventHandler<OrderPlacedEvent>
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
     /// <summary>LS2005 ignores a Handler name that implements neither contract.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>

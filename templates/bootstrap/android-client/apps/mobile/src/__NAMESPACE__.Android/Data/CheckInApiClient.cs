@@ -148,6 +148,6 @@ public sealed class CheckInApiClient
             return null;
         }
 
-        return new CheckIn(checkInId, new RecordedState());
+        return new CheckIn(checkInId, new CheckInRecordedState());
     }
 }

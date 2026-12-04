@@ -486,8 +486,8 @@ public sealed class FolderGroupingCheckTests
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<PackPage> CurrentPage(string countryCode);\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<PackPage> CurrentPage(string countryCode);\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "Models", "PackPage.cs"),
             "namespace Library.Lending.Ports.CountryPack.Models;\n\npublic sealed record PackPage(int Total);\n");
@@ -506,8 +506,8 @@ public sealed class FolderGroupingCheckTests
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<PackPage> CurrentPage(string countryCode);\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<PackPage> CurrentPage(string countryCode);\n}\n");
         var stray = ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "PackPage.cs");
         WriteSource(stray, "namespace Library.Lending.Ports.CountryPack;\n\npublic sealed record PackPage(int Total);\n");
         WriteSource(
@@ -529,8 +529,8 @@ public sealed class FolderGroupingCheckTests
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<int> Ping();\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<int> Ping();\n}\n");
         var stray = ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "Models", "RateCache.cs");
         WriteSource(stray, "namespace Library.Lending.Ports.CountryPack.Models;\n\npublic sealed class RateCache\n{\n}\n");
         WriteSource(
@@ -552,8 +552,8 @@ public sealed class FolderGroupingCheckTests
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<int> Ping();\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<int> Ping();\n}\n");
         Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "x.cs"))!, "Cache"));
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "CountryPackAdapter.cs"),
@@ -573,11 +573,11 @@ public sealed class FolderGroupingCheckTests
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<int> Ping();\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<int> Ping();\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "CountryPackAdapter.cs"),
-            "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CountryPackAdapter : ICountryPack\n{\n    public Task<PackResponse> FetchAsync() => throw new NotImplementedException();\n}\n");
+            "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CountryPackAdapter : ICountryPackPort\n{\n    public Task<PackResponse> FetchAsync() => throw new NotImplementedException();\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "Models", "PackResponse.cs"),
             "namespace Library.Lending.Infrastructure.CountryPack.Models;\n\npublic sealed record PackResponse(int Total);\n");
@@ -593,8 +593,8 @@ public sealed class FolderGroupingCheckTests
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<int> Ping();\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<int> Ping();\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "CountryPackAdapter.cs"),
             "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CountryPackAdapter\n{\n}\n");
@@ -603,7 +603,7 @@ public sealed class FolderGroupingCheckTests
         var finding = Assert.Single(Run(model));
 
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("only its Models/ and Parts/ groupings", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("which holds only its Models/ grouping with collaborators beside the adapter", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Adapter Wire Type Beside Adapter Reports Drift.</summary>
@@ -614,8 +614,8 @@ public sealed class FolderGroupingCheckTests
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<int> Ping();\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<int> Ping();\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "CountryPackAdapter.cs"),
             "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CountryPackAdapter\n{\n}\n");
@@ -626,7 +626,7 @@ public sealed class FolderGroupingCheckTests
 
         Assert.Equal("code-placement-drift", finding.Code);
         Assert.Equal(stray, finding.Path);
-        Assert.Contains("belongs in 'Models/' when the external system shapes it, or in 'Parts/' when the adapter calls it", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("belongs in 'Models/' when the external system shapes it", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Adapter Implementing Port Passes.</summary>
@@ -637,11 +637,11 @@ public sealed class FolderGroupingCheckTests
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "MailRelay", "IMailRelay.cs"),
-            "namespace Library.Lending.Ports.MailRelay;\n\npublic interface IMailRelay\n{\n    Task SendAsync(string key);\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "MailRelay", "IMailRelayPort.cs"),
+            "namespace Library.Lending.Ports.MailRelay;\n\npublic interface IMailRelayPort\n{\n    Task SendAsync(string key);\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "MailRelay", "MailRelayMessenger.cs"),
-            "namespace Library.Lending.Infrastructure.MailRelay;\n\npublic sealed class MailRelayMessenger : IMailRelay\n{\n    public Task SendAsync(string key) => Task.CompletedTask;\n}\n");
+            "namespace Library.Lending.Infrastructure.MailRelay;\n\npublic sealed class MailRelayMessenger : IMailRelayPort\n{\n    public Task SendAsync(string key) => Task.CompletedTask;\n}\n");
 
         Assert.Empty(Run(model));
     }
@@ -654,31 +654,31 @@ public sealed class FolderGroupingCheckTests
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<int> Ping();\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<int> Ping();\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "CsvCountryPack.cs"),
-            "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CsvCountryPack : ICountryPack\n{\n    public Task<int> Ping() => Task.FromResult(0);\n}\n");
+            "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CsvCountryPack : ICountryPackPort\n{\n    public Task<int> Ping() => Task.FromResult(0);\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "JsonCountryPack.cs"),
-            "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class JsonCountryPack : ICountryPack\n{\n    public Task<int> Ping() => Task.FromResult(0);\n}\n");
+            "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class JsonCountryPack : ICountryPackPort\n{\n    public Task<int> Ping() => Task.FromResult(0);\n}\n");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>Adapter Options And Parts Pass.</summary>
+    /// <summary>Adapter Options And Collaborator Pass.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</proves>
     [Fact]
-    public void AdapterOptionsAndPartsPass()
+    public void AdapterOptionsAndCollaboratorPass()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<int> Ping();\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<int> Ping();\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "CountryPackAdapter.cs"),
-            "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CountryPackAdapter : ICountryPack\n{\n    public CountryPackAdapter(PackRetry retry, CountryPackAdapterOptions options)\n    {\n    }\n\n    public Task<PackResponse> FetchAsync() => throw new NotImplementedException();\n}\n");
+            "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CountryPackAdapter : ICountryPackPort\n{\n    public CountryPackAdapter(PackRetry retry, CountryPackAdapterOptions options)\n    {\n    }\n\n    public Task<PackResponse> FetchAsync() => throw new NotImplementedException();\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "CountryPackAdapterOptions.cs"),
             "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CountryPackAdapterOptions\n{\n    public string Endpoint { get; set; } = \"\";\n}\n");
@@ -686,8 +686,8 @@ public sealed class FolderGroupingCheckTests
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "Models", "PackResponse.cs"),
             "namespace Library.Lending.Infrastructure.CountryPack.Models;\n\npublic sealed record PackResponse(int Total);\n");
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "Parts", "PackRetry.cs"),
-            "namespace Library.Lending.Infrastructure.CountryPack.Parts;\n\npublic sealed class PackRetry\n{\n}\n");
+            ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "PackRetry.cs"),
+            "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class PackRetry\n{\n}\n");
 
         Assert.Empty(Run(model));
     }
@@ -700,8 +700,8 @@ public sealed class FolderGroupingCheckTests
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<int> Ping();\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<int> Ping();\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "CountryPackAdapter.cs"),
             "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CountryPackAdapter\n{\n}\n");
@@ -715,27 +715,29 @@ public sealed class FolderGroupingCheckTests
         Assert.Contains("is named by no adapter file", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Adapter Parts Type No Adapter Names Reports Drift.</summary>
+    /// <summary>Adapter Parts Folder Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</proves>
     [Fact]
-    public void AdapterPartsTypeNoAdapterNamesReportsDrift()
+    public void AdapterPartsFolderReportsDrift()
     {
         using var temp = TestCli.Temp("grouping");
         var model = GroupingModel(temp.Path);
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<int> Ping();\n}\n");
+            ModuleFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<int> Ping();\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "CountryPackAdapter.cs"),
             "namespace Library.Lending.Infrastructure.CountryPack;\n\npublic sealed class CountryPackAdapter\n{\n}\n");
-        var stray = ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "Parts", "RateCache.cs");
-        WriteSource(stray, "namespace Library.Lending.Infrastructure.CountryPack.Parts;\n\npublic sealed class RateCache\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "Parts", "RateCache.cs"),
+            "namespace Library.Lending.Infrastructure.CountryPack.Parts;\n\npublic sealed class RateCache\n{\n}\n");
+        var parts = Path.GetDirectoryName(ModuleFile(temp.Path, "Lending", "Infrastructure", "CountryPack", "Parts", "RateCache.cs"))!;
 
         var finding = Assert.Single(Run(model));
 
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Equal(stray, finding.Path);
-        Assert.Contains("is named by no adapter file", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(parts, finding.Path);
+        Assert.Contains("is a 'Parts/' folder in adapter 'CountryPack'", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Persistence Root Files Report Drift.</summary>
@@ -790,7 +792,7 @@ public sealed class FolderGroupingCheckTests
 
         Assert.Equal("code-placement-drift", finding.Code);
         Assert.Equal(file, finding.Path);
-        Assert.Contains("holds only module-wide store setup ('LendingStoreContribution.cs')", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("holds only module-wide store setup (''LendingStoreConfiguration.cs' and 'LendingModelConfiguration.cs'')", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Persistence Nested Mapping File Passes.</summary>
@@ -806,8 +808,8 @@ public sealed class FolderGroupingCheckTests
             ModuleFile(temp.Path, "Lending", "Infrastructure", "Persistence", "Loans", "LoanStoreConfiguration.cs"),
             "namespace Library.Lending.Infrastructure.Persistence.Loans;\n\npublic sealed class LoanStoreConfiguration\n{\n}\n");
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Infrastructure", "Persistence", "LendingStoreContribution.cs"),
-            "namespace Library.Lending.Infrastructure.Persistence;\n\npublic sealed class LendingStoreContribution\n{\n}\n");
+            ModuleFile(temp.Path, "Lending", "Infrastructure", "Persistence", "LendingStoreConfiguration.cs"),
+            "namespace Library.Lending.Infrastructure.Persistence;\n\npublic sealed class LendingStoreConfiguration\n{\n}\n");
 
         Assert.Empty(Run(model));
     }
@@ -822,8 +824,8 @@ public sealed class FolderGroupingCheckTests
         model.Records.Add(Rec("module/lending", "lending", temp.Path));
         model.Records.Add(AggregateRec("aggregate/lending.loan", "lending", "loans", temp.Path));
         WriteSource(
-            ModuleFile(temp.Path, "Lending", "Infrastructure", "Persistence", "LendingModelContribution.cs"),
-            "namespace Library.Lending.Infrastructure.Persistence;\n\npublic sealed class LendingModelContribution\n{\n}\n");
+            ModuleFile(temp.Path, "Lending", "Infrastructure", "Persistence", "LendingModelConfiguration.cs"),
+            "namespace Library.Lending.Infrastructure.Persistence;\n\npublic sealed class LendingModelConfiguration\n{\n}\n");
         WriteSource(
             ModuleFile(temp.Path, "Lending", "Infrastructure", "Persistence", "Loans", "LoanConfiguration.cs"),
             "namespace Library.Lending.Infrastructure.Persistence.Loans;\n\npublic sealed class LoanConfiguration\n{\n}\n");
@@ -998,7 +1000,7 @@ public sealed class FolderGroupingCheckTests
         var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "UseCases", "Loans", "BorrowCopy");
         Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
         Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
-        WriteFiles(useCase, "Part", 13, "Handler.cs");
+        WriteFiles(useCase, "BorrowCopyPart", 13, "Handler.cs");
 
         var finding = Assert.Single(Run(model));
 
@@ -1019,7 +1021,7 @@ public sealed class FolderGroupingCheckTests
         var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "UseCases", "Loans", "BorrowCopy");
         Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
         Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
-        WriteFiles(useCase, "Part", 12, "Handler.cs");
+        WriteFiles(useCase, "BorrowCopyPart", 12, "Handler.cs");
 
         Assert.Empty(Run(model));
     }

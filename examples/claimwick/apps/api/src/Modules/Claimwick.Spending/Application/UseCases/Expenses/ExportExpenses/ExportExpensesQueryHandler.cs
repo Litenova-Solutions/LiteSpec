@@ -1,4 +1,5 @@
 using Claimwick.Spending.Application.UseCases.Expenses.ExportExpenses.Outputs;
+using Claimwick.Spending.Application.UseCases.Expenses.ExportExpenses.Inputs;
 using Claimwick.Spending.Domain.Expenses;
 using Claimwick.Spending.Domain.Expenses.States;
 using LiteBus.Queries.Abstractions;

@@ -1,4 +1,5 @@
 using LiteBus.Queries.Abstractions;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Inputs;
 using Marten;
 using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Outputs;
 using __NAMESPACE__.Health.Domain.HealthChecks;
@@ -35,7 +36,7 @@ internal sealed class ListCheckInsQueryHandler : IQueryHandler<ListCheckInsQuery
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var rows = stored
-            .Select(checkIn => new CheckInRow(checkIn.Id, checkIn.RecordedAt, checkIn.Note, checkIn.State.Code))
+            .Select(checkIn => new ListCheckInsQueryResultCheckInRow(checkIn.Id, checkIn.RecordedAt, checkIn.Note, checkIn.State.Code))
             .ToList();
         return new ListCheckInsQueryResult(rows);
     }

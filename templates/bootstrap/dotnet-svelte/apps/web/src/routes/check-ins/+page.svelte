@@ -21,11 +21,11 @@
 
   const healthChecks = createQuery(() => listCheckInsQueryOptions());
   const rows = $derived(toListCheckInsRows(healthChecks.data?.checkIns ?? []));
-  const columns: Column<ListCheckInsRow>[] = [
+  const columns: Column<ListCheckInsRow>[] = $derived([
     { key: "recordedAt", label: screen.columns.recordedAt, as: "date" },
     { key: "note", label: screen.columns.note, as: "text" },
     { key: "state", label: screen.columns.state, as: "stateBadge" },
-  ];
+  ]);
 </script>
 
 <svelte:head>

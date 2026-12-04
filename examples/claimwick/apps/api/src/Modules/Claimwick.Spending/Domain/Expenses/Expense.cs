@@ -39,7 +39,7 @@ internal sealed partial class Expense : AggregateRoot<ExpenseId>
     {
         if (approvedCount == 0)
         {
-            throw new ExpenseNothingApprovedException();
+            throw new ExpenseNothingApprovedDomainException();
         }
     }
 }

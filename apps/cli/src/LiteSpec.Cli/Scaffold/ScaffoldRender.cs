@@ -3,10 +3,11 @@ using static LiteSpec.Cli.Scaffold.ScaffoldPlan;
 namespace LiteSpec.Cli.Scaffold;
 
 /// <summary>
-///     Renders one use case scaffold as C#: the message, handler, validator and result in
-///     the use case Application folder, complex sub-types in the Models subfolder, one
-///     definition file per pipeline concern in the Definitions subfolder, and the endpoint
-///     with its request and response models when a web entry point reaches it.
+///     Renders one use case scaffold as C#: the message in Inputs and the result in
+///     Outputs of the use case Application folder with the handler and validator at its
+///     root, one definition file per pipeline concern in the Definitions subfolder, and
+///     the endpoint at the WebApi use case root with its request models in Requests and
+///     its response models in Responses when a web entry point reaches it.
 /// </summary>
 /// <follows>litespec/core/backend-application#organize-application-by-use-case</follows>
 static class ScaffoldRender
@@ -21,34 +22,36 @@ static class ScaffoldRender
         var moduleDir = Path.GetRelativePath(root, plan.ModuleProject);
         var layers = plan.AggregateName is null ? [] : new[] { names.Aggregates };
         var appDir = Path.Combine([moduleDir, "Application", .. layers, plan.Stem]);
+        var inputsDir = Path.Combine(appDir, "Inputs");
+        var outputsDir = Path.Combine(appDir, "Outputs");
         var definitionsDir = Path.Combine(appDir, "Definitions");
-        var modelsDir = Path.Combine(appDir, "Models");
         var messageRows = MessageRows(plan, names.Message);
         var resultRows = ResultRows(plan, names.Result);
         var files = new List<ScaffoldFile>
         {
-            new(At(appDir, names.Message + ".cs"), Message(plan, names)),
+            new(At(inputsDir, names.Message + ".cs"), Message(plan, names)),
         };
 
         foreach (var row in messageRows)
         {
-            files.Add(new(At(modelsDir, row.Name + ".cs"), RowFile(plan, names, row)));
+            files.Add(new(At(inputsDir, row.Name + ".cs"), RowFile(names.Inputs, plan, row)));
         }
 
         files.Add(new(At(appDir, names.Message + "Handler.cs"), Handler(plan, names)));
 
         if (HasStructuralRules(plan))
         {
+            files.Add(new(At(inputsDir, names.Message + "ValidationFinding.cs"), ValidationFinding(plan, names)));
             files.Add(new(At(appDir, names.Message + "Validator.cs"), Validator(plan, names)));
         }
 
-        files.Add(new(At(appDir, names.Result + ".cs"), Result(plan, names)));
+        files.Add(new(At(outputsDir, names.Result + ".cs"), Result(plan, names)));
 
         foreach (var row in resultRows)
         {
             if (messageRows.All(message => message.Name != row.Name))
             {
-                files.Add(new(At(modelsDir, row.Name + ".cs"), RowFile(plan, names, row)));
+                files.Add(new(At(outputsDir, row.Name + ".cs"), RowFile(names.Outputs, plan, row)));
             }
         }
 
@@ -75,9 +78,22 @@ static class ScaffoldRender
         if (plan.WriteEndpoint)
         {
             var webDir = Path.Combine([moduleDir, "WebApi", .. layers, plan.Stem]);
+            var requestsDir = Path.Combine(webDir, "Requests");
+            var responsesDir = Path.Combine(webDir, "Responses");
             files.Add(new(At(webDir, plan.Stem + "Endpoint.cs"), Endpoint(plan, names)));
-            files.Add(new(At(webDir, plan.Stem + "Request.cs"), Request(plan, names)));
-            files.Add(new(At(webDir, plan.Stem + "Response.cs"), Response(plan, names)));
+            files.Add(new(At(requestsDir, plan.Stem + "Request.cs"), Request(plan, names)));
+
+            foreach (var row in RequestRows(plan))
+            {
+                files.Add(new(At(requestsDir, row.Name + ".cs"), RowFile(names.Requests, plan, row)));
+            }
+
+            files.Add(new(At(responsesDir, plan.Stem + "Response.cs"), Response(plan, names)));
+
+            foreach (var row in ResponseRows(plan))
+            {
+                files.Add(new(At(responsesDir, row.Name + ".cs"), RowFile(names.Responses, plan, row)));
+            }
         }
 
         return files;
@@ -85,7 +101,11 @@ static class ScaffoldRender
 
     /// <summary>The computed namespaces and type names of the scaffold.</summary>
     /// <param name="App">The Application folder namespace.</param>
+    /// <param name="Inputs">The Application Inputs folder namespace.</param>
+    /// <param name="Outputs">The Application Outputs folder namespace.</param>
     /// <param name="Web">The WebApi folder namespace.</param>
+    /// <param name="Requests">The WebApi Requests folder namespace.</param>
+    /// <param name="Responses">The WebApi Responses folder namespace.</param>
     /// <param name="Domain">The aggregate Domain namespace.</param>
     /// <param name="Aggregates">The plural aggregate folder name.</param>
     /// <param name="Aggregate">The aggregate type name.</param>
@@ -93,7 +113,11 @@ static class ScaffoldRender
     /// <param name="Result">The result type name.</param>
     private sealed record ScaffoldNames(
         string App,
+        string Inputs,
+        string Outputs,
         string Web,
+        string Requests,
+        string Responses,
         string Domain,
         string Aggregates,
         string Aggregate,
@@ -110,10 +134,16 @@ static class ScaffoldRender
         var segment = plan.AggregateName is null ? "" : "." + aggregates;
         var message = plan.Stem + (plan.Kind == "command" ? "Command" : "Query");
         var result = plan.Stem + (plan.Kind == "command" ? "CommandResult" : "QueryResult");
+        var app = $"{plan.NamespaceBase}.Application{segment}.{plan.Stem}";
+        var web = $"{plan.NamespaceBase}.WebApi{segment}.{plan.Stem}";
 
         return new ScaffoldNames(
-            $"{plan.NamespaceBase}.Application{segment}.{plan.Stem}",
-            $"{plan.NamespaceBase}.WebApi{segment}.{plan.Stem}",
+            app,
+            $"{app}.Inputs",
+            $"{app}.Outputs",
+            web,
+            $"{web}.Requests",
+            $"{web}.Responses",
             $"{plan.NamespaceBase}.Domain.{aggregates}",
             aggregates,
             aggregate,
@@ -135,7 +165,7 @@ static class ScaffoldRender
     {
         var lines = new List<string>
         {
-            $"namespace {names.App};",
+            $"namespace {names.Inputs};",
             "",
             $"/// <summary>{plan.Title}.</summary>",
         };
@@ -167,7 +197,7 @@ static class ScaffoldRender
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>One complex sub-type of the message or result, written as one file in the Models subfolder.</summary>
+    /// <summary>One complex sub-type of the message, result, request or response, written as one file in its part folder.</summary>
     /// <param name="Name">The row record name.</param>
     /// <param name="Meaning">The row meaning the record states.</param>
     /// <param name="Leaves">The leaf fields in record order.</param>
@@ -215,16 +245,16 @@ static class ScaffoldRender
         return rows;
     }
 
-    /// <summary>Renders one Models subfolder file for a complex message or result sub-type.</summary>
+    /// <summary>Renders one part folder file for a complex sub-type: a row of the message, result, request or response.</summary>
+    /// <param name="rowNamespace">The namespace of the part folder the file sits in.</param>
     /// <param name="plan">The resolved use case scaffold.</param>
-    /// <param name="names">The computed namespaces and type names.</param>
     /// <param name="row">The row to render.</param>
     /// <returns>The file text with LF line endings.</returns>
-    private static string RowFile(ScaffoldedUseCase plan, ScaffoldNames names, ScaffoldRow row)
+    private static string RowFile(string rowNamespace, ScaffoldedUseCase plan, ScaffoldRow row)
     {
         var lines = new List<string>
         {
-            $"namespace {names.App}.Models;",
+            $"namespace {rowNamespace};",
             "",
             $"/// <summary>{row.Meaning}</summary>",
         };
@@ -251,13 +281,13 @@ static class ScaffoldRender
     /// <returns>The row record name.</returns>
     private static string RowName(string fieldName) => ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(fieldName)) + "Row";
 
-    /// <summary>The sub-type name of a complex field: the nested record of the holding type and the field for an object, the row record for a list.</summary>
+    /// <summary>The sub-type name of a complex field: the holding type name with the field for an object, the holding type name with the row record for a list.</summary>
     /// <param name="owner">The holding type name.</param>
     /// <param name="fieldName">The field name as written.</param>
     /// <param name="type">The record field type.</param>
     /// <returns>The sub-type name.</returns>
     private static string RowTypeName(string owner, string fieldName, string type) =>
-        type == "object" ? owner + ScaffoldNaming.PropertyName(fieldName) : RowName(fieldName);
+        type == "object" ? owner + ScaffoldNaming.PropertyName(fieldName) : owner + RowName(fieldName);
 
     /// <summary>The C# type of a row leaf, with aggregate identities as typed identifiers.</summary>
     /// <param name="leaf">The leaf field to type.</param>
@@ -274,7 +304,7 @@ static class ScaffoldRender
         return ScaffoldNaming.FieldType(leaf.Type, leaf.Required);
     }
 
-    /// <summary>The C# type of a message input, with complex rows and groups named for the Models subfolder.</summary>
+    /// <summary>The C# type of a message input, with complex rows and groups named for the Inputs folder.</summary>
     /// <param name="input">The input to type.</param>
     /// <param name="owner">The message type name holding the sub-types.</param>
     /// <returns>The C# type name.</returns>
@@ -282,13 +312,13 @@ static class ScaffoldRender
     {
         if (input.RowFields is not null && input.Type == "object")
         {
-            var body = "Models." + RowTypeName(owner, input.Name, input.Type);
+            var body = "Inputs." + RowTypeName(owner, input.Name, input.Type);
             return input.Required ? body : body + "?";
         }
 
         if (input.RowFields is not null)
         {
-            return ScaffoldNaming.FieldType("list", input.Required, "Models." + RowName(input.Name));
+            return ScaffoldNaming.FieldType("list", input.Required, "Inputs." + RowTypeName(owner, input.Name, input.Type));
         }
 
         if (input.Type == "list")
@@ -319,14 +349,18 @@ static class ScaffoldRender
     /// <returns>The file text with LF line endings.</returns>
     private static string Handler(ScaffoldedUseCase plan, ScaffoldNames names)
     {
-        var lines = new List<string>();
+        var lines = new List<string>
+        {
+            $"using {names.Inputs};",
+            $"using {names.Outputs};",
+        };
 
         if (plan.Kind == "command")
         {
             lines.Add($"using {names.Domain};");
-            lines.Add("");
         }
 
+        lines.Add("");
         lines.Add($"namespace {names.App};");
         lines.Add("");
         lines.Add($"/// <summary>{plan.FirstStatement ?? plan.Title + "."}</summary>");
@@ -483,6 +517,25 @@ static class ScaffoldRender
         return $"new {names.Result}({string.Join(", ", values)})";
     }
 
+    /// <summary>Renders the validator finding of a command with inputs: the finding record the validator reports.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <param name="names">The computed namespaces and type names.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string ValidationFinding(ScaffoldedUseCase plan, ScaffoldNames names)
+    {
+        return string.Join('\n', new List<string>
+        {
+            $"namespace {names.Inputs};",
+            "",
+            $"/// <summary>A structural finding of {plan.Title}: the member, the reason code, and the caller-safe message.</summary>",
+            "/// <param name=\"Member\">The input member the finding reports on.</param>",
+            "/// <param name=\"Code\">The stable reason code.</param>",
+            "/// <param name=\"Message\">The caller-safe message.</param>",
+            $"/// <implements>{plan.UseCaseId}</implements>",
+            $"internal sealed record {names.Message}ValidationFinding(string Member, string Code, string Message);",
+        }) + "\n";
+    }
+
     /// <summary>Renders the validator of a command with inputs: one presence check per required caller input.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
     /// <param name="names">The computed namespaces and type names.</param>
@@ -491,24 +544,20 @@ static class ScaffoldRender
     {
         var lines = new List<string>
         {
+            $"using {names.Inputs};",
+            "",
             $"namespace {names.App};",
             "",
             $"/// <summary>Checks the structural input of {plan.UseCaseName} before Domain runs.</summary>",
             $"/// <implements>{plan.UseCaseId}</implements>",
             $"internal sealed class {names.Message}Validator",
             "{",
-            "    /// <summary>A structural finding: the member, the reason code, and the caller-safe message.</summary>",
-            "    /// <param name=\"Member\">The input member the finding reports on.</param>",
-            "    /// <param name=\"Code\">The stable reason code.</param>",
-            "    /// <param name=\"Message\">The caller-safe message.</param>",
-            "    public sealed record ValidationFinding(string Member, string Code, string Message);",
-            "",
             "    /// <summary>Validates the message, reporting every structural problem in one answer.</summary>",
             $"    /// <param name=\"command\">The command to validate.</param>",
             "    /// <returns>The structural findings; empty when the input is well formed.</returns>",
-            $"    public IReadOnlyList<ValidationFinding> Validate({names.Message} command)",
+            $"    public IReadOnlyList<{names.Message}ValidationFinding> Validate({names.Message} command)",
             "    {",
-            "        var findings = new List<ValidationFinding>();",
+            $"        var findings = new List<{names.Message}ValidationFinding>();",
             "",
         };
 
@@ -519,7 +568,7 @@ static class ScaffoldRender
                 var member = ScaffoldNaming.PropertyName(input.Name);
                 lines.Add($"        if ({check})");
                 lines.Add("        {");
-                lines.Add($"            findings.Add(new ValidationFinding(\"{member}\", \"required\", \"A {input.Name} is required.\"));");
+                lines.Add($"            findings.Add(new {names.Message}ValidationFinding(\"{member}\", \"required\", \"A {input.Name} is required.\"));");
                 lines.Add("        }");
                 lines.Add("");
             }
@@ -567,7 +616,7 @@ static class ScaffoldRender
     {
         var lines = new List<string>
         {
-            $"namespace {names.App};",
+            $"namespace {names.Outputs};",
             "",
         };
 
@@ -636,7 +685,7 @@ static class ScaffoldRender
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The C# type of an output value, with complex rows and groups named for the Models subfolder.</summary>
+    /// <summary>The C# type of an output value, with complex rows and groups named for the Outputs folder.</summary>
     /// <param name="field">The output value to type.</param>
     /// <param name="owner">The result type name holding the sub-types.</param>
     /// <returns>The C# type name.</returns>
@@ -644,13 +693,13 @@ static class ScaffoldRender
     {
         if (field.RowFields is not null && field.Type == "object")
         {
-            var body = "Models." + RowTypeName(owner, field.Name, field.Type);
+            var body = "Outputs." + RowTypeName(owner, field.Name, field.Type);
             return field.Required ? body : body + "?";
         }
 
         if (field.RowFields is not null)
         {
-            return $"IReadOnlyList<Models.{RowName(field.Name)}>";
+            return ScaffoldNaming.FieldType("list", field.Required, "Outputs." + RowTypeName(owner, field.Name, field.Type));
         }
 
         if (field.Type == "list")
@@ -949,7 +998,9 @@ static class ScaffoldRender
         var arguments = EndpointArguments(plan);
         var lines = new List<string>
         {
-            $"using {names.App};",
+            $"using {names.Inputs};",
+            $"using {names.Requests};",
+            $"using {names.Responses};",
             "using Microsoft.AspNetCore.Http.HttpResults;",
             "",
             $"namespace {names.Web};",
@@ -1026,13 +1077,7 @@ static class ScaffoldRender
         var body = BodyInputs(plan);
         var lines = new List<string>();
 
-        if (body.Any(input => input.RowFields is not null))
-        {
-            lines.Add($"using {names.App}.Models;");
-            lines.Add("");
-        }
-
-        lines.Add($"namespace {names.Web};");
+        lines.Add($"namespace {names.Requests};");
         lines.Add("");
         lines.Add($"/// <summary>{plan.Title} over HTTP.</summary>");
 
@@ -1062,7 +1107,7 @@ static class ScaffoldRender
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The C# type of a request field, mirroring the message with rows and groups from the Models subfolder.</summary>
+    /// <summary>The C# type of a request field, mirroring the message with rows and groups from the Requests folder.</summary>
     /// <param name="input">The input to type.</param>
     /// <param name="owner">The request type name holding the sub-types.</param>
     /// <returns>The C# type name.</returns>
@@ -1076,10 +1121,29 @@ static class ScaffoldRender
 
         if (input.RowFields is not null)
         {
-            return ScaffoldNaming.FieldType("list", input.Required, RowName(input.Name));
+            return ScaffoldNaming.FieldType("list", input.Required, RowTypeName(owner, input.Name, input.Type));
         }
 
         return InputType(input, owner);
+    }
+
+    /// <summary>The complex sub-types of the endpoint request: object inputs carrying groups and list inputs carrying rows, in record order.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>The request rows, one per object input carrying groups and one per list input carrying rows.</returns>
+    private static List<ScaffoldRow> RequestRows(ScaffoldedUseCase plan)
+    {
+        var owner = plan.Stem + "Request";
+        var rows = new List<ScaffoldRow>();
+
+        foreach (var input in BodyInputs(plan))
+        {
+            if (input.RowFields is not null)
+            {
+                rows.Add(new ScaffoldRow(RowTypeName(owner, input.Name, input.Type), input.Meaning, input.RowFields));
+            }
+        }
+
+        return rows;
     }
 
     /// <summary>Renders the endpoint response model from the record outputs.</summary>
@@ -1093,13 +1157,7 @@ static class ScaffoldRender
             : (plan.QueryGroups ?? []).SelectMany(group => group.Fields).ToList();
         var lines = new List<string>();
 
-        if (fields.Any(field => field.RowFields is not null))
-        {
-            lines.Add($"using {names.App}.Models;");
-            lines.Add("");
-        }
-
-        lines.Add($"namespace {names.Web};");
+        lines.Add($"namespace {names.Responses};");
         lines.Add("");
         lines.Add($"/// <summary>{plan.Title} answer over HTTP.</summary>");
 
@@ -1129,7 +1187,7 @@ static class ScaffoldRender
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The C# type of a response field, reusing the result rows and groups from the Models subfolder.</summary>
+    /// <summary>The C# type of a response field, with rows and groups named for the Responses folder.</summary>
     /// <param name="field">The output value to type.</param>
     /// <param name="owner">The response type name holding the sub-types.</param>
     /// <returns>The C# type name.</returns>
@@ -1143,7 +1201,7 @@ static class ScaffoldRender
 
         if (field.RowFields is not null)
         {
-            return $"IReadOnlyList<{RowName(field.Name)}>";
+            return ScaffoldNaming.FieldType("list", field.Required, RowTypeName(owner, field.Name, field.Type));
         }
 
         if (field.Type == "list")
@@ -1157,5 +1215,27 @@ static class ScaffoldRender
         }
 
         return ScaffoldNaming.FieldType(field.Type, true);
+    }
+
+    /// <summary>The complex sub-types of the endpoint response: object outputs carrying groups and list outputs carrying rows, in record order.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>The response rows, one per object output carrying groups and one per list output carrying rows.</returns>
+    private static List<ScaffoldRow> ResponseRows(ScaffoldedUseCase plan)
+    {
+        var owner = plan.Stem + "Response";
+        var rows = new List<ScaffoldRow>();
+        var fields = plan.Kind == "command"
+            ? (IReadOnlyList<FieldShape>)(plan.CommandOutputs ?? [])
+            : (plan.QueryGroups ?? []).SelectMany(group => group.Fields).ToList();
+
+        foreach (var field in fields)
+        {
+            if (field.RowFields is not null)
+            {
+                rows.Add(new ScaffoldRow(RowTypeName(owner, field.Name, field.Type), field.Meaning, field.RowFields));
+            }
+        }
+
+        return rows;
     }
 }

@@ -9,7 +9,7 @@ public sealed class RegisterCopyCommandHandler : ICommandHandler<RegisterCopyCom
     public Task Handle(RegisterCopyCommand command)
     {
         if (string.IsNullOrWhiteSpace(command.CopyId))
-            throw new CopyAlreadyRegisteredException();
+            throw new CopyAlreadyRegisteredDomainException();
         var copy = new Copy();
         copy.Register();
         return Task.CompletedTask;

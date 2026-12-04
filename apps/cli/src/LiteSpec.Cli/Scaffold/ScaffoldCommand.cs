@@ -22,18 +22,20 @@ public static class ScaffoldCommand
                litespec scaffold screen/<id> [--root <consumer>] [--diff] [--help]
 
         Writes the code files of one use case from its record: the command or query
-        message, its handler, a validator for a command with structural input rules, the
-        command or query result, complex sub-types in the Models subfolder, and one
-        definition file each for authorization, audit, tenancy and, for a command,
-        idempotency in the Definitions subfolder, plus the endpoint with its request and
-        response models when a web entry point reaches the use case. An existing file is
-        skipped and listed. With --diff it writes nothing and prints each file it would
-        create with its full content.
+        message in Inputs and the command or query result in Outputs with the handler
+        and a validator for a command with structural input rules at the use case root,
+        complex sub-types beside the message or result they shape, and one definition
+        file each for authorization, audit, tenancy and, for a command, idempotency in
+        the Definitions subfolder, plus the endpoint with its request models in Requests
+        and its response models in Responses when a web entry point reaches the use
+        case. An existing file is skipped and listed. With --diff it writes nothing and
+        prints each file it would create with its full content.
 
         With process/<module>.<name> it writes the orchestrator of one process under the
-        driving module's Application/Processes folder: the orchestrator class driving the
-        record steps through the saga contract, with one saga step per record step. An
-        existing file is never overwritten: it is skipped and listed.
+        driving module's Application/Processes folder: the process orchestrator class
+        driving the record steps through the saga contract with one saga step per record
+        step, and the process state record it carries between steps. An existing file is
+        never overwritten: it is skipped and listed.
 
         With screen/<id> it writes the starting route of one screen under the frontend's
         routes folder. For a screen whose page type has generated: false it writes the

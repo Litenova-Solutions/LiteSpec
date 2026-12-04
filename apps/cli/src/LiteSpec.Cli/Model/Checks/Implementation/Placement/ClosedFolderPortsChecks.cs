@@ -98,12 +98,13 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>
     ///     Reports the shape of one port folder: a subfolder outside Models/, no interface or more than
-    ///     one, an interface whose name is not the folder name with an I prefix, a type beside the
-    ///     interface instead of Models/, a Models/ type no member signature of the interface names
-    ///     through its transitive type graph and that derives from no named type, a nested record
-    ///     in Models/, and an Entity Framework reference anywhere under the port. The top keeps
-    ///     the interface; every type its signatures name, with every case deriving from one of
-    ///     them, sits in Models/, grouped into concept subfolders past ten files.
+    ///     one, an interface whose name is not the folder name with an I prefix and a Port suffix,
+    ///     a type beside the interface instead of Models/, a Models/ type no member signature of the
+    ///     interface names through its transitive type graph and that derives from no named type,
+    ///     a nested record in Models/, and an Entity Framework reference anywhere under the port.
+    ///     The top keeps the interface with its optional port exceptions; every type its signatures
+    ///     name, with every case deriving from one of them, sits in Models/, grouped into concept
+    ///     subfolders past ten files.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="port">The absolute port folder under Ports.</param>
@@ -131,22 +132,22 @@ internal static partial class ClosedFolderChecks
 
         if (faces.Count == 0)
         {
-            findings.Add(new Finding("code-placement-drift", $"Port folder '{relative}' holds no interface; it holds the interface 'I{name}' with the types its signatures name in Models/.", port, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Port folder '{relative}' holds no interface; it holds the interface 'I{name}Port' with the types its signatures name in Models/.", port, 1, null));
             return;
         }
 
         if (faces.Count > 1)
         {
             var held = string.Join(", ", faces.Select(face => $"'{face.Name}'"));
-            findings.Add(new Finding("code-placement-drift", $"Port folder '{relative}' holds {faces.Count} interfaces ({held}); it holds only the interface 'I{name}' with the types its signatures name in Models/.", port, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Port folder '{relative}' holds {faces.Count} interfaces ({held}); it holds only the interface 'I{name}Port' with the types its signatures name in Models/.", port, 1, null));
             return;
         }
 
         var face = faces[0];
 
-        if (!string.Equals(face.Name, "I" + name, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(face.Name, "I" + name + "Port", StringComparison.OrdinalIgnoreCase))
         {
-            findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in port folder '{relative}', whose interface is 'I{name}'.", face.File, face.Line, null));
+            findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in port folder '{relative}', whose interface is 'I{name}Port'.", face.File, face.Line, null));
         }
 
         // A named type keeps its own parts: the check follows the interface signatures
@@ -198,6 +199,11 @@ internal static partial class ClosedFolderChecks
 
             if (IsDirectChild(port, type.File))
             {
+                if (type.Name.EndsWith("PortException", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 findings.Add(new Finding("code-placement-drift", $"Type '{type.Name}' in port folder '{relative}' sits beside the interface '{face.Name}'; it belongs in 'Models/'.", type.File, type.Line, null));
             }
             else if (!named.Contains(type.Name))
@@ -372,7 +378,7 @@ internal static partial class ClosedFolderChecks
         return DeclaredTypesOf(files);
     }
 
-    /// <summary>The top-level types each C# file in an adapter folder declares, in file order: the adapter and options files beside the Models/ and Parts/ groupings.</summary>
+    /// <summary>The top-level types each C# file in an adapter folder declares, in file order: the adapter, options, exception and collaborator files beside the Models/ grouping with its concept subfolders.</summary>
     /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>
     /// <returns>The declared types in file order, each with its signature names; a file that cannot be read reads as empty.</returns>
     private static List<PortDeclaredType> AdapterTypesOf(string adapter)
@@ -383,11 +389,23 @@ internal static partial class ClosedFolderChecks
         {
             var name = Path.GetFileName(child);
 
-            if (string.Equals(name, "Models", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "Parts", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(name, "Parts", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (string.Equals(name, "Models", StringComparison.OrdinalIgnoreCase))
             {
                 files.AddRange(ChildFiles(child));
+                continue;
             }
+
+            foreach (var nested in ChildFolders(child))
+            {
+                files.AddRange(ChildFiles(nested));
+            }
+
+            files.AddRange(ChildFiles(child));
         }
 
         return DeclaredTypesOf(files);

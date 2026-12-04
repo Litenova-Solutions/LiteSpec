@@ -1,4 +1,8 @@
 using LiteBus.Commands.Abstractions;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Outputs;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Inputs;
+using __NAMESPACE__.Health.WebApi.HealthChecks.RecordCheckIn.Responses;
+using __NAMESPACE__.Health.WebApi.HealthChecks.RecordCheckIn.Requests;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -44,7 +48,7 @@ internal static class RecordCheckInEndpoint
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(clocks);
         var result = await commands.SendAsync(
-            new RecordCheckInCommand(CheckInId.From(Guid.CreateVersion7()), clocks.GetUtcNow().UtcDateTime, request.Note),
+            new RecordCheckInCommand(HealthCheckId.From(Guid.CreateVersion7()), clocks.GetUtcNow().UtcDateTime, request.Note),
             cancellationToken).ConfigureAwait(false);
         return TypedResults.Created(
             $"/api/health/check-ins/{result.CheckInId}",

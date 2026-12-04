@@ -17,7 +17,7 @@ internal sealed partial class Expense
     {
         if (State is not ExpenseSubmittedState)
         {
-            throw new ReceiptExpenseDecidedException();
+            throw new ReceiptExpenseDecidedDomainException();
         }
 
         ReceiptId = receiptId;

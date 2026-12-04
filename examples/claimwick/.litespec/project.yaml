@@ -27,6 +27,13 @@ paths:
   - deploy/Caddyfile
   sbom:
   - .litespec/proof/sbom
+structure:
+  extensions:
+  - path: apps/api/src/Rulebooks
+    reason: Jurisdiction knowledge sets holding dated country law tables outside modules.
+    files:
+    - '*.cs'
+    subfolders: concept
 stackConfig:
   dotnet:
     modules: apps/api/src/Modules/*
@@ -34,7 +41,7 @@ stackConfig:
     platform: apps/api/src/Claimwick.Platform
     webapi:
     - apps/api/src/Hosts/Claimwick.WebApi
-    templateStore: apps/api/src/Modules/Claimwick.Spending/Infrastructure/MailRelay/Parts/MailRelayMessengerTemplates.cs
+    templateStore: apps/api/src/Modules/Claimwick.Spending/Infrastructure/MailRelay/MailRelayTemplates.cs
 sync:
 - kind: refusal-codes
   stack: dotnet

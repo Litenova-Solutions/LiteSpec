@@ -83,6 +83,9 @@ public sealed class FrontendPlacementCheckTests
     public void MarkedModulesInTheirAggregateFoldersReportNoPlacementDrift()
     {
         using var fixture = FrontendMarksFixture.Prepare("clean");
+        WriteModuleFile(fixture.Path, "apps/web/src/lib/modules/lending/loans/borrow-copy/command.ts");
+        WriteModuleFile(fixture.Path, "apps/web/src/lib/modules/lending/loans/list-loans/query.ts");
+        WriteModuleFile(fixture.Path, "apps/console/src/modules/lending/loans/list-loans/query.ts");
         var model = FrontendMarksFixture.Build(fixture.Path);
 
         Assert.Contains(model.Code.Elements, element => element.Kind == CodeKind.FrontendModule);
@@ -129,6 +132,7 @@ public sealed class FrontendPlacementCheckTests
         var parts = new List<string> { temp.Path, "apps", "web", "src", "lib", "modules" };
         parts.AddRange(segments);
         Directory.CreateDirectory(Path.Combine([.. parts]));
+        WriteModuleFile(temp.Path, "apps/web/src/lib/modules/lending/loans/borrow-copy/command.ts");
         AddModule(model, temp.Path, segments, "use-case/lending.borrow-copy");
 
         Assert.Empty(WithCode(model, "code-placement-drift"));
@@ -165,6 +169,16 @@ public sealed class FrontendPlacementCheckTests
 
     static List<Finding> WithCode(ProjectModel model, string code) =>
         Checker.Check(model).Findings.Where(finding => finding.Code == code).ToList();
+
+    /// <summary>Writes one module file under the fixture web tree, creating its folder first.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <param name="relative">The path segments under the root, joined by slashes.</param>
+    static void WriteModuleFile(string root, string relative)
+    {
+        var file = Path.Combine([root, .. relative.Split('/')]);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "export {};\n");
+    }
 
     static void AddModule(ProjectModel model, string root, string[] segments, string useCaseId)
     {

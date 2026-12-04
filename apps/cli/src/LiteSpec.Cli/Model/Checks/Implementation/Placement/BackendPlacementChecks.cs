@@ -318,14 +318,14 @@ internal static class BackendPlacementChecks
     {
         var useCase = Naming.Pascal(path.Name!);
         var expected = path.Aggregate is null
-            ? $"Application/UseCases/{useCase}"
+            ? $"Application/UseCases/Module/{useCase}"
             : $"Application/UseCases/{ExpectedAggregateFolder(model, path.Module!, path.Aggregate!)}/{useCase}";
 
-        if (folders.Length >= 3
+        if (folders.Length == 4
             && string.Equals(folders[1], "UseCases", StringComparison.OrdinalIgnoreCase)
             && (path.Aggregate is null
-                ? folders.Length == 3
-                : folders.Length == 4 && SameAggregate(folders[2], path.Aggregate!)))
+                ? string.Equals(folders[2], "Module", StringComparison.OrdinalIgnoreCase)
+                : SameAggregate(folders[2], path.Aggregate!)))
         {
             return false;
         }
@@ -335,8 +335,8 @@ internal static class BackendPlacementChecks
     }
 
     /// <summary>
-    ///     Reports the folder a handler or endpoint of a module-level use case misses: its own folder directly under
-    ///     Application or WebApi. A use case nested under an aggregate folder reports that folder.
+    ///     Reports the folder a handler or endpoint of a module-level use case misses: its own folder under
+    ///     <c>Module/</c> inside WebApi or Mcp (or Application/UseCases). A use case outside <c>Module/</c> reports drift.
     /// </summary>
     /// <param name="element">The marked handler or endpoint whose folder is checked.</param>
     /// <param name="mark">The mark naming the use case the folder should hold.</param>
@@ -347,16 +347,16 @@ internal static class BackendPlacementChecks
     {
         var above = folders[^2];
 
+        if (string.Equals(above, "Module", StringComparison.OrdinalIgnoreCase)
+            && folders.Length == 3
+            && UseCaseLayerFolders.Contains(folders[0]))
+        {
+            return false;
+        }
+
         if (UseCaseLayerFolders.Contains(above))
         {
-            var home = folders.Length >= 3 ? folders[^3] : null;
-
-            if (home is null)
-            {
-                return false;
-            }
-
-            findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{home}', but marks '{mark.RecordId}'.", mark.File, mark.Line, mark.RecordId));
+            findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{above}', but marks '{mark.RecordId}', so it belongs under '{above}/Module/{folders[^1]}/'.", mark.File, mark.Line, mark.RecordId));
             return true;
         }
 
@@ -545,13 +545,19 @@ internal static class BackendPlacementChecks
         findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{where}', but marks '{mark.RecordId}', so it belongs in '{raw[0]}/{layer}/{port}/'.", mark.File, mark.Line, mark.RecordId));
     }
 
-    /// <summary>The port folder a port interface takes: its own name without the leading I.</summary>
-    /// <param name="className">The interface name, such as ITextGateway.</param>
+    /// <summary>The port folder a port interface takes: its own name without the leading I and trailing Port suffix.</summary>
+    /// <param name="className">The interface name, such as ITextGatewayPort.</param>
     /// <returns>The port folder name, such as TextGateway.</returns>
-    private static string PortOf(string className) =>
-        className.Length > 1 && className[0] == 'I' && char.IsUpper(className[1])
+    private static string PortOf(string className)
+    {
+        var trimmed = className.Length > 1 && className[0] == 'I' && char.IsUpper(className[1])
             ? className[1..]
             : className;
+
+        return trimmed.Length > 4 && trimmed.EndsWith("Port", StringComparison.Ordinal)
+            ? trimmed[..^4]
+            : trimmed;
+    }
 
     /// <summary>
     ///     The port folder an adapter takes: the folder of the port it implements, read from the port

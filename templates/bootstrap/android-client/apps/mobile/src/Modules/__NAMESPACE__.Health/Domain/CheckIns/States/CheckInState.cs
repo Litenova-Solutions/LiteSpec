@@ -16,7 +16,7 @@ public abstract record CheckInState
 
         return code switch
         {
-            RecordedState.RecordedCode => new RecordedState(),
+            CheckInRecordedState.RecordedCode => new CheckInRecordedState(),
             _ => throw new ArgumentException("The check-in state '" + code + "' is unknown.", nameof(code)),
         };
     }

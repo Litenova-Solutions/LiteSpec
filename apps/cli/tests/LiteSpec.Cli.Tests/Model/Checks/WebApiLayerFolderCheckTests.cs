@@ -10,7 +10,7 @@ namespace LiteSpec.Cli.Tests.Model.Checks;
 /// <summary>Proves the WebApi use case folder closed set: only the endpoint with its request and response, grouped in Requests and Responses, and no Mcp tool inside WebApi.</summary>
 public sealed class WebApiLayerFolderCheckTests
 {
-    /// <summary>A WebApi use case folder with its endpoint, request, response and their parts reports nothing.</summary>
+    /// <summary>A WebApi use case folder with its endpoint and its request and response parts reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/api#keep-endpoint-models-in-requests-and-responses-folders</proves>
     [Fact]
     public void WebApiUseCaseFolderWithEndpointAndPartsReportsNothing()
@@ -20,16 +20,37 @@ public sealed class WebApiLayerFolderCheckTests
         var useCase = ModuleFolder(temp.Path, "Spending", "WebApi", "Expenses", "SubmitExpense");
         Directory.CreateDirectory(useCase);
         File.WriteAllText(Path.Combine(useCase, "SubmitExpenseEndpoint.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseEndpoint\n{\n}\n");
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseRequest.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseRequest(Guid ExpenseId);\n");
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseResponse.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseResponse(Guid ExpenseId);\n");
         var requests = Path.Combine(useCase, "Requests");
         Directory.CreateDirectory(requests);
+        File.WriteAllText(Path.Combine(requests, "SubmitExpenseRequest.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense.Requests;\n\npublic sealed record SubmitExpenseRequest(Guid ExpenseId);\n");
         File.WriteAllText(Path.Combine(requests, "SubmitExpenseRequestLine.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense.Requests;\n\npublic sealed record SubmitExpenseRequestLine(string Description);\n");
         var responses = Path.Combine(useCase, "Responses");
         Directory.CreateDirectory(responses);
+        File.WriteAllText(Path.Combine(responses, "SubmitExpenseResponse.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense.Responses;\n\npublic sealed record SubmitExpenseResponse(Guid ExpenseId);\n");
         File.WriteAllText(Path.Combine(responses, "SubmitExpenseResponseReceipt.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense.Responses;\n\npublic sealed record SubmitExpenseResponseReceipt(string ReceiptId);\n");
 
         Assert.Empty(Run(model));
+    }
+
+    /// <summary>A request beside the endpoint reports the Requests home it belongs in.</summary>
+    /// <proves>litespec/packs/dotnet/api#keep-endpoint-models-in-requests-and-responses-folders</proves>
+    [Fact]
+    public void RequestBesideEndpointReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path);
+        var useCase = ModuleFolder(temp.Path, "Spending", "WebApi", "Expenses", "SubmitExpense");
+        Directory.CreateDirectory(useCase);
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseEndpoint.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseEndpoint\n{\n}\n");
+        Directory.CreateDirectory(Path.Combine(useCase, "Requests"));
+        Directory.CreateDirectory(Path.Combine(useCase, "Responses"));
+        var file = Path.Combine(useCase, "SubmitExpenseRequest.cs");
+        File.WriteAllText(file, "namespace Library.Spending.WebApi.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseRequest(Guid ExpenseId);\n");
+
+        var finding = Assert.Single(Run(model), found => found.Path == file);
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Contains("belongs in 'Requests/' or 'Responses/'", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
     }
 
     /// <summary>An Mcp tool filed in a WebApi use case folder reports the Mcp home it belongs in.</summary>
@@ -52,7 +73,7 @@ public sealed class WebApiLayerFolderCheckTests
         Assert.Null(finding.Subject);
     }
 
-    /// <summary>A record nested in a WebApi request reports the Requests home it belongs in.</summary>
+    /// <summary>A record nested in a WebApi endpoint reports the Requests home it belongs in.</summary>
     /// <proves>litespec/packs/dotnet/api#keep-endpoint-models-in-requests-and-responses-folders</proves>
     [Fact]
     public void NestedRecordInWebApiRequestReportsDrift()
@@ -61,9 +82,10 @@ public sealed class WebApiLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var useCase = ModuleFolder(temp.Path, "Spending", "WebApi", "Expenses", "SubmitExpense");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseEndpoint.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseEndpoint\n{\n}\n");
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseRequest.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseRequest(Guid ExpenseId)\n{\n    public sealed record NestedLine(string Description);\n}\n");
-        Directory.CreateDirectory(Path.Combine(useCase, "Requests"));
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseEndpoint.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseEndpoint\n{\n    public sealed record NestedLine(string Description);\n}\n");
+        var requests = Path.Combine(useCase, "Requests");
+        Directory.CreateDirectory(requests);
+        File.WriteAllText(Path.Combine(requests, "SubmitExpenseRequest.cs"), "namespace Library.Spending.WebApi.Expenses.SubmitExpense.Requests;\n\npublic sealed record SubmitExpenseRequest(Guid ExpenseId);\n");
         Directory.CreateDirectory(Path.Combine(useCase, "Responses"));
 
         var finding = Assert.Single(Run(model));

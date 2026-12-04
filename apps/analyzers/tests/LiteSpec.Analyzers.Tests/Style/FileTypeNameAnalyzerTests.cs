@@ -198,4 +198,35 @@ public sealed class FileTypeNameAnalyzerTests
                 public sealed class Customer { }
                 """)], assemblyName: "Shop.Unknown");
 
+    /// <summary>LS3003 accepts nested payload records inside a Domain event.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#match-c-files-and-primary-types</proves>
+    [Fact(DisplayName = "LS3003 accepts nested payload records inside a Domain event")]
+    public Task AcceptsNestedPayloadRecordsInsideAnEvent() =>
+        Verify.AnalyzerAsync<FileTypeNameAnalyzer>(
+            [("Shop.Spending/Domain/OrderPlacedDomainEvent.cs", """
+                namespace Shop.Orders;
+
+                public sealed record OrderPlacedDomainEvent(string Note)
+                {
+                    public sealed record LineKept(string Sku);
+
+                    public sealed record LineFact(int Quantity);
+                }
+                """)]);
+
+    /// <summary>LS3003 reports a second top-level event beside the primary event.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#match-c-files-and-primary-types</proves>
+    [Fact(DisplayName = "LS3003 reports a second top-level event beside the primary event")]
+    public Task ReportsASecondTopLevelEventBesideThePrimaryEvent() =>
+        Verify.AnalyzerAsync<FileTypeNameAnalyzer>(
+            [("Shop.Spending/Domain/OrderPlacedDomainEvent.cs", """
+                namespace Shop.Orders;
+
+                public sealed record OrderPlacedDomainEvent(string Note) { }
+
+                public sealed record {|LS3003:OrderLineKept|}(string Sku) { }
+                """)]);
+
 }

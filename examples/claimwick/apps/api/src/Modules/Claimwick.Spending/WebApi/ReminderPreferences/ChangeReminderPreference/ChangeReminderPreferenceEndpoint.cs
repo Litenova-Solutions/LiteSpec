@@ -1,4 +1,6 @@
 using Claimwick.Platform.Http;
+using Claimwick.Spending.Application.UseCases.ReminderPreferences.ChangeReminderPreference.Outputs;
+using Claimwick.Spending.Application.UseCases.ReminderPreferences.ChangeReminderPreference.Inputs;
 using Claimwick.Spending.Application.UseCases.ReminderPreferences.ChangeReminderPreference;
 using Claimwick.Spending.Domain.ReminderPreferences.Values;
 using LiteBus.Commands.Abstractions;

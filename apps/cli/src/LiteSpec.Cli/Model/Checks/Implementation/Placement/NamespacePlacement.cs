@@ -13,7 +13,7 @@ internal static class NamespacePlacement
     {
         "Domain", "Application", "Abstractions", "Infrastructure", "WebApi", "Mcp", "Worker",
         "Persistence", "Endpoints", "Contracts", "Events", "Exceptions", "Ports",
-        "UseCases", "Reactions", "Jobs", "ReadModels", "Settings", "Startup", "Composition", "Tests", "Test", "Acceptance", "Integration", "Unit",
+        "UseCases", "Module", "Reactions", "Jobs", "ReadModels", "Settings", "Startup", "Composition", "Tests", "Test", "Acceptance", "Integration", "Unit",
         "Models", "Definitions", "Inputs", "Outputs", "Requests", "Responses", "Projections",
     };
 

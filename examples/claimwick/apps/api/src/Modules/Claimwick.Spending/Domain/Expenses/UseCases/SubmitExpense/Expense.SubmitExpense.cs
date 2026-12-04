@@ -15,7 +15,7 @@ internal sealed partial class Expense
         ArgumentNullException.ThrowIfNull(input);
         if (input.ReceiptId is null && input.Total.Amount > input.ReceiptThreshold.Amount)
         {
-            throw new ExpenseReceiptMissingException();
+            throw new ExpenseReceiptMissingDomainException();
         }
 
         var expense = new Expense(id, input.EmployeeId, input.Total, input.ReceiptId);

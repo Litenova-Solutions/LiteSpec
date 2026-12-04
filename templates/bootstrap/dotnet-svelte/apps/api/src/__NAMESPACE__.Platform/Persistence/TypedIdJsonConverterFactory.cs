@@ -8,7 +8,7 @@ namespace __NAMESPACE__.Platform.Persistence;
 /// <summary>
 /// Stores every typed identifier as its bare GUID, the form the store LINQ provider
 /// reads when a query compares an identifier member, such as
-/// <c>checkIn.CheckInId.Value == checkInId.Value</c>. A typed identifier written as
+/// <c>checkIn.HealthCheckId.Value == checkInId.Value</c>. A typed identifier written as
 /// an object would make that comparison fail as soon as the table holds a row.
 /// </summary>
 /// <follows>litespec/packs/dotnet/persistence#compare-typed-identifiers-by-their-underlying-values-in-queries</follows>

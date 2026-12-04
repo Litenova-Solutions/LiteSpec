@@ -1,4 +1,6 @@
 using LiteBus.Messaging.Abstractions.Tenancy;
+using Claimwick.Spending.Application.UseCases.Policies.ChangeReceiptThreshold.Outputs;
+using Claimwick.Spending.Application.UseCases.Policies.ChangeReceiptThreshold.Inputs;
 
 namespace Claimwick.Spending.Application.UseCases.Policies.ChangeReceiptThreshold.Definitions;
 

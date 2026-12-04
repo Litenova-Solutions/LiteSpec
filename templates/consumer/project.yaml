@@ -24,6 +24,17 @@ paths:
   behaviorDocs: .litespec/behavior
   testRoots:
   - apps/api/tests
+# structure declares the additive folder extensions the closed folder sets allow.
+# Each entry names a path pattern, the reason the extra folder exists, the file
+# suffixes it holds, and whether it allows one level of concept subfolders.
+# Extensions never weaken a built-in folder or suffix rule.
+# structure:
+#   extensions:
+#   - path: apps/api/src/Rulebooks
+#     reason: Jurisdiction knowledge sets holding dated country law tables outside modules.
+#     files:
+#     - '*.cs'
+#     subfolders: concept
 stackConfig:
   dotnet:
     modules: apps/api/src/Modules/*

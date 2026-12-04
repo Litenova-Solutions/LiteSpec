@@ -305,6 +305,7 @@ static class RulesCommand
 
         RulesContractCard.Print(config, context);
         RulesScreenCard.Print(config, context);
+        PrintExtensions(config, context);
 
         if (context.IsCodePath)
         {
@@ -392,6 +393,33 @@ static class RulesCommand
                     CliHost.Out.WriteLine($"- {item.Entry.Id}");
                 }
             }
+        }
+    }
+
+    /// <summary>Prints the declared project folder extensions the target falls under, each with its path, reason and allowed file suffixes.</summary>
+    /// <param name="config">The consumer configuration holding the declared structure extensions.</param>
+    /// <param name="context">The rules target.</param>
+    static void PrintExtensions(ConsumerConfig config, PathContext context)
+    {
+        if (context.IsRecord || context.RelativePath.Length == 0)
+        {
+            return;
+        }
+
+        var matches = config.StructureExtensions
+            .Where(extension => extension.CoversPath(context.RelativePath))
+            .ToList();
+
+        if (matches.Count == 0)
+        {
+            return;
+        }
+
+        CliHost.Out.WriteLine("Project extensions:");
+
+        foreach (var extension in matches)
+        {
+            CliHost.Out.WriteLine($"- {extension.Path}: {extension.Reason} [files {string.Join(", ", extension.Files)}; subfolders {extension.Subfolders}]");
         }
     }
 

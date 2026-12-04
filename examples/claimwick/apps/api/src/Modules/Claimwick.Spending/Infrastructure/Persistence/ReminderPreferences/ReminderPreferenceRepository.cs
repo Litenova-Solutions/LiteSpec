@@ -19,7 +19,7 @@ internal sealed class ReminderPreferenceRepository : IReminderPreferenceReposito
     public async Task<ReminderPreference> GetByIdAsync(ReminderPreferenceId id, CancellationToken cancellationToken)
     {
         var preference = await _session.LoadAsync<ReminderPreference>(id, cancellationToken);
-        return preference ?? throw new ReminderPreferenceNotFoundException(id);
+        return preference ?? throw new ReminderPreferenceNotFoundDomainException(id);
     }
 
     public async Task<ReminderPreference?> FindByManagerAsync(ReminderPreferenceId managerId, CancellationToken cancellationToken) =>

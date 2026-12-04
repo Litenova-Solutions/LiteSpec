@@ -1,4 +1,6 @@
 using Claimwick.Kernel.Values;
+using Claimwick.Spending.Application.UseCases.Policies.ChangeReceiptThreshold.Outputs;
+using Claimwick.Spending.Application.UseCases.Policies.ChangeReceiptThreshold.Inputs;
 using Claimwick.Spending.Domain.Policies;
 using LiteBus.Commands.Abstractions;
 

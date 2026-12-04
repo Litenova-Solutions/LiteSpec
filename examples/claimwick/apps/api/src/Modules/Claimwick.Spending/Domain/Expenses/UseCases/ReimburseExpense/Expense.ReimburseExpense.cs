@@ -13,12 +13,12 @@ internal sealed partial class Expense
     {
         if (State is ExpenseReimbursedState)
         {
-            throw new ExpenseAlreadyReimbursedException();
+            throw new ExpenseAlreadyReimbursedDomainException();
         }
 
         if (State is not ExpenseApprovedState)
         {
-            throw new ExpenseNotApprovedException();
+            throw new ExpenseNotApprovedDomainException();
         }
 
         State = new ExpenseReimbursedState(reimbursedAt);

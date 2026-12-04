@@ -3,9 +3,10 @@ using static LiteSpec.Cli.Scaffold.ProcessScaffoldPlan;
 namespace LiteSpec.Cli.Scaffold;
 
 /// <summary>
-///     Renders one process scaffold as C#: the orchestrator driving the record steps
-///     through the saga contract, with one saga step per record step, in the process
-///     Application folder of the module driving the process.
+///     Renders one process scaffold as C#: the process orchestrator driving the record
+///     steps through the saga contract, with one saga step per record step, and the
+///     process state record it carries between steps, in the process Application folder
+///     of the module driving the process.
 /// </summary>
 /// <follows>litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes</follows>
 static class ProcessScaffoldRender
@@ -19,7 +20,11 @@ static class ProcessScaffoldRender
         var moduleDir = Path.GetRelativePath(root, plan.ModuleProject);
         var dir = Path.Combine(moduleDir, "Application", "Processes", plan.Stem);
 
-        return [new ScaffoldPlan.ScaffoldFile(Path.Combine(dir, plan.Stem + "Orchestrator.cs"), Orchestrator(plan))];
+        return
+        [
+            new ScaffoldPlan.ScaffoldFile(Path.Combine(dir, plan.Stem + "ProcessOrchestrator.cs"), Orchestrator(plan)),
+            new ScaffoldPlan.ScaffoldFile(Path.Combine(dir, plan.Stem + "ProcessState.cs"), ProcessState(plan)),
+        ];
     }
 
     /// <summary>Renders the orchestrator: the saga contract with one saga step per record step.</summary>
@@ -44,10 +49,8 @@ static class ProcessScaffoldRender
         lines.Add(string.Empty);
         lines.Add($"/// <summary>{plan.Title}.</summary>");
         lines.Add($"/// <implements>{plan.ProcessId}</implements>");
-        lines.Add($"internal sealed class {plan.Stem}Orchestrator : ISagaOrchestrator<State, {plan.TriggerType}>");
+        lines.Add($"internal sealed class {plan.Stem}ProcessOrchestrator : ISagaOrchestrator<{plan.Stem}ProcessState, {plan.TriggerType}>");
         lines.Add("{");
-        lines.AddRange(State(plan));
-        lines.Add(string.Empty);
         lines.Add("    /// <summary>The saga definition id: the process record this orchestrator drives.</summary>");
         lines.Add($"    public string SagaDefinitionId => \"{plan.ProcessId}\";");
         lines.Add(string.Empty);
@@ -59,10 +62,10 @@ static class ProcessScaffoldRender
         lines.Add("    /// <summary>Creates the initial state from the trigger.</summary>");
         lines.Add("    /// <param name=\"trigger\">The event starting the instance.</param>");
         lines.Add("    /// <returns>The initial state.</returns>");
-        lines.Add($"    public State CreateInitialState({plan.TriggerType} trigger) => new({InitialArguments(plan)});");
+        lines.Add($"    public {plan.Stem}ProcessState CreateInitialState({plan.TriggerType} trigger) => new({InitialArguments(plan)});");
         lines.Add(string.Empty);
         lines.Add("    /// <summary>The process steps in record order, each sending its participant command.</summary>");
-        lines.Add("    public IReadOnlyList<SagaStep<State>> Steps =>");
+        lines.Add($"    public IReadOnlyList<SagaStep<{plan.Stem}ProcessState>> Steps =>");
         lines.Add("    [");
 
         for (var index = 0; index < plan.Steps.Count; index++)
@@ -77,7 +80,7 @@ static class ProcessScaffoldRender
         lines.Add("    /// <param name=\"commands\">The mediator sending the completion command.</param>");
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add("    /// <returns>A task.</returns>");
-        lines.Add("    public async Task CompleteAsync(State state, ICommandMediator commands, CancellationToken cancellationToken)");
+        lines.Add($"    public async Task CompleteAsync({plan.Stem}ProcessState state, ICommandMediator commands, CancellationToken cancellationToken)");
         lines.Add("    {");
         lines.Add($"        await commands.SendAsync({Construction(plan, plan.CompletesWith)}, cancellationToken);");
         lines.Add("    }");
@@ -86,39 +89,43 @@ static class ProcessScaffoldRender
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the nested saga state: one property per required command input.</summary>
+    /// <summary>Renders the process state file: the state record the orchestrator carries between steps.</summary>
     /// <param name="plan">The resolved process scaffold.</param>
-    /// <returns>The state lines.</returns>
-    private static List<string> State(ScaffoldedProcess plan)
+    /// <returns>The file text with LF line endings.</returns>
+    private static string ProcessState(ScaffoldedProcess plan)
     {
         var lines = new List<string>
         {
-            "    /// <summary>The saga state the orchestrator carries between steps.</summary>",
+            $"namespace {plan.NamespaceBase}.Application.Processes.{plan.Stem};",
+            "",
+            $"/// <summary>The saga state of {plan.Title}.</summary>",
         };
 
         foreach (var input in plan.StateInputs)
         {
-            lines.Add($"    /// <param name=\"{ScaffoldNaming.PropertyName(input.Name)}\">{input.Meaning}</param>");
+            lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(input.Name)}\">{input.Meaning}</param>");
         }
+
+        lines.Add($"/// <implements>{plan.ProcessId}</implements>");
 
         if (plan.StateInputs.Count == 0)
         {
-            lines.Add("    internal sealed record State;");
+            lines.Add($"internal sealed record {plan.Stem}ProcessState;");
         }
         else
         {
-            lines.Add("    internal sealed record State(");
+            lines.Add($"internal sealed record {plan.Stem}ProcessState(");
 
             for (var index = 0; index < plan.StateInputs.Count; index++)
             {
                 var input = plan.StateInputs[index];
                 var last = index == plan.StateInputs.Count - 1;
                 var comma = last ? ");" : ",";
-                lines.Add($"        {StateType(plan, OwnerOf(plan, input), input)} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
+                lines.Add($"    {StateType(plan, OwnerOf(plan, input), input)} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
             }
         }
 
-        return lines;
+        return string.Join('\n', lines) + "\n";
     }
 
     /// <summary>Renders one saga step: the record key, the participant command, and the keys it waits for.</summary>
@@ -134,7 +141,7 @@ static class ProcessScaffoldRender
 
         return
         [
-            "        new SagaStep<State>(",
+            $"        new SagaStep<{plan.Stem}ProcessState>(",
             $"            \"{ScaffoldNaming.Escape(step.Id)}\",",
             "            async (state, commands, cancellationToken) =>",
             "            {",

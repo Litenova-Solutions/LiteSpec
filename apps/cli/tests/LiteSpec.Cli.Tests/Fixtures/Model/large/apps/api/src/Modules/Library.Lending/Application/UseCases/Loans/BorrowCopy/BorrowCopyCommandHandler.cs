@@ -12,7 +12,7 @@ public sealed class BorrowCopyCommandHandler : ICommandHandler<BorrowCopyCommand
     public Task Handle(BorrowCopyCommand command)
     {
         if (command.CopyId == Guid.Empty)
-            throw new CopyNotAvailableException();
+            throw new LoanCopyNotAvailableDomainException();
         var loan = new Loan();
         loan.Borrow();
         return Task.CompletedTask;

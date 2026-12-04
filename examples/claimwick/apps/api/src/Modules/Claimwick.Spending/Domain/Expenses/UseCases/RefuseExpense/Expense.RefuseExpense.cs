@@ -13,7 +13,7 @@ internal sealed partial class Expense
     {
         if (State is not ExpenseSubmittedState)
         {
-            throw new ExpenseNotSubmittedException();
+            throw new ExpenseNotSubmittedDomainException();
         }
 
         State = new ExpenseRefusedState(approverId, decidedAt, reason);

@@ -1,4 +1,6 @@
 using Claimwick.Kernel.Values;
+using Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Outputs;
+using Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;
 using Claimwick.Spending.Domain.Expenses;
 using Claimwick.Spending.Domain.Policies;
 using LiteBus.Commands.Abstractions;

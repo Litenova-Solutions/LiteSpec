@@ -7,13 +7,13 @@ using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
-/// <summary>The closed-folder check for the module read models: the top-level ReadModels folder at the module root with one folder per declared read model, each holding its root files with its models and projections.</summary>
+/// <summary>The closed-folder check for the module read models: the top-level ReadModels folder at the module root with one folder per declared read model, each holding its root files with its projections.</summary>
 internal static partial class ClosedFolderChecks
 {
-    /// <summary>Allowed subfolders of one read model folder: its read-model sub-types and its projections.</summary>
+    /// <summary>Allowed subfolders of one read model folder: its projections.</summary>
     static readonly HashSet<string> ReadModelParts = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Models", "Projections",
+        "Projections",
     };
 
     /// <summary>
@@ -54,7 +54,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports the layout of one read model folder: any subfolder outside Models and Projections, each root file outside the read model, its key and its reader, and each nested record inside its files. Models and Projections are the only allowed homes for sub-types and projections, and each exists only when it holds a part.</summary>
+    /// <summary>Reports the layout of one read model folder: any subfolder outside Projections, each projection file outside the projection suffix, each root file outside the read model, its key and its reader, and each nested record inside its files. Projections is the only allowed home for projections, and it exists only when it holds a part.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="readModel">The absolute plural folder of one read model under ReadModels.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -70,24 +70,16 @@ internal static partial class ClosedFolderChecks
 
             if (!ReadModelParts.Contains(part))
             {
-                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in read model '{plural}', which holds only 'Models/' and 'Projections/'.", child, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in read model '{plural}', which holds only 'Projections/'.", child, 1, null));
                 continue;
             }
 
-            CheckUseCaseFilesOnly(config, child, "read model subfolder", findings);
-
-            foreach (var file in ChildFiles(child))
-            {
-                foreach (var nested in ReadModelNestedTypesOf(file))
-                {
-                    findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Models/' under its read model name.", file, 1, null));
-                }
-            }
+            CheckReadModelProjectionsLevel(config, child, findings);
         }
 
-        var modelFile = singular + ".cs";
-        var key = singular + "Key.cs";
-        var reader = "I" + singular + "Reader.cs";
+        var modelFile = singular + "ReadModel.cs";
+        var key = singular + "ReadModelKey.cs";
+        var reader = "I" + singular + "ReadModelReader.cs";
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in ChildFiles(readModel))
@@ -105,13 +97,38 @@ internal static partial class ClosedFolderChecks
 
             foreach (var nested in ReadModelNestedTypesOf(file))
             {
-                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Models/' under its read model name.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Projections/' under its read model name.", file, 1, null));
             }
         }
 
         if (!seen.Contains(modelFile))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, readModel)}' holds no '{modelFile}' file for its read model.", readModel, 1, null));
+        }
+    }
+
+    /// <summary>Reports every subfolder under one read model Projections folder, which holds files only, and every projection file that names no projection suffix.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="projections">The absolute Projections folder under one read model.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckReadModelProjectionsLevel(ConsumerConfig config, string projections, List<Finding> findings)
+    {
+        CheckUseCaseFilesOnly(config, projections, "read model subfolder", findings);
+
+        foreach (var file in ChildFiles(projections))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                && !fileName.EndsWith("Projection.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Projections/', which holds only '*Projection.cs' files.", file, 1, null));
+            }
+
+            foreach (var nested in ReadModelNestedTypesOf(file))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Projections/' under its read model name.", file, 1, null));
+            }
         }
     }
 

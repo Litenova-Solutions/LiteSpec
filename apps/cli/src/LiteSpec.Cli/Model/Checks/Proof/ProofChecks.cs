@@ -144,7 +144,7 @@ internal static class ProofChecks
         }
 
         var folder = path.Aggregate is null
-            ? Path.Combine("Application", "UseCases", Naming.Pascal(path.Name))
+            ? Path.Combine("Application", "UseCases", "Module", Naming.Pascal(path.Name))
             : Path.Combine("Application", "UseCases", PlacementPath.ExpectedAggregateFolder(model, path.Module, path.Aggregate), Naming.Pascal(path.Name));
 
         foreach (var directory in ModuleDirectories(model, path.Module))

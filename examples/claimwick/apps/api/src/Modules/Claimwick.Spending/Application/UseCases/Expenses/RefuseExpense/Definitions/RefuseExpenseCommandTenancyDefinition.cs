@@ -1,4 +1,6 @@
 using LiteBus.Messaging.Abstractions.Tenancy;
+using Claimwick.Spending.Application.UseCases.Expenses.RefuseExpense.Outputs;
+using Claimwick.Spending.Application.UseCases.Expenses.RefuseExpense.Inputs;
 
 namespace Claimwick.Spending.Application.UseCases.Expenses.RefuseExpense.Definitions;
 

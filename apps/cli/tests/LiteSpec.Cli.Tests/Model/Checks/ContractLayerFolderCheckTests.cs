@@ -7,46 +7,62 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the Contracts closed set for use cases and facts: each public use case folder keeps its messages with Inputs and Outputs, each On fact folder keeps its event with Models, no assembly attribute hides in a Contracts file, and no Contracts file sits at the project root.</summary>
+/// <summary>Proves the Contracts closed set for use cases and facts: each public use case folder keeps its messages in Inputs and Outputs, each Events folder keeps its flat event files, no assembly attribute hides in a Contracts file, and no Contracts file sits at the project root.</summary>
 public sealed class ContractLayerFolderCheckTests
 {
-    /// <summary>A public use case folder with its message, result, inputs and outputs, and an On fact folder with its event and models, reports nothing.</summary>
+    /// <summary>A public use case folder with its message in Inputs, its result in Outputs, and an Events folder with its flat event, reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
     [Fact]
-    public void PublicUseCaseAndOnFactFoldersWithPartsReportNothing()
+    public void PublicUseCaseAndEventsFoldersWithPartsReportNothing()
     {
         using var temp = TestCli.Temp("placement");
         var model = SpendingModel(temp.Path);
         var useCase = ContractsFolder(temp.Path, "Expenses", "SubmitExpense");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommand.cs"), "namespace Library.Spending.Contracts.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseCommand(Guid ExpenseId);\n");
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommandResult.cs"), "namespace Library.Spending.Contracts.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseCommandResult(Guid ExpenseId);\n");
         Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
         Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
-        var onFact = ContractsFolder(temp.Path, "Expenses", "OnExpenseSubmitted");
-        Directory.CreateDirectory(onFact);
-        File.WriteAllText(Path.Combine(onFact, "ExpenseSubmittedModuleEvent.cs"), "namespace Library.Spending.Contracts.Expenses.OnExpenseSubmitted;\n\npublic sealed record ExpenseSubmittedModuleEvent(Guid ExpenseId);\n");
-        Directory.CreateDirectory(Path.Combine(onFact, "Models"));
+        File.WriteAllText(Path.Combine(useCase, "Inputs", "SubmitExpenseCommand.cs"), "namespace Library.Spending.Contracts.Expenses.SubmitExpense.Inputs;\n\npublic sealed record SubmitExpenseCommand(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(useCase, "Outputs", "SubmitExpenseCommandResult.cs"), "namespace Library.Spending.Contracts.Expenses.SubmitExpense.Outputs;\n\npublic sealed record SubmitExpenseCommandResult(Guid ExpenseId);\n");
+        var events = ContractsFolder(temp.Path, "Expenses", "Events");
+        Directory.CreateDirectory(events);
+        File.WriteAllText(Path.Combine(events, "ExpenseSubmittedModuleEvent.cs"), "namespace Library.Spending.Contracts.Expenses.Events;\n\npublic sealed record ExpenseSubmittedModuleEvent(Guid ExpenseId);\n");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A flat payload beside the fact event reports the Models home it belongs in.</summary>
+    /// <summary>A stray file beside the flat event files reports the Events home it belongs in.</summary>
     /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
     [Fact]
     public void FlatPayloadBesideFactEventReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = SpendingModel(temp.Path);
-        var onFact = ContractsFolder(temp.Path, "Expenses", "OnExpenseSubmitted");
-        Directory.CreateDirectory(onFact);
-        File.WriteAllText(Path.Combine(onFact, "ExpenseSubmittedModuleEvent.cs"), "namespace Library.Spending.Contracts.Expenses.OnExpenseSubmitted;\n\npublic sealed record ExpenseSubmittedModuleEvent(Guid ExpenseId);\n");
-        Directory.CreateDirectory(Path.Combine(onFact, "Models"));
-        File.WriteAllText(Path.Combine(onFact, "SubmittedLine.cs"), "namespace Library.Spending.Contracts.Expenses.OnExpenseSubmitted;\n\npublic sealed record SubmittedLine(string Description);\n");
+        var events = ContractsFolder(temp.Path, "Expenses", "Events");
+        Directory.CreateDirectory(events);
+        File.WriteAllText(Path.Combine(events, "ExpenseSubmittedModuleEvent.cs"), "namespace Library.Spending.Contracts.Expenses.Events;\n\npublic sealed record ExpenseSubmittedModuleEvent(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(events, "SubmittedLine.cs"), "namespace Library.Spending.Contracts.Expenses.Events;\n\npublic sealed record SubmittedLine(string Description);\n");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("holds a flat payload beside the fact event; it belongs in 'Expenses/OnExpenseSubmitted/Models/'.", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("sits in 'Expenses/Events/'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("'<Root><Fact>ModuleEvent.cs'", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
+    }
+
+    /// <summary>A legacy On fact folder reports the Events home that replaces it.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
+    [Fact]
+    public void LegacyOnFactFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path);
+        var onFact = ContractsFolder(temp.Path, "Expenses", "OnExpenseSubmitted");
+        Directory.CreateDirectory(onFact);
+        File.WriteAllText(Path.Combine(onFact, "ExpenseSubmittedModuleEvent.cs"), "namespace Library.Spending.Contracts.Expenses.OnExpenseSubmitted;\n\npublic sealed record ExpenseSubmittedModuleEvent(Guid ExpenseId);\n");
+
+        var finding = Assert.Single(Run(model), found => found.Message.Contains("retired 'On<Event>/'", StringComparison.Ordinal));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Contains("sit in 'Expenses/Events/'", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 
@@ -59,13 +75,13 @@ public sealed class ContractLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var useCase = ContractsFolder(temp.Path, "Expenses", "SubmitExpense");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommand.cs"), "using System.Runtime.CompilerServices;\n\n[assembly: InternalsVisibleTo(\"Library.Spending\")]\n\nnamespace Library.Spending.Contracts.Expenses.SubmitExpense;\n\npublic sealed record SubmitExpenseCommand(Guid ExpenseId);\n");
         Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
         Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
-        var onFact = ContractsFolder(temp.Path, "Expenses", "OnExpenseSubmitted");
-        Directory.CreateDirectory(onFact);
-        File.WriteAllText(Path.Combine(onFact, "ExpenseSubmittedModuleEvent.cs"), "namespace Library.Spending.Contracts.Expenses.OnExpenseSubmitted;\n\npublic sealed record ExpenseSubmittedModuleEvent(Guid ExpenseId);\n");
-        Directory.CreateDirectory(Path.Combine(onFact, "Models"));
+        File.WriteAllText(Path.Combine(useCase, "Inputs", "SubmitExpenseCommand.cs"), "using System.Runtime.CompilerServices;\n\n[assembly: InternalsVisibleTo(\"Library.Spending\")]\n\nnamespace Library.Spending.Contracts.Expenses.SubmitExpense.Inputs;\n\npublic sealed record SubmitExpenseCommand(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(useCase, "Outputs", "SubmitExpenseCommandResult.cs"), "namespace Library.Spending.Contracts.Expenses.SubmitExpense.Outputs;\n\npublic sealed record SubmitExpenseCommandResult(Guid ExpenseId);\n");
+        var events = ContractsFolder(temp.Path, "Expenses", "Events");
+        Directory.CreateDirectory(events);
+        File.WriteAllText(Path.Combine(events, "ExpenseSubmittedModuleEvent.cs"), "namespace Library.Spending.Contracts.Expenses.Events;\n\npublic sealed record ExpenseSubmittedModuleEvent(Guid ExpenseId);\n");
 
         var finding = Assert.Single(Run(model), found => found.Message.Contains("carries an assembly attribute", StringComparison.Ordinal));
         Assert.Equal("code-placement-drift", finding.Code);

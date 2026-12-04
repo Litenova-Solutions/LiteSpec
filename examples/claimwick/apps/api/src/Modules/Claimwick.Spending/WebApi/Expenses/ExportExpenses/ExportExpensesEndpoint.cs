@@ -1,4 +1,6 @@
 using Claimwick.Platform.Http;
+using Claimwick.Spending.Application.UseCases.Expenses.ExportExpenses.Outputs;
+using Claimwick.Spending.Application.UseCases.Expenses.ExportExpenses.Inputs;
 using Claimwick.Spending.Application.UseCases.Expenses.ExportExpenses;
 using Claimwick.Spending.WebApi.Expenses.ExportExpenses.Responses;
 using LiteBus.Queries.Abstractions;

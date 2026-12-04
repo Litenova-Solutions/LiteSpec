@@ -1,4 +1,6 @@
 using LiteBus.Messaging.Abstractions.Tenancy;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Outputs;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Inputs;
 
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Definitions;
 

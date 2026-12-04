@@ -1,4 +1,6 @@
 using Claimwick.Platform.Http;
+using Claimwick.Spending.Application.UseCases.Expenses.ErasePersonalData.Outputs;
+using Claimwick.Spending.Application.UseCases.Expenses.ErasePersonalData.Inputs;
 using Claimwick.Spending.Application.UseCases.Expenses.ErasePersonalData;
 using Claimwick.Spending.Contracts.Expenses;
 using LiteBus.Commands.Abstractions;

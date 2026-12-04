@@ -1,4 +1,6 @@
 using Claimwick.Spending.Domain.ReminderPreferences;
+using Claimwick.Spending.Application.UseCases.ReminderPreferences.ChangeReminderPreference.Outputs;
+using Claimwick.Spending.Application.UseCases.ReminderPreferences.ChangeReminderPreference.Inputs;
 using LiteBus.Commands.Abstractions;
 
 namespace Claimwick.Spending.Application.UseCases.ReminderPreferences.ChangeReminderPreference;

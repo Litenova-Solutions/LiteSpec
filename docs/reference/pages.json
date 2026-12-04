@@ -313,6 +313,42 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls1022.md",
+      "path": "analyzers/rules/ls1022",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS1022: Domain Aggregate Type Lacks Its Aggregate Root Prefix",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls1023.md",
+      "path": "analyzers/rules/ls1023",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS1023: Domain Service Name or Placement Is Wrong",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls1024.md",
+      "path": "analyzers/rules/ls1024",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS1024: Domain Exception Lacks DomainException Suffix",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls2001.md",
       "path": "analyzers/rules/ls2001",
       "style": "reference",
@@ -978,6 +1014,30 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS2059: Endpoint Returns an Untyped Result",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2060.md",
+      "path": "analyzers/rules/ls2060",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2060: WebApi QueryString or Route Binding Is Malformed",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2061.md",
+      "path": "analyzers/rules/ls2061",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2061: Architectural Suffix Placed in the Wrong Folder",
       "intent": "",
       "sections": [
         "Reference",

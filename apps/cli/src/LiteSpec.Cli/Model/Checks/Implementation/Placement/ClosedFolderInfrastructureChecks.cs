@@ -9,11 +9,11 @@ using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
-/// <summary>The closed-folder check for the infrastructure: the module Infrastructure folder with its persistence, messaging, pipeline and adapter folders, and each adapter folder with its models and parts.</summary>
+/// <summary>The closed-folder check for the infrastructure: the module Infrastructure folder with its persistence, messaging, pipeline and adapter folders, and each adapter folder with its models and collaborators.</summary>
 internal static partial class ClosedFolderChecks
 {
-    /// <summary>Marker texts of an Entity Framework reference, which never sits in an adapter Parts folder: parts collaborate with the external system in plain types.</summary>
-    static readonly string[] InfrastructurePartsBannedTexts = ["IEntityTypeConfiguration", "DbContext", "ModelBuilder", "EntityTypeBuilder"];
+    /// <summary>The file count past which an adapter root groups its collaborators into 1-level concept subfolders.</summary>
+    const int AdapterConceptThreshold = 10;
 
     /// <summary>Reports every folder under a module Pipeline folder outside one folder per protocol, every file directly beside them, and every protocol folder that breaks its shape. Each protocol folder holds its pipeline pieces with an optional Models folder for the wire types only that protocol shapes.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
@@ -100,10 +100,11 @@ internal static partial class ClosedFolderChecks
     }
 
     /// <summary>
-    ///     Reports the shape of one adapter folder: a subfolder outside Models/ and Parts/, a type beside the
-    ///     adapter class instead of Models/ or Parts/, and a Models/ or Parts/ type no adapter file names. The top
-    ///     keeps the adapter class with its options class; the external system's wire types sit in Models/, and the
-    ///     collaborators the adapter needs sit in Parts/. Several adapters of one port sit side by side.
+    ///     Reports the shape of one adapter folder: a Parts/ subfolder, a subfolder outside Models/ and the
+    ///     allowed concept groupings, a type beside the adapter class instead of Models/, and a Models/ type
+    ///     no adapter file names. The top keeps the adapter class with its options class and its adapter
+    ///     exceptions with the collaborators the adapter calls; the external system's wire types sit in
+    ///     Models/. Several adapters of one port sit side by side.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>
@@ -111,18 +112,31 @@ internal static partial class ClosedFolderChecks
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckAdapterFolder(ConsumerConfig config, string adapter, List<Finding> findings)
     {
+        var directCount = ChildFiles(adapter).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
+
         foreach (var child in ChildFolders(adapter))
         {
             var name = Path.GetFileName(child);
 
-            if (string.Equals(name, "Models", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "Parts", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(name, "Models", StringComparison.OrdinalIgnoreCase))
             {
                 CheckUseCaseFilesOnly(config, child, "grouping", findings);
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in adapter '{Path.GetFileName(adapter)}', which holds only its Models/ and Parts/ groupings.", child, 1, null));
+            if (string.Equals(name, "Parts", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' is a 'Parts/' folder in adapter '{Path.GetFileName(adapter)}'; the adapter holds its collaborators beside it with only 'Models/' for grouping, without 'Parts/'.", child, 1, null));
+                continue;
+            }
+
+            if (directCount > AdapterConceptThreshold && Naming.Pascal(name).Equals(name, StringComparison.Ordinal))
+            {
+                CheckUseCaseFilesOnly(config, child, "grouping", findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in adapter '{Path.GetFileName(adapter)}', which holds only its Models/ grouping with collaborators beside the adapter.", child, 1, null));
         }
 
         var adapterName = Path.GetFileName(adapter);
@@ -145,68 +159,19 @@ internal static partial class ClosedFolderChecks
         {
             if (IsDirectChild(adapter, type.File))
             {
-                if (!IsAdapterType(type, adapterName) && !Path.GetFileName(type.File).EndsWith("Options.cs", StringComparison.Ordinal))
-                {
-                    findings.Add(new Finding("code-placement-drift", $"Type '{type.Name}' in adapter folder '{relative}' sits beside the adapter; it belongs in 'Models/' when the external system shapes it, or in 'Parts/' when the adapter calls it.", type.File, type.Line, null));
-                }
-            }
-            else if (!named.Contains(type.Name))
-            {
-                findings.Add(new Finding("code-placement-drift", $"Type '{type.Name}' in adapter folder '{relative}' is named by no adapter file; move it to Domain/{{Aggregates}}/ or the use case folder that uses it.", type.File, type.Line, null));
-            }
-        }
-
-        CheckAdapterPartsLevel(config, adapter, findings);
-    }
-
-    /// <summary>Reports every Entity Framework reference inside one adapter Parts folder: parts collaborate with the external system in plain types, and persistence mapping sits under Persistence/.</summary>
-    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
-    /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckAdapterPartsLevel(ConsumerConfig config, string adapter, List<Finding> findings)
-    {
-        var parts = ChildFolders(adapter).FirstOrDefault(child => string.Equals(Path.GetFileName(child), "Parts", StringComparison.OrdinalIgnoreCase));
-
-        if (parts is null)
-        {
-            return;
-        }
-
-        List<string> files;
-
-        try
-        {
-            files = Directory.EnumerateFiles(parts, "*.cs", SearchOption.AllDirectories)
-                .Where(file => !PathText.Relative(parts, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
-                .Order(StringComparer.Ordinal)
-                .ToList();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
-
-        foreach (var file in files)
-        {
-            string text;
-
-            try
-            {
-                if (!File.Exists(file))
+                if (IsAdapterType(type, adapterName)
+                    || Path.GetFileName(type.File).EndsWith("Options.cs", StringComparison.Ordinal)
+                    || Path.GetFileName(type.File).EndsWith("AdapterException.cs", StringComparison.Ordinal)
+                    || named.Contains(type.Name))
                 {
                     continue;
                 }
 
-                text = File.ReadAllText(file);
+                findings.Add(new Finding("code-placement-drift", $"Type '{type.Name}' in adapter folder '{relative}' sits beside the adapter; it belongs in 'Models/' when the external system shapes it.", type.File, type.Line, null));
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            else if (!named.Contains(type.Name))
             {
-                continue;
-            }
-
-            if (InfrastructurePartsBannedTexts.Any(marker => text.Contains(marker, StringComparison.Ordinal)))
-            {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' maps persistence inside an adapter 'Parts/' folder; it belongs under 'Persistence/'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"Type '{type.Name}' in adapter folder '{relative}' is named by no adapter file; move it to Domain/{{Aggregates}}/ or the use case folder that uses it.", type.File, type.Line, null));
             }
         }
     }
@@ -218,7 +183,7 @@ internal static partial class ClosedFolderChecks
     private static bool IsAdapterType(PortDeclaredType type, string port) =>
         !type.IsInterface
         && (type.Name.EndsWith("Adapter", StringComparison.Ordinal)
-            || type.BaseNames.Any(baseName => string.Equals(baseName, "I" + port, StringComparison.OrdinalIgnoreCase)));
+            || type.BaseNames.Any(baseName => string.Equals(baseName, "I" + port, StringComparison.OrdinalIgnoreCase) || string.Equals(baseName, "I" + port + "Port", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>The simple type names the C# files directly in one adapter folder name anywhere in their text: the names the adapter and options files state.</summary>
     /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>
@@ -290,11 +255,9 @@ internal static partial class ClosedFolderChecks
 
         CheckPersistenceReadModelReferences(config, persistence, moduleName, homes, findings);
 
-        var storeSetup = moduleName + "StoreContribution.cs";
-        var modelSetup = moduleName + "ModelContribution.cs";
-        var expectedSetup = string.Equals(config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase)
-            ? $"{storeSetup}' or '{modelSetup}"
-            : storeSetup;
+        var storeSetup = moduleName + "StoreConfiguration.cs";
+        var modelSetup = moduleName + "ModelConfiguration.cs";
+        var expectedSetup = $"'{storeSetup}' and '{modelSetup}'";
 
         foreach (var file in ChildFiles(persistence))
         {
@@ -308,6 +271,12 @@ internal static partial class ClosedFolderChecks
                 || MessageUseCaseModelSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
                 || AdapterSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
             {
+                continue;
+            }
+
+            if (fileName.EndsWith("Contribution.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' uses the retired 'Contribution' suffix; it belongs as '{storeSetup}' or '{modelSetup}' in 'Persistence/'.", file, 1, null));
                 continue;
             }
 
@@ -434,9 +403,10 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>
     ///     Reports every folder under a module Persistence ReadModels folder that names no declared read model of
-    ///     the module, every file directly beside them, and every folder under a named read model folder, which
-    ///     holds files only. Each read model's table mapping, SQL indexes and optional reader or backfill source
-    ///     sit in its own plural folder.
+    ///     the module, every file directly beside them, every handler under a named read model folder, and every
+    ///     folder under a named read model folder, which holds files only. Each read model's table mapping sits in
+    ///     its own plural folder as a read model configuration with its optional reader; event handlers never sit
+    ///     under Persistence/.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="readModels">The absolute ReadModels folder under Persistence of one module.</param>
@@ -452,7 +422,7 @@ internal static partial class ClosedFolderChecks
 
             if (homes.Any(home => SameName(moduleName, home.Module) && string.Equals(home.Container, "ReadModels", StringComparison.OrdinalIgnoreCase) && SameName(name, home.Folder)))
             {
-                CheckUseCaseFilesOnly(config, child, "read model", findings);
+                CheckPersistenceReadModelLevel(config, child, findings);
                 continue;
             }
 
@@ -462,6 +432,34 @@ internal static partial class ClosedFolderChecks
         foreach (var file in ChildFiles(readModels))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Persistence/ReadModels/, which holds only one folder per read model.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports every event handler under one Persistence read model folder and every subfolder under it, which holds files only: each read model folder holds its read model configuration with its optional reader.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute read model folder under Persistence ReadModels.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckPersistenceReadModelLevel(ConsumerConfig config, string folder, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(folder))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in read model '{Path.GetFileName(folder)}', which holds files only.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(folder))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (fileName.EndsWith("EventHandler.cs", StringComparison.Ordinal) || fileName.EndsWith("Handler.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' is an event handler under 'Persistence/ReadModels/'; projections sit under 'ReadModels/<Plural>/Projections/'.", file, 1, null));
+                continue;
+            }
+
+            if (!fileName.EndsWith("ReadModelConfiguration.cs", StringComparison.Ordinal) && !fileName.EndsWith("ReadModelReader.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in Persistence read model '{Path.GetFileName(folder)}', which holds only '*ReadModelConfiguration.cs' with its optional '*ReadModelReader.cs'.", file, 1, null));
+            }
         }
     }
 }

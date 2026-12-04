@@ -9,7 +9,7 @@ public sealed class ReturnCopyCommandHandler : ICommandHandler<ReturnCopyCommand
     public Task Handle(ReturnCopyCommand command)
     {
         if (command.LoanId == Guid.Empty)
-            throw new LoanNotActiveException();
+            throw new LoanNotActiveDomainException();
         var loan = new Loan();
         loan.Return();
         return Task.CompletedTask;

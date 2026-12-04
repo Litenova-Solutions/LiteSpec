@@ -7,7 +7,7 @@ namespace LiteSpec.Cli.Tests.Scaffold;
 /// <summary>Proves <c>litespec scaffold</c> writes one use case as normal, single-file C# code.</summary>
 public sealed class ScaffoldCommandTests
 {
-    /// <summary>Scaffold writes the ten borrow-copy files and names the aggregate act it expects.</summary>
+    /// <summary>Scaffold writes the eleven borrow-copy files and names the aggregate act it expects.</summary>
     [Fact]
     public void ScaffoldWritesCommandFilesFromTheRecord()
     {
@@ -26,7 +26,7 @@ public sealed class ScaffoldCommandTests
             .Select(relative => Path.Combine(temp.Path, relative))
             .ToList();
 
-        Assert.Equal(10, expected.Count);
+        Assert.Equal(11, expected.Count);
 
         foreach (var file in actual)
         {
@@ -50,6 +50,11 @@ public sealed class ScaffoldCommandTests
         var validator = Read(temp.Path, expected, "BorrowCopyCommandValidator.cs");
         Assert.Contains("command.CopyId == default", validator);
         Assert.DoesNotContain("Guid.Empty", validator);
+        Assert.DoesNotContain("record ValidationFinding(", validator);
+
+        var finding = Read(temp.Path, expected, "BorrowCopyCommandValidationFinding.cs");
+        Assert.Contains("namespace Library.Lending.Application.Loans.BorrowCopy.Inputs;", finding);
+        Assert.Contains("internal sealed record BorrowCopyCommandValidationFinding(string Member, string Code, string Message);", finding);
 
         var authorization = Read(temp.Path, expected, "BorrowCopyCommandAuthorizationDefinition.cs");
         Assert.Contains("namespace Library.Lending.Application.Loans.BorrowCopy.Definitions;", authorization);
@@ -80,10 +85,10 @@ public sealed class ScaffoldCommandTests
         Assert.Contains("session.ReaderId", endpoint);
         Assert.DoesNotContain("CopyId", borrowRequest);
         Assert.Contains("internal sealed record BorrowCopyResponse(LoanId LoanId);", Read(temp.Path, expected, "BorrowCopyResponse.cs"));
-        Assert.Contains("10 files written, 0 files skipped.", result.Stdout);
+        Assert.Contains("11 files written, 0 files skipped.", result.Stdout);
     }
 
-    /// <summary>Scaffold writes the ten list-loans files with row models and no validator, audit or idempotency.</summary>
+    /// <summary>Scaffold writes the twelve list-loans files with row models and no validator, audit or idempotency.</summary>
     [Fact]
     public void ScaffoldWritesQueryFilesFromTheRecord()
     {
@@ -94,12 +99,13 @@ public sealed class ScaffoldCommandTests
         Assert.Equal(0, result.Status);
 
         var expected = AppFiles("Loans", "ListLoans", "ListLoansQuery", query: true)
-            .Concat(AppModels("Loans", "ListLoans", "LoanRow", "HoldRow"))
+            .Concat(AppOutputRows("Loans", "ListLoans", "ListLoansQueryResult", "LoanRow", "HoldRow"))
             .Concat(WebFiles("Loans", "ListLoans"))
+            .Concat(WebResponseRows("Loans", "ListLoans", "LoanRow", "HoldRow"))
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(10, expected.Count);
+        Assert.Equal(12, expected.Count);
 
         foreach (var relative in expected)
         {
@@ -113,28 +119,33 @@ public sealed class ScaffoldCommandTests
         Assert.Contains("new ListLoansQueryResult([], [])", handler);
 
         var queryResult = Read(temp.Path, expected, "ListLoansQueryResult.cs");
-        Assert.DoesNotContain("record LoanRow(", queryResult);
-        Assert.Contains("IReadOnlyList<Models.LoanRow> Loans", queryResult);
-        Assert.Contains("IReadOnlyList<Models.HoldRow> Holds", queryResult);
+        Assert.Contains("namespace Library.Lending.Application.Loans.ListLoans.Outputs;", queryResult);
+        Assert.DoesNotContain("record ListLoansQueryResultLoanRow(", queryResult);
+        Assert.Contains("IReadOnlyList<Outputs.ListLoansQueryResultLoanRow> Loans", queryResult);
+        Assert.Contains("IReadOnlyList<Outputs.ListLoansQueryResultHoldRow> Holds", queryResult);
 
-        var loanRow = Read(temp.Path, expected, Path.Combine("Models", "LoanRow.cs"));
-        Assert.Contains("namespace Library.Lending.Application.Loans.ListLoans.Models;", loanRow);
-        Assert.Contains("internal sealed record LoanRow(", loanRow);
+        var loanRow = Read(temp.Path, expected, Path.Combine("Outputs", "ListLoansQueryResultLoanRow.cs"));
+        Assert.Contains("namespace Library.Lending.Application.Loans.ListLoans.Outputs;", loanRow);
+        Assert.Contains("internal sealed record ListLoansQueryResultLoanRow(", loanRow);
         Assert.Contains("LoanId Loan", loanRow);
         Assert.Contains("CopyId Copy", loanRow);
         Assert.DoesNotContain("Guid Loan", loanRow);
         Assert.Contains("DateOnly DueDate", loanRow);
 
-        var holdRow = Read(temp.Path, expected, Path.Combine("Models", "HoldRow.cs"));
-        Assert.Contains("namespace Library.Lending.Application.Loans.ListLoans.Models;", holdRow);
-        Assert.Contains("internal sealed record HoldRow(", holdRow);
+        var holdRow = Read(temp.Path, expected, Path.Combine("Outputs", "ListLoansQueryResultHoldRow.cs"));
+        Assert.Contains("namespace Library.Lending.Application.Loans.ListLoans.Outputs;", holdRow);
+        Assert.Contains("internal sealed record ListLoansQueryResultHoldRow(", holdRow);
         Assert.Contains("HoldId Hold", holdRow);
         Assert.Contains("CopyId Copy", holdRow);
         Assert.DoesNotContain("Guid Hold", holdRow);
 
         var response = Read(temp.Path, expected, "ListLoansResponse.cs");
-        Assert.Contains("using Library.Lending.Application.Loans.ListLoans.Models;", response);
-        Assert.Contains("IReadOnlyList<LoanRow> Loans", response);
+        Assert.Contains("namespace Library.Lending.WebApi.Loans.ListLoans.Responses;", response);
+        Assert.Contains("IReadOnlyList<ListLoansResponseLoanRow> Loans", response);
+
+        var responseRow = Read(temp.Path, expected, Path.Combine("Responses", "ListLoansResponseLoanRow.cs"));
+        Assert.Contains("namespace Library.Lending.WebApi.Loans.ListLoans.Responses;", responseRow);
+        Assert.Contains("internal sealed record ListLoansResponseLoanRow(", responseRow);
 
         var endpoint = Read(temp.Path, expected, "ListLoansEndpoint.cs");
         Assert.Contains("app.MapGet(\"/api/lending/list-loans\", HandleAsync).WithName(\"ListLoans\");", endpoint);
@@ -221,7 +232,7 @@ public sealed class ScaffoldCommandTests
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Skipped (exists)", result.Stdout);
-        Assert.Contains("0 files written, 10 files skipped.", result.Stdout);
+        Assert.Contains("0 files written, 11 files skipped.", result.Stdout);
         Assert.DoesNotContain("Created", result.Stdout);
     }
 
@@ -237,7 +248,7 @@ public sealed class ScaffoldCommandTests
         Assert.Contains("Expects aggregate act Loan.Borrow for use-case/lending.borrow-copy.", result.Stdout);
         Assert.Contains("BorrowCopyCommand.cs", result.Stdout);
         Assert.Contains("loan.Borrow();", result.Stdout);
-        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Loans", "BorrowCopy", "BorrowCopyCommand.cs")), "no file written");
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.cs")), "no file written");
     }
 
     /// <summary>A use case reached outside a web entry point gets no endpoint files.</summary>
@@ -254,7 +265,7 @@ public sealed class ScaffoldCommandTests
         Assert.Equal(0, result.Status);
         var web = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi");
         Assert.False(Directory.Exists(web), "no WebApi folder");
-        Assert.Contains("7 files written, 0 files skipped.", result.Stdout);
+        Assert.Contains("8 files written, 0 files skipped.", result.Stdout);
     }
 
     /// <summary>--help prints the usage text, and bad input is a usage or scaffold error.</summary>
@@ -288,20 +299,23 @@ public sealed class ScaffoldCommandTests
     private static List<string> AppFiles(string aggregates, string stem, string message, bool query = false)
     {
         var folder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", aggregates, stem);
+        var inputs = Path.Combine(folder, "Inputs");
+        var outputs = Path.Combine(folder, "Outputs");
         var definitions = Path.Combine(folder, "Definitions");
         var result = stem + (query ? "QueryResult" : "CommandResult");
         var files = new List<string>
         {
-            Path.Combine(folder, message + ".cs"),
+            Path.Combine(inputs, message + ".cs"),
             Path.Combine(folder, message + "Handler.cs"),
         };
 
         if (!query)
         {
+            files.Add(Path.Combine(inputs, message + "ValidationFinding.cs"));
             files.Add(Path.Combine(folder, message + "Validator.cs"));
         }
 
-        files.Add(Path.Combine(folder, result + ".cs"));
+        files.Add(Path.Combine(outputs, result + ".cs"));
         files.Add(Path.Combine(definitions, message + "AuthorizationDefinition.cs"));
 
         if (!query)
@@ -314,16 +328,17 @@ public sealed class ScaffoldCommandTests
         return files;
     }
 
-    /// <summary>The expected Models files of one scaffolded use case.</summary>
+    /// <summary>The expected Outputs row files of one scaffolded use case.</summary>
     /// <param name="aggregates">The plural aggregate folder.</param>
     /// <param name="stem">The use case stem.</param>
+    /// <param name="result">The result type name.</param>
     /// <param name="rows">The row record names.</param>
     /// <returns>The consumer-relative file paths.</returns>
-    private static List<string> AppModels(string aggregates, string stem, params string[] rows)
+    private static List<string> AppOutputRows(string aggregates, string stem, string result, params string[] rows)
     {
-        var folder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", aggregates, stem, "Models");
+        var folder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", aggregates, stem, "Outputs");
 
-        return rows.Select(row => Path.Combine(folder, row + ".cs")).ToList();
+        return rows.Select(row => Path.Combine(folder, result + row + ".cs")).ToList();
     }
 
     /// <summary>The expected WebApi files of one scaffolded use case.</summary>
@@ -337,9 +352,21 @@ public sealed class ScaffoldCommandTests
         return
         [
             Path.Combine(folder, stem + "Endpoint.cs"),
-            Path.Combine(folder, stem + "Request.cs"),
-            Path.Combine(folder, stem + "Response.cs"),
+            Path.Combine(folder, "Requests", stem + "Request.cs"),
+            Path.Combine(folder, "Responses", stem + "Response.cs"),
         ];
+    }
+
+    /// <summary>The expected WebApi Responses row files of one scaffolded use case.</summary>
+    /// <param name="aggregates">The plural aggregate folder.</param>
+    /// <param name="stem">The use case stem.</param>
+    /// <param name="rows">The row record names.</param>
+    /// <returns>The consumer-relative file paths.</returns>
+    private static List<string> WebResponseRows(string aggregates, string stem, params string[] rows)
+    {
+        var folder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "WebApi", aggregates, stem, "Responses");
+
+        return rows.Select(row => Path.Combine(folder, stem + "Response" + row + ".cs")).ToList();
     }
 
     /// <summary>Reads one scaffolded file by its file name.</summary>

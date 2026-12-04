@@ -1,4 +1,5 @@
 using Claimwick.Spending.Application.UseCases.Expenses.ListExpenses.Outputs;
+using Claimwick.Spending.Application.UseCases.Expenses.ListExpenses.Inputs;
 using LiteBus.Queries.Abstractions;
 using Marten;
 

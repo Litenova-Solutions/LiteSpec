@@ -8,7 +8,7 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the Contracts closed set: aggregate folders with the identifier, an On fact folder per fact with the event and its models, and public use case folders with their inputs and outputs, no interface, no stray command, each public use case message at its Contracts path, and each declared fact with its folder.</summary>
+/// <summary>Proves the Contracts closed set: aggregate folders with the identifier, an Events folder per aggregate with its flat event files, a Module folder for module-level use cases, and public use case folders with their inputs and outputs, no interface, no stray command, each public use case message at its Contracts path, and each declared fact with its event file.</summary>
 public sealed class ContractFolderChecksTests
 {
     /// <summary>An Aggregate Folder With Identifier Facts And Public Query Reports Nothing.</summary>
@@ -22,27 +22,23 @@ public sealed class ContractFolderChecksTests
         var loans = ContractsFolder(temp.Path, "Loans");
         Directory.CreateDirectory(loans);
         File.WriteAllText(Path.Combine(loans, "LoanId.cs"), "namespace Library.Lending.Contracts.Loans;\n\npublic readonly record struct LoanId(Guid Value);\n");
-        var borrowed = Path.Combine(loans, "OnLoanBorrowed");
-        Directory.CreateDirectory(borrowed);
-        File.WriteAllText(Path.Combine(borrowed, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
-        var borrowedModels = Path.Combine(borrowed, "Models");
-        Directory.CreateDirectory(borrowedModels);
-        File.WriteAllText(Path.Combine(borrowedModels, "BorrowedCopy.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed.Models;\n\npublic sealed record BorrowedCopy(Guid CopyId);\n");
-        var lent = Path.Combine(loans, "OnLoanLent");
-        Directory.CreateDirectory(lent);
-        File.WriteAllText(Path.Combine(lent, "LoanLentIntegrationEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanLent;\n\npublic sealed record LoanLentIntegrationEvent(Guid LoanId);\n");
-        Directory.CreateDirectory(Path.Combine(lent, "Models"));
+        var events = Path.Combine(loans, "Events");
+        Directory.CreateDirectory(events);
+        File.WriteAllText(Path.Combine(events, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
+        File.WriteAllText(Path.Combine(events, "LoanLentIntegrationEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanLentIntegrationEvent(Guid LoanId);\n");
         var readLoan = Path.Combine(loans, "ReadLoan");
         Directory.CreateDirectory(readLoan);
-        File.WriteAllText(Path.Combine(readLoan, "ReadLoanQuery.cs"), "namespace Library.Lending.Contracts.Loans.ReadLoan;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
-        File.WriteAllText(Path.Combine(readLoan, "ReadLoanResult.cs"), "namespace Library.Lending.Contracts.Loans.ReadLoan;\n\npublic sealed record ReadLoanResult(Guid LoanId);\n");
         Directory.CreateDirectory(Path.Combine(readLoan, "Inputs"));
         Directory.CreateDirectory(Path.Combine(readLoan, "Outputs"));
-        var readLedger = ContractsFolder(temp.Path, "ReadLedger");
+        File.WriteAllText(Path.Combine(readLoan, "Inputs", "ReadLoanQuery.cs"), "namespace Library.Lending.Contracts.Loans.ReadLoan.Inputs;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
+        File.WriteAllText(Path.Combine(readLoan, "Outputs", "ReadLoanQueryResult.cs"), "namespace Library.Lending.Contracts.Loans.ReadLoan.Outputs;\n\npublic sealed record ReadLoanQueryResult(Guid LoanId);\n");
+        var module = ContractsFolder(temp.Path, "Module");
+        Directory.CreateDirectory(module);
+        var readLedger = Path.Combine(module, "ReadLedger");
         Directory.CreateDirectory(readLedger);
-        File.WriteAllText(Path.Combine(readLedger, "ReadLedgerQuery.cs"), "namespace Library.Lending.Contracts.ReadLedger;\n\npublic sealed record ReadLedgerQuery();\n");
         Directory.CreateDirectory(Path.Combine(readLedger, "Inputs"));
         Directory.CreateDirectory(Path.Combine(readLedger, "Outputs"));
+        File.WriteAllText(Path.Combine(readLedger, "Inputs", "ReadLedgerQuery.cs"), "namespace Library.Lending.Contracts.Module.ReadLedger.Inputs;\n\npublic sealed record ReadLedgerQuery();\n");
 
         Assert.Empty(Run(model));
     }
@@ -60,8 +56,8 @@ public sealed class ContractFolderChecksTests
         File.WriteAllText(Path.Combine(loans, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
 
         var findings = Run(model);
-        var finding = Assert.Single(findings, found => found.Message.Contains("holds a fact outside its On fact folder", StringComparison.Ordinal));
-        Assert.Contains("it belongs in 'Loans/OnLoanBorrowed/'", finding.Message);
+        var finding = Assert.Single(findings, found => found.Message.Contains("holds a fact outside its Events folder", StringComparison.Ordinal));
+        Assert.Contains("it belongs in 'Loans/Events/'", finding.Message);
         Assert.Null(finding.Subject);
     }
 
@@ -73,82 +69,74 @@ public sealed class ContractFolderChecksTests
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         AddFactRecords(model, temp.Path);
-        var borrowed = ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed");
-        Directory.CreateDirectory(borrowed);
-        File.WriteAllText(Path.Combine(borrowed, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
-        File.WriteAllText(Path.Combine(borrowed, "LoanVanishedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record LoanVanishedModuleEvent(Guid LoanId);\n");
-        Directory.CreateDirectory(Path.Combine(borrowed, "Models"));
-        var lent = ContractsFolder(temp.Path, "Loans", "OnLoanLent");
-        Directory.CreateDirectory(lent);
-        Directory.CreateDirectory(Path.Combine(lent, "Models"));
+        var events = ContractsFolder(temp.Path, "Loans", "Events");
+        Directory.CreateDirectory(events);
+        File.WriteAllText(Path.Combine(events, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
+        File.WriteAllText(Path.Combine(events, "LoanVanishedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanVanishedModuleEvent(Guid LoanId);\n");
+        File.WriteAllText(Path.Combine(events, "LoanLentIntegrationEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanLentIntegrationEvent(Guid LoanId);\n");
 
         var finding = Assert.Single(Run(model));
         Assert.Contains("holds a module event naming no declared module event of module 'Lending'", finding.Message);
         Assert.Null(finding.Subject);
     }
 
-    /// <summary>A Fact In The Wrong Aggregate On Folder Reports Drift.</summary>
+    /// <summary>A Fact In The Wrong Aggregate Events Folder Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
     [Fact]
-    public void FactInWrongAggregateOnFolderReportsDrift()
+    public void FactInWrongAggregateEventsFolderReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         AddFactRecords(model, temp.Path);
         model.Records.Add(Rec("aggregate", "aggregate/lending.copy", "lending", "aggregates/copies", """{"summary": "A physical copy."}""", temp.Path));
-        var loansBorrowed = ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed");
-        Directory.CreateDirectory(loansBorrowed);
-        Directory.CreateDirectory(Path.Combine(loansBorrowed, "Models"));
-        var loansLent = ContractsFolder(temp.Path, "Loans", "OnLoanLent");
-        Directory.CreateDirectory(loansLent);
-        Directory.CreateDirectory(Path.Combine(loansLent, "Models"));
-        var copies = ContractsFolder(temp.Path, "Copies", "OnLoanBorrowed");
-        Directory.CreateDirectory(copies);
-        File.WriteAllText(Path.Combine(copies, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Copies.OnLoanBorrowed;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
+        var loansEvents = ContractsFolder(temp.Path, "Loans", "Events");
+        Directory.CreateDirectory(loansEvents);
+        File.WriteAllText(Path.Combine(loansEvents, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
+        File.WriteAllText(Path.Combine(loansEvents, "LoanLentIntegrationEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanLentIntegrationEvent(Guid LoanId);\n");
+        var copiesEvents = ContractsFolder(temp.Path, "Copies", "Events");
+        Directory.CreateDirectory(copiesEvents);
+        File.WriteAllText(Path.Combine(copiesEvents, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Copies.Events;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
 
         var finding = Assert.Single(Run(model));
         Assert.Contains("holds the fact 'module-event/lending.loan-borrowed'", finding.Message);
-        Assert.Contains("it belongs in 'Loans/OnLoanBorrowed/'", finding.Message);
+        Assert.Contains("it belongs in 'Loans/Events/'", finding.Message);
         Assert.Equal("module-event/lending.loan-borrowed", finding.Subject);
     }
 
-    /// <summary>A Fact Of Another On Folder Reports Drift.</summary>
+    /// <summary>A Legacy On Folder Under An Aggregate Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
     [Fact]
-    public void FactOfAnotherOnFolderReportsDrift()
+    public void LegacyOnFolderUnderAggregateReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         AddFactRecords(model, temp.Path);
-        var borrowed = ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed");
-        Directory.CreateDirectory(borrowed);
-        File.WriteAllText(Path.Combine(borrowed, "LoanLentIntegrationEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record LoanLentIntegrationEvent(Guid LoanId);\n");
-        Directory.CreateDirectory(Path.Combine(borrowed, "Models"));
-        var lent = ContractsFolder(temp.Path, "Loans", "OnLoanLent");
-        Directory.CreateDirectory(lent);
-        Directory.CreateDirectory(Path.Combine(lent, "Models"));
+        var events = ContractsFolder(temp.Path, "Loans", "Events");
+        Directory.CreateDirectory(events);
+        File.WriteAllText(Path.Combine(events, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
+        File.WriteAllText(Path.Combine(events, "LoanLentIntegrationEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanLentIntegrationEvent(Guid LoanId);\n");
+        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed"));
 
-        var finding = Assert.Single(Run(model));
-        Assert.Contains("holds the fact 'integration-event/loan-lent'", finding.Message);
-        Assert.Contains("it belongs in 'Loans/OnLoanLent/'", finding.Message);
+        var finding = Assert.Single(Run(model), found => found.Message.Contains("retired 'On<Event>/'", StringComparison.Ordinal));
+        Assert.Contains("sit in 'Loans/Events/'", finding.Message);
         Assert.Null(finding.Subject);
     }
 
-    /// <summary>A Declared Fact With No On Folder Reports Drift.</summary>
+    /// <summary>A Declared Fact With No Event File Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
     [Fact]
-    public void DeclaredFactWithNoOnFolderReportsDrift()
+    public void DeclaredFactWithNoEventFileReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         AddFactRecords(model, temp.Path);
-        var missingBorrowed = ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed");
-        Directory.CreateDirectory(missingBorrowed);
-        Directory.CreateDirectory(Path.Combine(missingBorrowed, "Models"));
-        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans"));
+        var events = ContractsFolder(temp.Path, "Loans", "Events");
+        Directory.CreateDirectory(events);
+        File.WriteAllText(Path.Combine(events, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
 
         var finding = Assert.Single(Run(model));
-        Assert.Contains("holds no 'OnLoanLent/' folder for declared integration event 'integration-event/loan-lent'", finding.Message);
+        Assert.Contains("holds no event file for declared integration event 'integration-event/loan-lent'", finding.Message);
+        Assert.Contains("in 'Events/'", finding.Message);
         Assert.Equal("integration-event/loan-lent", finding.Subject);
     }
 
@@ -162,28 +150,64 @@ public sealed class ContractFolderChecksTests
         Directory.CreateDirectory(ContractsFolder(temp.Path, "DomainEvents"));
 
         var finding = Assert.Single(Run(model));
-        Assert.Contains("names no declared aggregate or public module-level use case", finding.Message);
+        Assert.Contains("names no declared aggregate and no Module/ folder", finding.Message);
         Assert.Null(finding.Subject);
     }
 
-    /// <summary>An Unknown On Folder Reports Drift.</summary>
+    /// <summary>An Unknown Aggregate Folder Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
     [Fact]
-    public void UnknownOnFolderReportsDrift()
+    public void UnknownAggregateFolderReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         AddFactRecords(model, temp.Path);
-        var keptBorrowed = ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed");
-        Directory.CreateDirectory(keptBorrowed);
-        Directory.CreateDirectory(Path.Combine(keptBorrowed, "Models"));
-        var keptLent = ContractsFolder(temp.Path, "Loans", "OnLoanLent");
-        Directory.CreateDirectory(keptLent);
-        Directory.CreateDirectory(Path.Combine(keptLent, "Models"));
-        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "OnLoanVanished"));
+        var events = ContractsFolder(temp.Path, "Loans", "Events");
+        Directory.CreateDirectory(events);
+        File.WriteAllText(Path.Combine(events, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
+        File.WriteAllText(Path.Combine(events, "LoanLentIntegrationEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanLentIntegrationEvent(Guid LoanId);\n");
+        Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "AuditLog"));
 
         var finding = Assert.Single(Run(model));
-        Assert.Contains("names no public use case or On fact folder of aggregate 'Loans'", finding.Message);
+        Assert.Contains("names no public use case and no Events/ folder of aggregate 'Loans'", finding.Message);
+        Assert.Null(finding.Subject);
+    }
+
+    /// <summary>A Module Level Use Case Directly Under Contracts Reports The Module Home.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
+    [Fact]
+    public void ModuleLevelUseCaseDirectlyUnderContractsReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = FolderModel(temp.Path);
+        var readLedger = ContractsFolder(temp.Path, "ReadLedger");
+        Directory.CreateDirectory(readLedger);
+        Directory.CreateDirectory(Path.Combine(readLedger, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(readLedger, "Outputs"));
+
+        var finding = Assert.Single(Run(model));
+        Assert.Contains("module-level use case 'ReadLedger'", finding.Message);
+        Assert.Contains("sits in 'Module/ReadLedger/'", finding.Message);
+        Assert.Null(finding.Subject);
+    }
+
+    /// <summary>A Message At A Use Case Root Reports The Inputs Or Outputs Home.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
+    [Fact]
+    public void MessageAtUseCaseRootReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = FolderModel(temp.Path);
+        model.Records.Add(Rec("use-case", "use-case/lending.borrow-copy", "lending", "aggregates/loans/use-cases/borrow-copy", """{"kind": "command", "via": ["module/finance"]}""", temp.Path));
+        var borrow = ContractsFolder(temp.Path, "Loans", "BorrowCopy");
+        Directory.CreateDirectory(borrow);
+        Directory.CreateDirectory(Path.Combine(borrow, "Inputs"));
+        Directory.CreateDirectory(Path.Combine(borrow, "Outputs"));
+        File.WriteAllText(Path.Combine(borrow, "BorrowCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Contains("holds a message outside 'Inputs/' or 'Outputs/'", finding.Message);
+        Assert.Contains("belongs in 'BorrowCopy/Inputs/'", finding.Message);
         Assert.Null(finding.Subject);
     }
 
@@ -260,15 +284,15 @@ public sealed class ContractFolderChecksTests
         model.Records.Add(Rec("use-case", "use-case/lending.borrow-copy", "lending", "aggregates/loans/use-cases/borrow-copy", """{"kind": "command", "via": ["module/finance"]}""", temp.Path));
         var borrow = ContractsFolder(temp.Path, "Loans", "BorrowCopy");
         Directory.CreateDirectory(borrow);
-        File.WriteAllText(Path.Combine(borrow, "BorrowCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
-        File.WriteAllText(Path.Combine(borrow, "BorrowCopyCommandResult.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommandResult(Guid CopyId);\n");
         Directory.CreateDirectory(Path.Combine(borrow, "Inputs"));
         Directory.CreateDirectory(Path.Combine(borrow, "Outputs"));
+        File.WriteAllText(Path.Combine(borrow, "Inputs", "BorrowCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy.Inputs;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
+        File.WriteAllText(Path.Combine(borrow, "Outputs", "BorrowCopyCommandResult.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy.Outputs;\n\npublic sealed record BorrowCopyCommandResult(Guid CopyId);\n");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A Stray Command File In A Public Command Folder Reports Drift.</summary>
+    /// <summary>A Stray Command File In A Public Command Folder Reports Its Part Shape And Its Missing Public Use Case.</summary>
     /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
     [Fact]
     public void StrayCommandFileInPublicCommandFolderReportsDrift()
@@ -278,32 +302,33 @@ public sealed class ContractFolderChecksTests
         model.Records.Add(Rec("use-case", "use-case/lending.borrow-copy", "lending", "aggregates/loans/use-cases/borrow-copy", """{"kind": "command", "via": ["module/finance"]}""", temp.Path));
         var borrow = ContractsFolder(temp.Path, "Loans", "BorrowCopy");
         Directory.CreateDirectory(borrow);
-        File.WriteAllText(Path.Combine(borrow, "BorrowCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
-        File.WriteAllText(Path.Combine(borrow, "RetireCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy;\n\npublic sealed record RetireCopyCommand(Guid CopyId);\n");
         Directory.CreateDirectory(Path.Combine(borrow, "Inputs"));
         Directory.CreateDirectory(Path.Combine(borrow, "Outputs"));
+        File.WriteAllText(Path.Combine(borrow, "Inputs", "BorrowCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy.Inputs;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
+        File.WriteAllText(Path.Combine(borrow, "Inputs", "RetireCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy.Inputs;\n\npublic sealed record RetireCopyCommand(Guid CopyId);\n");
 
-        var finding = Assert.Single(Run(model));
-        Assert.Contains("holds a command of no public use case", finding.Message);
-        Assert.Null(finding.Subject);
+        var findings = Run(model);
+        Assert.Equal(2, findings.Count);
+        Assert.All(findings, finding => Assert.EndsWith("RetireCopyCommand.cs", finding.Path));
+        Assert.Contains(findings, finding => finding.Message.Contains("sits in 'BorrowCopy/Inputs/', which holds only '<UseCase>Command.cs' and '<UseCase>Query.cs' with their parts.", StringComparison.Ordinal));
+        var missing = Assert.Single(findings, finding => finding.Message.Contains("holds a command of no public use case", StringComparison.Ordinal));
+        Assert.Null(missing.Subject);
+        Assert.All(findings, finding => Assert.Null(finding.Subject));
     }
 
-    /// <summary>A Command File In An On Fact Folder Reports Drift.</summary>
+    /// <summary>A Command File In An Events Folder Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
     [Fact]
-    public void CommandFileInOnFactFolderReportsDrift()
+    public void CommandFileInEventsFolderReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         AddFactRecords(model, temp.Path);
-        var borrowed = ContractsFolder(temp.Path, "Loans", "OnLoanBorrowed");
-        Directory.CreateDirectory(borrowed);
-        File.WriteAllText(Path.Combine(borrowed, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
-        File.WriteAllText(Path.Combine(borrowed, "BorrowCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.OnLoanBorrowed;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
-        Directory.CreateDirectory(Path.Combine(borrowed, "Models"));
-        var commandLent = ContractsFolder(temp.Path, "Loans", "OnLoanLent");
-        Directory.CreateDirectory(commandLent);
-        Directory.CreateDirectory(Path.Combine(commandLent, "Models"));
+        var events = ContractsFolder(temp.Path, "Loans", "Events");
+        Directory.CreateDirectory(events);
+        File.WriteAllText(Path.Combine(events, "LoanBorrowedModuleEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanBorrowedModuleEvent(Guid LoanId);\n");
+        File.WriteAllText(Path.Combine(events, "LoanLentIntegrationEvent.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record LoanLentIntegrationEvent(Guid LoanId);\n");
+        File.WriteAllText(Path.Combine(events, "BorrowCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.Events;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
 
         var finding = Assert.Single(Run(model));
         Assert.Contains("holds a command of no public use case", finding.Message);
@@ -320,9 +345,9 @@ public sealed class ContractFolderChecksTests
         model.Records.Add(Rec("use-case", "use-case/lending.borrow-copy", "lending", "aggregates/loans/use-cases/borrow-copy", """{"kind": "command", "via": ["module/finance"]}""", temp.Path));
         var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "UseCases", "Loans", "BorrowCopy");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "BorrowCopyCommand.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
         Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
         Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
+        File.WriteAllText(Path.Combine(useCase, "Inputs", "BorrowCopyCommand.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
 
         var finding = Assert.Single(Run(model));
         Assert.Contains("holds the message of public command 'use-case/lending.borrow-copy'", finding.Message);
@@ -339,9 +364,9 @@ public sealed class ContractFolderChecksTests
         var model = FolderModel(temp.Path);
         var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Library.Modules", "Lending", "Application", "UseCases", "Loans", "ReadLoan");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "ReadLoanQuery.cs"), "namespace Library.Lending.Application.UseCases.Loans.ReadLoan;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
         Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
         Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
+        File.WriteAllText(Path.Combine(useCase, "Inputs", "ReadLoanQuery.cs"), "namespace Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
 
         var finding = Assert.Single(Run(model));
         Assert.Contains("it belongs in 'Lending/Contracts/Loans/ReadLoan/'", finding.Message);
@@ -361,9 +386,9 @@ public sealed class ContractFolderChecksTests
         AddLendingRecords(model, temp.Path);
         var useCase = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "ReadLoan");
         Directory.CreateDirectory(useCase);
-        File.WriteAllText(Path.Combine(useCase, "ReadLoanQuery.cs"), "namespace Library.Lending.Application.UseCases.Loans.ReadLoan;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
         Directory.CreateDirectory(Path.Combine(useCase, "Inputs"));
         Directory.CreateDirectory(Path.Combine(useCase, "Outputs"));
+        File.WriteAllText(Path.Combine(useCase, "Inputs", "ReadLoanQuery.cs"), "namespace Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs;\n\npublic sealed record ReadLoanQuery(Guid LoanId);\n");
         Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts"));
 
         var finding = Assert.Single(Run(model));
@@ -379,12 +404,12 @@ public sealed class ContractFolderChecksTests
         Assert.True(NamespacePlacement.NamespaceMatches(["Lending", "Contracts", "Loans"], ["Lending", "Loans"]));
     }
 
-    /// <summary>Contracts On Folder After Expected Segments Matches.</summary>
+    /// <summary>Contracts Events Folder After Expected Segments Matches.</summary>
     /// <proves>litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case</proves>
     [Fact]
-    public void ContractsOnFolderAfterExpectedSegmentsMatches()
+    public void ContractsEventsFolderAfterExpectedSegmentsMatches()
     {
-        Assert.True(NamespacePlacement.NamespaceMatches(["Lending", "Contracts", "Loans", "OnLoanBorrowed"], ["Lending", "Loans"]));
+        Assert.True(NamespacePlacement.NamespaceMatches(["Lending", "Contracts", "Loans", "Events"], ["Lending", "Loans"]));
     }
 
     /// <summary>An Unknown Folder Between Expected Segments Mismatches.</summary>

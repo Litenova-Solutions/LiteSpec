@@ -21,10 +21,10 @@
 
   const listLoans = createQuery(() => listLoansQueryOptions());
   const activeLoans = $derived(toListLoansRows(listLoans.data?.loans ?? []));
-  const activeLoansColumns: Column<ListLoansRow>[] = [
+  const activeLoansColumns: Column<ListLoansRow>[] = $derived([
     { key: "dueDate", label: screen.workLists.activeLoans.columns.dueDate, as: "date" },
     { key: "reader", label: screen.workLists.activeLoans.columns.reader, as: "text" },
-  ];
+  ]);
 </script>
 
 <svelte:head>

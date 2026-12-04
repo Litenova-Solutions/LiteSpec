@@ -112,7 +112,7 @@ internal static partial class ClosedFolderChecks
 
             var useCaseFolder = Naming.Pascal(match.Name);
             var home = match.Aggregate is null
-                ? $"{display}/{useCaseFolder}"
+                ? $"{display}/Module/{useCaseFolder}"
                 : $"{display}/{ExpectedOf(aggregates, owner, match.Aggregate)}/{useCaseFolder}";
 
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds the message of public {kind} '{match.Id}'; it belongs in '{home}/'.", file, 1, null));
@@ -273,11 +273,11 @@ internal static partial class ClosedFolderChecks
             var layer = suffix is "Request.cs" or "Response.cs" ? "WebApi" : suffix is "McpToolInput.cs" or "McpToolOutput.cs" ? "Mcp" : "Application";
             var useCaseFolder = Naming.Pascal(match.Name);
             var home = layer == "Application" && match.Aggregate is null
-                ? $"Application/UseCases/{useCaseFolder}"
+                ? $"Application/UseCases/Module/{useCaseFolder}"
                 : layer == "Application"
                     ? $"Application/UseCases/{ExpectedOf(aggregates, match.Module, match.Aggregate!)}/{useCaseFolder}"
                     : match.Aggregate is null
-                        ? $"{layer}/{useCaseFolder}"
+                        ? $"{layer}/Module/{useCaseFolder}"
                         : $"{layer}/{ExpectedOf(aggregates, match.Module, match.Aggregate)}/{useCaseFolder}";
             var belongs = single
                 ? $"{segments[0]}/{home}"

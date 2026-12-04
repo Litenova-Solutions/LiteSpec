@@ -1,4 +1,6 @@
 using LiteBus.Commands.Abstractions;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Outputs;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Inputs;
 using LiteBus.Messaging.Abstractions;
 using __NAMESPACE__.Kernel.Domain;
 

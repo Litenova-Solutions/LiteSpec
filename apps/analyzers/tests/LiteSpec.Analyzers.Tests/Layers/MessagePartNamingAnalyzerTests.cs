@@ -182,12 +182,12 @@ public sealed class MessagePartNamingAnalyzerTests
     [Fact(DisplayName = "LS2009 reports a module event part with a bare name")]
     public Task ReportsAModuleEventPartWithABareName() =>
         Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
-            namespace Shop.Spending.Contracts.Expenses.OnExpenseReimbursed.Models
+            namespace Shop.Spending.Contracts.Expenses.Events.Models
             {
                 public sealed record {|LS2009:ExpenseLine|}(decimal Amount);
             }
 
-            namespace Shop.Spending.Contracts.Expenses.OnExpenseReimbursed
+            namespace Shop.Spending.Contracts.Expenses.Events
             {
                 public sealed record ExpenseReimbursedModuleEvent(Models.ExpenseLine Line);
             }
@@ -199,12 +199,12 @@ public sealed class MessagePartNamingAnalyzerTests
     [Fact(DisplayName = "LS2009 accepts a module event part named after its event")]
     public Task AcceptsAModuleEventPartNamedAfterItsEvent() =>
         Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
-            namespace Shop.Spending.Contracts.Expenses.OnExpenseReimbursed.Models
+            namespace Shop.Spending.Contracts.Expenses.Events.Models
             {
                 public sealed record ExpenseReimbursedModuleEventLine(decimal Amount);
             }
 
-            namespace Shop.Spending.Contracts.Expenses.OnExpenseReimbursed
+            namespace Shop.Spending.Contracts.Expenses.Events
             {
                 public sealed record ExpenseReimbursedModuleEvent(Models.ExpenseReimbursedModuleEventLine Line);
             }
@@ -216,12 +216,12 @@ public sealed class MessagePartNamingAnalyzerTests
     [Fact(DisplayName = "LS2009 reports an integration event part with a bare name")]
     public Task ReportsAnIntegrationEventPartWithABareName() =>
         Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
-            namespace Shop.Spending.Contracts.Expenses.OnExpenseSubmitted.Models
+            namespace Shop.Spending.Contracts.Expenses.Events.Models
             {
                 public sealed record {|LS2009:ExpenseLine|}(decimal Amount);
             }
 
-            namespace Shop.Spending.Contracts.Expenses.OnExpenseSubmitted
+            namespace Shop.Spending.Contracts.Expenses.Events
             {
                 public sealed record ExpenseSubmittedIntegrationEvent(Models.ExpenseLine Line);
             }
@@ -233,12 +233,12 @@ public sealed class MessagePartNamingAnalyzerTests
     [Fact(DisplayName = "LS2009 accepts an integration event part named after its event")]
     public Task AcceptsAnIntegrationEventPartNamedAfterItsEvent() =>
         Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
-            namespace Shop.Spending.Contracts.Expenses.OnExpenseSubmitted.Models
+            namespace Shop.Spending.Contracts.Expenses.Events.Models
             {
                 public sealed record ExpenseSubmittedIntegrationEventLine(decimal Amount);
             }
 
-            namespace Shop.Spending.Contracts.Expenses.OnExpenseSubmitted
+            namespace Shop.Spending.Contracts.Expenses.Events
             {
                 public sealed record ExpenseSubmittedIntegrationEvent(Models.ExpenseSubmittedIntegrationEventLine Line);
             }
@@ -446,4 +446,134 @@ public sealed class MessagePartNamingAnalyzerTests
                 public sealed record SubmitExpenseCommand(Other.ExpenseLine Line);
             }
             """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2009 reports a bare part beside its top-level command in the same inputs namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#name-result-parts-after-their-result</proves>
+    [Fact(DisplayName = "LS2009 reports a bare part beside its top-level command in the same inputs namespace")]
+    public Task ReportsABarePartBesideItsTopLevelCommandInTheSameInputsNamespace() =>
+        Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
+            namespace Shop.Spending.Application.SubmitExpense.Inputs
+            {
+                public sealed record {|LS2009:ExpenseLine|}(decimal Amount);
+
+                public sealed record SubmitExpenseCommand(ExpenseLine Line);
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2009 accepts a part named after its top-level command in the same inputs namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#name-result-parts-after-their-result</proves>
+    [Fact(DisplayName = "LS2009 accepts a part named after its top-level command in the same inputs namespace")]
+    public Task AcceptsAPartNamedAfterItsTopLevelCommandInTheSameInputsNamespace() =>
+        Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
+            namespace Shop.Spending.Application.SubmitExpense.Inputs
+            {
+                public sealed record SubmitExpenseCommandLine(decimal Amount);
+
+                public sealed record SubmitExpenseCommand(SubmitExpenseCommandLine Line);
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2009 reports a route part with a bare name in its requests namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#name-result-parts-after-their-result</proves>
+    [Fact(DisplayName = "LS2009 reports a route part with a bare name")]
+    public Task ReportsARoutePartWithABareName() =>
+        Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
+            namespace Shop.Spending.WebApi.ReadExpense.Requests
+            {
+                public sealed record {|LS2009:ExpenseKey|}(string Value);
+            }
+
+            namespace Shop.Spending.WebApi.ReadExpense
+            {
+                public sealed record ReadExpenseRoute(Requests.ExpenseKey Key);
+            }
+            """, path: "Shop.Spending/WebApi/Source.cs");
+
+    /// <summary>LS2009 accepts a route part named after its route.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#name-result-parts-after-their-result</proves>
+    [Fact(DisplayName = "LS2009 accepts a route part named after its route")]
+    public Task AcceptsARoutePartNamedAfterItsRoute() =>
+        Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
+            namespace Shop.Spending.WebApi.ReadExpense.Requests
+            {
+                public sealed record ReadExpenseRouteKey(string Value);
+            }
+
+            namespace Shop.Spending.WebApi.ReadExpense
+            {
+                public sealed record ReadExpenseRoute(Requests.ReadExpenseRouteKey Key);
+            }
+            """, path: "Shop.Spending/WebApi/Source.cs");
+
+    /// <summary>LS2009 reports a query string part with a bare name in its requests namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#name-result-parts-after-their-result</proves>
+    [Fact(DisplayName = "LS2009 reports a query string part with a bare name")]
+    public Task ReportsAQueryStringPartWithABareName() =>
+        Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
+            namespace Shop.Spending.WebApi.ListExpenses.Requests
+            {
+                public sealed record {|LS2009:PageRange|}(int Page);
+            }
+
+            namespace Shop.Spending.WebApi.ListExpenses
+            {
+                public sealed record ListExpensesQueryString(Requests.PageRange Page);
+            }
+            """, path: "Shop.Spending/WebApi/Source.cs");
+
+    /// <summary>LS2009 accepts a query string part named after its query string.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#name-result-parts-after-their-result</proves>
+    [Fact(DisplayName = "LS2009 accepts a query string part named after its query string")]
+    public Task AcceptsAQueryStringPartNamedAfterItsQueryString() =>
+        Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
+            namespace Shop.Spending.WebApi.ListExpenses.Requests
+            {
+                public sealed record ListExpensesQueryStringRange(int Page);
+            }
+
+            namespace Shop.Spending.WebApi.ListExpenses
+            {
+                public sealed record ListExpensesQueryString(Requests.ListExpensesQueryStringRange Page);
+            }
+            """, path: "Shop.Spending/WebApi/Source.cs");
+
+    /// <summary>LS2009 reports a read model part with a bare name beside its suffixed read model.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#name-result-parts-after-their-result</proves>
+    [Fact(DisplayName = "LS2009 reports a read model part with a bare name beside its suffixed read model")]
+    public Task ReportsAReadModelPartWithABareNameBesideItsSuffixedReadModel() =>
+        Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
+            namespace Shop.Spending.ReadModels.ExpenseSummaries.Models
+            {
+                public sealed record {|LS2009:ExpenseLine|}(decimal Amount);
+            }
+
+            namespace Shop.Spending.ReadModels.ExpenseSummaries
+            {
+                public sealed record ExpenseSummaryReadModel(Models.ExpenseLine Line);
+            }
+            """, path: "Shop.Spending/ReadModels/ExpenseSummaries/Source.cs");
+
+    /// <summary>LS2009 accepts a read model part named after its suffixed read model.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#name-result-parts-after-their-result</proves>
+    [Fact(DisplayName = "LS2009 accepts a read model part named after its suffixed read model")]
+    public Task AcceptsAReadModelPartNamedAfterItsSuffixedReadModel() =>
+        Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
+            namespace Shop.Spending.ReadModels.ExpenseSummaries.Models
+            {
+                public sealed record ExpenseSummaryReadModelLine(decimal Amount);
+            }
+
+            namespace Shop.Spending.ReadModels.ExpenseSummaries
+            {
+                public sealed record ExpenseSummaryReadModel(Models.ExpenseSummaryReadModelLine Line);
+            }
+            """, path: "Shop.Spending/ReadModels/ExpenseSummaries/Source.cs");
 }

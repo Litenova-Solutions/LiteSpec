@@ -1,4 +1,7 @@
 using LiteBus.Queries.Abstractions;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn.Outputs;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn.Inputs;
+using __NAMESPACE__.Health.WebApi.HealthChecks.ReadCheckIn.Responses;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -33,7 +36,7 @@ internal static class ReadCheckInEndpoint
     /// <param name="cancellationToken">The request cancellation token.</param>
     /// <returns>200 with the stored check-in, or 404 when the check-in is unknown.</returns>
     private static async Task<Results<Ok<ReadCheckInResponse>, ProblemHttpResult>> GetAsync(
-        CheckInId checkInId,
+        HealthCheckId checkInId,
         IQueryMediator queries,
         CancellationToken cancellationToken)
     {

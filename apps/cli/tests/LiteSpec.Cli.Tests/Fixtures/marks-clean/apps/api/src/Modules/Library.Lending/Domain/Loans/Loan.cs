@@ -8,6 +8,6 @@ public sealed class Loan : AggregateRoot<LoanId>
     /// <implements>use-case/lending.borrow-copy</implements>
     public void Borrow(Guid readerId, DateOnly dueDate)
     {
-        RaiseDomainEvent(new LoanBorrowedEvent(Id, readerId, dueDate));
+        RaiseDomainEvent(new LoanBorrowedDomainEvent(Id, readerId, dueDate));
     }
 }

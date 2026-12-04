@@ -9,7 +9,7 @@ public sealed class CancelHoldCommandHandler : ICommandHandler<CancelHoldCommand
     public Task Handle(CancelHoldCommand command)
     {
         if (command.HoldId == Guid.Empty)
-            throw new HoldNotWaitingException();
+            throw new HoldNotWaitingDomainException();
         var hold = new Hold();
         hold.Cancel();
         return Task.CompletedTask;

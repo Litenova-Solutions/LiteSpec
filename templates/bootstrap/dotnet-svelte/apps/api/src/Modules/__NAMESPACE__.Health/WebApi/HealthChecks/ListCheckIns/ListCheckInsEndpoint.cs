@@ -1,4 +1,6 @@
 using LiteBus.Queries.Abstractions;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Outputs;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Inputs;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -37,6 +39,6 @@ internal static class ListCheckInsEndpoint
         ArgumentNullException.ThrowIfNull(queries);
         var result = await queries.QueryAsync(new ListCheckInsQuery(), cancellationToken).ConfigureAwait(false);
         return TypedResults.Ok(new ListCheckInsResponse(
-            result.CheckIns.Select(row => new CheckInRowResponse(row.CheckInId, row.RecordedAt, row.Note, row.State)).ToList()));
+            result.CheckIns.Select(row => new ListCheckInsResponseCheckInRow(row.CheckInId, row.RecordedAt, row.Note, row.State)).ToList()));
     }
 }

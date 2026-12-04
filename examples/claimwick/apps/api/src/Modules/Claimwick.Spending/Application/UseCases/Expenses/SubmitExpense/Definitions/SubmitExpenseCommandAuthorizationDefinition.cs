@@ -1,4 +1,6 @@
 using Claimwick.Platform.Access;
+using Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Outputs;
+using Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;
 using LiteBus.Messaging.Abstractions;
 
 namespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Definitions;

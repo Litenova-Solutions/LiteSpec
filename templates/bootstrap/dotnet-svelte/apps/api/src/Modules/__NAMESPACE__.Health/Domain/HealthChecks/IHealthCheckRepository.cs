@@ -12,8 +12,8 @@ internal interface IHealthCheckRepository
     /// <param name="id">The check-in identifier.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The stored check-in.</returns>
-    /// <exception cref="Exceptions.CheckInUnknownException">The check-in is unknown.</exception>
-    Task<HealthCheck> GetByIdAsync(CheckInId id, CancellationToken cancellationToken);
+    /// <exception cref="Exceptions.HealthCheckUnknownDomainException">The check-in is unknown.</exception>
+    Task<HealthCheck> GetByIdAsync(HealthCheckId id, CancellationToken cancellationToken);
 
     /// <summary>Stages a check-in into the current commit.</summary>
     /// <param name="checkIn">The check-in.</param>

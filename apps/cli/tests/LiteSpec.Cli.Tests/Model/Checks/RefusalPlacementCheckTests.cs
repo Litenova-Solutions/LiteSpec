@@ -143,8 +143,8 @@ public sealed class RefusalPlacementCheckTests
         var model = PlacementModel(temp.Path, "expenses");
         var carrier = WriteGeneratorException(
             temp.Path,
-            ["Spending", "Domain", "Receipts", "Exceptions", "ReceiptMissingException.cs"],
-            "ReceiptMissingException",
+            ["Spending", "Domain", "Receipts", "Exceptions", "ReceiptMissingDomainException.cs"],
+            "ReceiptMissingDomainException",
             "rule/spending.receipt-required");
         AddRefusingRule(model, temp.Path);
         model.Code = new DotnetBackendReader().Read(ConsumerConfig.Load(temp.Path));
@@ -165,8 +165,8 @@ public sealed class RefusalPlacementCheckTests
         var model = PlacementModel(temp.Path, "expenses");
         var carrier = WriteGeneratorException(
             temp.Path,
-            ["Spending", "Domain", "Expenses", "Exceptions", "ExpenseReceiptMissingException.cs"],
-            "ExpenseReceiptMissingException",
+            ["Spending", "Domain", "Expenses", "Exceptions", "ExpenseReceiptMissingDomainException.cs"],
+            "ExpenseReceiptMissingDomainException",
             "rule/spending.receipt-required");
         AddRefusingRule(model, temp.Path);
         model.Code = new DotnetBackendReader().Read(ConsumerConfig.Load(temp.Path));
@@ -183,8 +183,8 @@ public sealed class RefusalPlacementCheckTests
         var model = PlacementModel(temp.Path, null);
         WriteGeneratorException(
             temp.Path,
-            ["Spending", "Domain", "Expenses", "Exceptions", "ExpenseReceiptMissingException.cs"],
-            "ExpenseReceiptMissingException",
+            ["Spending", "Domain", "Expenses", "Exceptions", "ExpenseReceiptMissingDomainException.cs"],
+            "ExpenseReceiptMissingDomainException",
             "rule/spending.receipt-required");
         AddRefusingRule(model, temp.Path);
         model.Code = new DotnetBackendReader().Read(ConsumerConfig.Load(temp.Path));

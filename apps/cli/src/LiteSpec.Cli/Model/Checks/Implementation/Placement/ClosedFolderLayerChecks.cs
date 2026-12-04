@@ -96,9 +96,15 @@ internal static partial class ClosedFolderChecks
         {
             var name = Path.GetFileName(child);
 
+            if (string.Equals(name, "Module", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckModuleUseCaseLevel(config, child, moduleName, owned, "Application", findings);
+                continue;
+            }
+
             if (owned.Any(useCase => useCase.Aggregate is null && SameName(name, useCase.Name)))
             {
-                CheckApplicationUseCaseFolder(config, child, findings);
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names a module-level use case, which sits in 'UseCases/Module/'.", child, 1, null));
                 continue;
             }
 
@@ -213,9 +219,9 @@ internal static partial class ClosedFolderChecks
         {
             var fileName = Path.GetFileName(file);
 
-            if (!fileName.EndsWith("Handler.cs", StringComparison.Ordinal) || !fileName.Contains(fact, StringComparison.Ordinal))
+            if (!fileName.EndsWith("EventHandler.cs", StringComparison.Ordinal) || !fileName.Contains(fact, StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{fact}/', which holds only '{{Reaction}}{fact}Handler.cs' files.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{fact}/', which holds only '<Action>{fact}EventHandler.cs' files.", file, 1, null));
             }
         }
     }
@@ -320,12 +326,32 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            CheckUseCaseFilesOnly(config, child, "process", findings);
+            CheckProcessHomeLevel(config, child, findings);
         }
 
         foreach (var file in ChildFiles(processes))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Processes/, which holds only one folder per process the module drives.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports every subfolder under one Application Processes process folder, which holds files only, and every file in it outside a process orchestrator or process state.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="process">The absolute process folder under Processes.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckProcessHomeLevel(ConsumerConfig config, string process, List<Finding> findings)
+    {
+        CheckUseCaseFilesOnly(config, process, "process", findings);
+
+        foreach (var file in ChildFiles(process))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (!fileName.EndsWith("ProcessOrchestrator.cs", StringComparison.Ordinal)
+                && !fileName.EndsWith("ProcessState.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in process '{Path.GetFileName(process)}', which holds only '<Process>ProcessOrchestrator.cs' and '<Process>ProcessState.cs'.", file, 1, null));
+            }
         }
     }
 
@@ -432,9 +458,15 @@ internal static partial class ClosedFolderChecks
     {
         var name = Path.GetFileName(child);
 
+        if (string.Equals(name, "Module", StringComparison.OrdinalIgnoreCase))
+        {
+            CheckModuleUseCaseLevel(config, child, moduleName, owned, layer, findings);
+            return true;
+        }
+
         if (owned.Any(useCase => useCase.Aggregate is null && SameName(name, useCase.Name)))
         {
-            CheckUseCaseFolder(config, child, layer, findings);
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names a module-level use case, which sits in '{layer}/Module/'.", child, 1, null));
             return true;
         }
 
@@ -504,6 +536,39 @@ internal static partial class ClosedFolderChecks
         foreach (var file in ChildFiles(aggregate))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in {name}/, which holds only one folder per use case.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports every folder under a Module use case home that names no module-level use case, and every file directly beside them.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="module">The absolute Module folder under a layer folder.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="owned">The declared use cases of the module.</param>
+    /// <param name="layer">The layer folder holding the Module folder: Application, WebApi or Mcp.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckModuleUseCaseLevel(ConsumerConfig config, string module, string moduleName, IReadOnlyList<(string Module, string? Aggregate, string Name)> owned, string layer, List<Finding> findings)
+    {
+        var under = owned
+            .Where(useCase => useCase.Aggregate is null && SameName(moduleName, useCase.Module))
+            .Select(useCase => useCase.Name)
+            .ToList();
+
+        foreach (var child in ChildFolders(module))
+        {
+            var childName = Path.GetFileName(child);
+
+            if (under.Any(useCase => SameName(childName, useCase)))
+            {
+                CheckUseCaseFolder(config, child, layer, findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no module-level use case of module '{moduleName}'.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(module))
+        {
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Module/, which holds only one folder per module-level use case.", file, 1, null));
         }
     }
 
@@ -582,7 +647,12 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports the layout of one Application use case folder: any subfolder outside Inputs, Outputs and Definitions, each invented helper or flat sub-type beside the handler, and each nested record inside its messages and results. Inputs, Outputs and Definitions are the only allowed homes for sub-types, and each exists only when it holds a part.</summary>
+    /// <summary>File name suffixes of the actor files one Application use case folder holds at its root: the handler, validator, mappings and parser entries of the use case root suffixes.</summary>
+    private static readonly string[] ActorRootSuffixes = ApplicationUseCaseRootSuffixes
+        .Where(suffix => suffix is "Handler.cs" or "Validator.cs" or "Parser.cs" or "Mappings.cs")
+        .ToArray();
+
+    /// <summary>Reports the layout of one Application use case folder: any subfolder outside Inputs, Outputs and Definitions, each message or result beside the actor, each invented helper or flat sub-type, and each nested record inside its messages and results. Inputs, Outputs and Definitions are the only allowed homes for sub-types, and each exists only when it holds a part.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under Application UseCases.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -601,9 +671,17 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (string.Equals(part, "Definitions", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(part, "Inputs", StringComparison.OrdinalIgnoreCase))
             {
-                CheckUseCaseFilesOnly(config, child, "use case subfolder", findings);
+                CheckApplicationInputsLevel(config, child, name, findings);
+            }
+            else if (string.Equals(part, "Outputs", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckApplicationOutputsLevel(config, child, name, findings);
+            }
+            else if (string.Equals(part, "Definitions", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckApplicationDefinitionsLevel(config, child, name, findings);
             }
             else
             {
@@ -632,25 +710,30 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (!ApplicationUseCaseRootSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
+            if (fileName.EndsWith("Command.cs", StringComparison.Ordinal)
+                || fileName.EndsWith("Query.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a message beside its actor; it belongs in 'Inputs/'.", file, 1, null));
+                continue;
+            }
+
+            if (fileName.EndsWith("CommandResult.cs", StringComparison.Ordinal)
+                || fileName.EndsWith("QueryResult.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a result beside its actor; it belongs in 'Outputs/'.", file, 1, null));
+                continue;
+            }
+
+            if (!ActorRootSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits flat in use case '{name}'; its sub-type moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
                 continue;
             }
 
-            if (fileName.StartsWith(name, StringComparison.OrdinalIgnoreCase))
+            if (!fileName.StartsWith(name, StringComparison.Ordinal))
             {
-                var rest = fileName[name.Length..];
-                var ownMessage = ApplicationUseCaseRootSuffixes.Any(suffix => string.Equals(rest, suffix, StringComparison.OrdinalIgnoreCase));
-                var qualifiedHandler = rest.EndsWith("Handler.cs", StringComparison.OrdinalIgnoreCase)
-                    || rest.EndsWith("Validator.cs", StringComparison.OrdinalIgnoreCase)
-                    || rest.EndsWith("Parser.cs", StringComparison.OrdinalIgnoreCase);
-
-                if (rest.Length > 0 && !ownMessage && !qualifiedHandler)
-                {
-                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits flat in use case '{name}'; its sub-type moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
-                    continue;
-                }
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in use case '{name}', which holds only '{name}' actor files at its root.", file, 1, null));
+                continue;
             }
 
             foreach (var nested in NestedTypesOf(file))
@@ -660,7 +743,73 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports the layout of one WebApi use case folder: any subfolder outside Requests and Responses, each file outside the endpoint and its request and response, each Mcp tool inside WebApi, and each nested record inside its transport models. Requests and Responses are the only allowed homes for transport sub-types, and each exists only when it holds a part.</summary>
+    /// <summary>Reports every message file under one Application Inputs folder that names no use case command or query: the folder holds the top-level message with its input sub-parts under the use case name.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="inputs">The absolute Inputs folder under an Application use case folder.</param>
+    /// <param name="useCase">The use case folder name as written on disk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckApplicationInputsLevel(ConsumerConfig config, string inputs, string useCase, List<Finding> findings)
+    {
+        CheckLayerPartLevel(config, inputs, "Inputs", findings);
+
+        foreach (var file in ChildFiles(inputs))
+        {
+            var fileName = Path.GetFileName(file);
+            var isCommand = fileName.StartsWith(useCase + "Command", StringComparison.Ordinal);
+            var isQuery = fileName.StartsWith(useCase + "Query", StringComparison.Ordinal);
+
+            if (!isCommand && !isQuery)
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Inputs/', which holds only '{useCase}Command.cs' or '{useCase}Query.cs' with its input sub-parts.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports every result file under one Application Outputs folder that names no use case command or query result: the folder holds the top-level result with its output sub-parts under the use case name.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="outputs">The absolute Outputs folder under an Application use case folder.</param>
+    /// <param name="useCase">The use case folder name as written on disk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckApplicationOutputsLevel(ConsumerConfig config, string outputs, string useCase, List<Finding> findings)
+    {
+        CheckLayerPartLevel(config, outputs, "Outputs", findings);
+
+        foreach (var file in ChildFiles(outputs))
+        {
+            var fileName = Path.GetFileName(file);
+            var isCommand = fileName.StartsWith(useCase + "CommandResult", StringComparison.Ordinal);
+            var isQuery = fileName.StartsWith(useCase + "QueryResult", StringComparison.Ordinal);
+
+            if (!isCommand && !isQuery)
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Outputs/', which holds only '{useCase}CommandResult.cs' or '{useCase}QueryResult.cs' with its output sub-parts.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports every definition file under one Application Definitions folder that names no use case pipeline definition: the folder holds audit, authorization, idempotency and tenancy definitions under the use case name.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="definitions">The absolute Definitions folder under an Application use case folder.</param>
+    /// <param name="useCase">The use case folder name as written on disk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckApplicationDefinitionsLevel(ConsumerConfig config, string definitions, string useCase, List<Finding> findings)
+    {
+        CheckUseCaseFilesOnly(config, definitions, "use case subfolder", findings);
+
+        foreach (var file in ChildFiles(definitions))
+        {
+            var fileName = Path.GetFileName(file);
+            var message = fileName.StartsWith(useCase + "Command", StringComparison.Ordinal)
+                || fileName.StartsWith(useCase + "Query", StringComparison.Ordinal);
+
+            if (!message || !fileName.EndsWith("Definition.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Definitions/', which holds only '{useCase}(Command|Query)(Audit|Authorization|Idempotency|Tenancy)Definition.cs'.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports the layout of one WebApi use case folder: any subfolder outside Requests and Responses, each file outside the endpoint, each request or response beside the endpoint, each Mcp tool inside WebApi, and each nested record inside its transport models. Requests and Responses are the only allowed homes for transport sub-types, and each exists only when it holds a part.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under WebApi.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -679,14 +828,19 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            CheckLayerPartLevel(config, child, part, findings);
+            if (string.Equals(part, "Requests", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckWebApiRequestsLevel(config, child, name, findings);
+            }
+            else
+            {
+                CheckWebApiResponsesLevel(config, child, name, findings);
+            }
         }
 
         CheckUngrouped(config, useCase, ChildFolders(useCase), "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"]);
 
         var endpoint = name + "Endpoint.cs";
-        var request = name + "Request.cs";
-        var response = name + "Response.cs";
 
         foreach (var file in ChildFiles(useCase))
         {
@@ -698,11 +852,18 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (!string.Equals(fileName, endpoint, StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(fileName, request, StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(fileName, response, StringComparison.OrdinalIgnoreCase))
+            if (fileName.EndsWith("Request.cs", StringComparison.Ordinal)
+                || fileName.EndsWith("Response.cs", StringComparison.Ordinal)
+                || fileName.EndsWith("Route.cs", StringComparison.Ordinal)
+                || fileName.EndsWith("QueryString.cs", StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in use case '{name}', which holds only '{endpoint}', '{request}', '{response}', 'Requests/' and 'Responses/'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a transport model beside its endpoint; it belongs in 'Requests/' or 'Responses/'.", file, 1, null));
+                continue;
+            }
+
+            if (!string.Equals(fileName, endpoint, StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in use case '{name}', which holds only '{endpoint}', 'Requests/' and 'Responses/'.", file, 1, null));
                 continue;
             }
 
@@ -718,7 +879,50 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports the layout of one Mcp use case folder: any subfolder outside Inputs and Outputs, each file outside the use case tool, and each nested record inside its tool models.</summary>
+    /// <summary>Reports every transport file under one WebApi Requests folder that names no use case route, query string or request: the folder holds inbound HTTP bindings under the use case name.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="requests">The absolute Requests folder under a WebApi use case folder.</param>
+    /// <param name="useCase">The use case folder name as written on disk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckWebApiRequestsLevel(ConsumerConfig config, string requests, string useCase, List<Finding> findings)
+    {
+        CheckLayerPartLevel(config, requests, "Requests", findings);
+
+        foreach (var file in ChildFiles(requests))
+        {
+            var fileName = Path.GetFileName(file);
+            var isRoute = string.Equals(fileName, useCase + "Route.cs", StringComparison.Ordinal);
+            var isQuery = string.Equals(fileName, useCase + "QueryString.cs", StringComparison.Ordinal);
+            var isRequest = fileName.StartsWith(useCase + "Request", StringComparison.Ordinal);
+
+            if (!isRoute && !isQuery && !isRequest)
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Requests/', which holds only '{useCase}Route.cs', '{useCase}QueryString.cs' and '{useCase}Request*.cs'.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports every transport file under one WebApi Responses folder that names no use case response: the folder holds the top-level response with its response sub-parts under the use case name.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="responses">The absolute Responses folder under a WebApi use case folder.</param>
+    /// <param name="useCase">The use case folder name as written on disk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckWebApiResponsesLevel(ConsumerConfig config, string responses, string useCase, List<Finding> findings)
+    {
+        CheckLayerPartLevel(config, responses, "Responses", findings);
+
+        foreach (var file in ChildFiles(responses))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (!fileName.StartsWith(useCase + "Response", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Responses/', which holds only '{useCase}Response.cs' with its response sub-parts.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports the layout of one Mcp use case folder: any subfolder outside Inputs and Outputs, each file outside the use case tool, each tool model outside its part folder, and each nested record inside its tool models.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under Mcp.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -738,6 +942,7 @@ internal static partial class ClosedFolderChecks
             }
 
             CheckLayerPartLevel(config, child, part, findings);
+            CheckMcpPartLevel(config, child, name, part, findings);
         }
 
         var tool = name + "McpTool.cs";
@@ -757,6 +962,27 @@ internal static partial class ClosedFolderChecks
             foreach (var nested in NestedTypesOf(file))
             {
                 findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports every tool model file under one Mcp part folder that names no use case tool model: Inputs holds tool inputs and Outputs holds tool outputs under the use case name.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="part">The absolute Inputs or Outputs folder under an Mcp use case folder.</param>
+    /// <param name="useCase">The use case folder name as written on disk.</param>
+    /// <param name="partName">The part folder name as written on disk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckMcpPartLevel(ConsumerConfig config, string part, string useCase, string partName, List<Finding> findings)
+    {
+        var expected = string.Equals(partName, "Inputs", StringComparison.OrdinalIgnoreCase)
+            ? useCase + "McpToolInput"
+            : useCase + "McpToolOutput";
+
+        foreach (var file in ChildFiles(part))
+        {
+            if (!Path.GetFileName(file).StartsWith(expected, StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{partName}/', which holds only '{expected}*.cs'.", file, 1, null));
             }
         }
     }

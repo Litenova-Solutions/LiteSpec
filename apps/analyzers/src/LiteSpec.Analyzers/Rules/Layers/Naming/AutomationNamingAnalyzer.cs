@@ -52,7 +52,7 @@ public sealed class AutomationNamingAnalyzer : LayerAnalyzer
         if (IsReaction(type) && !IsReadModelProjection(type) && !HasReactionName(type.Name))
         {
             context.ReportDiagnostic(Diagnostic.Create(
-                Descriptors.LS2007, type.Locations[0], type.Name, "reaction", "{Action}On{Fact}Handler"));
+                Descriptors.LS2007, type.Locations[0], type.Name, "reaction", "{Action}On{Event}EventHandler"));
         }
 
         if (IsJob(type) && !HasJobName(type.Name))
@@ -130,8 +130,8 @@ public sealed class AutomationNamingAnalyzer : LayerAnalyzer
     /// <returns>True when the name has reaction name; otherwise false.</returns>
     private static bool HasReactionName(string name)
     {
-        // {Action}On{Fact}Handler, such as NotifySubscribersOnPostPublishedHandler.
-        const string suffix = "Handler";
+        // {Action}On{Event}EventHandler, such as NotifySubscribersOnPostPublishedEventHandler.
+        const string suffix = "EventHandler";
         if (!name.EndsWith(suffix, StringComparison.Ordinal))
         {
             return false;

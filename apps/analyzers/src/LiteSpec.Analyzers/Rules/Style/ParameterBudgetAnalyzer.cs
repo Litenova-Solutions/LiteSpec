@@ -9,12 +9,16 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Style;
 
-/// <summary>LS3006: a method or non-DI constructor takes at most 5 parameters, a record at most 6.</summary>
+/// <summary>
+///     LS3006: a method or non-DI constructor takes at most 5 business parameters, a record at most 6.
+///     CancellationToken, framework-injected parameters and DI services on endpoint and middleware methods
+///     stay outside the budget.
+/// </summary>
 /// <follows>litespec/packs/dotnet/naming#keep-implementation-style-consistent</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
 {
-    /// <summary>The maximum parameters a method or non-DI constructor takes, excluding CancellationToken.</summary>
+    /// <summary>The maximum business parameters a method or non-DI constructor takes, excluding CancellationToken and framework-injected parameters.</summary>
     private const int MaxMethodParameters = 5;
 
     /// <summary>The maximum positional parameters a record declares.</summary>
@@ -85,7 +89,7 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
             return;
         }
 
-        var count = CountParameters(method, cancellationToken);
+        var count = CountParameters(method, scope, cancellationToken);
         if (count <= MaxMethodParameters)
         {
             return;
@@ -135,22 +139,77 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
     private static string DisplayName(IMethodSymbol method) =>
         method.MethodKind == MethodKind.Constructor ? method.ContainingType.Name : method.Name;
 
-    /// <summary>Counts the parameters.</summary>
+    /// <summary>Counts the business parameters: framework-injected parameters never count, and DI services count only outside endpoint and middleware methods.</summary>
     /// <param name="method">The method under inspection.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
     /// <param name="cancellationToken">The cancellation token type supplied for the check, or null when the compilation does not provide it.</param>
-    /// <returns>The parameters.</returns>
-    private static int CountParameters(IMethodSymbol method, INamedTypeSymbol? cancellationToken)
+    /// <returns>The business parameters.</returns>
+    private static int CountParameters(IMethodSymbol method, FileScope scope, INamedTypeSymbol? cancellationToken)
     {
         var count = 0;
+        var hosted = IsEndpointHandler(method, scope) || IsMiddlewareInvoke(method);
         foreach (var parameter in method.Parameters)
         {
-            if (!IsCancellationToken(parameter.Type, cancellationToken))
+            if (IsCancellationToken(parameter.Type, cancellationToken) || IsFrameworkParameter(parameter.Type))
             {
-                count++;
+                continue;
             }
+
+            if (hosted && IsService(parameter.Type))
+            {
+                continue;
+            }
+
+            count++;
         }
 
         return count;
+    }
+
+    /// <summary>Returns true when the method handles an endpoint: its type implements IEndpoint, or its Endpoint type lives in WebApi; otherwise false.</summary>
+    /// <param name="method">The method under inspection.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    /// <returns>True when the method is an endpoint handler.</returns>
+    private static bool IsEndpointHandler(IMethodSymbol method, FileScope scope)
+    {
+        var containing = method.ContainingType;
+        if (containing is null)
+        {
+            return false;
+        }
+
+        foreach (var contract in containing.AllInterfaces)
+        {
+            if (contract.Name.Equals("IEndpoint", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return scope.LayerOf(method) == ArchitectureLayer.WebApi
+            && containing.Name.EndsWith("Endpoint", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns true when the method is an ASP.NET Core middleware entry point; otherwise false.</summary>
+    /// <param name="method">The method under inspection.</param>
+    /// <returns>True when the method is named InvokeAsync.</returns>
+    private static bool IsMiddlewareInvoke(IMethodSymbol method) =>
+        method.Name.Equals("InvokeAsync", StringComparison.Ordinal);
+
+    /// <summary>Returns true when the type is a framework-injected endpoint or middleware parameter; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True for HttpContext, HttpRequest, HttpResponse, ClaimsPrincipal, VerifiedWorkspace, VerifiedSession and MatchedWorkspace.</returns>
+    private static bool IsFrameworkParameter(ITypeSymbol type)
+    {
+        var current = type;
+        if (current is INamedTypeSymbol nullable
+            && nullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            && nullable.TypeArguments.Length == 1)
+        {
+            current = nullable.TypeArguments[0];
+        }
+
+        return current.Name is "HttpContext" or "HttpRequest" or "HttpResponse" or "ClaimsPrincipal" or "VerifiedWorkspace" or "VerifiedSession" or "MatchedWorkspace";
     }
 
     /// <summary>Returns true when the method is dependency constructor; otherwise false.</summary>

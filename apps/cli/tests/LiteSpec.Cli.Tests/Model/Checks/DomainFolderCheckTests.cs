@@ -21,10 +21,10 @@ public sealed class DomainFolderCheckTests
         var loans = ProductFile(temp.Path, "Lending", "Domain", "Loans");
         WriteCode(Path.Combine(loans, "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
         WriteCode(Path.Combine(loans, "States", "LoanState.cs"), "Library.Lending.Domain.Loans.States", "LoanState");
-        WriteCode(Path.Combine(loans, "Events", "LoanBorrowedEvent.cs"), "Library.Lending.Domain.Loans.Events", "LoanBorrowedEvent");
-        WriteCode(Path.Combine(loans, "Exceptions", "LoanNotFoundException.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundException");
-        Directory.CreateDirectory(Path.Combine(loans, "Entities"));
-        Directory.CreateDirectory(Path.Combine(loans, "Values"));
+        WriteCode(Path.Combine(loans, "Events", "LoanBorrowedDomainEvent.cs"), "Library.Lending.Domain.Loans.Events", "LoanBorrowedDomainEvent");
+        WriteCode(Path.Combine(loans, "Exceptions", "LoanNotFoundDomainException.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundDomainException");
+        WriteCode(Path.Combine(loans, "Entities", "LoanLine.cs"), "Library.Lending.Domain.Loans.Entities", "LoanLine");
+        WriteCode(Path.Combine(loans, "Values", "LoanTerms.cs"), "Library.Lending.Domain.Loans.Values", "LoanTerms");
         var act = Path.Combine(loans, "UseCases", "BorrowCopy", "Loan.BorrowCopy.cs");
         WriteCode(act, "Library.Lending.Domain.Loans.UseCases.BorrowCopy", "Loan");
         model.Code.Elements.Add(Element(CodeKind.AggregateMethod, "Loan", act, "use-case/lending.borrow-copy"));
@@ -52,7 +52,20 @@ public sealed class DomainFolderCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanFees.cs"), "Library.Lending.Domain.Services", "LoanFees");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanFeesDomainService.cs"), "Library.Lending.Domain.Services", "LoanFeesDomainService");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A Domain Values folder holding a shared value starting with the module name reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void DomainSharedValuesFolderWithModulePrefixReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Values", "LendingReference.cs"), "Library.Lending.Domain.Values", "LendingReference");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
 
         Assert.Empty(Run(model));
@@ -257,7 +270,7 @@ public sealed class DomainFolderCheckTests
 
         for (var index = 1; index <= 12; index++)
         {
-            WriteCode(Path.Combine(loans, $"File{index:00}.cs"), "Library.Lending.Domain.Loans", $"File{index:00}");
+            WriteCode(Path.Combine(loans, $"LoanFile{index:00}.cs"), "Library.Lending.Domain.Loans", $"LoanFile{index:00}");
         }
 
         Assert.Empty(Run(model));
@@ -274,7 +287,7 @@ public sealed class DomainFolderCheckTests
 
         for (var index = 1; index <= 13; index++)
         {
-            WriteCode(Path.Combine(loans, $"File{index:00}.cs"), "Library.Lending.Domain.Loans", $"File{index:00}");
+            WriteCode(Path.Combine(loans, $"LoanFile{index:00}.cs"), "Library.Lending.Domain.Loans", $"LoanFile{index:00}");
         }
 
         var finding = Assert.Single(Run(model));
@@ -294,7 +307,7 @@ public sealed class DomainFolderCheckTests
 
         for (var index = 1; index <= 13; index++)
         {
-            WriteCode(Path.Combine(loans, $"File{index:00}.cs"), "Library.Lending.Domain.Loans", $"File{index:00}");
+            WriteCode(Path.Combine(loans, $"LoanFile{index:00}.cs"), "Library.Lending.Domain.Loans", $"LoanFile{index:00}");
         }
 
         var finding = Assert.Single(Run(model));
@@ -340,10 +353,95 @@ public sealed class DomainFolderCheckTests
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Money.cs"), "Library.Lending.Domain.Loans.Values", "Money");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "LoanMoney.cs"), "Library.Lending.Domain.Loans.Values", "LoanMoney");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "LoanSchedule.cs"), "Library.Lending.Domain.Loans.Values.Schedule", "LoanSchedule");
 
         Assert.Empty(Run(model));
+    }
+
+    /// <summary>A value file that names no aggregate root prefix reports the prefix.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ValuesFileWithoutRootPrefixReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Money.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans.Values", "Money");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Contains("starts with 'Loan'", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>An event file under Events that names no domain event suffix reports the Events home.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void EventsFileWithoutDomainEventSuffixReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Events", "LoanBorrowedEvent.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans.Events", "LoanBorrowedEvent");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Contains("DomainEvent.cs", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A subfolder under Events reports that Events stays flat.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void EventsSubfolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Events", "LoanBorrowedDomainEvent.cs"), "Library.Lending.Domain.Loans.Events", "LoanBorrowedDomainEvent");
+        var models = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Events", "Models");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(models, finding.Path);
+        Assert.Contains("stays flat", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>An exception file under Exceptions that names no domain exception suffix reports the Exceptions home.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ExceptionsFileWithoutDomainExceptionSuffixReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "LoanNotFoundException.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundException");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Contains("DomainException.cs", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A service file that names no domain service suffix reports the Services home.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ServicesFileWithoutDomainServiceSuffixReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanFees.cs");
+        WriteCode(file, "Library.Lending.Domain.Services", "LoanFees");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Contains("DomainService.cs", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A lowercase folder under Values reports that it names no concept.</summary>
@@ -369,6 +467,7 @@ public sealed class DomainFolderCheckTests
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "LoanTerms.cs"), "Library.Lending.Domain.Loans.Values", "LoanTerms");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "LoanSchedule.cs"), "Library.Lending.Domain.Loans.Values.Schedule", "LoanSchedule");
         var nested = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "Extra");
 
@@ -385,8 +484,8 @@ public sealed class DomainFolderCheckTests
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "LoanNotFoundException.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundException");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "Limits", "LoanLimitException.cs"), "Library.Lending.Domain.Loans.Exceptions.Limits", "LoanLimitException");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "LoanNotFoundDomainException.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundDomainException");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "Limits", "LoanLimitDomainException.cs"), "Library.Lending.Domain.Loans.Exceptions.Limits", "LoanLimitDomainException");
 
         Assert.Empty(Run(model));
     }
@@ -434,7 +533,7 @@ public sealed class DomainFolderCheckTests
 
         for (var index = 1; index <= 13; index++)
         {
-            WriteCode(Path.Combine(services, $"Fee{index:00}.cs"), "Library.Lending.Domain.Services", $"Fee{index:00}");
+            WriteCode(Path.Combine(services, $"Fee{index:00}DomainService.cs"), "Library.Lending.Domain.Services", $"Fee{index:00}DomainService");
         }
 
         var finding = Assert.Single(Run(model));
@@ -450,7 +549,7 @@ public sealed class DomainFolderCheckTests
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFees.cs"), "Library.Lending.Domain.Services", "LoanFees");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFeesDomainService.cs"), "Library.Lending.Domain.Services", "LoanFeesDomainService");
 
         Assert.Empty(Run(model));
     }
@@ -463,7 +562,7 @@ public sealed class DomainFolderCheckTests
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "fees", "LoanFees.cs"), "Library.Lending.Domain.Services", "LoanFees");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "fees", "LoanFeesDomainService.cs"), "Library.Lending.Domain.Services", "LoanFeesDomainService");
         var concept = ProductDir(temp.Path, "Lending", "Domain", "Services", "fees");
 
         var finding = Assert.Single(Run(model));
@@ -479,12 +578,27 @@ public sealed class DomainFolderCheckTests
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "Late", "LateFees.cs"), "Library.Lending.Domain.Services", "LateFees");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFeesDomainService.cs"), "Library.Lending.Domain.Services", "LoanFeesDomainService");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "Late", "LateFeesDomainService.cs"), "Library.Lending.Domain.Services", "LateFeesDomainService");
         var nested = ProductDir(temp.Path, "Lending", "Domain", "Services", "Fees", "Late");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
         Assert.Equal(nested, finding.Path);
+    }
+
+    /// <summary>A services concept folder with a Models folder for service-local records reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ServicesConceptModelsFolderReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFeesDomainService.cs"), "Library.Lending.Domain.Services", "LoanFeesDomainService");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "Models", "LoanFeesRates.cs"), "Library.Lending.Domain.Services.Fees.Models", "LoanFeesRates");
+
+        Assert.Empty(Run(model));
     }
 
     /// <summary>Runs the closed-folder check and keeps the domain drift findings.</summary>

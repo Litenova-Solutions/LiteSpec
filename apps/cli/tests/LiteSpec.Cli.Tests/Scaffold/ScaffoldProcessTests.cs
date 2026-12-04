@@ -18,30 +18,37 @@ public sealed class ScaffoldProcessTests
 
         Assert.Equal(0, result.Status);
 
-        var relative = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "Processes", "LoanFollowUp", "LoanFollowUpOrchestrator.cs");
+        var relative = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "Processes", "LoanFollowUp", "LoanFollowUpProcessOrchestrator.cs");
         var file = Path.Combine(temp.Path, relative);
         Assert.True(File.Exists(file), $"scaffolded file {file}");
 
         var orchestrator = File.ReadAllText(file);
         Assert.Contains("/// <implements>process/lending.loan-follow-up</implements>", orchestrator);
-        Assert.Contains("internal sealed class LoanFollowUpOrchestrator : ISagaOrchestrator<State, LoanLoanBorrowedDomainEvent>", orchestrator);
+        Assert.Contains("internal sealed class LoanFollowUpProcessOrchestrator : ISagaOrchestrator<LoanFollowUpProcessState, LoanLoanBorrowedDomainEvent>", orchestrator);
         Assert.Contains("public string SagaDefinitionId => \"process/lending.loan-follow-up\";", orchestrator);
+        Assert.DoesNotContain("internal sealed record State(", orchestrator);
+
+        var stateFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Processes", "LoanFollowUp", "LoanFollowUpProcessState.cs");
+        Assert.True(File.Exists(stateFile), $"scaffolded file {stateFile}");
+
+        var state = File.ReadAllText(stateFile);
+        Assert.Contains("/// <implements>process/lending.loan-follow-up</implements>", state);
+        Assert.Contains("internal sealed record LoanFollowUpProcessState(", state);
         Assert.Contains("using Library.Lending.Contracts.Holds.PlaceHold;", orchestrator);
         Assert.Contains("using Library.Lending.Contracts.Loans.ExtendLoan;", orchestrator);
-        Assert.Contains("internal sealed record State(", orchestrator);
-        Assert.Contains("CopyId CopyId,", orchestrator);
-        Assert.Contains("LoanId LoanId,", orchestrator);
-        Assert.Contains("int Days);", orchestrator);
-        Assert.Contains("public State CreateInitialState(LoanLoanBorrowedDomainEvent trigger) => new(trigger.CopyId, trigger.LoanId, default);", orchestrator);
+        Assert.Contains("CopyId CopyId,", state);
+        Assert.Contains("LoanId LoanId,", state);
+        Assert.Contains("int Days);", state);
+        Assert.Contains("public LoanFollowUpProcessState CreateInitialState(LoanLoanBorrowedDomainEvent trigger) => new(trigger.CopyId, trigger.LoanId, default);", orchestrator);
         Assert.Contains("public string CorrelationKey(LoanLoanBorrowedDomainEvent trigger) => $\"{trigger.LoanId}\";", orchestrator);
         Assert.Contains("\"place-hold\",", orchestrator);
         Assert.Contains("await commands.SendAsync(new PlaceHoldCommand(state.CopyId, default), cancellationToken);", orchestrator);
         Assert.Contains("\"extend-loan\",", orchestrator);
         Assert.Contains("await commands.SendAsync(new ExtendLoanCommand(state.LoanId, state.Days), cancellationToken);", orchestrator);
         Assert.Contains("[\"place-hold\"]", orchestrator);
-        Assert.Contains("public async Task CompleteAsync(State state, ICommandMediator commands, CancellationToken cancellationToken)", orchestrator);
-        Assert.Equal(2, Count(orchestrator, "new SagaStep<State>("));
-        Assert.Contains("1 files written, 0 files skipped.", result.Stdout);
+        Assert.Contains("public async Task CompleteAsync(LoanFollowUpProcessState state, ICommandMediator commands, CancellationToken cancellationToken)", orchestrator);
+        Assert.Equal(2, Count(orchestrator, "new SagaStep<LoanFollowUpProcessState>("));
+        Assert.Contains("2 files written, 0 files skipped.", result.Stdout);
     }
 
     /// <summary>A second run skips the orchestrator and leaves its file alone.</summary>
@@ -53,14 +60,14 @@ public sealed class ScaffoldProcessTests
         WriteProcess(temp.Path, "loan-follow-up", LoanFollowUp);
         Assert.Equal(0, Run("process/lending.loan-follow-up", "--root", temp.Path).Status);
 
-        var relative = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "Processes", "LoanFollowUp", "LoanFollowUpOrchestrator.cs");
+        var relative = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "Processes", "LoanFollowUp", "LoanFollowUpProcessOrchestrator.cs");
         File.AppendAllText(Path.Combine(temp.Path, relative), "//reader note\n");
 
         var result = Run("process/lending.loan-follow-up", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Skipped (exists)", result.Stdout);
-        Assert.Contains("0 files written, 1 files skipped.", result.Stdout);
+        Assert.Contains("0 files written, 2 files skipped.", result.Stdout);
         Assert.Contains("//reader note", File.ReadAllText(Path.Combine(temp.Path, relative)));
     }
 
@@ -75,9 +82,10 @@ public sealed class ScaffoldProcessTests
         var result = Run("process/lending.loan-follow-up", "--root", temp.Path, "--diff");
 
         Assert.Equal(0, result.Status);
-        Assert.Contains("LoanFollowUpOrchestrator.cs", result.Stdout);
-        Assert.Contains("ISagaOrchestrator<State, LoanLoanBorrowedDomainEvent>", result.Stdout);
-        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Processes", "LoanFollowUp", "LoanFollowUpOrchestrator.cs")), "no file written");
+        Assert.Contains("LoanFollowUpProcessOrchestrator.cs", result.Stdout);
+        Assert.Contains("LoanFollowUpProcessState.cs", result.Stdout);
+        Assert.Contains("ISagaOrchestrator<LoanFollowUpProcessState, LoanLoanBorrowedDomainEvent>", result.Stdout);
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Processes", "LoanFollowUp", "LoanFollowUpProcessOrchestrator.cs")), "no file written");
     }
 
     /// <summary>A process with one step and no waiting key renders one saga step with no waits.</summary>
@@ -91,7 +99,7 @@ public sealed class ScaffoldProcessTests
         var result = Run("process/lending.loan-extension", "--root", temp.Path, "--diff");
 
         Assert.Equal(0, result.Status);
-        Assert.Equal(1, Count(result.Stdout, "new SagaStep<State>("));
+        Assert.Equal(1, Count(result.Stdout, "new SagaStep<LoanExtensionProcessState>("));
         Assert.Contains("[]", result.Stdout);
         Assert.DoesNotContain("[\"", result.Stdout);
     }
@@ -141,9 +149,9 @@ public sealed class ScaffoldProcessTests
 
         Assert.Equal(0, result.Status);
         Assert.Contains("using Library.Lending.Contracts.Holds.OnHoldNotified;", result.Stdout);
-        Assert.Contains("ISagaOrchestrator<State, HoldHoldNotifiedModuleEvent>", result.Stdout);
+        Assert.Contains("ISagaOrchestrator<HoldFollowUpProcessState, HoldHoldNotifiedModuleEvent>", result.Stdout);
         Assert.Contains("public string CorrelationKey(HoldHoldNotifiedModuleEvent trigger) => $\"{trigger.HoldId}\";", result.Stdout);
-        Assert.Contains("internal sealed record State(", result.Stdout);
+        Assert.Contains("internal sealed record HoldFollowUpProcessState(", result.Stdout);
         Assert.Contains("CopyId CopyId);", result.Stdout);
         Assert.Contains("new(trigger.CopyId)", result.Stdout);
         Assert.Contains("await commands.SendAsync(new PlaceHoldCommand(state.CopyId, default), cancellationToken);", result.Stdout);

@@ -1,4 +1,6 @@
 using LiteBus.Queries.Abstractions;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn.Outputs;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn.Inputs;
 using Marten;
 using __NAMESPACE__.Health.Domain.HealthChecks;
 

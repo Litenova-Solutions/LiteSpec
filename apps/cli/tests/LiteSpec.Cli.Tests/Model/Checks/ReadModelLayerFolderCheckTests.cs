@@ -10,7 +10,7 @@ namespace LiteSpec.Cli.Tests.Model.Checks;
 /// <summary>Proves the read model folder closed set: each read model keeps its root files with Models and Projections only when they hold a part, and no flat or nested sub-type beside the read model.</summary>
 public sealed class ReadModelLayerFolderCheckTests
 {
-    /// <summary>A read model folder with its root files, models and projections reports nothing.</summary>
+    /// <summary>A read model folder with its root files and projections reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</proves>
     [Fact]
     public void ReadModelFolderWithRootFilesModelsAndProjectionsReportsNothing()
@@ -19,18 +19,17 @@ public sealed class ReadModelLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var plural = ModuleFolder(temp.Path, "Spending", "ReadModels", "ReimbursedExpenses");
         Directory.CreateDirectory(plural);
-        File.WriteAllText(Path.Combine(plural, "ReimbursedExpense.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpense(Guid ExpenseId);\n");
-        File.WriteAllText(Path.Combine(plural, "ReimbursedExpenseKey.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic readonly record struct ReimbursedExpenseKey(Guid ExpenseId);\n");
-        File.WriteAllText(Path.Combine(plural, "IReimbursedExpenseReader.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic interface IReimbursedExpenseReader\n{\n}\n");
-        var models = Path.Combine(plural, "Models");
-        Directory.CreateDirectory(models);
-        File.WriteAllText(Path.Combine(models, "ReimbursedExpenseLine.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses.Models;\n\npublic sealed record ReimbursedExpenseLine(string Description);\n");
-        Directory.CreateDirectory(Path.Combine(plural, "Projections"));
+        File.WriteAllText(Path.Combine(plural, "ReimbursedExpenseReadModel.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpenseReadModel(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(plural, "ReimbursedExpenseReadModelKey.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic readonly record struct ReimbursedExpenseReadModelKey(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(plural, "IReimbursedExpenseReadModelReader.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic interface IReimbursedExpenseReadModelReader\n{\n}\n");
+        var projections = Path.Combine(plural, "Projections");
+        Directory.CreateDirectory(projections);
+        File.WriteAllText(Path.Combine(projections, "ReimbursedExpenseOnExpenseReimbursedProjection.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses.Projections;\n\npublic sealed class ReimbursedExpenseOnExpenseReimbursedProjection\n{\n}\n");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A flat sub-type beside the read model reports the Models home it belongs in.</summary>
+    /// <summary>A flat sub-type beside the read model reports the read model files it belongs with.</summary>
     /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</proves>
     [Fact]
     public void FlatSubTypeBesideReadModelReportsDrift()
@@ -39,14 +38,13 @@ public sealed class ReadModelLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var plural = ModuleFolder(temp.Path, "Spending", "ReadModels", "ReimbursedExpenses");
         Directory.CreateDirectory(plural);
-        File.WriteAllText(Path.Combine(plural, "ReimbursedExpense.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpense(Guid ExpenseId);\n");
-        Directory.CreateDirectory(Path.Combine(plural, "Models"));
+        File.WriteAllText(Path.Combine(plural, "ReimbursedExpenseReadModel.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpenseReadModel(Guid ExpenseId);\n");
         Directory.CreateDirectory(Path.Combine(plural, "Projections"));
         File.WriteAllText(Path.Combine(plural, "ReimbursedExpenseLine.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpenseLine(string Description);\n");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("sits in read model 'ReimbursedExpenses', which holds only 'ReimbursedExpense.cs', 'ReimbursedExpenseKey.cs' and 'IReimbursedExpenseReader.cs'.", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("sits in read model 'ReimbursedExpenses', which holds only 'ReimbursedExpenseReadModel.cs', 'ReimbursedExpenseReadModelKey.cs' and 'IReimbursedExpenseReadModelReader.cs'.", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 
@@ -59,10 +57,51 @@ public sealed class ReadModelLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var plural = ModuleFolder(temp.Path, "Spending", "ReadModels", "ReimbursedExpenses");
         Directory.CreateDirectory(plural);
-        File.WriteAllText(Path.Combine(plural, "ReimbursedExpense.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpense(Guid ExpenseId);\n");
-        Directory.CreateDirectory(Path.Combine(plural, "Models"));
+        File.WriteAllText(Path.Combine(plural, "ReimbursedExpenseReadModel.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpenseReadModel(Guid ExpenseId);\n");
 
         Assert.Empty(Run(model));
+    }
+
+    /// <summary>A Models folder under a read model reports that the read model holds only Projections.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</proves>
+    [Fact]
+    public void ReadModelModelsFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path);
+        var plural = ModuleFolder(temp.Path, "Spending", "ReadModels", "ReimbursedExpenses");
+        Directory.CreateDirectory(plural);
+        File.WriteAllText(Path.Combine(plural, "ReimbursedExpenseReadModel.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpenseReadModel(Guid ExpenseId);\n");
+        var models = Path.Combine(plural, "Models");
+        Directory.CreateDirectory(models);
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(models, finding.Path);
+        Assert.Contains("holds only 'Projections/'", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
+    }
+
+    /// <summary>A projection file that names no projection suffix reports the Projections home.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</proves>
+    [Fact]
+    public void ProjectionFileWithoutProjectionSuffixReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path);
+        var plural = ModuleFolder(temp.Path, "Spending", "ReadModels", "ReimbursedExpenses");
+        Directory.CreateDirectory(plural);
+        File.WriteAllText(Path.Combine(plural, "ReimbursedExpenseReadModel.cs"), "namespace Library.Spending.ReadModels.ReimbursedExpenses;\n\npublic sealed record ReimbursedExpenseReadModel(Guid ExpenseId);\n");
+        var projections = Path.Combine(plural, "Projections");
+        Directory.CreateDirectory(projections);
+        var file = Path.Combine(projections, "ReimbursedExpenseOnExpenseReimbursedHandler.cs");
+        File.WriteAllText(file, "namespace Library.Spending.ReadModels.ReimbursedExpenses.Projections;\n\npublic sealed class ReimbursedExpenseOnExpenseReimbursedHandler\n{\n}\n");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Contains("holds only '*Projection.cs' files", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
     }
 
     /// <summary>Runs the closed folder check and keeps the code placement findings.</summary>

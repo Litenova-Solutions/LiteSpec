@@ -1,4 +1,8 @@
 using Claimwick.Platform.Http;
+using Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Outputs;
+using Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;
+using Claimwick.Spending.WebApi.Expenses.SubmitExpense.Responses;
+using Claimwick.Spending.WebApi.Expenses.SubmitExpense.Requests;
 using Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense;
 using Claimwick.Spending.Contracts.Expenses;
 using Claimwick.Spending.Domain.Receipts.Values;

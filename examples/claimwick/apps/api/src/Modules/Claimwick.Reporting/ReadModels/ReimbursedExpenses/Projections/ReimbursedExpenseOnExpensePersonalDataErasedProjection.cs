@@ -1,4 +1,4 @@
-using Claimwick.Spending.Contracts.Expenses.OnExpensePersonalDataErased;
+using Claimwick.Spending.Contracts.Expenses.Events;
 using LiteBus.Events.Abstractions;
 using Marten;
 
@@ -18,7 +18,7 @@ internal sealed class ReimbursedExpenseOnExpensePersonalDataErasedProjection : I
 
     public async Task HandleAsync(ExpensePersonalDataErasedModuleEvent moduleEvent, CancellationToken cancellationToken)
     {
-        var expense = await _session.LoadAsync<ReimbursedExpense>(moduleEvent.ExpenseId, cancellationToken);
+        var expense = await _session.LoadAsync<ReimbursedExpenseReadModel>(moduleEvent.ExpenseId, cancellationToken);
         if (expense is null)
         {
             return;

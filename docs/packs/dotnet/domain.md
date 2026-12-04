@@ -563,9 +563,9 @@ public async Task<Post> GetByIdAsync(PostId id, CancellationToken cancellationTo
 
 **Applies to:** artifact: domain-event
 
-**Statement:** A domain event MUST be a public immutable record named `{Aggregate}{PastFact}DomainEvent` implementing `IDomainEvent`, carrying business data only and one mark naming its domain-event record.
+**Statement:** A domain event MUST be a public immutable record named `{Root}{Fact}DomainEvent` implementing `IDomainEvent`, carrying business data only and one mark naming its domain-event record. The `Events/` folder is flat: complex payload types owned exclusively by one event are nested sealed records inside the event, matching how `States/` nests state subtypes.
 
-**Rationale:** The `{Aggregate}{PastFact}DomainEvent` name tells a reader which aggregate raised the fact without opening the file. The event carries business data: the typed identifiers and the values its reactions need. It carries no aggregate, session, service, mutable collection, or exception, because a mutable payload lets a reaction observe state that changed after the fact. Envelope identity, such as message and causation identity, lives on the published integration event that carries the fact outside the process. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
+**Rationale:** The `{Root}{Fact}DomainEvent` name tells a reader which aggregate raised the fact without opening the file. The event carries business data: the typed identifiers and the values its reactions need. It carries no aggregate, session, service, mutable collection, or exception, because a mutable payload lets a reaction observe state that changed after the fact. Envelope identity, such as message and causation identity, lives on the published integration event that carries the fact outside the process. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 
 **Example:** In Claimwick, `ExpenseApprovedDomainEvent` carries the expense identifier, the approver, the amount, and the decided time. Only the expense root raises it, through `RaiseDomainEvent` on the shared base.
 
@@ -579,7 +579,7 @@ public async Task<Post> GetByIdAsync(PostId id, CancellationToken cancellationTo
 
 **Applies to:** artifact: aggregate, value-object
 
-**Statement:** A rejected business rule MUST throw a `DomainException` subclass named `{DomainType}{Reason}Exception`, carrying the refusal `code` and one mark naming its rule.
+**Statement:** A rejected business rule MUST throw a `DomainException` subclass named `{Root}{Refusal}DomainException`, carrying the refusal `code` and one mark naming its rule.
 
 **Rationale:** One exception type per rule puts the stable code and the message in the type. The call site passes domain values, and two rules share a type by accident no more. A shared rule exception with caller-supplied codes lets any caller invent a code and lets unrelated rules merge silently. Each exception's code equals the refusal `code` on the result record it answers. The root factory and methods check an invariant rule, and the use-case validator or the root method checks a precondition rule. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 

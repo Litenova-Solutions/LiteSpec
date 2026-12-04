@@ -216,13 +216,13 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Applies to:** artifact: endpoint
 
-**Statement:** Each `WebApi/{Aggregates}/{UseCase}/` folder MUST hold only `{UseCase}Endpoint.cs` with the optional `{UseCase}Request.cs` and `{UseCase}Response.cs`, keeping every transport sub-model in the `Requests/` and `Responses/` subfolders with one top-level type per file in a namespace ending in `Requests` or `Responses`, each subfolder created only when it holds a part.
+**Statement:** Each `WebApi/{Aggregates}/{UseCase}/` and `WebApi/Module/{UseCase}/` folder MUST hold only `{UseCase}Endpoint.cs` at its root, keeping every transport model in the `Requests/` and `Responses/` subfolders with one top-level type per file in a namespace ending in `Requests` or `Responses`, each subfolder created only when it holds a part. `Requests/` holds `{UseCase}Route.cs` with `[FromRoute]` properties only, `{UseCase}QueryString.cs` with `[FromQuery(Name = "camelCase")]` properties only, `{UseCase}Request.cs`, and `{UseCase}Request<Part>.cs`; never `*Filter` and never `*Request` for GET query strings. `Responses/` holds the top-level `{UseCase}Response.cs` with all `{UseCase}Response<Part>.cs`.
 
-**Rationale:** A loose sub-model beside the endpoint hides its owner, so two use cases grow same-named files that collide in review. A `Requests/` and `Responses/` pair shows what the endpoint carries, so each file holds one type and the namespace tracks its folder.
+**Rationale:** A loose model beside the endpoint hides its owner, so two use cases grow same-named files that collide in review. A `Requests/` and `Responses/` pair shows what the endpoint carries, so each file holds one type and the namespace tracks its folder. The route and query-string shapes separate routing from filtering at the file level, so a mixed binding reads as a defect before the request reaches the handler.
 
-**Example:** The Claimwick submit folder holds its endpoint with its optional request and response, its request parts in `Requests/` under the submit use case `Requests` namespace, and its response parts in `Responses/`. Each file holds one top-level type.
+**Example:** The Claimwick submit folder holds only its endpoint at its root, its route, query string, request, and request parts in `Requests/` under the submit use case `Requests` namespace, and its response with its response parts in `Responses/`. Each file holds one top-level type.
 
-**Reviewed for:** Does every `WebApi/{Aggregates}/{UseCase}/` folder hold only its endpoint with sub-models in `Requests/` and `Responses/` with one top-level type per file? Look at each use case WebApi folder.
+**Reviewed for:** Does every `WebApi/{Aggregates}/{UseCase}/` and `WebApi/Module/{UseCase}/` folder hold only its endpoint at its root with typed models in `Requests/` and `Responses/` with one top-level type per file, route properties bound from the route only, query-string properties bound from the query only, and no `*Filter` or GET `*Request`? Look at each use case WebApi folder.
 
 ### Refuse Empty Endpoint Marker Interfaces
 

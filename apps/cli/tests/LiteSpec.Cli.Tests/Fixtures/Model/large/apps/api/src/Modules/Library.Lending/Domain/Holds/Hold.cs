@@ -10,12 +10,12 @@ public sealed class Hold : AggregateRoot<Guid>
     /// <implements>use-case/lending.place-hold</implements>
     public void Place()
     {
-        RaiseDomainEvent(new HoldPlacedEvent(Id, Guid.Empty, Guid.Empty));
+        RaiseDomainEvent(new HoldPlacedDomainEvent(Id, Guid.Empty, Guid.Empty));
     }
 
     /// <implements>use-case/lending.cancel-hold</implements>
     public void Cancel()
     {
-        RaiseDomainEvent(new HoldCanceledEvent(Id));
+        RaiseDomainEvent(new HoldCanceledDomainEvent(Id));
     }
 }

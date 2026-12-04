@@ -9,7 +9,7 @@ public sealed class PlaceHoldCommandHandler : ICommandHandler<PlaceHoldCommand>
     public Task Handle(PlaceHoldCommand command)
     {
         if (command.CopyId == Guid.Empty)
-            throw new HoldAlreadyWaitingException();
+            throw new HoldAlreadyWaitingDomainException();
         var hold = new Hold();
         hold.Place();
         return Task.CompletedTask;

@@ -16,7 +16,7 @@ internal abstract record HealthCheckState
     {
         return code switch
         {
-            RecordedState.RecordedCode => new RecordedState(),
+            HealthCheckRecordedState.RecordedCode => new HealthCheckRecordedState(),
             _ => throw new ArgumentException($"The check-in state '{code}' is unknown.", nameof(code)),
         };
     }

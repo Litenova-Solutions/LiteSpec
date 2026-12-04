@@ -19,7 +19,7 @@ public sealed class ReactionJobLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var reactions = ModuleFolder(temp.Path, "Spending", "Application", "Reactions", "OnExpenseSubmitted");
         Directory.CreateDirectory(reactions);
-        File.WriteAllText(Path.Combine(reactions, "SendReceiptOnExpenseSubmittedHandler.cs"), "namespace Library.Spending.Application.Reactions.OnExpenseSubmitted;\n\npublic sealed class SendReceiptOnExpenseSubmittedHandler\n{\n}\n");
+        File.WriteAllText(Path.Combine(reactions, "SendReceiptOnExpenseSubmittedEventHandler.cs"), "namespace Library.Spending.Application.Reactions.OnExpenseSubmitted;\n\npublic sealed class SendReceiptOnExpenseSubmittedEventHandler\n{\n}\n");
         var jobs = ModuleFolder(temp.Path, "Spending", "Application", "Jobs", "CloseExpensePeriod");
         Directory.CreateDirectory(jobs);
         File.WriteAllText(Path.Combine(jobs, "CloseExpensePeriodJob.cs"), "namespace Library.Spending.Application.Jobs.CloseExpensePeriod;\n\npublic sealed class CloseExpensePeriodJob\n{\n}\n");
@@ -37,7 +37,7 @@ public sealed class ReactionJobLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var reactions = ModuleFolder(temp.Path, "Spending", "Application", "Reactions");
         Directory.CreateDirectory(reactions);
-        File.WriteAllText(Path.Combine(reactions, "SendReceiptOnExpenseSubmittedHandler.cs"), "namespace Library.Spending.Application.Reactions;\n\npublic sealed class SendReceiptOnExpenseSubmittedHandler\n{\n}\n");
+        File.WriteAllText(Path.Combine(reactions, "SendReceiptOnExpenseSubmittedEventHandler.cs"), "namespace Library.Spending.Application.Reactions;\n\npublic sealed class SendReceiptOnExpenseSubmittedEventHandler\n{\n}\n");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);

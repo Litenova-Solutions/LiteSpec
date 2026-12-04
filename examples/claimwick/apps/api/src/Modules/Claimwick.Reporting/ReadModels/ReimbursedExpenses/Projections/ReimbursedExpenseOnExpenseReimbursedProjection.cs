@@ -1,4 +1,4 @@
-using Claimwick.Spending.Contracts.Expenses.OnExpenseReimbursed;
+using Claimwick.Spending.Contracts.Expenses.Events;
 using LiteBus.Events.Abstractions;
 using Marten;
 
@@ -18,7 +18,7 @@ internal sealed class ReimbursedExpenseOnExpenseReimbursedProjection : IEventHan
 
     public async Task HandleAsync(ExpenseReimbursedModuleEvent moduleEvent, CancellationToken cancellationToken)
     {
-        _session.Store(new ReimbursedExpense(
+        _session.Store(new ReimbursedExpenseReadModel(
             moduleEvent.ExpenseId,
             moduleEvent.EmployeeId,
             moduleEvent.Amount,

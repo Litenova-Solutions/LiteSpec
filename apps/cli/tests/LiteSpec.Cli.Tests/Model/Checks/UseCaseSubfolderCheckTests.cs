@@ -18,10 +18,11 @@ public sealed class UseCaseSubfolderCheckTests
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         var useCase = ModuleDir(temp.Path, "Application", "UseCases", "Loans", "BorrowCopy");
-        WriteFile(Path.Combine(useCase, "BorrowCopyCommand.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
         WriteFile(Path.Combine(useCase, "BorrowCopyHandler.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;\n\npublic sealed class BorrowCopyHandler\n{\n}\n");
-        WriteFile(Path.Combine(useCase, "Inputs", "BorrowCopyLine.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\npublic sealed record BorrowCopyLine(Guid CopyId);\n");
-        WriteFile(Path.Combine(useCase, "Outputs", "BorrowCopyReceipt.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs;\n\npublic sealed record BorrowCopyReceipt(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "Inputs", "BorrowCopyCommand.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\npublic sealed record BorrowCopyCommand(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "Inputs", "BorrowCopyCommandLine.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\npublic sealed record BorrowCopyCommandLine(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "Outputs", "BorrowCopyCommandResult.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs;\n\npublic sealed record BorrowCopyCommandResult(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "Outputs", "BorrowCopyCommandResultReceipt.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs;\n\npublic sealed record BorrowCopyCommandResultReceipt(Guid CopyId);\n");
         WriteFile(Path.Combine(useCase, "Definitions", "BorrowCopyCommandAuthorizationDefinition.cs"), "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;\n\npublic sealed class BorrowCopyCommandAuthorizationDefinition\n{\n}\n");
 
         Assert.Empty(Run(model));
@@ -36,8 +37,8 @@ public sealed class UseCaseSubfolderCheckTests
         var model = FolderModel(temp.Path);
         var useCase = ModuleDir(temp.Path, "WebApi", "Loans", "BorrowCopy");
         WriteFile(Path.Combine(useCase, "BorrowCopyEndpoint.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic sealed class BorrowCopyEndpoint\n{\n}\n");
-        WriteFile(Path.Combine(useCase, "BorrowCopyRequest.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyRequest(Guid CopyId);\n");
-        WriteFile(Path.Combine(useCase, "BorrowCopyResponse.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyResponse(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "Requests", "BorrowCopyRequest.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy.Requests;\n\npublic sealed record BorrowCopyRequest(Guid CopyId);\n");
+        WriteFile(Path.Combine(useCase, "Responses", "BorrowCopyResponse.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy.Responses;\n\npublic sealed record BorrowCopyResponse(Guid CopyId);\n");
         WriteFile(Path.Combine(useCase, "Requests", "BorrowCopyRequestLine.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy.Requests;\n\npublic sealed record BorrowCopyRequestLine(Guid CopyId);\n");
         WriteFile(Path.Combine(useCase, "Responses", "BorrowCopyResponseReceipt.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy.Responses;\n\npublic sealed record BorrowCopyResponseReceipt(Guid CopyId);\n");
 
@@ -152,7 +153,7 @@ public sealed class UseCaseSubfolderCheckTests
         WriteFile(Path.Combine(useCase, "BorrowCopyRequestModel.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyRequestModel(Guid CopyId);\n");
 
         var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
-        Assert.Contains("which holds only 'BorrowCopyEndpoint.cs', 'BorrowCopyRequest.cs', 'BorrowCopyResponse.cs', 'Requests/' and 'Responses/'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("which holds only 'BorrowCopyEndpoint.cs', 'Requests/' and 'Responses/'", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 

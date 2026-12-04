@@ -118,6 +118,7 @@ public sealed class FileTypeNameAnalyzer : LayerAnalyzer
     }
 
     /// <summary>Returns true when the node is top level; otherwise false.</summary>
+    /// <remarks>A nested sealed record payload inside a DomainEvent, like a nested state subtype inside a State record, stays with its owner and never counts as a top-level type.</remarks>
     /// <param name="node">The syntax node under inspection.</param>
     /// <returns>True when the node is top level; otherwise false.</returns>
     private static bool IsTopLevel(SyntaxNode node) =>

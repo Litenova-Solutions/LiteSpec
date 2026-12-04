@@ -21,7 +21,7 @@ public sealed class SpendingModule : IModule
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<SpendingOptions>(configuration.GetSection(SpendingOptions.SectionName));
-        services.AddSingleton<IStoreContribution, SpendingStoreContribution>();
+        services.AddSingleton<IStoreConfiguration, SpendingStoreConfiguration>();
         services.AddScoped<IExpenseRepository, ExpenseRepository>();
         services.AddScoped<IPolicyRepository, PolicyRepository>();
         services.AddScoped<IReceiptRepository, ReceiptRepository>();

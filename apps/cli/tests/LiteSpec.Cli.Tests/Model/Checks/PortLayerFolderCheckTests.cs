@@ -7,7 +7,7 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the Ports closed set: each port keeps its interface with the transitively named types in Models, no nested record in Models, and no Entity Framework reference under Ports.</summary>
+/// <summary>Proves the Ports closed set: each port keeps its interface with the transitively named types in Models, each port exception beside its interface, no nested record in Models, and no Entity Framework reference under Ports.</summary>
 public sealed class PortLayerFolderCheckTests
 {
     /// <summary>A port with its interface, the named result and the part the result names reports nothing.</summary>
@@ -19,7 +19,7 @@ public sealed class PortLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
         Directory.CreateDirectory(port);
-        File.WriteAllText(Path.Combine(port, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "IReceiptPdfPort.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdfPort\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
         var models = Path.Combine(port, "Models");
         Directory.CreateDirectory(models);
         File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
@@ -40,7 +40,7 @@ public sealed class PortLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
         Directory.CreateDirectory(port);
-        File.WriteAllText(Path.Combine(port, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "IReceiptPdfPort.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdfPort\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
         var models = Path.Combine(port, "Models");
         Directory.CreateDirectory(models);
         File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
@@ -52,6 +52,26 @@ public sealed class PortLayerFolderCheckTests
         Assert.Null(finding.Subject);
     }
 
+    /// <summary>A port exception beside its port interface reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</proves>
+    [Fact]
+    public void PortExceptionBesideInterfaceReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path);
+        var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
+        Directory.CreateDirectory(port);
+        File.WriteAllText(Path.Combine(port, "IReceiptPdfPort.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdfPort\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "ReceiptPdfPortException.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic sealed class ReceiptPdfPortException : Exception\n{\n}\n");
+        var models = Path.Combine(port, "Models");
+        Directory.CreateDirectory(models);
+        File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(models, "RenderedReceipt.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderedReceipt(byte[] Bytes);\n");
+        Directory.CreateDirectory(ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdf"));
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>An Entity Framework reference under a port reports the adapter it belongs in.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</proves>
     [Fact]
@@ -61,7 +81,7 @@ public sealed class PortLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
         Directory.CreateDirectory(port);
-        File.WriteAllText(Path.Combine(port, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "IReceiptPdfPort.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdfPort\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
         var models = Path.Combine(port, "Models");
         Directory.CreateDirectory(models);
         File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");

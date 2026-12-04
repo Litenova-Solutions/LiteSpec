@@ -23,11 +23,11 @@ public sealed class AutomationNamingAnalyzerTests
             }
             """, path: "Shop.Spending/Application/Source.cs");
 
-    /// <summary>LS2007 accepts the On fact handler shape.</summary>
+    /// <summary>LS2007 accepts the On event handler shape.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
-    [Fact(DisplayName = "LS2007 accepts the On fact handler shape")]
-    public Task AcceptsTheOnFactHandlerShape() =>
+    [Fact(DisplayName = "LS2007 accepts the On event handler shape")]
+    public Task AcceptsTheOnEventHandlerShape() =>
         Verify.AnalyzerAsync<AutomationNamingAnalyzer>("""
             namespace Shop.Orders;
 
@@ -35,7 +35,41 @@ public sealed class AutomationNamingAnalyzerTests
 
             public sealed record OrderPlacedEvent(int OrderId);
 
-            internal sealed class NotifySubscribersOnOrderPlacedHandler : IEventHandler<OrderPlacedEvent>
+            internal sealed class NotifySubscribersOnOrderPlacedEventHandler : IEventHandler<OrderPlacedEvent>
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2007 reports a reaction whose handler lacks the event handler suffix.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2007 reports a reaction whose handler lacks the event handler suffix")]
+    public Task ReportsAReactionWhoseHandlerLacksTheEventHandlerSuffix() =>
+        Verify.AnalyzerAsync<AutomationNamingAnalyzer>("""
+            namespace Shop.Orders;
+
+            public interface IEventHandler<TEvent> { }
+
+            public sealed record OrderPlacedEvent(int OrderId);
+
+            internal sealed class {|LS2007:NotifySubscribersOnOrderPlacedHandler|} : IEventHandler<OrderPlacedEvent>
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2007 reports a reaction whose event handler names no event.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2007 reports a reaction whose event handler names no event")]
+    public Task ReportsAReactionWhoseEventHandlerNamesNoEvent() =>
+        Verify.AnalyzerAsync<AutomationNamingAnalyzer>("""
+            namespace Shop.Orders;
+
+            public interface IEventHandler<TEvent> { }
+
+            public sealed record OrderPlacedEvent(int OrderId);
+
+            internal sealed class {|LS2007:SubscriberEventHandler|} : IEventHandler<OrderPlacedEvent>
             {
             }
             """, path: "Shop.Spending/Application/Source.cs");
@@ -55,17 +89,17 @@ public sealed class AutomationNamingAnalyzerTests
             }
             """, path: "Shop.Spending/Application/Source.cs");
 
-    /// <summary>LS2007 accepts the On fact handler shape on either contract.</summary>
+    /// <summary>LS2007 accepts the On event handler shape on either contract.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
-    [Fact(DisplayName = "LS2007 accepts the On fact handler shape on either contract")]
-    public Task AcceptsTheOnFactHandlerShapeOnEitherContract() =>
+    [Fact(DisplayName = "LS2007 accepts the On event handler shape on either contract")]
+    public Task AcceptsTheOnEventHandlerShapeOnEitherContract() =>
         Verify.AnalyzerAsync<AutomationNamingAnalyzer>("""
             namespace Shop.Orders;
 
             public interface IDomainEventReaction { }
 
-            internal sealed class NotifySubscribersOnOrderPlacedHandler : IDomainEventReaction
+            internal sealed class NotifySubscribersOnOrderPlacedEventHandler : IDomainEventReaction
             {
             }
             """, path: "Shop.Spending/Application/Source.cs");

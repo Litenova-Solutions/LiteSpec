@@ -19,7 +19,7 @@ internal sealed class ReceiptRepository : IReceiptRepository
     public async Task<Receipt> GetByIdAsync(ReceiptId id, CancellationToken cancellationToken)
     {
         var receipt = await _session.LoadAsync<Receipt>(id, cancellationToken);
-        return receipt ?? throw new ReceiptNotFoundException(id);
+        return receipt ?? throw new ReceiptNotFoundDomainException(id);
     }
 
     public void Store(Receipt receipt)

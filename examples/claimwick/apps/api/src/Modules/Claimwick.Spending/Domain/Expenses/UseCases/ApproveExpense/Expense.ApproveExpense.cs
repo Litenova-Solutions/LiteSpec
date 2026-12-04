@@ -13,12 +13,12 @@ internal sealed partial class Expense
     {
         if (approverId == EmployeeId)
         {
-            throw new ExpenseApproverIsSubmitterException();
+            throw new ExpenseApproverIsSubmitterDomainException();
         }
 
         if (State is not ExpenseSubmittedState)
         {
-            throw new ExpenseNotSubmittedException();
+            throw new ExpenseNotSubmittedDomainException();
         }
 
         State = new ExpenseApprovedState(approverId, decidedAt);

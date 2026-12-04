@@ -1,4 +1,6 @@
 using LiteBus.Messaging.Abstractions;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Outputs;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Inputs;
 using __NAMESPACE__.Platform.Access;
 
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Definitions;

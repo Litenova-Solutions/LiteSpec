@@ -69,7 +69,7 @@ public sealed class HealthModule : IModule
         outbox.HarvestDomainEvents<HealthCheck>(
             check => check.StagedDomainEvents.Select(domainEvent => (object)domainEvent),
             check => check.DrainDomainEvents());
-        outbox.IgnoreDomainEvent<CheckInRecordedDomainEvent>();
+        outbox.IgnoreDomainEvent<HealthCheckRecordedDomainEvent>();
     }
 
     /// <inheritdoc />

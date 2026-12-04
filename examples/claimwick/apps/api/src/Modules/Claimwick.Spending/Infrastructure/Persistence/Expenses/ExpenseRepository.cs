@@ -19,7 +19,7 @@ internal sealed class ExpenseRepository : IExpenseRepository
     public async Task<Expense> GetByIdAsync(ExpenseId id, CancellationToken cancellationToken)
     {
         var expense = await _session.LoadAsync<Expense>(id, cancellationToken);
-        return expense ?? throw new ExpenseNotFoundException(id);
+        return expense ?? throw new ExpenseNotFoundDomainException(id);
     }
 
     public void Store(Expense expense)

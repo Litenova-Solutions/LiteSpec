@@ -19,11 +19,11 @@ apps/api/src/
       Domain/Expenses/            the Expense aggregate
       Application/Expenses/SubmitExpense/
       Application/Startup/        module startup validators
-      Ports/ReceiptPdf/           IReceiptPdf with its signature types in Models/
+      Ports/ReceiptPdf/           IReceiptPdfPort with its signature types in Models/
       Infrastructure/ReceiptPdf/  the adapter with its wire types in Models/
       WebApi/Expenses/SubmitExpense/
     {Product}.Spending.Contracts/ public data of the module, grouped by aggregate
-      Expenses/                   ExpenseId, OnExpenseReimbursed/, ReadExpense/
+      Expenses/                   ExpenseId, Events/, ReadExpense/
   Rulebooks/
     {Product}.Travel/             one model project per rulebook
     {Product}.Travel.Germany/     one set project per variant
@@ -53,7 +53,7 @@ Each module project centers on its entry type, a public class that implements `I
 
 Namespaces track folders from the product name down, with each project name as its own root namespace. Aggregate folders use the plural, so `Domain/Expenses` holds the `Expense` type and `Application/Expenses/SubmitExpense` holds its command, handler, and result without shadowing the type. The record tree maps to the code tree by dropping typed container folders and turning names into PascalCase, while module-level reads drop the aggregate segment in each layer.
 
-Layer folders show the role of each file: `Domain` for aggregates, `Application` for use cases, `ReadModels/` for read models, `Ports` for driven ports, `Infrastructure` for adapters and store code, `WebApi` for endpoints, and `Mcp` for tool adapters beside `WebApi`. Domain reads the rulebook model lookups directly instead of copying rule rows into per-aggregate copies. Reactions sit in `Application/Reactions/On{Fact}/` and jobs in `Application/Jobs/{Job}/`. Process orchestrators sit in `Application/Processes/{Process}/`, one folder per process record the module drives. Read models sit together in the top-level `ReadModels/` folder, one plural folder per model with its document, its optional key, its `Models/` and `Projections/` when the model holds them, and its optional reader. Module-wide startup validators sit in `Application/Startup/`, where they read domain rules and the module options without taking over a use case.
+Layer folders show the role of each file: `Domain` for aggregates, `Application` for use cases, `ReadModels/` for read models, `Ports` for driven ports, `Infrastructure` for adapters and store code, `WebApi` for endpoints, and `Mcp` for tool adapters beside `WebApi`. Domain reads the rulebook model lookups directly instead of copying rule rows into per-aggregate copies. Reactions sit in `Application/Reactions/On{Fact}/` with one `<Action>On{Fact}EventHandler.cs` per handler, and jobs in `Application/Jobs/{Job}/`. Process orchestrators sit in `Application/Processes/{Process}/` as `<Process>ProcessOrchestrator.cs` with `<Process>ProcessState.cs`, one folder per process record the module drives. Read models sit together in the top-level `ReadModels/` folder, one plural folder per model with its document, its optional key, its `Projections/`, and its optional reader; `ReadModels/` holds no `Models/` subfolder. Every type under `Domain/<Plural>/` starts with the aggregate root name, every service in `Domain/Services/` ends in `DomainService`, and every exception in `Domain/<Plural>/Exceptions/` ends in `DomainException`. Module-level use cases sit under `Module/` at the same depth as aggregate use cases in each serving layer. Each use-case root holds only its actor files, with message parts in `Inputs/` or `Requests/` and result parts in `Outputs/` or `Responses/`. Each port interface is named `I<Port>Port`, each adapter ends in `Adapter` with no `Parts/` subfolder, and `Infrastructure/Persistence/` holds only `{Module}ModelConfiguration.cs` and `{Module}StoreConfiguration.cs`. Module-level startup validators sit in `Application/Startup/`, where they read domain rules and the module options without taking over a use case.
 
 The module record lists the modules it builds on in `dependsOn`, covering Contracts references, `queries` and `commands` edges, and reactions to published facts. The graph of those edges stays acyclic: a cycle points to a concept split across two modules, and the fix places the concept in one of them. Contracts references follow the same direction, with module projects pointing at Contracts projects instead of each other.
 
@@ -85,7 +85,7 @@ Kernel, Platform, and Port shorten earlier patterns to what each project holds, 
 
 **Rationale:** A closed set of folders keeps each level predictable: a reader finds the same folders in every module, and review turns away the rest. Product-wide values sit in the Kernel, product-wide services sit in the Platform, and cross-module data sits in each Contracts project. Module folders track record homes, with one plural aggregate folder and one folder per use case inside each serving layer, plus one folder per module-level read.
 
-Reactions sit in `Application/Reactions/On{Fact}/`, jobs in `Application/Jobs/{Job}/`, and each read model sits in the top-level `ReadModels/` folder of the module that declares it. A record at `modules/{module}/aggregates/{aggregates}/use-cases/{use-case}` maps to `Application/UseCases/{Aggregates}/{UseCase}/` and `WebApi/{Aggregates}/{UseCase}/`, with typed container folders dropped and names in PascalCase. A project with one modules project maps each module to one folder of that project instead.
+Reactions sit in `Application/Reactions/On{Fact}/` with `<Action>On{Fact}EventHandler.cs` handlers, jobs in `Application/Jobs/{Job}/`, and each read model sits in the top-level `ReadModels/` folder of the module that declares it. A record at `modules/{module}/aggregates/{aggregates}/use-cases/{use-case}` maps to `Application/UseCases/{Aggregates}/{UseCase}/` and `WebApi/{Aggregates}/{UseCase}/`, with typed container folders dropped and names in PascalCase, while a module-level use case maps to `Application/UseCases/Module/{UseCase}/`, `WebApi/Module/{UseCase}/`, and `Mcp/Module/{UseCase}/`. A project with one modules project maps each module to one folder of that project instead.
 
 **Example:**
 
@@ -100,58 +100,56 @@ Reactions sit in `Application/Reactions/On{Fact}/`, jobs in `Application/Jobs/{J
 | Module project root | `Domain/`, `Application/`, `ReadModels/`, `Ports/`, `Infrastructure/`, `WebApi/`, `Mcp/`, and the entry type file; `ReadModels/` only when the module declares a read model; no other files or folders |
 | One modules project root, when the project keeps it | one folder per declared module |
 | Contracts project root | one folder per aggregate with anything public, in the plural, and one folder per public module-level query; no files |
-| Contracts `Contracts/{Aggregates}/` | the aggregate identifier when another module carries it, the types facts or messages of more than one aggregate carry when the aggregate owns the concept, one `On{Fact}/` folder per fact about the aggregate another module consumes, and one folder per public query or public command of that aggregate; no other files |
-| Contracts `Contracts/{Aggregates}/On{Fact}/` | the fact type with a `Models/` subfolder for event parts when the fact carries them; no other files or folders |
-| Contracts `Contracts/{Aggregates}/{UseCase}/` and each public module-level query folder | the message, its result, and the `Inputs/` and `Outputs/` subfolders for message and result parts when the use case holds them; no other files or folders |
+| Contracts `Contracts/{Aggregates}/` | the aggregate identifier when another module carries it, the types facts or messages of more than one aggregate carry when the aggregate owns the concept, one `Events/` folder for facts about the aggregate another module consumes, and one folder per public query or public command of that aggregate; no other files |
+| Contracts `Contracts/{Aggregates}/Events/` | the `<Root><Fact>ModuleEvent.cs` files of the facts about the aggregate another module consumes; the `On{Fact}/` folder shape is retired and belongs only to consumer reactions; no other files or folders |
+| Contracts `Contracts/{Aggregates}/{UseCase}/` and each `Module/{UseCase}/` folder | the message, its result, and the `Inputs/` and `Outputs/` subfolders for message and result parts when the use case holds them; no other files or folders |
 | Module `Contracts/`, in the one modules project only | one folder per aggregate with anything public, in the plural, and one folder per public module-level query; no files |
-| Module `Domain/` | one folder per declared aggregate, in the plural, `Rulebooks/` when the module holds tables only it reads, and `Services/` when it holds a domain service whose calculation spans its aggregates; no files |
+| Module `Domain/` | one folder per declared aggregate, in the plural, `Values/` when two aggregates of the module share a domain value, `Rulebooks/` when the module holds tables only it reads, and `Services/` when it holds a domain service whose calculation spans its aggregates; no files |
 | Module `Domain/Rulebooks/` | the dated static rule data only this module reads, with no interfaces and no dependency injection; files only |
-| Module `Domain/Services/` | the stateless domain services whose calculation spans aggregates of the module with no owning aggregate; files, plus one level of PascalCase concept subfolders |
-| Module `Domain/{Aggregates}/` | the root file `{Root}.cs`, the repository interface `I{Root}Repository.cs` as the aggregate's only store interface, `States/`, `Entities/`, `Values/`, `Events/`, `Exceptions/`, and `UseCases/`; no other files or folders. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder |
-| Module `Domain/{Aggregates}/States/` | the abstract `{Root}State` record with one sealed record per state; files only |
-| Module `Domain/{Aggregates}/Entities/` | the child entities deriving from `Entity<TId>`; files only; omit when the aggregate has none |
-| Module `Domain/{Aggregates}/Values/` | the immutable value objects and closed-set record hierarchies; files, plus one level of PascalCase concept subfolders |
-| Module `Domain/{Aggregates}/Events/` | the immutable domain event records, with a `Models/` subfolder for complex event property types when the event carries them; no other files or folders |
-| Module `Domain/{Aggregates}/Exceptions/` | one `DomainException` subclass per refusal rule; files, plus one level of PascalCase concept subfolders |
+| Module `Domain/Services/` | the stateless domain services whose calculation spans aggregates of the module with no owning aggregate; every service file ends in `DomainService.cs`, plus one level of PascalCase concept subfolders and an optional `Models/` subfolder for service-local records |
+| Module `Domain/{Aggregates}/` | the root file `{Root}.cs`, the repository interface `I{Root}Repository.cs` as the aggregate's only store interface, `States/`, `Entities/`, `Values/`, `Events/`, `Exceptions/`, and `UseCases/`; every type starts with `{Root}` and the repository interface starts with `I{Root}`; no other files or folders. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder |
+| Module `Domain/{Aggregates}/States/` | the abstract `{Root}State` record with one sealed record per state; every file ends in `State.cs` and starts with `{Root}`, with nested sealed state subtypes inside; files only |
+| Module `Domain/{Aggregates}/Entities/` | the child entities deriving from `Entity<TId>`, each file starting with `{Root}`; files only; omit when the aggregate has none. Creation inputs and display contexts belong in `Values/`, not here |
+| Module `Domain/{Aggregates}/Values/` | the immutable value objects and closed-set record hierarchies, each file starting with `{Root}`; files, plus one level of PascalCase concept subfolders |
+| Module `Domain/{Aggregates}/Events/` | the immutable domain event records; every file ends in `DomainEvent.cs` and starts with `{Root}`, flat with no subfolders, with complex payload types as nested sealed records inside the event; no other files or folders |
+| Module `Domain/{Aggregates}/Exceptions/` | one `DomainException` subclass per refusal rule; every file ends in `DomainException.cs` and starts with `{Root}`; files, plus one level of PascalCase concept subfolders |
 | Module `Domain/{Aggregates}/UseCases/` | one folder per use case declared under that aggregate, in the exact PascalCase name of the use case; no files |
 | Module `Domain/{Aggregates}/UseCases/{UseCase}/` | the partial file `{Root}.{UseCase}.cs` and the input records only that use case reads; files only |
 | Module `Application/` | `UseCases/`, `Reactions/`, `Jobs/`, `Processes/`, `Settings/`, `Startup/`, each omitted when empty; no other files or folders |
-| Module `Application/UseCases/` | one folder per use case declared under an aggregate the module owns, in `{OwnAggregates}/{UseCase}/`, and one folder per module-level use case, in `{ModuleUseCase}/`; no files |
-| Module `Application/UseCases/{OwnAggregates}/{UseCase}/` and each `{ModuleUseCase}/` | the use-case message, result, handler, validator, parser, and mapping files, with pipeline definitions in an optional `Definitions/` subfolder and message and result parts in the `Inputs/` and `Outputs/` subfolders when the use case holds them; no other files or folders |
+| Module `Application/UseCases/` | one folder per use case declared under an aggregate the module owns, in `{OwnAggregates}/{UseCase}/`, and one folder per module-level use case, in `Module/{UseCase}/`; no files and no depth-1 verbs beside aggregate folders |
+| Module `Application/UseCases/{OwnAggregates}/{UseCase}/` and each `Module/{UseCase}/` | the use-case root holds only `*Handler.cs`, `*Validator.cs`, and optional `*Mappings.cs` and `*Parser.cs`; the message and its parts live in `Inputs/`, the result and its parts in `Outputs/`, and pipeline definitions in an optional `Definitions/` subfolder; no other files or folders |
 | Module `Application/Reactions/` | one `On{Fact}/` folder per fact the module answers; no files |
-| Module `Application/Reactions/On{Fact}/` | the `{Reaction}On{Fact}Handler.cs` files of every handler answering that fact, for local, cross-module, notification, and external-system reactions; no other files or folders |
+| Module `Application/Reactions/On{Fact}/` | the `<Action>On{Fact}EventHandler.cs` files of every handler answering that fact, for local, cross-module, notification, and external-system reactions; no other files or folders |
 | Module `Application/Jobs/` | one `{Job}/` folder per recurring scheduled job; no files |
 | Module `Application/Jobs/{Job}/` | `{Job}Job.cs`, `{Job}Schedule.cs`, and the optional `{Job}Selection.cs`; no other files or folders |
 | Module `Application/Processes/` | one `{Process}/` folder per process record the module drives; no files |
-| Module `Application/Processes/{Process}/` | the `{Process}Orchestrator.cs` driving the process steps, with one file per step handler where the orchestrator splits them; files only |
+| Module `Application/Processes/{Process}/` | the `<Process>ProcessOrchestrator.cs` driving the process steps with `<Process>ProcessState.cs`, with one file per step handler where the orchestrator splits them; every file ends in `ProcessOrchestrator.cs` or `ProcessState.cs`; files only |
 | Module `Application/Settings/` | the module options class; no other files |
 | Module `Application/Startup/` | module startup validators that read domain rules and module options; files only, with no use-case behavior |
 | Module `Ports/` | one folder per driven port of the module; no files |
-| Module `Ports/{Port}/` | the interface `I{Port}` and `Models/` |
-| Module `Ports/{Port}/Models/` | every type the interface's signatures name, with one level of concept subfolders past 10 files; no nested records and no store or Entity Framework types |
+| Module `Ports/{Port}/` | the interface `I{Port}Port`, the optional `<Port>*PortException.cs`, and `Models/`; no other files at the root |
+| Module `Ports/{Port}/Models/` | every type the interface's signatures name, each starting with `{Port}`, with one level of concept subfolders past 10 files; no nested records and no store or Entity Framework types |
 | Module `Infrastructure/` | `Persistence/`, `Messaging/`, `Pipeline/`, one folder per port the module implements |
 | Module `Infrastructure/Messaging/` | the module's message pipeline pieces: the domain-to-module event mapping, audit writers, and the resolvers and mappers the module registers into the message pipeline; files only |
 | Module `Infrastructure/Pipeline/` | the module's HTTP pipeline pieces serving no single use case: middleware, authorization conditions, authentication handlers; files only, past 12 files one folder per protocol holding that protocol's wire types beside its pieces, with an optional `Models/` subfolder under each protocol folder. A protocol endpoint that serves one use case sits in that use case's `WebApi/{Aggregates}/{UseCase}/` folder |
-| Module `Infrastructure/{Port}/` | the adapter class, its options class `{Adapter}Options.cs`, `Models/`, and `Parts/` when the adapter calls helpers; several adapters of one port sit side by side |
+| Module `Infrastructure/{Port}/` | the adapter class ending in `Adapter`, its options class `{Adapter}Options.cs`, the optional `<Port>*AdapterException.cs`, `Models/`, and adapter collaborator files beside the adapter; several adapters of one port sit side by side. `Parts/` is not allowed |
 | Module `Infrastructure/{Port}/Models/` | the external system's wire types: requests, responses, file records |
-| Module `Infrastructure/{Port}/Parts/` | the helpers the adapter calls |
-| Module `Infrastructure/Persistence/` | the module store contribution, the EF Core model contribution when selected, one folder per owned aggregate with a repository, one `ReadModels/` folder when the module declares read models, and one `Settings/` folder for thin dated-settings store entities; no other files |
+| Module `Infrastructure/Persistence/` | `{Module}ModelConfiguration.cs`, `{Module}StoreConfiguration.cs`, one folder per owned aggregate with a repository, one `ReadModels/` folder when the module declares read models, one `Settings/` folder for thin dated-settings store entities, and project-declared `Upgrades/`; no other files |
 | Module `Infrastructure/Persistence/Settings/` | the thin dated-settings store entities; files only |
-| Module `Infrastructure/Persistence/{Aggregates}/` | the aggregate's repository implementation, stored documents, EF Core configuration, hybrid JSON and indexed-column mappings, and value converters |
-| Module `Infrastructure/Persistence/ReadModels/{Plural}/` | the read-model EF Core configuration, SQL indexes, the optional reader implementation, and the optional backfill source; files only |
-| Module `WebApi/` | the aggregate use case folders and module-level use case folders of use cases reached over HTTP |
-| Module `WebApi/{Aggregates}/{UseCase}/` and each module-level use case | only `{UseCase}Endpoint.cs` with the optional `{UseCase}Request.cs` and `{UseCase}Response.cs`; no other files at the root |
-| Module `WebApi/{Aggregates}/{UseCase}/Requests/` and each module-level use case `Requests/` | the request sub-types of that use case, one top-level type per file in a namespace ending in `Requests`; concept subfolders past 10 files |
-| Module `WebApi/{Aggregates}/{UseCase}/Responses/` and each module-level use case `Responses/` | the response sub-types of that use case, one top-level type per file in a namespace ending in `Responses`; concept subfolders past 10 files |
-| Module `Mcp/` | the aggregate use case folders and module-level use case folders of tools reached through MCP |
-| Module `Mcp/{Aggregates}/{UseCase}/` and each module-level use case | only `{UseCase}McpTool.cs`, with the optional `Inputs/` and `Outputs/` subfolders for tool input and output parts; no other files or folders; no tool code in `WebApi/` |
-| Module `Application/UseCases/{OwnAggregates}/{UseCase}/Inputs/` and each `{ModuleUseCase}/Inputs/` | the command, query, parser, and cursor sub-types of that use case, one top-level type per file in a namespace ending in `Inputs`; concept subfolders past 10 files |
-| Module `Application/UseCases/{OwnAggregates}/{UseCase}/Outputs/` and each `{ModuleUseCase}/Outputs/` | the command-result and query-result sub-types of that use case, one top-level type per file in a namespace ending in `Outputs`; concept subfolders past 10 files |
-| Module `Application/UseCases/{OwnAggregates}/{UseCase}/Definitions/` and each `{ModuleUseCase}/Definitions/` | the pipeline definition classes of that use case, including the hold definition when the record declares guards, one top-level type per file in a namespace ending in `Definitions`; files only |
+| Module `Infrastructure/Persistence/{Aggregates}/` | the aggregate's repository implementation, stored documents, EF Core configuration, hybrid JSON and indexed-column mappings, and value converters; project-declared upgrades live in `Upgrades/` |
+| Module `Infrastructure/Persistence/ReadModels/{Plural}/` | the `<Name>ReadModelConfiguration.cs` with SQL indexes and the optional `<Name>ReadModelReader.cs`; no event handler files; files only |
+| Module `WebApi/` | the aggregate use case folders and `Module/` folders of use cases reached over HTTP |
+| Module `WebApi/{Aggregates}/{UseCase}/` and each `Module/{UseCase}/` | only `{UseCase}Endpoint.cs` at the root; no other files at the root |
+| Module `WebApi/{Aggregates}/{UseCase}/Requests/` and each `Module/{UseCase}/` `Requests/` | the inbound bindings of that use case: `{UseCase}Route.cs` with `[FromRoute]` properties only, `{UseCase}QueryString.cs` with `[FromQuery(Name = "camelCase")]` properties only, `{UseCase}Request.cs`, and `{UseCase}Request<Part>.cs`; never `*Filter` and never `*Request` for GET query strings; one top-level type per file in a namespace ending in `Requests`; concept subfolders past 10 files |
+| Module `WebApi/{Aggregates}/{UseCase}/Responses/` and each `Module/{UseCase}/` `Responses/` | the top-level `{UseCase}Response.cs` and all `{UseCase}Response<Part>.cs`; one top-level type per file in a namespace ending in `Responses`; concept subfolders past 10 files |
+| Module `Mcp/` | the aggregate use case folders and `Module/` folders of tools reached through MCP |
+| Module `Mcp/{Aggregates}/{UseCase}/` and each `Module/{UseCase}/` | only `{UseCase}McpTool.cs`, with the optional `Inputs/` and `Outputs/` subfolders for tool input and output parts; no other files or folders; no tool code in `WebApi/` |
+| Module `Application/UseCases/{OwnAggregates}/{UseCase}/Inputs/` and each `Module/{UseCase}/Inputs/` | the top-level `{UseCase}Command.cs` or `{UseCase}Query.cs` with all input sub-parts, one top-level type per file in a namespace ending in `Inputs`; concept subfolders past 10 files |
+| Module `Application/UseCases/{OwnAggregates}/{UseCase}/Outputs/` and each `Module/{UseCase}/Outputs/` | the top-level `{UseCase}CommandResult.cs` or `{UseCase}QueryResult.cs` with all output sub-parts, one top-level type per file in a namespace ending in `Outputs`; concept subfolders past 10 files |
+| Module `Application/UseCases/{OwnAggregates}/{UseCase}/Definitions/` and each `Module/{UseCase}/Definitions/` | the pipeline definition classes of that use case, holding `{UseCase}(Command|Query)(Audit|Authorization|Idempotency|Tenancy)Definition.cs`, one top-level type per file in a namespace ending in `Definitions`; files only |
 | Module `ReadModels/` | one folder per declared read model of the module, in the plural; created only in modules that declare a read model; no files |
-| Module `ReadModels/{Plural}/` | the flat read-model document `{ReadModel}.cs`, the optional composite key `{ReadModel}Key.cs`, and the optional reader interface `I{ReadModel}Reader.cs`; no other files at the root |
-| Module `ReadModels/{Plural}/Models/` | every read-model sub-type of that read model, with no flat or nested sub-types outside it; created only when the model holds a sub-type |
-| Module `ReadModels/{Plural}/Projections/` | every `IProjection` and `IStatefulProjection` class of that read model; created only when the model follows a source event |
+| Module `ReadModels/{Plural}/` | the flat read-model document `<Name>ReadModel.cs`, the optional composite key `<Name>ReadModelKey.cs`, and the optional reader interface `I<Name>ReadModelReader.cs`; no `Models/` subfolder; no other files at the root |
+| Module `ReadModels/{Plural}/Projections/` | the pure projections `<Name>On{Fact}Projection.cs` of that read model; created only when the model follows a source event |
 | Module `Contracts/{Aggregates}/{UseCase}/Inputs/` and each public module-level query `Inputs/` | the public message input sub-types of that use case, one top-level type per file in a namespace ending in `Inputs`; no other files or folders |
 | Module `Contracts/{Aggregates}/{UseCase}/Outputs/` and each public module-level query `Outputs/` | the public message and result sub-types of that use case, one top-level type per file in a namespace ending in `Outputs`; no other files or folders |
 | Platform `Mcp/` | the shared MCP plumbing; files only |
@@ -171,32 +169,32 @@ Modules/{Product}.Spending/
     Expenses/            Expense.cs  IExpenseRepository.cs  States/  Entities/  Values/  Events/  Exceptions/  UseCases/
     Expenses/UseCases/SubmitExpense/  Expense.SubmitExpense.cs with the inputs only it reads
   Application/
-    UseCases/Expenses/SubmitExpense/  command, handler, validator, parser, mapping, definitions, result, with Inputs/, Outputs/, and Definitions/
-    Reactions/OnExpenseSubmitted/     SendApproverRemindersOnExpenseSubmittedHandler.cs
+    UseCases/Expenses/SubmitExpense/  handler and validator at the root, with Inputs/, Outputs/, and Definitions/
+    Reactions/OnExpenseSubmitted/     SendApproverRemindersOnExpenseSubmittedEventHandler.cs
     Jobs/EraseExpiredPersonalData/    EraseExpiredPersonalDataJob.cs with its schedule and selection
     Startup/             validators that read domain rules and module options
-    UseCases/ReadExpenseDirectory/  a module-level query with no aggregate folder
+    UseCases/Module/ReadExpenseDirectory/  a module-level query under Module/ at uniform depth
   ReadModels/
-    ReimbursedExpenses/    a read model of published facts with Models/ and Projections/
+    ReimbursedExpenses/    a read model of published facts with its document and Projections/
   Ports/
-    ReceiptPdf/          IReceiptPdf with its signature types in Models/
+    ReceiptPdf/          IReceiptPdfPort with its signature types in Models/
   Infrastructure/
     Persistence/Expenses/  the repository with its stored documents and mapping
     Messaging/           the domain-to-module event mapping, audit writers
-    ReceiptPdf/          the adapter with its wire types in Models/ and helpers in Parts/
+    ReceiptPdf/          the adapter with its wire types in Models/ and collaborators beside it
   WebApi/
     Expenses/
-      SubmitExpense/     endpoint with its request and response in Requests/ and Responses/
+      SubmitExpense/     endpoint with its bindings in Requests/ and its response in Responses/
   Mcp/
     Expenses/
       SubmitExpense/     tool adapter beside its endpoint
 Modules/{Product}.Spending.Contracts/
   Expenses/
-    ExpenseId.cs  OnExpenseReimbursed/ExpenseReimbursedModuleEvent.cs  ReadExpense/
-  ReadExpenseDirectory/
+    ExpenseId.cs  Events/ExpenseReimbursedModuleEvent.cs  ReadExpense/
+  Module/ReadExpenseDirectory/
 ```
 
-**Checked by:** `litespec model check` reports `code-placement-drift` for a folder outside its closed set or naming no declared record, for a file directly at the Kernel or Platform root, for a file in the wrong layer folder of its use case, for a reaction, job, or process orchestrator outside the folder of what it runs, for a `Processes/{Process}/` folder naming no declared process the module drives, for an `{Aggregates}/` folder naming no declared aggregate, for a use case folder naming no use case of that aggregate, for a file directly in an `{Aggregates}/` folder, for an aggregate folder directly in `Application/`, `WebApi/`, or `Mcp/`, for a singular `Domain/{Aggregate}/` folder, for a Domain type directly in `Domain/`, for an exception file outside `Exceptions/` and a domain event file outside `Events/`, for an event part outside the `Models/` folder of its event, for a state file outside `States/`, for a second store interface of one aggregate, for a `UseCases/` child folder naming no declared use case of that aggregate in exact PascalCase, for a `UseCases/{UseCase}/` folder holding more than one distinct use-case mark or a mark naming another use case, for a `{Root}.*.cs` partial file directly in `Domain/{Aggregates}/` once `UseCases/` exists, for a file directly in `Domain/{Aggregates}/UseCases/`, for an `Inputs/`, `Outputs/`, `Requests/`, `Responses/`, or `Models/` folder outside its allowed use-case folder, for a `Definitions/` folder outside an allowed `Application/` use-case folder, for a part or definition file holding more than one top-level type, for a tool adapter outside `Mcp/{Aggregates}/{UseCase}/` or shared plumbing outside `Platform/Mcp/`, for tool code in `WebApi/`, for a file directly in `Ports/`, for a port folder with no adapter folder in `Infrastructure/`, for an adapter folder with no port folder, for a type beside the adapter class outside `Models/` and `Parts/`, for a `Models/` or `Parts/` type no adapter file names, for a store or Entity Framework type in `Infrastructure/{Port}/Parts/`, for a port or adapter folder naming a declared module, for a repository implementation outside its aggregate's `Persistence/` folder, for a use-case model or adapter file in `Persistence/`, for any other file directly in `Persistence/` outside the module store contribution, for a read-model document, key, reader, model part, or projection outside `ReadModels/{Plural}/`, for a read-model configuration outside `Persistence/ReadModels/{Plural}/`, for an interface or an assembly attribute in a Contracts code file, for a fact in a Contracts project outside its `{Aggregates}/On{Fact}/` folder, for an event file in an `On{Fact}/` folder that names no declared event or another fact, for a fact in an `On{Fact}/` folder outside the aggregate of the domain event it translates, for a command in a Contracts project outside the `{Aggregates}/{UseCase}/` folder of a public command, for a public use case message or result outside its `Contracts/{Aggregates}/{UseCase}/` path, for a test folder naming no declared record, for a type whose namespace does not match its folder path through its layer segment including `Models`, `Definitions`, `Inputs`, `Outputs`, `Requests`, and `Responses` suffixes, for a folder under `Rulebooks/` that is neither a model nor a set of a model the folder holds, for a file directly in the Rulebooks root, for loose files past 12 at a rulebook project root or inside its subject folders, and for a table in `Domain/Rulebooks/` read by more than its own module; `folder-ungrouped` for a folder past 12 files that holds none of its allowed groupings; and `mark-folder-drift` for a marked element outside the folder its mark names.
+**Checked by:** `litespec model check` reports `code-placement-drift` for a folder outside its closed set or naming no declared record, for a file directly at the Kernel or Platform root, for a file in the wrong layer folder of its use case, for a reaction, job, or process orchestrator outside the folder of what it runs, for a `Processes/{Process}/` folder naming no declared process the module drives, for an `{Aggregates}/` folder naming no declared aggregate, for a use case folder naming no use case of that aggregate, for a file directly in an `{Aggregates}/` folder, for an aggregate folder directly in `Application/`, `WebApi/`, or `Mcp/`, for a singular `Domain/{Aggregate}/` folder, for a Domain type directly in `Domain/`, for an exception file outside `Exceptions/` and a domain event file outside `Events/`, for a subfolder under `Events/`, for a domain event file not ending in `DomainEvent.cs` or an exception file not ending in `DomainException.cs`, for a type under `Domain/{Aggregates}/` not starting with `{Root}`, for a state file outside `States/`, for a second store interface of one aggregate, for a `UseCases/` child folder naming no declared use case of that aggregate in exact PascalCase, for a `UseCases/{UseCase}/` folder holding more than one distinct use-case mark or a mark naming another use case, for a `{Root}.*.cs` partial file directly in `Domain/{Aggregates}/` once `UseCases/` exists, for a file directly in `Domain/{Aggregates}/UseCases/`, for an `Inputs/`, `Outputs/`, `Requests/`, `Responses/`, or `Models/` folder outside its allowed use-case folder, for a `Definitions/` folder outside an allowed `Application/` use-case folder, for a part or definition file holding more than one top-level type, for a tool adapter outside `Mcp/{Aggregates}/{UseCase}/`, `Mcp/Module/{UseCase}/`, or shared plumbing outside `Platform/Mcp/`, for tool code in `WebApi/`, for a file directly in `Ports/`, for a port interface not named `I{Port}Port`, for a port folder with no adapter folder in `Infrastructure/`, for an adapter folder with no port folder, for an adapter class not ending in `Adapter`, for a `Parts/` folder anywhere, for a type beside the adapter class outside `Models/`, for a `Models/` type no adapter file names, for a port or adapter folder naming a declared module, for a repository implementation outside its aggregate's `Persistence/` folder, for a use-case model or adapter file in `Persistence/`, for a module-level use case outside `Module/`, for a non-actor file at a use-case root, for any other file directly in `Persistence/` outside the module store configuration, for a read-model document, key, reader, or projection outside `ReadModels/{Plural}/`, for a `Models/` folder under `ReadModels/`, for a read-model configuration outside `Persistence/ReadModels/{Plural}/`, for an event handler in `Infrastructure/Persistence/`, for an interface or an assembly attribute in a Contracts code file, for a fact in a Contracts project outside its `{Aggregates}/Events/` folder, for an event file in an `Events/` folder that names no declared event or another fact, for a fact in an `Events/` folder outside the aggregate of the domain event it translates, for a command in a Contracts project outside the `{Aggregates}/{UseCase}/` folder of a public command, for a public use case message or result outside its `Contracts/{Aggregates}/{UseCase}/` path, for a test folder naming no declared record, for a type whose namespace does not match its folder path through its layer segment including `Models`, `Definitions`, `Inputs`, `Outputs`, `Requests`, and `Responses` suffixes, for a folder under `Rulebooks/` that is neither a model nor a set of a model the folder holds, for a file directly in the Rulebooks root, for loose files past 12 at a rulebook project root or inside its subject folders, and for a table in `Domain/Rulebooks/` read by more than its own module; `folder-ungrouped` for a folder past 12 files that holds none of its allowed groupings; and `mark-folder-drift` for a marked element outside the folder its mark names.
 
 ### Name No Business Identifier in the Platform
 
@@ -238,13 +236,13 @@ Modules/{Product}.Spending.Contracts/
 
 **Applies to:** artifact: any
 
-**Statement:** An application MUST place each use case's messages, results, handlers, validators, parsers, mappings, and pipeline definitions in the use case's folder inside `Application/UseCases/`, its endpoint with request and response models in `Requests/` and `Responses/` inside `WebApi/`, its tool adapter with input and output models in `Inputs/` and `Outputs/` inside `Mcp/`, every port of the module in its own `Ports/{Port}/` folder holding the interface `I{Port}` with its signature types in `Models/` and no files directly in `Ports/`, each port's adapter in its `Infrastructure/{Port}/` folder with the same folder name, holding the adapter class with its options class `{Adapter}Options.cs`, its wire types in `Models/`, and the collaborators it needs in `Parts/`, and cross-module contracts grouped by aggregate in its Contracts project.
+**Statement:** An application MUST place each use case's messages, results, handlers, validators, parsers, mappings, and pipeline definitions in the use case's folder inside `Application/UseCases/`, its endpoint with request and response models in `Requests/` and `Responses/` inside `WebApi/`, its tool adapter with input and output models in `Inputs/` and `Outputs/` inside `Mcp/`, every port of the module in its own `Ports/{Port}/` folder holding the interface `I{Port}Port` with its signature types in `Models/` and no files directly in `Ports/`, each port's adapter in its `Infrastructure/{Port}/` folder with the same folder name, holding the adapter class ending in `Adapter` with its options class `{Adapter}Options.cs`, its wire types in `Models/`, and the collaborators it needs beside the adapter with no `Parts/` subfolder, and cross-module contracts grouped by aggregate in its Contracts project.
 
 **Rationale:** One use case fills one folder per serving layer: its command, query, result, handler, validator, parser, and mapping in `Application/UseCases/{Aggregates}/{UseCase}/`, with message and result parts in `Inputs/` and `Outputs/` and pipeline definitions in `Definitions/`, with its endpoint in `WebApi/{Aggregates}/{UseCase}/` with transport models in `Requests/` and `Responses/`, and with its tool adapter in `Mcp/{Aggregates}/{UseCase}/` with tool models in `Inputs/` and `Outputs/`. A module-level read drops the aggregate segment in each. A shape shared by two use cases appears in each, as `litespec/core/backend-architecture#give-each-use-case-its-own-models` states.
 
 Rules shared by two or more use cases of one aggregate live in `Domain/{Aggregates}/`. Module startup validators live in `Application/Startup/` and read Domain policies and module options; they hold no use-case behavior.
 
-Each port of the module fills its own `Ports/{Port}/` folder, so `Ports/` shows the full list of what the module needs from outside: the interface `I{Port}` with the types its signatures name in `Models/`, with no files directly in `Ports/`. Each adapter fills `Infrastructure/{Port}/` under the same folder name, with the adapter class, its options class, its wire types in `Models/`, and its helpers in `Parts/`. Whether an interface counts as a port stays a reviewer judgment on the owning module. A module publishes data only through its Contracts project, grouped by aggregate, with no refusal and no interface in the published surface.
+Each port of the module fills its own `Ports/{Port}/` folder, so `Ports/` shows the full list of what the module needs from outside: the interface `I{Port}Port` with the types its signatures name in `Models/`, with no files directly in `Ports/`. Each adapter fills `Infrastructure/{Port}/` under the same folder name, with the adapter class ending in `Adapter`, its options class, its wire types in `Models/`, and its collaborators beside the adapter with no `Parts/` subfolder. Whether an interface counts as a port stays a reviewer judgment on the owning module. A module publishes data only through its Contracts project, grouped by aggregate, with no refusal and no interface in the published surface.
 
 **Checked by:** `litespec model check` reports `code-placement-drift` for a port folder holding no interface or more than one, for a port folder whose name is not its interface name without the `I`, for a type in a port folder outside `Models/` that the interface signatures do not name, for a type beside the adapter class outside `Models/` and `Parts/`, and for a `Models/` or `Parts/` type no adapter file names, and `dotnet build` reports `LS2018` for a `Ports/` file naming an `Application/`, `Infrastructure/`, `WebApi/`, or `Mcp/` type, a database context, or an Entity Framework Core type.
 
@@ -256,7 +254,7 @@ Each port of the module fills its own `Ports/{Port}/` folder, so `Ports/` shows 
 
 **Applies to:** artifact: any
 
-**Statement:** Each read model MUST live in a folder named for the read model in the plural inside the top-level `ReadModels/` folder of the module that declares it, holding the flat read-model document `{ReadModel}.cs`, the optional composite key `{ReadModel}Key.cs`, a `Models/` subfolder for every read-model sub-type with no flat or nested sub-types outside it when the model holds a sub-type, a `Projections/` subfolder holding one pure projection per source event named `{ReadModel}On{Fact}Projection` when the model follows a source event, and the optional reader interface `I{ReadModel}Reader.cs` used only when store-specific SQL is required, each carrying the read model's mark, with no custom writer class in the folder because the projection library owns transactional upserts, deletes, inbox dedup, and conflict retries.
+**Statement:** Each read model MUST live in a folder named for the read model in the plural inside the top-level `ReadModels/` folder of the module that declares it, holding the flat read-model document `<Name>ReadModel.cs`, the optional composite key `<Name>ReadModelKey.cs`, a `Projections/` subfolder holding one pure projection per source event named `<Name>On{Fact}Projection.cs` when the model follows a source event, and the optional reader interface `I<Name>ReadModelReader.cs` used only when store-specific SQL is required, each carrying the read model's mark, with no `Models/` subfolder and no custom writer class in the folder because the projection library owns transactional upserts, deletes, inbox dedup, and conflict retries.
 
 **Rationale:** A read model gathers answers from module events and integration events and serves the reads of its module. Beside a use case it reads as a reaction, so it sits with the other read models instead: one folder per model shows every event that fills it and the one reader its use cases call. The mark on each class points to the record that names its sources. A projection that writes past its own read model is an unrecorded reaction, and a hand-written writer beside it duplicates the transactional behavior the projection library already owns.
 
@@ -266,7 +264,6 @@ Each port of the module fills its own `Ports/{Port}/` folder, so `Ports/` shows 
 Modules/Claimwick.Reporting/ReadModels/ReimbursedExpenses/
   ReimbursedExpense.cs                              the flat read-model document, keyed by ExpenseId
   ReimbursedExpenseKey.cs                           the composite key, only when one typed id is not enough
-  Models/                                           every read-model sub-type, one file per type
   Projections/
     ReimbursedExpenseOnExpenseReimbursedProjection.cs one pure projection per source event
   IReimbursedExpenseReader.cs                       what Reporting use cases read, only when store-specific SQL is needed
@@ -385,9 +382,9 @@ With one project per module, project references plus visibility form the boundar
 
 **Statement:** Each Contracts project MUST publish only data grouped by aggregate, with no interface anywhere in the project.
 
-**Rationale:** Data crosses the boundary; a call shape couples every consumer to provider code. The root holds one folder per aggregate with anything public, in the plural, and one folder per public module-level query, with no files. Each `Contracts/{Aggregates}/` folder holds the identifier another module carries, the types shared across facts or messages of that aggregate, one `On{Fact}/` folder per fact another module consumes, and one folder per public query or command with its message and result at the provider `Application` path.
+**Rationale:** Data crosses the boundary; a call shape couples every consumer to provider code. The root holds one folder per aggregate with anything public, in the plural, and one folder per public module-level use case under `Module/`, with no files. Each `Contracts/{Aggregates}/` folder holds the identifier another module carries, the types shared across facts or messages of that aggregate, one `Events/` folder for the facts another module consumes, and one folder per public query or command with its message and result at the provider `Application` path.
 
-Each fact sits in its own `On{Fact}/` folder in the aggregate of the domain event it translates, beside the public query and command folders of that aggregate, with the namespace `{Product}.{Module}.Contracts.{Aggregates}.On{Fact}`. A module-level public query sits in its own folder directly in `Contracts`. Names stay business names: `ReadBusinessQuery` with `BusinessResult`, with no transport shapes, routes, or HTTP verbs.
+Each fact sits as `<Root><Fact>ModuleEvent.cs` in the `Events/` folder of the aggregate of the domain event it translates, beside the public query and command folders of that aggregate, with the namespace `{Product}.{Module}.Contracts.{Aggregates}.Events`. A module-level public use case sits in its own folder under `Module/` with `Inputs/` and `Outputs/` matching `Application`. Names stay business names: `ReadBusinessQuery` with `BusinessResult`, with no transport shapes, routes, or HTTP verbs.
 
 **Example:**
 
@@ -395,7 +392,7 @@ Each fact sits in its own `On{Fact}/` folder in the aggregate of the domain even
 Modules/Claimwick.Spending.Contracts/
   Expenses/
     ExpenseId.cs
-    OnExpenseReimbursed/
+    Events/
       ExpenseReimbursedModuleEvent.cs
     ReadExpense/
       ReadExpenseQuery.cs
@@ -403,12 +400,12 @@ Modules/Claimwick.Spending.Contracts/
     CloseExpenses/
       CloseExpensesCommand.cs
       CloseExpensesResult.cs
-  ReadExpenseDirectory/
+  Module/ReadExpenseDirectory/
     ReadExpenseDirectoryQuery.cs
     ReadExpenseDirectoryResult.cs
 ```
 
-**Checked by:** `litespec model check` reports `code-placement-drift` for an interface in a Contracts project, for a fact in a Contracts project outside its `{Aggregates}/On{Fact}/` folder, for an event file in an `On{Fact}/` folder that names no declared event or another fact, for a fact in an `On{Fact}/` folder outside the aggregate of the domain event it translates, for a command in a Contracts project outside the `{Aggregates}/{UseCase}/` folder of a public command, for a public use case message or result outside its `Contracts/{Aggregates}/{UseCase}/` path, for a module event or integration event record with no `On{Fact}/` folder, and for a fact type naming no declared module or integration event.
+**Checked by:** `litespec model check` reports `code-placement-drift` for an interface in a Contracts project, for a fact in a Contracts project outside its `{Aggregates}/Events/` folder, for an event file in an `Events/` folder that names no declared event or another fact, for a fact in an `Events/` folder outside the aggregate of the domain event it translates, for a command in a Contracts project outside the `{Aggregates}/{UseCase}/` folder of a public command, for a public use case message or result outside its `Contracts/{Aggregates}/{UseCase}/` path, for a module event or integration event record with no `Events/` folder, and for a fact type naming no declared module or integration event.
 
 ### Keep Each Identifier with Its Owner
 
@@ -420,7 +417,7 @@ Modules/Claimwick.Spending.Contracts/
 
 **Statement:** A business identifier MUST live in the project of the module that owns its aggregate, in `Contracts/{Aggregates}/` when another module carries it and in `Domain/{Aggregates}/` otherwise, except in the Kernel with a decision record naming the Contracts cycle it breaks.
 
-**Rationale:** An identifier points at its aggregate, so it lives where the aggregate lives: in the owner Contracts project when another module carries it, beside the `On{Fact}` folders and the public queries and commands of that aggregate, and in `Domain/{Aggregates}/` when no other module carries it. A copy placed by convenience drifts into three copies across consumer, Kernel, and owner. The Kernel holds an identifier only to break a Contracts cycle, and only with a decision record naming that cycle. The marker generic code uses for converters lives in the Kernel.
+**Rationale:** An identifier points at its aggregate, so it lives where the aggregate lives: in the owner Contracts project when another module carries it, beside the `Events/` folder and the public queries and commands of that aggregate, and in `Domain/{Aggregates}/` when no other module carries it. A copy placed by convenience drifts into three copies across consumer, Kernel, and owner. The Kernel holds an identifier only to break a Contracts cycle, and only with a decision record naming that cycle. The marker generic code uses for converters lives in the Kernel.
 
 **Example:** `ExpenseId` belongs to `aggregate/spending.expense`. The reporting module carries it, so it lives in `Claimwick.Spending.Contracts/Expenses/ExpenseId.cs`. An identifier no other module carries stays in `Claimwick.Spending/Domain/Expenses/`.
 
@@ -599,17 +596,17 @@ The handler in the tree above has namespace `Claimwick.Spending.Application.UseC
 | `ReadModels/{Plural}/` | the read-model document, the optional composite key, the optional reader interface, and one pure projection per source event | the module declares the read model |
 | `Application/Settings/` | the module options class | the module binds a setting |
 | `Application/Startup/` | validators that read Domain policies and module options | the module validates policy or option combinations at startup |
-| `Ports/{Port}/` | the interface `I{Port}` with its signature types in `Models/` | the module declares a port |
-| `WebApi/{Aggregates}/{UseCase}/` | the endpoint with its optional request and response in `Requests/` and `Responses/`, with no tool code and no empty per-endpoint marker interface | the use case is reached over HTTP |
+| `Ports/{Port}/` | the interface `I{Port}Port` with its signature types in `Models/` | the module declares a port |
+| `WebApi/{Aggregates}/{UseCase}/` | the endpoint with its route, query string, request, and response in `Requests/` and `Responses/`, with no tool code and no empty per-endpoint marker interface | the use case is reached over HTTP |
 | `Mcp/{Aggregates}/{UseCase}/` | the tool adapter serving the use case, beside its endpoint | the use case is reached through MCP |
 | `Infrastructure/Messaging/` | the module's message pipeline pieces | the module registers message pipeline pieces |
 | `Infrastructure/Pipeline/` | the module's HTTP pipeline pieces serving no single use case | the module holds HTTP pipeline pieces |
-| `Infrastructure/Persistence/` | the module store contribution, EF Core model contribution, repositories, stored documents, configurations, mappings, and value converters | the module stores aggregates or read models |
-| `Infrastructure/{Port}/` | the adapter implementing the module's port, with its options class, its wire types in `Models/`, and the collaborators it needs in `Parts/` | the module declares a port |
+| `Infrastructure/Persistence/` | the module model configuration, store configuration, repositories, stored documents, configurations, mappings, value converters, and declared upgrades | the module stores aggregates or read models |
+| `Infrastructure/{Port}/` | the adapter implementing the module's port, with its options class, its wire types in `Models/`, and the collaborators it needs beside the adapter with no `Parts/` subfolder | the module declares a port |
 
-A module-level read drops the aggregate segment: `Application/UseCases/{UseCase}/`, `WebApi/{UseCase}/`, and `Mcp/{UseCase}/`.
+A module-level use case sits under `Module/` at uniform depth: `Application/UseCases/Module/{UseCase}/`, `WebApi/Module/{UseCase}/`, and `Mcp/Module/{UseCase}/`.
 
-**Reviewed for:** Does every module hold its Domain, Application, Ports, Infrastructure, WebApi, and Mcp code in those folders, with one plural aggregate folder holding one folder per use case inside each layer that serves it, one folder per module-level read directly in each layer that serves it, every port in its own `Ports/{Port}/` folder, and every adapter in its `Infrastructure/{Port}/` folder? Look at the module folders.
+**Reviewed for:** Does every module hold its Domain, Application, Ports, Infrastructure, WebApi, and Mcp code in those folders, with one plural aggregate folder holding one folder per use case inside each layer that serves it, one folder per module-level use case under `Module/` in each layer that serves it, every port in its own `Ports/{Port}/` folder, and every adapter in its `Infrastructure/{Port}/` folder? Look at the module folders.
 
 ### Place Each Process Orchestrator in Application Processes
 
@@ -725,7 +722,7 @@ Modules/Claimwick.Spending/
 Modules/Claimwick.Spending.Contracts/
   Claimwick.Spending.Contracts.csproj       references Kernel and the Contracts projects its public types name
   Expenses/
-    ExpenseId.cs  OnExpenseReimbursed/ExpenseReimbursedModuleEvent.cs  ReadExpense/
+    ExpenseId.cs  Events/ExpenseReimbursedModuleEvent.cs  ReadExpense/
 ```
 
 The Contracts project sits beside the module project: a nested project would need the outer project to exclude its files item by item, would put its build output inside the module tree, and shows awkwardly in IDEs.

@@ -40,13 +40,13 @@ A browser API reached from a use-case module lives in the frame as well. The mod
 
 ### How Marks Tie Screens to Use Cases
 
-A use-case folder mirrors its backend use case in path and carries a typed `litespec` constant with the use case it serves. The constant fails the type check when the identifier drifts from the generated union. Route files import the module instead of restating the identifier.
+A use-case folder mirrors its backend use case in path and carries a typed `litespec` constant with the use case it serves. The constant fails the type check when the identifier drifts from the generated union. Route files import the module instead of restating the identifier. Module file names favor global unambiguity over brevity, as `litespec/core/agent#prefer-globally-unambiguous-names` states: one fixed file name per role, with no coexisting legacy spellings.
 
 A route entry exports the same typed constant from the `<script module>` of its `+page.svelte`. The mark sits where the address is declared, so the builder and the check read one place. Layouts, error surfaces, and route groups draw no screen and carry no mark.
 
 ### How Modules Separate API Slices from Components
 
-A module folder holds verb-named use-case API slices beside UI component and panel folders under `src/lib/modules/{module}/{aggregate}/`. The API slice carries the query and command calls for its verb, while the component folder carries the markup and local presenters for its UI job. One `index.ts` entry point per module re-exports the public slices, so routes import from the module instead of reaching into slice internals.
+A module folder holds verb-named use-case API slices beside UI component and panel folders under `src/lib/modules/{module}/{aggregate}/`. Each use-case slice holds `command.ts` for a command or `query.ts` for a query with `types.ts` and `litespec.ts`; the legacy `action.ts` and `queries.ts` names are retired. The API slice carries the query and command calls for its verb, while the component folder carries the markup and local presenters for its UI job. Screen slices live under `src/lib/modules/{module}/screens/{screen}/` as `{screen}-commands.ts`, `{screen}-queries.ts`, `{screen}-view.ts`, and `{screen}-{part}-cell.svelte`, with no legacy `{aggregate}/*-screen/` folders under aggregates. One `index.ts` entry point per module re-exports the public slices, so routes import from the module instead of reaching into slice internals.
 
 ### How Routes Stay Thin
 
@@ -119,9 +119,9 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Applies to:** artifact: any
 
-**Statement:** A frontend MUST pass `I18nDictionaryChecks` for its declared locales, dictionary keys, translation call sites, and message-key types.
+**Statement:** A frontend MUST pass `I18nDictionaryChecks` for its declared locales, dictionary keys, translation call sites, message-key types, and `screen.metrics.*` keys.
 
-**Rationale:** A dictionary can look complete while a locale folder is missing, one key is duplicated, or a call site names a key no locale declares. A widened message-key type hides the same defect from TypeScript. One model check compares every locale and call site with the entry point's `languages` before a missing translation reaches a reader.
+**Rationale:** A dictionary can look complete while a locale folder is missing, one key is duplicated, or a call site names a key no locale declares. A widened message-key type hides the same defect from TypeScript. A screen declaring `slots.metrics` with no matching `screen.metrics.*` keys in every locale fails late in `svelte-check` instead of at the model check. One model check compares every locale, call site, and screen metrics declaration with the entry point's `languages` before a missing translation reaches a reader.
 
 **Example:** The Claimwick web frontend declares English and Dutch, keeps the same expense keys in both locale folders, and uses literal key types so an unknown key fails the model check.
 
@@ -254,6 +254,22 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 **Example:** The Claimwick `src/lib/modules/spending/expenses/` folder holds the `list-expenses/` API slice beside the expense table component folder. The slice carries the query call for its verb, and the component folder carries the table markup.
 
 **Reviewed for:** Does any module folder mix use-case API calls with component markup in one folder? Check the folders under `src/lib/modules`.
+
+### Keep One Fixed File Name per Module Role
+
+**ID:** `litespec/packs/svelte/structure#keep-one-fixed-file-name-per-module-role`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A use-case slice under `modules/{module}/{aggregate}/{use-case}/` MUST hold `command.ts` for a command or `query.ts` for a query with `types.ts` and `litespec.ts`, and a screen slice under `modules/{module}/screens/{screen}/` MUST hold `{screen}-commands.ts`, `{screen}-queries.ts`, `{screen}-view.ts`, and `{screen}-{part}-cell.svelte` with `{screen}-*.svelte` for further parts. The legacy `action.ts`, `queries.ts`, singular `*-command.ts`, singular `*-query.ts`, and legacy `{aggregate}/*-screen/` folders under aggregates are not allowed.
+
+**Rationale:** Two spellings for one role force every reader and every check to handle both, so the retired spelling spreads by copy. One fixed name per role lets the check decide placement from the path alone, and the plural command and query slices read as the collections they hold. Screens gather their slices in one folder so a reader finds every call a screen makes without opening aggregate internals.
+
+**Example:** The Claimwick `spending/expenses/submit-expense/` slice holds `command.ts`, `types.ts`, and `litespec.ts`, and the `spending/screens/expense-list/` slice holds `expense-list-commands.ts`, `expense-list-queries.ts`, `expense-list-view.ts`, and `expense-list-row-cell.svelte`, with no `*-screen/` folder under `spending/expenses/`.
+
+**Checked by:** `litespec model check` reports `code-placement-drift` for `action.ts`, `queries.ts`, singular `*-command.ts` or `*-query.ts`, and for a `*-screen/` folder under a module aggregate folder.
 
 ### Expose One Public Entry Point per Module
 

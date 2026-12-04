@@ -50,7 +50,7 @@ internal sealed class ReminderPreference : AggregateRoot<ReminderPreferenceId>
     {
         if (changerId != managerId.Value && !changerIsFinance)
         {
-            throw new ReminderPreferenceChangerNotAllowedException();
+            throw new ReminderPreferenceChangerNotAllowedDomainException();
         }
     }
 }

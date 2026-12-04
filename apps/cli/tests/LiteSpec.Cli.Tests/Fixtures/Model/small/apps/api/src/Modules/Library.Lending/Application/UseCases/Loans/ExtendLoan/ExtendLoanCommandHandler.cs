@@ -9,7 +9,7 @@ public sealed class ExtendLoanCommandHandler : ICommandHandler<ExtendLoanCommand
     public Task Handle(ExtendLoanCommand command)
     {
         if (command.Days <= 0)
-            throw new LoanExtensionRefusedException();
+            throw new LoanExtensionRefusedDomainException();
         var loan = new Loan();
         loan.Extend();
         return Task.CompletedTask;

@@ -29,6 +29,10 @@ Guidance overlaps by design: a project waiver narrows a shared provision, an ext
 
 A deeper page is one sitting further down the documentation tree, such as a stack page under its area page. The most local decision wins, and the broader baseline fills the gaps it leaves.
 
+### Predictability Over Brevity
+
+Codebases steered by humans and written by parallel AI agents favor globally unambiguous owner-prefixed names, single-responsibility files, and one fixed folder and suffix per architectural role over short local names. Two coexisting patterns for the same role is a defect: it forces every reader to check both places and every agent to guess which one applies. The stricter, more explicit shape wins wherever two shapes serve the same role. The [dotnet architecture page](../packs/dotnet/architecture.md) applies this to backend folders, the [.NET naming page](../packs/dotnet/naming.md) applies it to type names, and the [web structure page](../packs/svelte/structure.md) applies it to frontend modules.
+
 ### Agents Write Below Decided Intent
 
 The [layers page](layers.md) states the closed specification: the owner decides Intent, and agents write the records below those decisions, through Behavior down to code and tests, as `litespec/core/layers#write-each-layer-from-the-layer-above-it` states.
@@ -398,6 +402,38 @@ Packages, migrations, authentication, a public API, production data, releases, s
 **Example:** Before copying a widened fact list across the expense routes, an agent renders the gallery and the expense record that uses it, inspects both images, and reports that the long project name holds without mid-word breaks. A sweep with no images is reported as visually unverified.
 
 **Reviewed for:** Does the completion report name the gallery and route images the agent inspected and mark a sensor-only sweep as visually unverified? Check the report beside the changed routes.
+
+### Prefer Globally Unambiguous Names
+
+**ID:** `litespec/core/agent#prefer-globally-unambiguous-names`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** An agent MUST prefer globally unambiguous owner-prefixed names, single-responsibility files, and one fixed folder and suffix per architectural role over short local names.
+
+**Rationale:** Parallel agents cannot see each other's uncommitted work, so a short local name collides across their outputs while an owner-prefixed name stays unique without coordination. One folder and one suffix per role lets a check decide placement from the path alone. Two coexisting patterns for the same role is a defect because each new reader and each new agent must learn both and guess which one applies.
+
+**Example:** A Claimwick expense handler reads rates from dated rule tables cited by its rule record instead of copying a neighbor's configuration lookup, and its file sits in the one use-case folder the record names with the use-case suffix.
+
+**Reviewed for:** Does each new name carry its owner prefix, does each file hold one responsibility, and does any role use two patterns where one would do? Check the change beside the records it serves.
+
+### Extend Closed Sets Only by Justified Declaration
+
+**ID:** `litespec/core/agent#extend-closed-sets-only-by-justified-declaration`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** An agent MUST NOT add a folder or file suffix outside the closed set its page allows; a project that needs an extra folder MUST declare it in `.litespec/project.yaml` under `structure.extensions` with an explicit path pattern, a non-empty `reason`, and explicit file suffix patterns.
+
+**Rationale:** A closed set of folders and suffixes lets the model check report every unlisted placement as a blocking error at the author's own file. An undeclared extra folder passes one review and spreads by copy, so the declaration forces the reason into the open where the project can judge it. Extensions are additive only: they never disable or weaken a built-in folder or suffix rule, and they reject wildcards and vague bucket names.
+
+**Example:** Claimwick declares its rulebook sets under `structure.extensions` with the path pattern, the reason they sit outside modules, and the file suffixes they hold, instead of adding an unlisted folder beside the modules.
+
+**Checked by:** `litespec model check` reports `code-placement-drift` for a folder or file suffix outside the closed set that no declared extension covers.
 
 ## Conventions
 

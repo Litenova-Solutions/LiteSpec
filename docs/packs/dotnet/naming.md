@@ -4,7 +4,7 @@
 
 **Concern:** workspace
 
-This page states how C# code is named and styled in a .NET backend. It is for developers who name files, write handlers, and review C# diffs. A reader finds any type by its file, and one shared style keeps generated and hand-written code consistent.
+This page states how C# code is named and styled in a .NET backend. It is for developers who name files, write handlers, and review C# diffs. A reader finds any type by its file, and one shared style keeps generated and hand-written code consistent. Names favor global unambiguity and mechanical predictability over brevity, as `litespec/core/agent#prefer-globally-unambiguous-names` states: every type under `Domain/<Plural>/` starts with its aggregate root, every domain service ends in `DomainService`, every refusal ends in `DomainException`, every port interface ends in `Port`, and every adapter ends in `Adapter`.
 
 ## Concepts
 
@@ -35,6 +35,17 @@ The Role Suffixes table on the shared [Naming and Code Style](../../workspace/na
 | Read-model projection | `{ReadModel}On{Fact}Projection` | `ReimbursedExpenseOnExpenseReimbursedProjection` |
 | Options class | `{ConfigurationPurpose}Options` | `EmailOptions` |
 | Module entry type | `{Module}Module` | `SpendingModule` |
+| Domain service | `{Concept}DomainService` | `CounterpartyMatchingDomainService` |
+| Domain exception | `{Root}{Refusal}DomainException` | `ExpenseReceiptMissingDomainException` |
+| Port interface | `I{Port}Port` | `IMailSenderPort` |
+| Port exception | `{Port}{Reason}PortException` | `MailSenderQuotaPortException` |
+| Adapter | `{Tech}{Port}Adapter` | `SmtpMailSenderAdapter` |
+| Adapter exception | `{Port}{Reason}AdapterException` | `MailSenderTimeoutAdapterException` |
+| Query string | `{UseCase}QueryString` | `ListExpensesQueryString` |
+| Route | `{UseCase}Route` | `ReadExpenseRoute` |
+| Process orchestrator | `{Process}ProcessOrchestrator` | `WorkspaceErasureProcessOrchestrator` |
+| Process state | `{Process}ProcessState` | `WorkspaceErasureProcessState` |
+| Reaction handler | `<Action>On{Fact}EventHandler` | `SendApproverRemindersOnExpenseSubmittedEventHandler` |
 
 ## Standards
 
@@ -82,11 +93,11 @@ The Role Suffixes table on the shared [Naming and Code Style](../../workspace/na
 
 **Strength:** required
 
-**Statement:** An event type MUST end in the suffix of its kind: `DomainEvent` for a domain event, `ModuleEvent` for a module event, and `IntegrationEvent` for an integration event.
+**Statement:** An event type MUST end in the suffix of its kind: `{Root}{Fact}DomainEvent` for a domain event, `{Root}{Fact}ModuleEvent` for a module event, and `{Root}{Fact}IntegrationEvent` for an integration event, each starting with the aggregate root that raised it.
 
-**Rationale:** A codebase holds all three kinds at once: the domain event an aggregate raises for its own module, the module event other modules consume, and the integration event leaving the product. A bare `Event` suffix, or no suffix, does not say which contract the type carries: whether the fact stays inside its module, is versioned for other modules, or has external consumers. The kind suffix puts that answer in the name, beside the `Command`, `Query`, `Result`, and `Id` suffixes the Role Suffixes table assigns.
+**Rationale:** A codebase holds all three kinds at once: the domain event an aggregate raises for its own module, the module event other modules consume, and the integration event leaving the product. A bare `Event` suffix, or no suffix, does not say which contract the type carries: whether the fact stays inside its module, is versioned for other modules, or has external consumers. The kind suffix puts that answer in the name, beside the `Command`, `Query`, `Result`, and `Id` suffixes the Role Suffixes table assigns, and the root prefix tells a reader which aggregate raised the fact without opening the file.
 
-**Example:** In the Claimwick product, the expense aggregate raises `ExpenseApprovedDomainEvent` from `Domain/Expenses/Events/`, and the spending Contracts project publishes `ExpenseReimbursedModuleEvent` from `Contracts/Expenses/OnExpenseReimbursed/` for the reporting module. A reaction keeps the fact without the suffix: `SubmitPayoutOnExpenseApprovedHandler` answers the approval.
+**Example:** In the Claimwick product, the expense aggregate raises `ExpenseApprovedDomainEvent` from `Domain/Expenses/Events/`, and the spending Contracts project publishes `ExpenseReimbursedModuleEvent` from `Contracts/Expenses/Events/` for the reporting module. A reaction keeps the fact with the handler suffix: `SendApproverRemindersOnExpenseSubmittedEventHandler` answers the submission.
 
 **Checked by:** `dotnet build` reports `LS2031` for an event type whose name does not end in the suffix of its kind.
 

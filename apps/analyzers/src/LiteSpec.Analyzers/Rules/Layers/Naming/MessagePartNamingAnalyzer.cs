@@ -189,6 +189,9 @@ public sealed class MessagePartNamingAnalyzer : LayerAnalyzer
 
         if (name.EndsWith("Command", StringComparison.Ordinal)
             || name.EndsWith("Query", StringComparison.Ordinal)
+            || name.EndsWith("Route", StringComparison.Ordinal)
+            || name.EndsWith("QueryString", StringComparison.Ordinal)
+            || name.EndsWith("ReadModel", StringComparison.Ordinal)
             || name.EndsWith("Request", StringComparison.Ordinal)
             || name.EndsWith("Response", StringComparison.Ordinal))
         {

@@ -287,6 +287,168 @@ public sealed class ParameterBudgetAnalyzerTests
             ],
             assemblyName: "Claimwick.Unknown");
 
+    /// <summary>LS3006 ignores framework-injected parameters on an endpoint handler.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 ignores framework-injected parameters on an endpoint handler")]
+    public Task IgnoresFrameworkInjectedParametersOnAnEndpointHandler() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/WebApi/SubmitExpense/HttpStubs.cs", """
+                    namespace Microsoft.AspNetCore.Http;
+
+                    public sealed class HttpContext
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/WebApi/SubmitExpense/SubmitExpenseEndpoint.cs", """
+                    using Microsoft.AspNetCore.Http;
+
+                    namespace Claimwick.Spending.WebApi.SubmitExpense;
+
+                    public interface IEndpoint
+                    {
+                    }
+
+                    internal interface IExpenseRepository;
+
+                    internal interface IAuditLog;
+
+                    internal sealed class SubmitExpenseEndpoint : IEndpoint
+                    {
+                        public void Handle(HttpContext context, IExpenseRepository expenses, IAuditLog audit, string employee, string department, string project, string currency, decimal amount)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3006 reports an endpoint handler with six business parameters.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 reports an endpoint handler with six business parameters")]
+    public Task ReportsAnEndpointHandlerWithSixBusinessParameters() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/WebApi/SubmitExpense/HttpStubs.cs", """
+                    namespace Microsoft.AspNetCore.Http;
+
+                    public sealed class HttpContext
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/WebApi/SubmitExpense/SubmitExpenseEndpoint.cs", """
+                    using Microsoft.AspNetCore.Http;
+
+                    namespace Claimwick.Spending.WebApi.SubmitExpense;
+
+                    public interface IEndpoint
+                    {
+                    }
+
+                    internal interface IExpenseRepository;
+
+                    internal sealed class SubmitExpenseEndpoint : IEndpoint
+                    {
+                        public void {|LS3006:Handle|}(HttpContext context, IExpenseRepository expenses, string employee, string department, string project, string currency, decimal amount, string note)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3006 ignores injected services and the session on a middleware invoke.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 ignores injected services and the session on a middleware invoke")]
+    public Task IgnoresInjectedServicesAndTheSessionOnAMiddlewareInvoke() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Pipeline/HttpStubs.cs", """
+                    namespace Microsoft.AspNetCore.Http;
+
+                    public sealed class HttpContext
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Infrastructure/Pipeline/SessionMiddleware.cs", """
+                    using System.Threading.Tasks;
+                    using Microsoft.AspNetCore.Http;
+
+                    namespace Claimwick.Spending.Infrastructure.Pipeline;
+
+                    internal interface IVerifiedSessionStore;
+
+                    internal sealed class VerifiedSession
+                    {
+                    }
+
+                    internal sealed class SessionMiddleware
+                    {
+                        public Task InvokeAsync(HttpContext context, IVerifiedSessionStore sessions, VerifiedSession session, string tenant, string workspace, string actor, string trace, string channel)
+                        {
+                            return Task.CompletedTask;
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3006 reports a middleware invoke with six business parameters.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 reports a middleware invoke with six business parameters")]
+    public Task ReportsAMiddlewareInvokeWithSixBusinessParameters() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Pipeline/HttpStubs.cs", """
+                    namespace Microsoft.AspNetCore.Http;
+
+                    public sealed class HttpContext
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Infrastructure/Pipeline/SessionMiddleware.cs", """
+                    using System.Threading.Tasks;
+                    using Microsoft.AspNetCore.Http;
+
+                    namespace Claimwick.Spending.Infrastructure.Pipeline;
+
+                    internal sealed class SessionMiddleware
+                    {
+                        public Task {|LS3006:InvokeAsync|}(HttpContext context, string tenant, string workspace, string actor, string trace, string channel, string region)
+                        {
+                            return Task.CompletedTask;
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3006 ignores a security principal beside five business parameters.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 ignores a security principal beside five business parameters")]
+    public Task IgnoresASecurityPrincipalBesideFiveBusinessParameters() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Application/ApproveExpense/ExpensePolicies.cs", """
+                    using System.Security.Claims;
+
+                    namespace Claimwick.Spending.Application.ApproveExpense;
+
+                    internal sealed class ExpensePolicies
+                    {
+                        public void ApproveExpense(ClaimsPrincipal principal, string employee, string department, string project, string currency, decimal amount)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>LS3006 ignores a record in an adapter Models folder, whose shape the card feed sets.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>

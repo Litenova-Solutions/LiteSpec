@@ -16,8 +16,8 @@ The slice shows the health entries of the backend golden slice through a list at
 src/lib/app/navigation.generated.ts
 src/lib/app/tokens.generated.css
 src/lib/app/ui/states.ts
-src/lib/modules/health/entries/list-entries/queries.ts
-src/lib/modules/health/entries/read-entry/queries.ts
+src/lib/modules/health/entries/list-entries/query.ts
+src/lib/modules/health/entries/read-entry/query.ts
 src/lib/modules/health/index.ts
 src/routes/health/+page.svelte
 src/routes/health/+page.ts

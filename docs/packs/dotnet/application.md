@@ -154,9 +154,9 @@ A reaction answers a domain event of its own module, a module event, or an inbou
 Each handler subscribes by implementing its event-handler interface for one event type. The reaction record states the facts its handlers answer in `triggeredBy`, so a handler subscribed to an event the record omits answers a fact nobody reviewed, while a named trigger with no subscribed handler is a promise the code does not keep. The check resolves each subscribed type through the event own mark, so the mark on the event class is the link the reader follows. Under per-handler delivery, each handler gets its own envelope, so one failing handler retries alone, and the subscriber name keeps envelopes reaching the handler after the class is renamed. LiteBus validates the names at composition.
 
 ```csharp
-// Spending/Application/Reactions/OnExpenseSubmitted/SendApproverRemindersOnExpenseSubmittedHandler.cs
+// Spending/Application/Reactions/OnExpenseSubmitted/SendApproverRemindersOnExpenseSubmittedEventHandler.cs
 /// <implements>reaction/spending.send-approver-reminders-on-expense-submitted</implements>
-internal sealed class SendApproverRemindersOnExpenseSubmittedHandler
+internal sealed class SendApproverRemindersOnExpenseSubmittedEventHandler
 {
     // Answers domain-event/expense.submitted by sending the approval reminder.
 }
@@ -165,7 +165,7 @@ internal sealed class SendApproverRemindersOnExpenseSubmittedHandler
 A command handler changes its aggregate and returns; it dispatches nothing. The aggregate raises its facts, and the outbox stages them in the same commit through `outbox.StageCollectedEvents()`. The platform collects each module event and each outbound integration event beside its domain event, built by its static `From` method from that domain event alone, so no module code publishes. After that commit, an event handler answers each fact through its entry point: the messenger port for `sends`, its external-system port for `calls`, and `ICommandMediator` for `runs` and for each declared `commands` edge, sending each command in its own pipeline and commit. An undeclared dispatch fails `effect-undeclared`, whatever its entry point.
 
 ```csharp
-// Claimwick.Spending.Contracts/Expenses/OnExpenseReimbursed/ExpenseReimbursedModuleEvent.cs
+// Claimwick.Spending.Contracts/Expenses/Events/ExpenseReimbursedModuleEvent.cs
 public sealed record ExpenseReimbursedModuleEvent(ExpenseId ExpenseId, EmployeeId EmployeeId, Money Amount, DateTimeOffset ReimbursedAt)
 {
     public static ExpenseReimbursedModuleEvent From(ExpenseReimbursedDomainEvent fact) =>
@@ -300,7 +300,7 @@ A use case whose record declares `consistency: atomic` over several aggregates i
 // The commit step stores the changed aggregate and stages the facts it raised in one transaction.
 outbox.StageCollectedEvents();
 
-// Claimwick.Spending.Contracts/Expenses/OnExpenseReimbursed/ExpenseReimbursedModuleEvent.cs: built from its domain event alone.
+// Claimwick.Spending.Contracts/Expenses/Events/ExpenseReimbursedModuleEvent.cs: built from its domain event alone.
 public sealed record ExpenseReimbursedModuleEvent(ExpenseId ExpenseId, EmployeeId EmployeeId, Money Amount, DateTimeOffset ReimbursedAt)
 {
     public static ExpenseReimbursedModuleEvent From(ExpenseReimbursedDomainEvent fact) =>
@@ -322,7 +322,7 @@ public sealed record ExpenseReimbursedModuleEvent(ExpenseId ExpenseId, EmployeeI
 
 **Rationale:** The reaction record states the facts its handlers answer, and each handler subscribes by implementing its event-handler interface for one event type. A handler subscribed to an event the record omits answers a fact nobody reviewed, while a named trigger with no subscribed handler is a promise the code does not keep. The check resolves each subscribed type through the event own mark, so the mark on the event class is the link the reader follows. This provision binds [Backend Application](../../core/backend-application.md) for .NET, where the subscription is the event type of the handler event-handler interface.
 
-**Example:** Claimwick reaction `reaction/spending.send-approver-reminders-on-expense-submitted` names `domain-event/expense.submitted` in `triggeredBy`: `SendApproverRemindersOnExpenseSubmittedHandler` implements `IEventHandler<ExpenseSubmittedDomainEvent>`, and `ExpenseSubmittedDomainEvent` carries the mark `domain-event/expense.submitted`.
+**Example:** Claimwick reaction `reaction/spending.send-approver-reminders-on-expense-submitted` names `domain-event/expense.submitted` in `triggeredBy`: `SendApproverRemindersOnExpenseSubmittedEventHandler` implements `IEventHandler<ExpenseSubmittedDomainEvent>`, and `ExpenseSubmittedDomainEvent` carries the mark `domain-event/expense.submitted`.
 
 **Checked by:** `litespec model check` reports `reaction-subscription-drift` (level S) for a marked handler subscribed to an event outside its reaction's `triggeredBy`, and `reaction-trigger-unhandled` (level S) for a declared trigger with no marked handler subscribed to it.
 
@@ -401,9 +401,9 @@ The settings carry the identity the nested command runs as, so its access check 
 
 **Applies to:** artifact: use-case
 
-**Statement:** A use case MUST hold every complex message or parsed-input sub-type in an `Inputs/` subfolder, every complex result sub-type in an `Outputs/` subfolder, and every pipeline definition class, including the hold definition, in an optional `Definitions/` subfolder, with one top-level type per file and no nested DTO records, each subfolder created only when it holds a part.
+**Statement:** A use case MUST hold its top-level message with every message and parsed-input sub-type in an `Inputs/` subfolder, its top-level result with every result sub-type in an `Outputs/` subfolder, and every pipeline definition class, including the hold definition, in an optional `Definitions/` subfolder, with one top-level type per file and no nested DTO records, each subfolder created only when it holds a part. The use-case root holds only `*Handler.cs`, `*Validator.cs`, and optional `*Mappings.cs` and `*Parser.cs`.
 
-**Rationale:** A nested record hides a type the reviewer never opens: the message file grows while the sub-type answers to no record of its own. One file per type puts each sub-type where the use-case layout says it lives, and the `.Inputs`, `.Outputs`, and `.Definitions` namespaces mirror the folders holding them. The closed set of part subfolders keeps every use-case folder shaped alike, so a reviewer finds the definitions and the sub-types in the same place each time.
+**Rationale:** A nested record hides a type the reviewer never opens: the message file grows while the sub-type answers to no record of its own. One file per type puts each sub-type where the use-case layout says it lives, and the `.Inputs`, `.Outputs`, and `.Definitions` namespaces mirror the folders holding them. The closed set of part subfolders keeps every use-case folder shaped alike, so a reviewer finds the definitions and the sub-types in the same place each time. The top-level message and result live with their parts so each `Inputs/` and `Outputs/` folder shows the complete input and output contract of its use case.
 
 **Example:** Claimwick list-expenses keeps its result item as one file in its `Outputs/` subfolder, and reimburse-expense keeps its four pipeline definitions as one file each in its `Definitions/` subfolder:
 
@@ -414,7 +414,7 @@ Application/UseCases/Expenses/ReimburseExpense/Definitions/ReimburseExpenseComma
 
 The result item declares namespace `Claimwick.Spending.Application.UseCases.Expenses.ListExpenses.Outputs`, and each definition declares the matching `.Definitions` namespace.
 
-**Reviewed for:** Does every use-case folder hold its complex message sub-types in `Inputs/`, its complex result sub-types in `Outputs/`, and its pipeline definitions in `Definitions/`, with one top-level type per file and no nested DTO records? Look at each use-case folder and its namespaces.
+**Reviewed for:** Does every use-case folder hold its top-level message with its message sub-types in `Inputs/`, its top-level result with its result sub-types in `Outputs/`, and its pipeline definitions in `Definitions/`, with one top-level type per file, no nested DTO records, and an actor-only root? Look at each use-case folder and its namespaces.
 
 ### Declare Each Pipeline Position Beside Its Message
 
