@@ -523,7 +523,7 @@ internal static class UiSlotChecks
 
         if (ScreenSlotLookup.InPlaceFileCommandOf(
             useCase,
-            new ScreenSlotLookup.CommandInputSources(routeParameters, [], [], [], [])) is not null)
+            new ScreenSlotLookup.CommandInputSources(routeParameters, [], [], ScreenSlotLookup.SessionHeldOf(screen, model), [])) is not null)
         {
             return;
         }
@@ -1100,6 +1100,7 @@ internal static class UiSlotChecks
         }
 
         var (routeParameters, loadedFields) = FillableBesideInputs(screen, definition, slots, model);
+        var sessionInputs = ScreenSlotLookup.SessionInputsOf(useCase, ScreenSlotLookup.SessionHeldOf(screen, model));
         var map = entry.ValueKind == JsonValueKind.Object ? ScreenSlotLookup.InputMapOf(entry) : new Dictionary<string, string>(StringComparer.Ordinal);
         var callerInputs = new HashSet<string>(ScreenSlotLookup.QueryInputsOf(useCase).Select(input => input.Name), StringComparer.Ordinal);
 
@@ -1112,7 +1113,7 @@ internal static class UiSlotChecks
                     $"Screen '{screen.Id}' names input '{key}' in 'inputs' of query '{query}' in slot '{region.Name}', which the query takes nowhere.",
                     screen.File, screen.Line, SubjectOf(screen)));
             }
-            else if (ScreenSlotLookup.BesideSourceOf(key, map, routeParameters, loadedFields, []) is null)
+            else if (ScreenSlotLookup.BesideSourceOf(key, map, routeParameters, loadedFields, [], sessionInputs) is null)
             {
                 findings.Add(new Finding(
                     "screen-slot-unresolved",
@@ -1123,7 +1124,7 @@ internal static class UiSlotChecks
 
         foreach (var input in RequiredCallerInputs(useCase))
         {
-            if (ScreenSlotLookup.BesideSourceOf(input, map, routeParameters, loadedFields, []) is null)
+            if (ScreenSlotLookup.BesideSourceOf(input, map, routeParameters, loadedFields, [], sessionInputs) is null)
             {
                 findings.Add(new Finding(
                     "screen-slot-unresolved",
@@ -2044,6 +2045,7 @@ internal static class UiSlotChecks
         }
 
         var formFields = new HashSet<string>(commandNames, StringComparer.Ordinal);
+        var sessionInputs = ScreenSlotLookup.SessionInputsOf(useCase, ScreenSlotLookup.SessionHeldOf(screen, model));
         var map = entry.ValueKind == JsonValueKind.Object ? ScreenSlotLookup.InputMapOf(entry) : new Dictionary<string, string>(StringComparer.Ordinal);
         var callerInputs = new HashSet<string>(ScreenSlotLookup.QueryInputsOf(useCase).Select(input => input.Name), StringComparer.Ordinal);
 
@@ -2056,7 +2058,7 @@ internal static class UiSlotChecks
                     $"Screen '{screen.Id}' names input '{key}' in '{kind}' of field '{field}' in slot '{region}', which query '{query}' takes nowhere.",
                     screen.File, screen.Line, SubjectOf(screen)));
             }
-            else if (ScreenSlotLookup.BesideSourceOf(key, map, routeParameters, loadedFields, formFields) is null)
+            else if (ScreenSlotLookup.BesideSourceOf(key, map, routeParameters, loadedFields, formFields, sessionInputs) is null)
             {
                 findings.Add(new Finding(
                     "screen-slot-unresolved",
@@ -2067,7 +2069,7 @@ internal static class UiSlotChecks
 
         foreach (var input in ScreenSlotLookup.RequiredCallerInputsOf(useCase))
         {
-            if (ScreenSlotLookup.BesideSourceOf(input, map, routeParameters, loadedFields, formFields) is null)
+            if (ScreenSlotLookup.BesideSourceOf(input, map, routeParameters, loadedFields, formFields, sessionInputs) is null)
             {
                 findings.Add(new Finding(
                     "screen-slot-unresolved",

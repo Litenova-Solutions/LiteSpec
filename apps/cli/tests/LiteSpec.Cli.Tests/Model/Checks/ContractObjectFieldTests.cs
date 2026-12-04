@@ -29,6 +29,24 @@ public sealed class ContractObjectFieldTests
         Assert.False(Reports(model, "record-invalid", "inputs field 'approval'"));
     }
 
+    /// <summary>A list input whose items are files passes the schema and the shape check, and a list whose items state neither a type nor fields reports.</summary>
+    /// <proves>litespec/core/use-cases#describe-every-use-case-input-with-origin-and-classification</proves>
+    /// <param name="items">The items shape of the list input.</param>
+    /// <param name="reports">Whether the shape check reports a list with no items.</param>
+    [Theory]
+    [InlineData("""{"type": "file", "contentTypes": ["application/pdf", "image/jpeg"], "maxSize": "10 MB"}""", false)]
+    [InlineData("""{"type": "text"}""", false)]
+    [InlineData("""{}""", true)]
+    public void ListInputItemsReportOnlyWithoutTypeOrFields(string items, bool reports)
+    {
+        var json = """{"kind": "command", "inputs": [{"name": "receipts", "meaning": "The scanned receipts.", "type": "list", "required": true, "origin": "caller", "classification": "personal", "items": """ + items + "}]}";
+
+        using var temp = TestCli.Temp("checks");
+        var model = ShapeModel(temp.Path, json);
+
+        Assert.Equal(reports, Reports(model, "record-invalid", "inputs field 'receipts' of type list with no items"));
+    }
+
     /// <summary>An object field inside an object reports, since groups hold scalars only.</summary>
     /// <proves>litespec/core/use-cases#describe-every-use-case-input-with-origin-and-classification</proves>
     [Fact]

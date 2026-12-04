@@ -165,7 +165,7 @@ internal static class ContractChecks
     }
 
     /// <summary>
-    ///     Reports a list-of-rows shape that is no object with a non-empty fields array, a row field with no name, a type outside
+    ///     Reports a list item shape that is neither one scalar item with a type, which the schema judges, nor an object with a non-empty fields array, a row field with no name, a type outside
     ///     the contract types, or no required flag, a minItems that is no non-negative whole number, and a unique key that names no row field.
     /// </summary>
     /// <param name="record">The record whose list field is judged.</param>
@@ -176,6 +176,13 @@ internal static class ContractChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void CheckRowShape(Record record, string label, string array, string name, JsonElement rowShape, List<Finding> findings)
     {
+        if (rowShape.ValueKind == JsonValueKind.Object
+            && !rowShape.TryGetProperty(RecordFields.Fields, out _)
+            && Str(rowShape, RecordFields.Type) is { Length: > 0 })
+        {
+            return;
+        }
+
         if (rowShape.ValueKind != JsonValueKind.Object
             || !rowShape.TryGetProperty(RecordFields.Fields, out var rowFields)
             || rowFields.ValueKind != JsonValueKind.Array

@@ -371,7 +371,7 @@ internal sealed record RecordSlots(
                     ScreenSlotLookup.IsListField(queryRecord, field)),
                 ScreenSlotLookup.CommandInputsOf(
                     queryRecord,
-                    new ScreenSlotLookup.CommandInputSources(routeParameters, [], [], [], loadedFields),
+                    new ScreenSlotLookup.CommandInputSources(routeParameters, [], [], ScreenSlotLookup.SessionHeldOf(screen, model), loadedFields),
                     screen.Id,
                     query,
                     "metrics",
@@ -429,7 +429,7 @@ internal sealed record RecordSlots(
                 method,
                 ScreenSlotLookup.CommandInputsOf(
                     queryRecord,
-                    new ScreenSlotLookup.CommandInputSources(routeParameters, [], [], [], loadedFields),
+                    new ScreenSlotLookup.CommandInputSources(routeParameters, [], [], ScreenSlotLookup.SessionHeldOf(screen, model), loadedFields),
                     screen.Id,
                     query,
                     "exports")));

@@ -769,6 +769,29 @@ internal static class ScreenSlotLookup
             items);
     }
 
+    /// <summary>The inputs of one use case that identify a record the session of the screen's entry point holds, which the module helper supplies from the session.</summary>
+    /// <param name="useCase">The use case record whose inputs are read, or null when the slot names none the model holds.</param>
+    /// <param name="sessionHeld">The records whose chosen identity the session holds.</param>
+    /// <returns>The input names, empty when the session holds none of the identified records.</returns>
+    internal static IReadOnlyList<string> SessionInputsOf(Record? useCase, IReadOnlyCollection<string> sessionHeld)
+    {
+        if (sessionHeld.Count == 0
+            || useCase?.Raw.ValueKind != JsonValueKind.Object
+            || !useCase.Raw.TryGetProperty(RecordFields.Inputs, out var listed)
+            || listed.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return listed.EnumerateArray()
+            .Where(entry => entry.ValueKind == JsonValueKind.Object
+                && TextOf(entry, RecordFields.Identifies) is { } identifies
+                && sessionHeld.Contains(identifies, StringComparer.Ordinal))
+            .Select(entry => TextOf(entry, RecordFields.Name) ?? "")
+            .Where(name => name.Length > 0)
+            .ToList();
+    }
+
     /// <summary>The records whose chosen identity the session of the screen's entry point holds, from the entry point's <c>session.holds</c>.</summary>
     /// <param name="screen">The screen record whose entry point is read.</param>
     /// <param name="model">The built project model holding the entry point record.</param>
@@ -1488,20 +1511,27 @@ internal static class ScreenSlotLookup
         return map;
     }
 
-    /// <summary>Which source fills one beside-query input: the page address, the loaded record or the form values, in that order.</summary>
+    /// <summary>Which source fills one beside-query input: the session of the entry point, the page address, the loaded record or the form values, in that order; an input the entry maps never reads the session.</summary>
     /// <param name="input">The query input name.</param>
     /// <param name="map">The entry input map, by input name.</param>
     /// <param name="routeParameters">The screen route address parameters.</param>
     /// <param name="loadedFields">The top-level output fields of the loaded record.</param>
     /// <param name="formFields">Every form or command field the page holds, or an empty list outside a form.</param>
+    /// <param name="sessionInputs">The query inputs that identify a record the session holds, which the module helper supplies.</param>
     /// <returns>The source with the field that fills the input, or null when no source holds the mapped field.</returns>
     internal static (string Source, string Reference)? BesideSourceOf(
         string input,
         IReadOnlyDictionary<string, string>? map,
         IReadOnlyList<string> routeParameters,
         IReadOnlyCollection<string> loadedFields,
-        IReadOnlyCollection<string> formFields)
+        IReadOnlyCollection<string> formFields,
+        IReadOnlyCollection<string> sessionInputs)
     {
+        if (map?.ContainsKey(input) != true && sessionInputs.Contains(input, StringComparer.Ordinal))
+        {
+            return ("session", input);
+        }
+
         var effective = MappedFieldOf(input, map);
 
         if (SuppliedParamOf(effective, routeParameters) is { } supplier)

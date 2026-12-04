@@ -170,7 +170,7 @@ internal sealed record ListSlots(
 
         if (ScreenSlotLookup.InPlaceFileCommandOf(
             commandRecord,
-            new ScreenSlotLookup.CommandInputSources(ScreenRouteRenderers.RouteParameters(route), [], [], [], [])) is not { } inPlace)
+            new ScreenSlotLookup.CommandInputSources(ScreenRouteRenderers.RouteParameters(route), [], [], ScreenSlotLookup.SessionHeldOf(screen, model), [])) is not { } inPlace)
         {
             return null;
         }

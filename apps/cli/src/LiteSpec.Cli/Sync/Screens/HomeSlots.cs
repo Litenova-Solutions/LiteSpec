@@ -88,7 +88,7 @@ internal sealed record HomeSlots(
                 ScreenSlotLookup.IsListField(queryRecord, field),
                 ScreenSlotLookup.CommandInputsOf(
                     queryRecord,
-                    new ScreenSlotLookup.CommandInputSources(routeParameters, [], [], [], []),
+                    new ScreenSlotLookup.CommandInputSources(routeParameters, [], [], ScreenSlotLookup.SessionHeldOf(screen, model), []),
                     screen.Id,
                     query,
                     "metrics",

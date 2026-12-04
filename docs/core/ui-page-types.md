@@ -112,7 +112,7 @@ The list regions take entries of these shapes.
 
 ### Queries Beside the Region Source
 
-A record `metrics` entry, an `options` entry and a `suggestedBy` entry each name a query beside the region source, and the page fills each of its inputs by name from the page address, then the loaded record, then the form values.
+A record `metrics` entry, an `options` entry and a `suggestedBy` entry each name a query beside the region source, and the page fills each of its inputs by name from the page address, then the loaded record, then the form values. An input that identifies a record named in the entry point's `session.holds` comes from the session through the module helper, as a command input does, unless the entry maps it to a field.
 
 When a query input and the field that fills it have different names, the entry maps them in `inputs`, written as `{<input>: <field>}`, and every other input still fills by its own name. An input that none of them fills leaves the query unanswerable, so the check reports it as unresolved. The Claimwick expense record shows the number of the employee's expenses still waiting for a receipt, and the query takes the employee from the loaded expense.
 

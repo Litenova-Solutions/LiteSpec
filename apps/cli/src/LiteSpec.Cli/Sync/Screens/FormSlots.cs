@@ -409,7 +409,7 @@ internal sealed record FormSlots(
                 proposalField,
                 queryModule,
                 queryOptions,
-                LookupInputsOf(screen, query, queryRecord, routeParameters, loadedFields, formFields, commandInputNames, ScreenSlotLookup.InputMapOf(suggestion))));
+                LookupInputsOf(screen, model, query, queryRecord, routeParameters, loadedFields, formFields, commandInputNames, ScreenSlotLookup.InputMapOf(suggestion))));
         }
 
         return proposals;
@@ -544,11 +544,12 @@ internal sealed record FormSlots(
             queryOptions,
             mapper,
             items,
-            LookupInputsOf(screen, query, queryRecord, routeParameters, loadedFields, formFields, commandInputNames, ScreenSlotLookup.InputMapOf(options)));
+            LookupInputsOf(screen, model, query, queryRecord, routeParameters, loadedFields, formFields, commandInputNames, ScreenSlotLookup.InputMapOf(options)));
     }
 
     /// <summary>The caller inputs one lookup query reads: each caller input the page fills from the route, the loaded record or the form, with a mapped input reading its mapped field from the same sources.</summary>
     /// <param name="screen">The screen record holding the slots, for the failure message.</param>
+    /// <param name="model">The built project model holding the entry point whose session supplies each input identifying a record it holds.</param>
     /// <param name="query">The lookup query use case id, for the failure message.</param>
     /// <param name="queryRecord">The lookup query use case record.</param>
     /// <param name="routeParameters">The screen route address parameters.</param>
@@ -559,6 +560,7 @@ internal sealed record FormSlots(
     /// <returns>The lookup inputs in input order, omitting each optional input nothing supplies.</returns>
     static List<ScreenSlotLookup.SlotLookupInput> LookupInputsOf(
         Record screen,
+        ProjectModel model,
         string query,
         Record? queryRecord,
         IReadOnlyList<string> routeParameters,
@@ -577,6 +579,7 @@ internal sealed record FormSlots(
         }
 
         var combinedForm = new HashSet<string>(formFields, StringComparer.Ordinal);
+        var sessionInputs = ScreenSlotLookup.SessionInputsOf(queryRecord, ScreenSlotLookup.SessionHeldOf(screen, model));
 
         foreach (var name in commandInputNames)
         {
@@ -599,8 +602,13 @@ internal sealed record FormSlots(
                 required = false;
             }
 
-            if (ScreenSlotLookup.BesideSourceOf(name, inputMap, routeParameters, loadedFields, combinedForm) is { } source)
+            if (ScreenSlotLookup.BesideSourceOf(name, inputMap, routeParameters, loadedFields, combinedForm, sessionInputs) is { } source)
             {
+                if (source.Source == "session")
+                {
+                    continue;
+                }
+
                 inputs.Add(new ScreenSlotLookup.SlotLookupInput(name, source.Source, source.Reference));
                 continue;
             }

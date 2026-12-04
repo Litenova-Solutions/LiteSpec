@@ -1101,6 +1101,49 @@ public sealed class UiSlotCheckTests
         Assert.Contains("borrower", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A record metric whose required input identifies a record the entry point session holds reports nothing, since the module helper supplies it from the session; the same input with no session reports.</summary>
+    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
+    /// <param name="held">Whether the entry point session holds the branch.</param>
+    /// <param name="expected">The number of findings naming the branch input.</param>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public void RecordMetricInputTheSessionHoldsReportsNothing(bool held, int expected)
+    {
+        using var temp = TestCli.Temp("ui-slots");
+        var model = BaseModel(temp.Path);
+        model.Records.RemoveAll(record => record.Id == "entry-point/app");
+        model.Records.Add(Rec("entry-point", "entry-point/app", held
+            ? """{"kind":"browser","audience":["actor/lending.officer"],"session":{"holds":["aggregate/lending.branch"]}}"""
+            : """{"kind":"browser","audience":["actor/lending.officer"]}""", temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.read-loan",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader reads one loan.","cites":[]}],
+             "inputs":[{"name":"loanId","origin":"caller"}],
+             "outputs":[{"name":"loanId"},{"name":"state"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Rec("use-case", "use-case/lending.count-waiting",
+            """
+            {"kind":"query","via":["entry-point/app"],
+             "steps":[{"statement":"The reader counts the loans waiting at the branch.","cites":[]}],
+             "inputs":[{"name":"branch","type":"id","identifies":"aggregate/lending.branch","origin":"caller"}],
+             "outputs":[{"name":"count"}]}
+            """,
+            temp.Path));
+        model.Records.Add(Screen(
+            "screen/app.loan", "/loans/{loanId}",
+            ["use-case/lending.read-loan", "use-case/lending.count-waiting"],
+            "RecordPage",
+            """
+            {"query":"use-case/lending.read-loan","title":"loanId",
+             "metrics":[{"query":"use-case/lending.count-waiting","field":"count","label":"Waiting"}]}
+            """));
+
+        Assert.Equal(expected, WithCode(model, "screen-slot-unresolved").Count(finding => finding.Message.Contains("'branch'", StringComparison.Ordinal)));
+    }
+
     /// <summary>Record metrics filled from the address and from the loaded record report nothing, and an optional input nothing fills stays silent.</summary>
     /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
     [Fact]
