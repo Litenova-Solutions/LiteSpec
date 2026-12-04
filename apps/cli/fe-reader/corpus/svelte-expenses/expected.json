@@ -1,6 +1,6 @@
 {
   "protocol": 1,
-  "reader": "1.5.0",
+  "reader": "1.6.0",
   "frontends": [
     {
       "name": "web",
@@ -224,6 +224,84 @@
               "file": "src/routes/+layout.ts",
               "line": 7,
               "fromLayout": true
+            }
+          ]
+        },
+        {
+          "file": "src/routes/account/preferences/+page.svelte",
+          "line": 1,
+          "address": "/account/preferences",
+          "marks": [],
+          "calls": [
+            {
+              "operation": "fetchExpenses",
+              "file": "src/lib/app/session.ts",
+              "line": 8,
+              "fromLayout": true
+            },
+            {
+              "operation": "getExpense",
+              "file": "src/lib/modules/spending/list-receipts/queries.ts",
+              "line": 5,
+              "fromLayout": true
+            },
+            {
+              "operation": "listExpenses",
+              "file": "src/routes/+layout.ts",
+              "line": 5,
+              "fromLayout": true
+            }
+          ],
+          "navigations": [
+            {
+              "path": "/auth/refresh",
+              "file": "src/routes/+layout.ts",
+              "line": 7,
+              "fromLayout": true
+            },
+            {
+              "path": "/account/preferences",
+              "file": "src/routes/account/preferences/+page.svelte",
+              "line": 6,
+              "fromLayout": false
+            },
+            {
+              "path": "/books/invoices",
+              "file": "src/routes/account/preferences/+page.svelte",
+              "line": 10,
+              "fromLayout": false
+            },
+            {
+              "path": "/books/invoices",
+              "file": "src/routes/account/preferences/+page.svelte",
+              "line": 15,
+              "fromLayout": false
+            }
+          ],
+          "links": [
+            {
+              "pattern": "/auth/refresh",
+              "file": "src/routes/+layout.ts",
+              "line": 7,
+              "fromLayout": true
+            },
+            {
+              "pattern": "/account/preferences",
+              "file": "src/routes/account/preferences/+page.svelte",
+              "line": 6,
+              "fromLayout": false
+            },
+            {
+              "pattern": "/books/invoices/*",
+              "file": "src/routes/account/preferences/+page.svelte",
+              "line": 10,
+              "fromLayout": false
+            },
+            {
+              "pattern": "/books/invoices/*",
+              "file": "src/routes/account/preferences/+page.svelte",
+              "line": 15,
+              "fromLayout": false
             }
           ]
         },

@@ -326,17 +326,58 @@ sealed class RoutePageTypeChecks
 
     /// <summary>
     ///     The root component of one route file: the first markup element outside
-    ///     the script block, the head block and the comments, or null when the
-    ///     file holds no markup.
+    ///     the script block, the head block, the comments and the top-level
+    ///     snippet blocks, or null when the file holds no markup. A snippet
+    ///     block renders nothing where it is declared, so an element inside
+    ///     one is never the root.
     /// </summary>
     /// <param name="text">The route file text.</param>
     /// <returns>The root component name, or null.</returns>
     internal static string? RootComponent(string text)
     {
-        var markup = HeadBlock.Replace(ScriptBlock.Replace(WithoutComments(text), ""), "");
+        var markup = WithoutSnippets(HeadBlock.Replace(ScriptBlock.Replace(WithoutComments(text), ""), ""));
         var match = RootTag.Match(markup);
 
         return match.Success ? match.Groups["tag"].Value : null;
+    }
+
+    /// <summary>The route file text without its top-level snippet blocks.</summary>
+    /// <param name="text">The route file text.</param>
+    /// <returns>The text with every top-level snippet block removed.</returns>
+    internal static string WithoutSnippets(string text)
+    {
+        var kept = new System.Text.StringBuilder(text.Length);
+        var index = 0;
+        var depth = 0;
+
+        while (index < text.Length)
+        {
+            if (text.AsSpan(index).StartsWith("{#snippet".AsSpan(), StringComparison.Ordinal))
+            {
+                depth++;
+                index += "{#snippet".Length;
+            }
+            else if (text.AsSpan(index).StartsWith("{/snippet}".AsSpan(), StringComparison.Ordinal))
+            {
+                if (depth > 0)
+                {
+                    depth--;
+                }
+
+                index += "{/snippet}".Length;
+            }
+            else if (depth > 0)
+            {
+                index++;
+            }
+            else
+            {
+                kept.Append(text[index]);
+                index++;
+            }
+        }
+
+        return kept.ToString();
     }
 
     /// <summary>The route file text without its markup comments.</summary>

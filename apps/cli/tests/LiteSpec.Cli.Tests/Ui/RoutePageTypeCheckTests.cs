@@ -188,6 +188,42 @@ public sealed class RoutePageTypeCheckTests
         Assert.Equal("ListPage", RoutePageTypeChecks.ComposedPageType(text));
     }
 
+    /// <summary>A hand-written route with a top-level snippet block before its page type composes that page type.</summary>
+    /// <proves>litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type</proves>
+    [Fact]
+    public void HandWrittenRouteWithTopLevelSnippetBeforeRootPasses()
+    {
+        const string text = "<script lang=\"ts\">import { ReportPage, TextLink } from '@litespec/ui-svelte';</script>\n{#snippet nameCell(row)}<TextLink label={row.name} href={row.href} />{/snippet}\n<ReportPage title=\"Reports\" rowKey={(row) => row.key} />\n";
+
+        Assert.Equal("ReportPage", RoutePageTypeChecks.RootComponent(text));
+        Assert.Equal("ReportPage", RoutePageTypeChecks.ComposedPageType(text));
+        Assert.True(RoutePageTypeChecks.ComposesPageType(text, "ReportPage"));
+    }
+
+    /// <summary>A hand-written route whose only element sits inside a snippet composes nothing.</summary>
+    /// <proves>litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type</proves>
+    [Fact]
+    public void HandWrittenRouteWithOnlySnippetElementComposesNothing()
+    {
+        const string text = "<script>import ListPage from \"@litespec/ui-svelte/page-types\";</script>\n{#snippet nameCell(row)}<ListPage title=\"Orders\" />{/snippet}\n";
+
+        Assert.Null(RoutePageTypeChecks.RootComponent(text));
+        Assert.Null(RoutePageTypeChecks.ComposedPageType(text));
+        Assert.False(RoutePageTypeChecks.ComposesPageType(text, "ListPage"));
+    }
+
+    /// <summary>A hand-written route with a snippet nested inside a snippet before its root composes the root.</summary>
+    /// <proves>litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type</proves>
+    [Fact]
+    public void HandWrittenRouteWithNestedSnippetBeforeRootPasses()
+    {
+        const string text = "<script>import ListPage from \"@litespec/ui-svelte/page-types\";</script>\n{#snippet outer(row)}{#snippet inner(item)}<TextLink label={item.name} />{/snippet}{/snippet}\n<ListPage title=\"Orders\" />\n";
+
+        Assert.Equal("ListPage", RoutePageTypeChecks.RootComponent(text));
+        Assert.Equal("ListPage", RoutePageTypeChecks.ComposedPageType(text));
+        Assert.True(RoutePageTypeChecks.ComposesPageType(text, "ListPage"));
+    }
+
     /// <summary>A hand-written route importing its page type without composing it is reported.</summary>
     /// <proves>litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type</proves>
     [Fact]

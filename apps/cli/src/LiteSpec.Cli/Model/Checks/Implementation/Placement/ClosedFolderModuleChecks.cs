@@ -17,7 +17,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
-    /// <param name="homes">The declared trigger and read model folders by module, container and folder name.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="portMarks">The external-system marks each port interface carries, by file.</param>
     /// <param name="externalNames">The record name of each declared external system, by identifier.</param>
@@ -47,7 +47,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
-    /// <param name="homes">The declared trigger and read model folders by module, container and folder name.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="portMarks">The external-system marks each port interface carries, by file.</param>
     /// <param name="externalNames">The record name of each declared external system, by identifier.</param>
@@ -104,7 +104,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
-    /// <param name="homes">The declared trigger and read model folders by module, container and folder name.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="portMarks">The external-system marks each port interface carries, by file.</param>
     /// <param name="externalNames">The record name of each declared external system, by identifier.</param>

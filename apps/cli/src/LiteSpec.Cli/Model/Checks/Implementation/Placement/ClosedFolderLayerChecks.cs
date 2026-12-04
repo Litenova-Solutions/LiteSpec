@@ -15,7 +15,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="declared">The declared use cases by module, aggregate and name.</param>
-    /// <param name="homes">The declared trigger and read model folders by module, container and folder name.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckApplicationLevel(ConsumerConfig config, string application, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
     {
@@ -37,6 +37,10 @@ internal static partial class ClosedFolderChecks
                 {
                     CheckJobsLevel(config, child, moduleName, homes, findings);
                 }
+                else if (string.Equals(name, "Processes", StringComparison.OrdinalIgnoreCase))
+                {
+                    CheckProcessesLevel(config, child, moduleName, homes, findings);
+                }
                 else if (string.Equals(name, "Settings", StringComparison.OrdinalIgnoreCase))
                 {
                     CheckSettingsLevel(config, child, moduleName, findings);
@@ -55,22 +59,22 @@ internal static partial class ClosedFolderChecks
 
                 if (foreign.Module is not null)
                 {
-                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the aggregate '{foreign.Aggregate}' of module '{foreign.Module}'; Application/ holds only UseCases/, Reactions/, Jobs/, Settings/ and Startup/.", child, 1, null));
+                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the aggregate '{foreign.Aggregate}' of module '{foreign.Module}'; Application/ holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/.", child, 1, null));
                 }
                 else
                 {
-                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Settings/ and Startup/; use cases sit in 'UseCases/'.", child, 1, null));
+                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/; use cases sit in 'UseCases/'.", child, 1, null));
                 }
 
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Settings/ and Startup/.", child, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/.", child, 1, null));
         }
 
         foreach (var file in ChildFiles(application))
         {
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Settings/ and Startup/.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/.", file, 1, null));
         }
     }
 
@@ -157,7 +161,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="reactions">The absolute Reactions folder under Application of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
-    /// <param name="homes">The declared trigger and read model folders by module, container and folder name.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     private static void CheckReactionsLevel(ConsumerConfig config, string reactions, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
@@ -220,7 +224,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="jobs">The absolute Jobs folder under Application of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
-    /// <param name="homes">The declared trigger and read model folders by module, container and folder name.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     private static void CheckJobsLevel(ConsumerConfig config, string jobs, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
@@ -289,6 +293,39 @@ internal static partial class ClosedFolderChecks
         if (!held.Contains(name + "Schedule.cs"))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, job)}' holds no '{name}Schedule.cs' file for its job.", job, 1, null));
+        }
+    }
+
+    /// <summary>Reports every folder under a module Application Processes folder that names no process the module drives, every subfolder inside a process folder, which holds files only, and every file directly in Processes/.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="processes">The absolute Processes folder under Application of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes</follows>
+    private static void CheckProcessesLevel(ConsumerConfig config, string processes, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
+    {
+        var wanted = homes
+            .Where(home => SameName(moduleName, home.Module) && string.Equals(home.Container, "Processes", StringComparison.OrdinalIgnoreCase))
+            .Select(home => home.Folder)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var child in ChildFolders(processes))
+        {
+            var name = Path.GetFileName(child);
+
+            if (!wanted.Contains(name))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no process of module '{moduleName}'.", child, 1, null));
+                continue;
+            }
+
+            CheckUseCaseFilesOnly(config, child, "process", findings);
+        }
+
+        foreach (var file in ChildFiles(processes))
+        {
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Processes/, which holds only one folder per process the module drives.", file, 1, null));
         }
     }
 

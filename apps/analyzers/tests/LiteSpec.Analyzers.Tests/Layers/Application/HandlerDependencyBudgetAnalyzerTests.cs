@@ -1,5 +1,7 @@
 using LiteSpec.Analyzers.Rules.Layers.Application;
 using LiteSpec.Analyzers.Tests.Support;
+using LiteSpec.Model;
+using static LiteSpec.Analyzers.Tests.Support.TraceabilityFixtures;
 
 namespace LiteSpec.Analyzers.Tests.Layers.Application;
 
@@ -440,6 +442,205 @@ public sealed class HandlerDependencyBudgetAnalyzerTests
             }
             """, path: "Claimwick.Spending/Application/SubmitExpense/ExpenseReportBuilder.cs");
 
+    /// <summary>LS2043 accepts a command handler with eight dependencies whose record writes six aggregates.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2043 accepts a command handler with eight dependencies writing six aggregates")]
+    public Task AcceptsACommandHandlerWritingSixAggregates() =>
+        Verify.AnalyzerWithRecordsAsync<HandlerDependencyBudgetAnalyzer>(
+            [("Shop.Lending/Application/Source.cs", """
+                namespace Shop.Lending;
+
+                public interface ILoanRepository
+                {
+                }
+
+                public interface IHoldRepository
+                {
+                }
+
+                public interface IMemberRepository
+                {
+                }
+
+                public interface ICopyRepository
+                {
+                }
+
+                public interface IFineRepository
+                {
+                }
+
+                public interface INoticeRepository
+                {
+                }
+
+                public interface IHoldCheck
+                {
+                }
+
+                public interface INotificationQueue
+                {
+                }
+
+                /// <implements>use-case/lending.erase-branch-data</implements>
+                internal sealed class EraseBranchDataCommandHandler
+                {
+                    public EraseBranchDataCommandHandler(
+                        ILoanRepository loanRepository,
+                        IHoldRepository holdRepository,
+                        IMemberRepository memberRepository,
+                        ICopyRepository copyRepository,
+                        IFineRepository fineRepository,
+                        INoticeRepository noticeRepository,
+                        IHoldCheck holdCheck,
+                        INotificationQueue notificationQueue)
+                    {
+                    }
+                }
+                """)],
+            [ProjectFile(), WritesUseCase(
+                "use-case/lending.erase-branch-data",
+                "Erase branch data",
+                "aggregate/lending.loan",
+                "aggregate/lending.hold",
+                "aggregate/lending.member",
+                "aggregate/lending.copy",
+                "aggregate/lending.fine",
+                "aggregate/lending.notice")]);
+
+    /// <summary>LS2043 reports a command handler with nine dependencies whose record writes six aggregates.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2043 reports a command handler with nine dependencies writing six aggregates")]
+    public Task ReportsACommandHandlerWithNineDependenciesWritingSixAggregates() =>
+        Verify.AnalyzerWithRecordsAsync<HandlerDependencyBudgetAnalyzer>(
+            [("Shop.Lending/Application/Source.cs", """
+                namespace Shop.Lending;
+
+                public interface ILoanRepository
+                {
+                }
+
+                public interface IHoldRepository
+                {
+                }
+
+                public interface IMemberRepository
+                {
+                }
+
+                public interface ICopyRepository
+                {
+                }
+
+                public interface IFineRepository
+                {
+                }
+
+                public interface INoticeRepository
+                {
+                }
+
+                public interface IHoldCheck
+                {
+                }
+
+                public interface INotificationQueue
+                {
+                }
+
+                public interface IAuditTrail
+                {
+                }
+
+                /// <implements>use-case/lending.erase-branch-data</implements>
+                internal sealed class {|LS2043:EraseBranchDataCommandHandler|}
+                {
+                    public EraseBranchDataCommandHandler(
+                        ILoanRepository loanRepository,
+                        IHoldRepository holdRepository,
+                        IMemberRepository memberRepository,
+                        ICopyRepository copyRepository,
+                        IFineRepository fineRepository,
+                        INoticeRepository noticeRepository,
+                        IHoldCheck holdCheck,
+                        INotificationQueue notificationQueue,
+                        IAuditTrail auditTrail)
+                    {
+                    }
+                }
+                """)],
+            [ProjectFile(), WritesUseCase(
+                "use-case/lending.erase-branch-data",
+                "Erase branch data",
+                "aggregate/lending.loan",
+                "aggregate/lending.hold",
+                "aggregate/lending.member",
+                "aggregate/lending.copy",
+                "aggregate/lending.fine",
+                "aggregate/lending.notice")]);
+
+    /// <summary>LS2043 reports a command handler with seven dependencies whose record writes four aggregates.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2043 reports a command handler with seven dependencies writing four aggregates")]
+    public Task ReportsACommandHandlerWithSevenDependenciesWritingFourAggregates() =>
+        Verify.AnalyzerWithRecordsAsync<HandlerDependencyBudgetAnalyzer>(
+            [("Shop.Lending/Application/Source.cs", """
+                namespace Shop.Lending;
+
+                public interface ILoanRepository
+                {
+                }
+
+                public interface IHoldRepository
+                {
+                }
+
+                public interface IMemberRepository
+                {
+                }
+
+                public interface ICopyRepository
+                {
+                }
+
+                public interface ICurrencyRates
+                {
+                }
+
+                public interface IAuditTrail
+                {
+                }
+
+                public interface INotificationQueue
+                {
+                }
+
+                /// <implements>use-case/lending.erase-branch-data</implements>
+                internal sealed class {|LS2043:EraseBranchDataCommandHandler|}
+                {
+                    public EraseBranchDataCommandHandler(
+                        ILoanRepository loanRepository,
+                        IHoldRepository holdRepository,
+                        IMemberRepository memberRepository,
+                        ICopyRepository copyRepository,
+                        ICurrencyRates currencyRates,
+                        IAuditTrail auditTrail,
+                        INotificationQueue notificationQueue)
+                    {
+                    }
+                }
+                """)],
+            [ProjectFile(), WritesUseCase(
+                "use-case/lending.erase-branch-data",
+                "Erase branch data",
+                "aggregate/lending.loan",
+                "aggregate/lending.hold",
+                "aggregate/lending.member",
+                "aggregate/lending.copy")]);
+
     /// <summary>LS2043 stays silent for a handler with seven dependencies outside its layers.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
@@ -490,4 +691,21 @@ public sealed class HandlerDependencyBudgetAnalyzerTests
                 }
             }
             """, path: "Claimwick.Spending/Domain/Expenses/SubmitExpenseCommandHandler.cs");
+
+    /// <summary>Builds a use-case page listing the aggregates the use case writes.</summary>
+    /// <param name="id">The record identifier of the page.</param>
+    /// <param name="title">The title of the page.</param>
+    /// <param name="writes">The aggregate identifiers the use case writes.</param>
+    /// <returns>The path and source text of the additional file.</returns>
+    private static (string Path, string Source) WritesUseCase(string id, string title, params string[] writes)
+    {
+        var dot = id.IndexOf('.', id.IndexOf('/') + 1) + 1;
+        var file = string.Concat(id.AsSpan(dot), ".yaml");
+        var listed = string.Join(", ", writes.Select(written => "\"" + written + "\""));
+
+        return (
+            $"{DocsRoot}/{file}",
+            YamlWriter.Write(JsonText.Parse(
+                $$"""{"type": "use-case", "id": "{{id}}", "title": "{{title}}", "writes": [{{listed}}]}""")));
+    }
 }

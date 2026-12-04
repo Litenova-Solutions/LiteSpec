@@ -71,7 +71,7 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2059` run across layers
 - [LS2040: Rulebook Key Built from a String Literal](ls2040.md): reports a rulebook key built from a string literal outside a variant set.
 - [LS2041: Closed-Set Code or Refusal Compared or Written as a String Literal](ls2041.md): reports a closed-set `Code` compared to a string literal or a refusal exception returning a raw string literal instead of a synced constant.
 - [LS2042: Result Not Named After Its Use Case and Message Kind](ls2042.md): reports a command or query result not named {UseCase}CommandResult or {UseCase}QueryResult.
-- [LS2043: Handler Exceeds Constructor Dependency Budget](ls2043.md): reports a command or query handler injecting more than six business dependencies.
+- [LS2043: Handler Exceeds Constructor Dependency Budget](ls2043.md): reports a command or query handler injecting more than its budget allows: six, plus one per aggregate a command writes beyond four.
 - [LS2044: Ambient Execution Context Read Directly](ls2044.md): reports a read of `AmbientExecutionContext.Current`.
 - [LS2045: Procedural Static Class in Application](ls2045.md): reports a static helper class in Application that is not an extension-method class.
 - [LS2046: Asynchronous Read Inside a Loop](ls2046.md): reports a loop performing an asynchronous read on each pass.

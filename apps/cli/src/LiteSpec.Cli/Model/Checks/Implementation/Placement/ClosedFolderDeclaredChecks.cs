@@ -186,14 +186,16 @@ internal static partial class ClosedFolderChecks
     }
 
     /// <summary>
-    ///     The declared trigger and read model folders by module, container and folder name. Every reaction
+    ///     The declared trigger, process and read model folders by module, container and folder name. Every reaction
     ///     takes its On fact folder under Reactions, and every job takes its own folder under Jobs, whatever
-    ///     effect it carries. Each read model takes a ReadModels folder, named for its plural.
+    ///     effect it carries. Every process takes its own folder under Processes, named for the process. Each
+    ///     read model takes a ReadModels folder, named for its plural.
     /// </summary>
     /// <param name="model">The loaded project model that holds every record.</param>
-    /// <returns>The module, container and folder name of each trigger and read model placed in a module folder.</returns>
+    /// <returns>The module, container and folder name of each trigger, process and read model placed in a module folder.</returns>
     /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</follows>
+    /// <follows>litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes</follows>
     private static List<(string Module, string Container, string Folder)> DeclaredTriggerHomes(ProjectModel model)
     {
         var homes = new List<(string Module, string Container, string Folder)>();
@@ -213,6 +215,10 @@ internal static partial class ClosedFolderChecks
                 {
                     homes.Add((path.Module, home.Container, home.Name));
                 }
+            }
+            else if (record.Type == RecordTypes.Process && path.Name is not null)
+            {
+                homes.Add((path.Module, "Processes", Naming.Pascal(path.Name)));
             }
             else if (record.Type == "read-model" && path.Name is not null)
             {

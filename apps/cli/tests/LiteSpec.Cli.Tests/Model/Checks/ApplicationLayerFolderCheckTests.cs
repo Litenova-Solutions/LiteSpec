@@ -7,7 +7,7 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the Application root closed set: only UseCases, Reactions, Jobs, Settings and Startup sit directly under Application, and no aggregate or file sits beside them.</summary>
+/// <summary>Proves the Application root closed set: only UseCases, Reactions, Jobs, Processes, Settings and Startup sit directly under Application, and no aggregate or file sits beside them.</summary>
 public sealed class ApplicationLayerFolderCheckTests
 {
     /// <summary>The fixed Application homes with an empty use case, reaction and job each report nothing.</summary>
@@ -49,7 +49,7 @@ public sealed class ApplicationLayerFolderCheckTests
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Settings/ and Startup/;", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/;", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 
@@ -66,7 +66,7 @@ public sealed class ApplicationLayerFolderCheckTests
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Settings/ and Startup/.", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/.", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 
@@ -87,6 +87,50 @@ public sealed class ApplicationLayerFolderCheckTests
         Assert.Null(finding.Subject);
     }
 
+    /// <summary>A Processes folder naming the declared process of the module reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes</proves>
+    [Fact]
+    public void ProcessFolderNamingDeclaredProcessReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path, withTrigger: false, withProcess: true);
+        var process = ModuleFolder(temp.Path, "Spending", "Application", "Processes", "CloseCompanyData");
+        Directory.CreateDirectory(process);
+        File.WriteAllText(Path.Combine(process, "CloseCompanyDataOrchestrator.cs"), "namespace Library.Spending.Application.Processes.CloseCompanyData;\n\npublic sealed class CloseCompanyDataOrchestrator\n{\n}\n");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A Processes folder naming no process the module drives reports drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes</proves>
+    [Fact]
+    public void UnknownProcessFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path, withTrigger: false, withProcess: true);
+        Directory.CreateDirectory(ModuleFolder(temp.Path, "Spending", "Application", "Processes", "Unknown"));
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Contains("names no process of module 'Spending'", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
+    }
+
+    /// <summary>A subfolder inside a process folder reports drift, since the process folder holds files only.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes</proves>
+    [Fact]
+    public void SubfolderInsideProcessFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path, withTrigger: false, withProcess: true);
+        Directory.CreateDirectory(ModuleFolder(temp.Path, "Spending", "Application", "Processes", "CloseCompanyData", "Steps"));
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Contains("which holds files only", finding.Message, StringComparison.Ordinal);
+        Assert.Null(finding.Subject);
+    }
+
     /// <summary>Runs the closed folder check and keeps the code placement findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The code placement findings.</returns>
@@ -101,8 +145,9 @@ public sealed class ApplicationLayerFolderCheckTests
     /// <summary>A model with the single modules project and the declared spending module, expense aggregate and submit expense use case, with a declared reaction and job when asked.</summary>
     /// <param name="root">The fixture root folder.</param>
     /// <param name="withTrigger">Whether the model declares the receipt reaction and the close job.</param>
+    /// <param name="withProcess">Whether the model declares the close company data process.</param>
     /// <returns>The project model holding the records.</returns>
-    static ProjectModel SpendingModel(string root, bool withTrigger)
+    static ProjectModel SpendingModel(string root, bool withTrigger, bool withProcess = false)
     {
         File.WriteAllText(
             Path.Combine(root, ".litespec/project.yaml"),
@@ -116,6 +161,11 @@ public sealed class ApplicationLayerFolderCheckTests
         {
             model.Records.Add(Rec("reaction", "reaction/spending.send-receipt", "spending", "", """{"triggeredBy": ["domain-event/expense.expense-submitted"]}""", root));
             model.Records.Add(Rec("job", "job/spending.close-expense-period", "spending", "", """{"cron": "0 0 * * *"}""", root));
+        }
+
+        if (withProcess)
+        {
+            model.Records.Add(Rec("process", "process/spending.close-company-data", "spending", "processes/close-company-data", """{"summary": "Spending erases company data when the company closes its account."}""", root));
         }
 
         return model;

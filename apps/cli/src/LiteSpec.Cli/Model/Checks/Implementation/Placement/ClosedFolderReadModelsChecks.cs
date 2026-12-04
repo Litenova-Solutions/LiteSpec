@@ -25,7 +25,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="readModels">The absolute ReadModels folder at the module root.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
-    /// <param name="homes">The declared trigger and read model folders by module, container and folder name.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckModuleReadModelsLevel(ConsumerConfig config, string readModels, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)

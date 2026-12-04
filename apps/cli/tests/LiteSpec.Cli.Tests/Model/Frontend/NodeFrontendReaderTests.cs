@@ -2,6 +2,7 @@ using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers;
 using LiteSpec.Cli.Model.Readers.Frontend;
+using LiteSpec.Cli.Model.Screens;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
 
@@ -190,6 +191,112 @@ public sealed class NodeFrontendReaderTests
         Assert.Equal(["use-case/lending.borrow-copy", "use-case/lending.start-sign-in"], screen.LayoutOnlyUseCases);
         Assert.Equal(["use-case/lending.list-loans"], screen.OwnUseCases());
         Assert.Empty(read.Findings);
+    }
+
+    /// <summary>An Operation Reached By The Route And The Layout Counts Once As The Route's Own.</summary>
+    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    [Fact]
+    public void OperationReachedByRouteAndLayoutCountsOnceAsOwn()
+    {
+        using var temp = TestCli.Temp("node-reader");
+        WriteProject(temp.Path);
+        var config = ConsumerConfig.Load(temp.Path);
+        var code = CodeWithEndpoints(
+            ("BorrowCopy", "use-case/lending.borrow-copy"),
+            ("ListLoans", "use-case/lending.list-loans"));
+        code.Endpoints.Add(new EndpointOperation("", "use-case/lending.start-sign-in", "GET", "/auth/login", "Endpoint.cs", 1));
+
+        var layoutFirst = ScreenWithCalls(config, Frontend(temp.Path), code,
+            [
+                new CallFact("BorrowCopy", "src/routes/+layout.ts", 5, FromLayout: true),
+                new CallFact("BorrowCopy", "src/routes/loans/+page.svelte", 9),
+                new CallFact("ListLoans", "src/routes/loans/+page.svelte", 10),
+                new CallFact("RenewLoan", "src/routes/+layout.ts", 6, FromLayout: true),
+            ]);
+        var ownFirst = ScreenWithCalls(config, Frontend(temp.Path), code,
+            [
+                new CallFact("BorrowCopy", "src/routes/loans/+page.svelte", 9),
+                new CallFact("ListLoans", "src/routes/loans/+page.svelte", 10),
+                new CallFact("BorrowCopy", "src/routes/+layout.ts", 5, FromLayout: true),
+                new CallFact("RenewLoan", "src/routes/+layout.ts", 6, FromLayout: true),
+            ]);
+
+        foreach (var screen in new[] { layoutFirst, ownFirst })
+        {
+            Assert.Equal(
+                ["use-case/lending.borrow-copy", "use-case/lending.list-loans", "use-case/lending.start-sign-in"],
+                screen.UseCases);
+            Assert.Equal(
+                ["use-case/lending.borrow-copy", "use-case/lending.list-loans"],
+                screen.OwnUseCases());
+            Assert.Equal(["use-case/lending.start-sign-in"], screen.LayoutOnlyUseCases);
+            Assert.Equal(
+                [
+                    new ScreenCall("", "use-case/lending.start-sign-in"),
+                    new ScreenCall("BorrowCopy", "use-case/lending.borrow-copy"),
+                    new ScreenCall("ListLoans", "use-case/lending.list-loans"),
+                ],
+                screen.Calls);
+            Assert.Equal(
+                ["", "BorrowCopy", "ListLoans", "RenewLoan"],
+                screen.Operations.Select(operation => operation.Name));
+        }
+    }
+
+    /// <summary>A Layout Call Naming An Unknown Operation Reaches No Use Case.</summary>
+    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    [Fact]
+    public void LayoutCallNamingAnUnknownOperationReachesNoUseCase()
+    {
+        using var temp = TestCli.Temp("node-reader");
+        WriteProject(temp.Path);
+        var code = CodeWithEndpoints(("ListLoans", "use-case/lending.list-loans"));
+        var facts = new FrontendFacts(
+            "web", Finding.TypeScriptReader, Qualified: true, Failure: null,
+            Modules: [],
+            Routes:
+            [
+                new RouteFact(
+                    "src/routes/loans/+page.svelte", 4, "/loans",
+                    ["screen/app.loans"],
+                    [new CallFact("RenewLoan", "src/routes/+layout.ts", 6, FromLayout: true)]),
+            ],
+            Tests: [],
+            Diagnostics: []);
+        var read = FrontendReadBuilder.Build(
+            ConsumerConfig.Load(temp.Path), Frontend(temp.Path), facts, code);
+        var screen = Assert.Single(read.Screens);
+
+        Assert.Empty(screen.UseCases);
+        Assert.Empty(screen.OwnUseCases());
+        Assert.Empty(screen.LayoutOnlyUseCases);
+        Assert.Empty(screen.Calls);
+        Assert.Equal(["RenewLoan"], screen.Operations.Select(operation => operation.Name));
+        Assert.Empty(read.Findings);
+    }
+
+    static CodeScreen ScreenWithCalls(
+        ConsumerConfig config, FrontendConfig frontend, CodeFacts code, IReadOnlyList<CallFact> calls)
+    {
+        var facts = new FrontendFacts(
+            "web", Finding.TypeScriptReader, Qualified: true, Failure: null,
+            Modules: [],
+            Routes:
+            [
+                new RouteFact(
+                    "src/routes/loans/+page.svelte", 4, "/loans",
+                    ["screen/app.loans"], calls,
+                    Navigations:
+                    [
+                        new NavigationFact("/auth/login", "src/routes/+layout.ts", 7, FromLayout: true),
+                    ]),
+            ],
+            Tests: [],
+            Diagnostics: []);
+        var read = FrontendReadBuilder.Build(config, frontend, facts, code);
+        Assert.Empty(read.Findings);
+
+        return Assert.Single(read.Screens);
     }
 
     /// <summary>Failed Facts Become One Reader Unavailable Finding.</summary>

@@ -88,10 +88,10 @@ internal static partial class ClosedFolderChecks
         "States", "Entities", "Values", "Events", "Exceptions", "UseCases",
     };
 
-    /// <summary>Fixed folders under a module Application folder: its use cases, its trigger homes, its settings and its startup validators.</summary>
+    /// <summary>Fixed folders under a module Application folder: its use cases, its trigger homes, its process homes, its settings and its startup validators.</summary>
     static readonly HashSet<string> ApplicationFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "UseCases", "Reactions", "Jobs", "Settings", "Startup",
+        "UseCases", "Reactions", "Jobs", "Processes", "Settings", "Startup",
     };
 
     /// <summary>Fixed folders under a module Infrastructure folder besides its adapter folders: its persistence, its message pipeline pieces and its HTTP pipeline pieces.</summary>

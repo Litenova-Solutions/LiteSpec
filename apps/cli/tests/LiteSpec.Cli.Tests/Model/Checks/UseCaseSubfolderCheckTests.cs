@@ -69,7 +69,7 @@ public sealed class UseCaseSubfolderCheckTests
         Directory.CreateDirectory(ModuleDir(temp.Path, "Application", "Notifications"));
 
         var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
-        Assert.Contains("which holds only UseCases/, Reactions/, Jobs/, Settings/ and Startup/", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 
@@ -83,7 +83,7 @@ public sealed class UseCaseSubfolderCheckTests
         Directory.CreateDirectory(ModuleDir(temp.Path, "Application", "ExternalSystems"));
 
         var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
-        Assert.Contains("which holds only UseCases/, Reactions/, Jobs/, Settings/ and Startup/", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 

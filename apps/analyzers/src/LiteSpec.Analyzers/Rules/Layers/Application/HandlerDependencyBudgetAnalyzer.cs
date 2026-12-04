@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
+using LiteSpec.Analyzers.Records;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
@@ -14,6 +17,9 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
 {
     /// <summary>The default maximum constructor dependencies a handler injects.</summary>
     private const int DefaultMaximum = 6;
+
+    /// <summary>The aggregates one atomic use case writes at most; each further aggregate raises a command budget by one.</summary>
+    private const int AtomicWriteCap = 4;
 
     /// <summary>The options key carrying the configured maximum dependency count.</summary>
     private const string OptionsKey = "litespec.LS2043.max_dependencies";
@@ -36,13 +42,17 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        context.RegisterSymbolAction(c => Analyze(c, scope), SymbolKind.NamedType);
+        var options = context.Options;
+        var cancellationToken = context.CancellationToken;
+        var records = new Lazy<CompilationRecords?>(() => CompilationRecords.Load(options, cancellationToken));
+        context.RegisterSymbolAction(c => Analyze(c, scope, records), SymbolKind.NamedType);
     }
 
     /// <summary>Analyzes the named type.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
-    private static void Analyze(SymbolAnalysisContext context, FileScope scope)
+    /// <param name="records">The consumer's records, loaded once per compilation on the first handler the rule budgets.</param>
+    private static void Analyze(SymbolAnalysisContext context, FileScope scope, Lazy<CompilationRecords?> records)
     {
         if (!scope.AppliesTo(context.Symbol))
         {
@@ -71,6 +81,13 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
             }
         }
 
+        if (highest <= maximum)
+        {
+            return;
+        }
+
+        // The records load only for a handler past the configured budget.
+        maximum += WriteAllowance(type, records.Value);
         if (highest > maximum)
         {
             context.ReportDiagnostic(Diagnostic.Create(
@@ -121,6 +138,49 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
         return DefaultMaximum;
     }
 
+    /// <summary>Returns the extra budget a command handler gains for the aggregates its use case writes beyond the atomic cap.</summary>
+    /// <param name="handler">The command or query handler type whose marks name its use case.</param>
+    /// <param name="records">The consumer's records, or null when no project file is in reach.</param>
+    /// <returns>The aggregates the named use case writes beyond four, or 0 for a query handler, with no records, no mark, or four or fewer writes.</returns>
+    private static int WriteAllowance(INamedTypeSymbol handler, CompilationRecords? records)
+    {
+        if (records is null || !IsCommandHandler(handler))
+        {
+            return 0;
+        }
+
+        var allowance = 0;
+
+        foreach (var reference in handler.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is not MemberDeclarationSyntax member)
+            {
+                continue;
+            }
+
+            foreach (var mark in MarkReader.Read(member))
+            {
+                if (mark.Verb != MarkVerb.Implements
+                    || !mark.RecordId.StartsWith(RecordTypes.UseCase + "/", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (records.Index.ById(mark.RecordId) is IndexRecord page
+                    && page.Type == RecordTypes.UseCase)
+                {
+                    var extra = page.Ids(RecordFields.Writes).Count - AtomicWriteCap;
+                    if (extra > allowance)
+                    {
+                        allowance = extra;
+                    }
+                }
+            }
+        }
+
+        return allowance;
+    }
+
     /// <summary>Returns true when the type is execution context, parsed message, or audit scope plumbing; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <returns>True when the type is IExecutionContext, IParsedMessage, or IAuditScope plumbing the pipeline supplies.</returns>
@@ -149,6 +209,32 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
         foreach (var contract in type.AllInterfaces)
         {
             if (contract.Name is "ICommandHandler" or "IQueryHandler")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type is command handler; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is command handler; otherwise false.</returns>
+    private static bool IsCommandHandler(INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class)
+        {
+            return false;
+        }
+
+        if (type.Name.EndsWith("CommandHandler", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name == "ICommandHandler")
             {
                 return true;
             }
