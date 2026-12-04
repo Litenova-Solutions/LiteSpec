@@ -23,8 +23,8 @@ static class ScaffoldRender
         var appDir = Path.Combine([moduleDir, "Application", .. layers, plan.Stem]);
         var definitionsDir = Path.Combine(appDir, "Definitions");
         var modelsDir = Path.Combine(appDir, "Models");
-        var messageRows = MessageRows(plan);
-        var resultRows = ResultRows(plan);
+        var messageRows = MessageRows(plan, names.Message);
+        var resultRows = ResultRows(plan, names.Result);
         var files = new List<ScaffoldFile>
         {
             new(At(appDir, names.Message + ".cs"), Message(plan, names)),
@@ -160,7 +160,7 @@ static class ScaffoldRender
                 var input = plan.Inputs[index];
                 var last = index == plan.Inputs.Count - 1;
                 var comma = last ? ");" : ",";
-                lines.Add($"    {InputType(input)} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
+                lines.Add($"    {InputType(input, names.Message)} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
             }
         }
 
@@ -173,10 +173,11 @@ static class ScaffoldRender
     /// <param name="Leaves">The leaf fields in record order.</param>
     private sealed record ScaffoldRow(string Name, string Meaning, IReadOnlyList<FieldShape> Leaves);
 
-    /// <summary>The complex sub-types of message list inputs carrying rows, in record order.</summary>
+    /// <summary>The complex sub-types of message list inputs carrying rows and object inputs carrying groups, in record order.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
-    /// <returns>The message rows, one per list input carrying rows.</returns>
-    private static List<ScaffoldRow> MessageRows(ScaffoldedUseCase plan)
+    /// <param name="owner">The message type name holding the sub-types.</param>
+    /// <returns>The message rows, one per list input carrying rows and one per object input carrying groups.</returns>
+    private static List<ScaffoldRow> MessageRows(ScaffoldedUseCase plan, string owner)
     {
         var rows = new List<ScaffoldRow>();
 
@@ -184,17 +185,18 @@ static class ScaffoldRender
         {
             if (input.RowFields is not null)
             {
-                rows.Add(new ScaffoldRow(RowName(input.Name), input.Meaning, input.RowFields));
+                rows.Add(new ScaffoldRow(RowTypeName(owner, input.Name, input.Type), input.Meaning, input.RowFields));
             }
         }
 
         return rows;
     }
 
-    /// <summary>The complex sub-types of the command outputs or query fields carrying rows, in record order.</summary>
+    /// <summary>The complex sub-types of the command outputs or query fields carrying rows or groups, in record order.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
-    /// <returns>The result rows, one per output value carrying rows.</returns>
-    private static List<ScaffoldRow> ResultRows(ScaffoldedUseCase plan)
+    /// <param name="owner">The result type name holding the sub-types.</param>
+    /// <returns>The result rows, one per output value carrying rows and one per object value carrying groups.</returns>
+    private static List<ScaffoldRow> ResultRows(ScaffoldedUseCase plan, string owner)
     {
         var rows = new List<ScaffoldRow>();
 
@@ -206,7 +208,7 @@ static class ScaffoldRender
         {
             if (output.RowFields is not null)
             {
-                rows.Add(new ScaffoldRow(RowName(output.Name), output.Meaning, output.RowFields));
+                rows.Add(new ScaffoldRow(RowTypeName(owner, output.Name, output.Type), output.Meaning, output.RowFields));
             }
         }
 
@@ -249,6 +251,14 @@ static class ScaffoldRender
     /// <returns>The row record name.</returns>
     private static string RowName(string fieldName) => ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(fieldName)) + "Row";
 
+    /// <summary>The sub-type name of a complex field: the nested record of the holding type and the field for an object, the row record for a list.</summary>
+    /// <param name="owner">The holding type name.</param>
+    /// <param name="fieldName">The field name as written.</param>
+    /// <param name="type">The record field type.</param>
+    /// <returns>The sub-type name.</returns>
+    private static string RowTypeName(string owner, string fieldName, string type) =>
+        type == "object" ? owner + ScaffoldNaming.PropertyName(fieldName) : RowName(fieldName);
+
     /// <summary>The C# type of a row leaf, with aggregate identities as typed identifiers.</summary>
     /// <param name="leaf">The leaf field to type.</param>
     /// <returns>The C# type name.</returns>
@@ -264,11 +274,18 @@ static class ScaffoldRender
         return ScaffoldNaming.FieldType(leaf.Type, leaf.Required);
     }
 
-    /// <summary>The C# type of a message input, with complex rows named for the Models subfolder.</summary>
+    /// <summary>The C# type of a message input, with complex rows and groups named for the Models subfolder.</summary>
     /// <param name="input">The input to type.</param>
+    /// <param name="owner">The message type name holding the sub-types.</param>
     /// <returns>The C# type name.</returns>
-    private static string InputType(ScaffoldInput input)
+    private static string InputType(ScaffoldInput input, string owner)
     {
+        if (input.RowFields is not null && input.Type == "object")
+        {
+            var body = "Models." + RowTypeName(owner, input.Name, input.Type);
+            return input.Required ? body : body + "?";
+        }
+
         if (input.RowFields is not null)
         {
             return ScaffoldNaming.FieldType("list", input.Required, "Models." + RowName(input.Name));
@@ -583,7 +600,7 @@ static class ScaffoldRender
                 for (var index = 0; index < outputs.Count; index++)
                 {
                     var comma = index == outputs.Count - 1 ? ");" : ",";
-                    lines.Add($"    {ShapeType(outputs[index])} {ScaffoldNaming.PropertyName(outputs[index].Name)}{comma}");
+                    lines.Add($"    {ShapeType(outputs[index], names.Result)} {ScaffoldNaming.PropertyName(outputs[index].Name)}{comma}");
                 }
             }
         }
@@ -611,7 +628,7 @@ static class ScaffoldRender
                 for (var index = 0; index < fields.Count; index++)
                 {
                     var comma = index == fields.Count - 1 ? ");" : ",";
-                    lines.Add($"    {ShapeType(fields[index])} {ScaffoldNaming.PropertyName(fields[index].Name)}{comma}");
+                    lines.Add($"    {ShapeType(fields[index], names.Result)} {ScaffoldNaming.PropertyName(fields[index].Name)}{comma}");
                 }
             }
         }
@@ -619,11 +636,18 @@ static class ScaffoldRender
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The C# type of an output value, with complex rows named for the Models subfolder.</summary>
+    /// <summary>The C# type of an output value, with complex rows and groups named for the Models subfolder.</summary>
     /// <param name="field">The output value to type.</param>
+    /// <param name="owner">The result type name holding the sub-types.</param>
     /// <returns>The C# type name.</returns>
-    private static string ShapeType(FieldShape field)
+    private static string ShapeType(FieldShape field, string owner)
     {
+        if (field.RowFields is not null && field.Type == "object")
+        {
+            var body = "Models." + RowTypeName(owner, field.Name, field.Type);
+            return field.Required ? body : body + "?";
+        }
+
         if (field.RowFields is not null)
         {
             return $"IReadOnlyList<Models.{RowName(field.Name)}>";
@@ -1031,24 +1055,31 @@ static class ScaffoldRender
             {
                 var input = body[index];
                 var comma = index == body.Count - 1 ? ");" : ",";
-                lines.Add($"    {RequestType(input)} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
+                lines.Add($"    {RequestType(input, plan.Stem + "Request")} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
             }
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The C# type of a request field, mirroring the message with rows from the Models subfolder.</summary>
+    /// <summary>The C# type of a request field, mirroring the message with rows and groups from the Models subfolder.</summary>
     /// <param name="input">The input to type.</param>
+    /// <param name="owner">The request type name holding the sub-types.</param>
     /// <returns>The C# type name.</returns>
-    private static string RequestType(ScaffoldInput input)
+    private static string RequestType(ScaffoldInput input, string owner)
     {
+        if (input.RowFields is not null && input.Type == "object")
+        {
+            var body = RowTypeName(owner, input.Name, input.Type);
+            return input.Required ? body : body + "?";
+        }
+
         if (input.RowFields is not null)
         {
             return ScaffoldNaming.FieldType("list", input.Required, RowName(input.Name));
         }
 
-        return InputType(input);
+        return InputType(input, owner);
     }
 
     /// <summary>Renders the endpoint response model from the record outputs.</summary>
@@ -1091,18 +1122,25 @@ static class ScaffoldRender
             for (var index = 0; index < fields.Count; index++)
             {
                 var comma = index == fields.Count - 1 ? ");" : ",";
-                lines.Add($"    {ResponseType(fields[index])} {ScaffoldNaming.PropertyName(fields[index].Name)}{comma}");
+                lines.Add($"    {ResponseType(fields[index], plan.Stem + "Response")} {ScaffoldNaming.PropertyName(fields[index].Name)}{comma}");
             }
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The C# type of a response field, reusing the result rows from the Models subfolder.</summary>
+    /// <summary>The C# type of a response field, reusing the result rows and groups from the Models subfolder.</summary>
     /// <param name="field">The output value to type.</param>
+    /// <param name="owner">The response type name holding the sub-types.</param>
     /// <returns>The C# type name.</returns>
-    private static string ResponseType(FieldShape field)
+    private static string ResponseType(FieldShape field, string owner)
     {
+        if (field.RowFields is not null && field.Type == "object")
+        {
+            var body = RowTypeName(owner, field.Name, field.Type);
+            return field.Required ? body : body + "?";
+        }
+
         if (field.RowFields is not null)
         {
             return $"IReadOnlyList<{RowName(field.Name)}>";

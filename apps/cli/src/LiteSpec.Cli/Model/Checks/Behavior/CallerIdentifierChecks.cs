@@ -204,7 +204,7 @@ internal static class CallerIdentifierChecks
         return points.Order(StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>The required caller-supplied identifiers of a use case: each required input with origin caller and type id, with the row identifiers of each required list input, except the idempotency key placeholders the caller mints.</summary>
+    /// <summary>The required caller-supplied identifiers of a use case: each required input with origin caller and type id, with the row identifiers of each required list input and the group identifiers of each object input, except the idempotency key placeholders the caller mints.</summary>
     /// <param name="useCase">The use case whose input array is read.</param>
     /// <returns>Each identifier with its field label and identified record, in written order.</returns>
     private static List<(string Field, string Identifies)> CallerIdentifiers(Record useCase)
@@ -257,12 +257,60 @@ internal static class CallerIdentifierChecks
                         || Str(row, RecordFields.Name) is not { Length: > 0 } rowName
                         || Str(row, RecordFields.Identifies) is not { Length: > 0 } rowTarget)
                     {
+                        if (row.ValueKind == JsonValueKind.Object
+                            && Str(row, RecordFields.Type) == "object"
+                            && Str(row, RecordFields.Name) is { Length: > 0 } objectName
+                            && row.TryGetProperty(RecordFields.Fields, out var owned)
+                            && owned.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var inner in CallerObjectIdentifies(owned, $"{name}.{objectName}"))
+                            {
+                                found.Add(inner);
+                            }
+                        }
+
                         continue;
                     }
 
                     found.Add(($"{name}.{rowName}", rowTarget));
                 }
             }
+
+            if (Str(entry, RecordFields.Type) == "object"
+                && entry.TryGetProperty(RecordFields.Fields, out var group)
+                && group.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var inner in CallerObjectIdentifies(group, name))
+                {
+                    found.Add(inner);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The required caller-supplied identifiers of one object field: each required id group field with origin caller.</summary>
+    /// <param name="fields">The object field entries whose identifiers are read.</param>
+    /// <param name="prefix">The dotted path of the enclosing object field.</param>
+    /// <returns>Each identifier with its dotted field path, in written order.</returns>
+    private static List<(string Field, string Identifies)> CallerObjectIdentifies(JsonElement fields, string prefix)
+    {
+        var found = new List<(string Field, string Identifies)>();
+
+        foreach (var field in fields.EnumerateArray())
+        {
+            if (field.ValueKind != JsonValueKind.Object
+                || Str(field, RecordFields.Type) != "id"
+                || !field.TryGetProperty(RecordFields.Required, out var required)
+                || required.ValueKind != JsonValueKind.True
+                || Str(field, RecordFields.Name) is not { Length: > 0 } fieldName
+                || Str(field, RecordFields.Identifies) is not { Length: > 0 } target)
+            {
+                continue;
+            }
+
+            found.Add(($"{prefix}.{fieldName}", target));
         }
 
         return found;
@@ -287,7 +335,27 @@ internal static class CallerIdentifierChecks
             .ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <summary>The identified records a query returns: each identifies of its output fields and list rows.</summary>
+    /// <summary>The identifies one object field returns: each identifies of its group fields.</summary>
+    /// <param name="fields">The object field entries whose identifies values are read.</param>
+    /// <returns>Each identifies value, in written order.</returns>
+    private static List<string> ReturnedObjectIdentifies(JsonElement fields)
+    {
+        var found = new List<string>();
+
+        foreach (var field in fields.EnumerateArray())
+        {
+            if (field.ValueKind == JsonValueKind.Object
+                && Str(field, RecordFields.Type) == "id"
+                && Str(field, RecordFields.Identifies) is { Length: > 0 } target)
+            {
+                found.Add(target);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The identified records a query returns: each identifies of its output fields, list rows and object groups.</summary>
     /// <param name="query">The query whose output include groups are read.</param>
     /// <returns>Each returned identifies link.</returns>
     private static HashSet<string> ReturnedIdentifies(Record query)
@@ -334,12 +402,36 @@ internal static class CallerIdentifierChecks
                 {
                     foreach (var row in rows.EnumerateArray())
                     {
-                        if (row.ValueKind == JsonValueKind.Object
-                            && Str(row, RecordFields.Type) == "id"
+                        if (row.ValueKind != JsonValueKind.Object)
+                        {
+                            continue;
+                        }
+
+                        if (Str(row, RecordFields.Type) == "id"
                             && Str(row, RecordFields.Identifies) is { Length: > 0 } rowTarget)
                         {
                             found.Add(rowTarget);
                         }
+
+                        if (Str(row, RecordFields.Type) == "object"
+                            && row.TryGetProperty(RecordFields.Fields, out var rowOwned)
+                            && rowOwned.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var inner in ReturnedObjectIdentifies(rowOwned))
+                            {
+                                found.Add(inner);
+                            }
+                        }
+                    }
+                }
+
+                if (Str(field, RecordFields.Type) == "object"
+                    && field.TryGetProperty(RecordFields.Fields, out var owned)
+                    && owned.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var inner in ReturnedObjectIdentifies(owned))
+                    {
+                        found.Add(inner);
                     }
                 }
             }

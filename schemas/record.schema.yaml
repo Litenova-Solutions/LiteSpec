@@ -1125,6 +1125,7 @@ $defs:
     - choice
     - id
     - list
+    - object
     - file
   contractScalarType:
     enum:
@@ -1205,6 +1206,33 @@ $defs:
         not:
           required:
           - choices
+  contractObjectFields:
+    description: "The fields of an object value: two or more scalar contract fields that travel as one group."
+    type: array
+    minItems: 2
+    items:
+      $ref: '#/$defs/contractRowField'
+  contractObjectRowField:
+    description: "One object field inside a list row: a named group of two or more scalar fields."
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - type
+    - required
+    - meaning
+    - fields
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      type:
+        const: object
+      required:
+        type: boolean
+      meaning:
+        $ref: '#/$defs/nonEmptyString'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
   contractScalarItem:
     description: One scalar item of a list value, with its type and the properties that type needs.
     type: object
@@ -1283,7 +1311,9 @@ $defs:
         type: array
         minItems: 1
         items:
-          $ref: '#/$defs/contractRowField'
+          anyOf:
+          - $ref: '#/$defs/contractRowField'
+          - $ref: '#/$defs/contractObjectRowField'
       unique:
         description: The row fields whose values identify one row, so no two rows share them.
         type: array
@@ -1297,7 +1327,7 @@ $defs:
     - $ref: '#/$defs/contractScalarItem'
     - $ref: '#/$defs/contractRowItem'
   contractValueRules:
-    description: Ties a value field's type to the properties that type needs, so an id names a record in identifies, a list names its item shape in items, a choice lists its choices and a file names its media types and size.
+    description: Ties a value field's type to the properties that type needs, so an id names a record in identifies, a list names its item shape in items, an object names its fields, a choice lists its choices and a file names its media types and size.
     allOf:
     - if:
         required:
@@ -1323,6 +1353,22 @@ $defs:
         properties:
           items:
             $ref: '#/$defs/contractListItems'
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: object
+      then:
+        required:
+        - fields
+        properties:
+          fields:
+            $ref: '#/$defs/contractObjectFields'
+      else:
+        not:
+          required:
+          - fields
     - if:
         required:
         - type
@@ -1394,7 +1440,7 @@ $defs:
     type: object
     additionalProperties: false
     x-rejected-fields:
-      required: "Output fields take no `required` key: every output field is always present. Put `required` on input fields and on row fields under `items`."
+      required: "Output fields take no `required` key, except a `type: object` field, which states `required: false` when the whole group is present or absent together. Put `required` on input fields and on row fields under `items`."
     required:
     - name
     - meaning
@@ -1416,6 +1462,10 @@ $defs:
         - opaque
       items:
         $ref: '#/$defs/contractListItems'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
+      required:
+        type: boolean
       choices:
         $ref: '#/$defs/contractFieldChoices'
       contentTypes:
@@ -1446,6 +1496,16 @@ $defs:
       then:
         required:
         - identifies
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: object
+      else:
+        not:
+          required:
+          - required
   outputGroup:
     type: object
     additionalProperties: false
@@ -2327,6 +2387,8 @@ $defs:
         x-read-back-as: is identified by
       items:
         $ref: '#/$defs/contractListItems'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
       choices:
         $ref: '#/$defs/contractFieldChoices'
       contentTypes:
@@ -2356,6 +2418,8 @@ $defs:
         x-read-back-as: is identified by
       items:
         $ref: '#/$defs/contractListItems'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
       choices:
         $ref: '#/$defs/contractFieldChoices'
       contentTypes:
@@ -2726,6 +2790,8 @@ $defs:
         - opaque
       items:
         $ref: '#/$defs/contractListItems'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
       choices:
         $ref: '#/$defs/contractFieldChoices'
       contentTypes:
@@ -4966,6 +5032,8 @@ $defs:
         x-read-back-as: is identified by
       items:
         $ref: '#/$defs/contractListItems'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
       choices:
         $ref: '#/$defs/contractFieldChoices'
       from:

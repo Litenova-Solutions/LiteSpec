@@ -59,7 +59,7 @@ internal static class ContractFieldShapes
         }
     }
 
-    /// <summary>Reports an identifies that names no record for an id, a choice with no choices, a list with no row shape, a file with no content types and size, and an identifies or rowShape on a type that carries neither.</summary>
+    /// <summary>Reports an identifies that names no record for an id, a choice with no choices, a list with no row shape, an object with no group fields, a file with no content types and size, and an identifies or rowShape on a type that carries neither.</summary>
     /// <param name="model">The loaded project model that resolves the id field target.</param>
     /// <param name="record">The record that holds the contract field.</param>
     /// <param name="label">The record kind description that opens each finding.</param>
@@ -113,6 +113,23 @@ internal static class ContractFieldShapes
             }
 
             ContractChecks.CheckRowShape(record, label, array, name, hasRow ? rowShape : default, findings);
+            return;
+        }
+
+        if (type == "object")
+        {
+            if (hasId)
+            {
+                findings.Add(new Finding("record-invalid", $"{label} '{record.Id}' holds {array} field '{name}' of type object with an identifies that only id carries.", record.File, record.Line, SubjectOf(record)));
+            }
+
+            if (hasRow)
+            {
+                findings.Add(new Finding("record-invalid", $"{label} '{record.Id}' holds {array} field '{name}' of type object with items that only list carries.", record.File, record.Line, SubjectOf(record)));
+            }
+
+            var fields = entry.TryGetProperty(RecordFields.Fields, out var owned) ? owned : default;
+            ContractChecks.CheckObjectFields(record, label, $"{array} field '{name}'", fields, findings);
             return;
         }
 

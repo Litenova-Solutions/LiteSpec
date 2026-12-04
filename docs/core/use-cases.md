@@ -97,11 +97,11 @@ A reaction takes its name from its trigger, and a job takes its name from the us
 
 ### Inputs and Access
 
-Each input declares its name, meaning, type, origin, and classification. The type comes from `text`, `integer`, `decimal`, `money`, `boolean`, `date`, `date-time`, `duration`, `email`, `choice`, `file`, `list`, or `id`. The origin is `caller`, `claim`, `verified-claim`, or `derived`, and it shows how far the value is trusted.
+Each input declares its name, meaning, type, origin, and classification. The type comes from `text`, `integer`, `decimal`, `money`, `boolean`, `date`, `date-time`, `duration`, `email`, `choice`, `file`, `list`, `object`, or `id`. The origin is `caller`, `claim`, `verified-claim`, or `derived`, and it shows how far the value is trusted.
 
 An `id` field names the record it refers to in `identifies`, or an identified part of an aggregate as `aggregate/<module>.<aggregate>#<part>`. A `choice` field names its allowed values in `choices`. A `file` field names its media types in `contentTypes` with its limit in `maxSize`.
 
-A `list` field names its item shape in `items`, with each row field holding name, type, flag, and meaning, plus `minItems` and the unique key fields. Other types carry no `identifies`, `items`, or `choices`.
+A `list` field names its item shape in `items`, with each row field holding name, type, flag, and meaning, plus `minItems` and the unique key fields. An `object` field names its group in `fields`, with two or more scalar fields holding name, type, flag, and meaning. `required: true` on the object means the group is always present, and `required: false` means the whole group is present or absent together, with each field's own `required` applying when the group is present. A row field holds an `object` group the same way, with scalar fields only inside it. Other types carry no `identifies`, `items`, `fields`, or `choices`.
 
 An input carrying a claim a provider validated declares `origin: verified-claim`, with `verifiedBy` naming the entry point or external system validating it. A caller-asserted figure on a money or access path cites the rule bounding it, tying each such value to the guard holding it. In Claimwick, the replacement net amount cites its positivity rule.
 
@@ -151,7 +151,7 @@ A query reads without changing, and declares what its readers receive. Its `outp
 
 Freshness is mode, within, and decidedBy: `immediate`, `snapshot`, or `eventual`. A lagging read states in `within` how far behind its source it stays, and names in `decidedBy` the command use case or aggregate re-deciding the figure at write time. In Claimwick, the reimbursed-expenses list carries `snapshot` freshness naming `use-case/spending.reimburse-expense`, so a reader seeing a stale row follows the link to the deciding command.
 
-An `include` group visible to more roles than the aggregates it reads cites the widening requirement in `widenedBy`, with `visibleWhen` holding the narrowing condition. Each collection query declares its paging: mode `pages` with the order, the cursor or offset, and the default and maximum limits, or mode `none` with its reason. Each output field carries its value type, with a list of rows taking type `list` and its item shape in `items`.
+An `include` group visible to more roles than the aggregates it reads cites the widening requirement in `widenedBy`, with `visibleWhen` holding the narrowing condition. Each collection query declares its paging: mode `pages` with the order, the cursor or offset, and the default and maximum limits, or mode `none` with its reason. Each output field carries its value type, with a list of rows taking type `list` and its item shape in `items`, and a group of values taking type `object` and its fields in `fields`. An `object` output with `required: false` is present or absent together, such as the approval of an expense with the moment and the approver, present once a manager approves it.
 
 ### Results and Refusals
 
@@ -363,7 +363,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 ]
 ```
 
-**Checked by:** `litespec model check` reports `record-invalid` for a use-case input without name, meaning, or type, without `identifies` on an `id` field, without `items` on a `list` field, without `choices` on a `choice` field, or with `identifies`, `items`, or `choices` on another type, and `reference-unknown` for an `identifies` naming an aggregate part the aggregate does not declare with identity.
+**Checked by:** `litespec model check` reports `record-invalid` for a use-case input without name, meaning, or type, without `identifies` on an `id` field, without `items` on a `list` field, without `fields` on an `object` field, without `choices` on a `choice` field, or with `identifies`, `items`, `fields`, or `choices` on another type, and `reference-unknown` for an `identifies` naming an aggregate part the aggregate does not declare with identity.
 
 ### Mark Every Provider-Verified Input
 
@@ -655,7 +655,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Rationale:** An output field without a type returns whatever its author fetched. Readers and screens guess the shape from code. Carrying the value type from the input types on every field of an `include` group and of a command output states the shape beside the promise. Settled by decision/0073-type-every-output-and-declare-refusal-sets.
 
-**Example:** The list-expenses query types its amount field `money`. It types its lines field `list` with the item shape in `items`.
+**Example:** The list-expenses query types its amount field `money`. It types its lines field `list` with the item shape in `items`. The read-expense query types its approval field `object` with the approval moment and approver in `fields`, present once a manager approves the expense.
 
 **Checked by:** `litespec model check` reports `record-invalid` for an output field without `type`.
 

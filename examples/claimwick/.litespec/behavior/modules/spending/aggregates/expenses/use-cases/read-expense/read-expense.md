@@ -5,10 +5,10 @@ Read Expense returns one expense with its current state to the reporting module.
 ## Flow
 
 1. Reporting names one expense.
-2. Spending returns the expense with its current state.
+2. Spending returns the expense with its current state and its approval once a manager approves it.
 3. Spending answers that no expense matches when the identity is unknown.
 
-The answer carries the expense identity and the latest lifecycle state. The query reads the expense as stored and changes nothing.
+The answer carries the expense identity, the latest lifecycle state, and the approval group with the approval moment and the approver once the expense is approved. The query reads the expense as stored and changes nothing.
 
 ## Example
 

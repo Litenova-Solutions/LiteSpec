@@ -1,6 +1,7 @@
 using Claimwick.Spending.Contracts.Expenses;
+using Claimwick.Spending.Contracts.Expenses.ReadExpense.Outputs;
 
 namespace Claimwick.Spending.Contracts.Expenses.ReadExpense;
 
-/// <summary>One expense with its current lifecycle state.</summary>
-public sealed record ReadExpenseQueryResult(ExpenseId ExpenseId, string State);
+/// <summary>One expense with its current lifecycle state and its approval once a manager approves it.</summary>
+public sealed record ReadExpenseQueryResult(ExpenseId ExpenseId, string State, ReadExpenseQueryResultApproval? Approval);

@@ -10154,7 +10154,7 @@
       "anchor": "describe-every-use-case-input-with-origin-and-classification",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060record-invalid\u0060 for a use-case input without name, meaning, or type, without \u0060identifies\u0060 on an \u0060id\u0060 field, without \u0060items\u0060 on a \u0060list\u0060 field, without \u0060choices\u0060 on a \u0060choice\u0060 field, or with \u0060identifies\u0060, \u0060items\u0060, or \u0060choices\u0060 on another type, and \u0060reference-unknown\u0060 for an \u0060identifies\u0060 naming an aggregate part the aggregate does not declare with identity.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060record-invalid\u0060 for a use-case input without name, meaning, or type, without \u0060identifies\u0060 on an \u0060id\u0060 field, without \u0060items\u0060 on a \u0060list\u0060 field, without \u0060fields\u0060 on an \u0060object\u0060 field, without \u0060choices\u0060 on a \u0060choice\u0060 field, or with \u0060identifies\u0060, \u0060items\u0060, \u0060fields\u0060, or \u0060choices\u0060 on another type, and \u0060reference-unknown\u0060 for an \u0060identifies\u0060 naming an aggregate part the aggregate does not declare with identity.",
       "stack": "any",
       "concern": "records",
       "artifact": "record:use-case",
@@ -10781,7 +10781,7 @@
       "strength": "required",
       "statement": "Each output field MUST carry its value type.",
       "rationale": "An output field without a type returns whatever its author fetched. Readers and screens guess the shape from code. Carrying the value type from the input types on every field of an \u0060include\u0060 group and of a command output states the shape beside the promise. Settled by decision/0073-type-every-output-and-declare-refusal-sets.",
-      "example": "The list-expenses query types its amount field \u0060money\u0060. It types its lines field \u0060list\u0060 with the item shape in \u0060items\u0060."
+      "example": "The list-expenses query types its amount field \u0060money\u0060. It types its lines field \u0060list\u0060 with the item shape in \u0060items\u0060. The read-expense query types its approval field \u0060object\u0060 with the approval moment and approver in \u0060fields\u0060, present once a manager approves the expense."
     },
     {
       "id": "litespec/core/use-cases#write-every-scenario-in-given-when-then",

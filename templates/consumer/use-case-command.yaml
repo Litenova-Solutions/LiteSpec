@@ -46,7 +46,7 @@ inputs:
     classification: <public|internal|personal|sensitive>
   - name: <field name>
     meaning: <what the field holds>
-    type: <text|integer|decimal|money|boolean|date|date-time|duration|email|choice|id|list|file>
+    type: <text|integer|decimal|money|boolean|date|date-time|duration|email|choice|id|list|object|file>
     required: <true|false, or remove this line>
     origin: <caller|claim|derived|verified-claim>
     classification: <public|internal|personal|sensitive>

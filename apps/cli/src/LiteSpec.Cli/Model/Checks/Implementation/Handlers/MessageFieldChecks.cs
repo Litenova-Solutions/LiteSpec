@@ -352,6 +352,7 @@ internal static class MessageFieldChecks
         var properties = PropertiesOf(parts);
         var inputs = ContractFields(useCase, RecordFields.Inputs);
         var drift = Compare(inputs, properties, "input", implied: ImpliedMessage(useCase, tenant));
+        drift.AddRange(ObjectDrift(source, message, handler.File, InputObjects(useCase), properties, "input"));
 
         if (drift.Count == 0)
         {
@@ -398,6 +399,7 @@ internal static class MessageFieldChecks
         if (output.ValueKind == JsonValueKind.Array)
         {
             drift = Compare(FieldsOf(output), properties, "output field", implied: ImpliedResult(useCase));
+            drift.AddRange(ObjectDrift(source, result, handler.File, ObjectsOf(output), properties, "output field"));
         }
         else if (output.ValueKind == JsonValueKind.Object
             && output.TryGetProperty(RecordFields.Include, out var include)
@@ -405,7 +407,7 @@ internal static class MessageFieldChecks
         {
             var groups = include.EnumerateObject()
                 .Where(group => group.Value.ValueKind == JsonValueKind.Object)
-                .Select(group => (group.Name, Fields: FieldsIn(group.Value)))
+                .Select(group => (group.Name, Fields: FieldsIn(group.Value), Objects: ObjectsIn(group.Value)))
                 .ToList();
 
             if (groups.Count == 0)
@@ -416,6 +418,7 @@ internal static class MessageFieldChecks
             if (groups.Count == 1)
             {
                 drift = Compare(groups[0].Fields, properties, "output field", implied: ImpliedResult(useCase));
+                drift.AddRange(ObjectDrift(source, result, handler.File, groups[0].Objects, properties, "output field"));
             }
             else if (!TryNestedDrift(source, handler.File, groups, properties, out drift))
             {
@@ -511,7 +514,7 @@ internal static class MessageFieldChecks
     static bool TryNestedDrift(
         MessageSource source,
         string hintFile,
-        List<(string Name, List<(string Name, string Type)> Fields)> groups,
+        List<(string Name, List<(string Name, string Type)> Fields, List<DeclaredObject> Objects)> groups,
         Dictionary<string, string> properties,
         out List<string> drift)
     {
@@ -524,7 +527,7 @@ internal static class MessageFieldChecks
 
         var nested = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var (name, _) in groups)
+        foreach (var (name, _, _) in groups)
         {
             var expected = Naming.Pascal(name);
 
@@ -536,7 +539,7 @@ internal static class MessageFieldChecks
             nested[name] = type;
         }
 
-        foreach (var (name, fields) in groups)
+        foreach (var (name, fields, objects) in groups)
         {
             var type = NestedName(nested[name]);
 
@@ -548,6 +551,7 @@ internal static class MessageFieldChecks
             }
 
             drift.AddRange(Compare(fields, PropertiesOf(declarations), "output field", name));
+            drift.AddRange(ObjectDrift(source, type, file, objects, PropertiesOf(declarations), "output field"));
         }
 
         return true;
@@ -772,6 +776,122 @@ internal static class MessageFieldChecks
         }
 
         return fields;
+    }
+
+    /// <summary>One declared object field: its name, whether the group is always present, and its inner fields.</summary>
+    /// <param name="Name">The object field name as written.</param>
+    /// <param name="Required">Whether the group is always present.</param>
+    /// <param name="Inner">The inner fields with their record types, in written order.</param>
+    private sealed record DeclaredObject(string Name, bool Required, List<(string Name, string Type)> Inner);
+
+    /// <summary>The declared object fields of a use case input array.</summary>
+    /// <param name="record">The record holding the input array.</param>
+    /// <returns>The declared object fields in written order.</returns>
+    static List<DeclaredObject> InputObjects(Record record)
+    {
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Inputs, out var array)
+            || array.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return ObjectsOf(array);
+    }
+
+    /// <summary>The declared object fields of one output group.</summary>
+    /// <param name="group">The output group object.</param>
+    /// <returns>The declared object fields in written order.</returns>
+    static List<DeclaredObject> ObjectsIn(JsonElement group)
+    {
+        if (!group.TryGetProperty(RecordFields.Fields, out var array) || array.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return ObjectsOf(array);
+    }
+
+    /// <summary>The declared object fields of a contract array: each entry of type object with its inner fields.</summary>
+    /// <param name="array">The contract array.</param>
+    /// <returns>The declared object fields in written order.</returns>
+    static List<DeclaredObject> ObjectsOf(JsonElement array)
+    {
+        var objects = new List<DeclaredObject>();
+
+        foreach (var entry in array.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || Str(entry, RecordFields.Name) is not { Length: > 0 } name
+                || Str(entry, RecordFields.Type) != "object"
+                || !entry.TryGetProperty(RecordFields.Fields, out var owned)
+                || owned.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            var required = !entry.TryGetProperty(RecordFields.Required, out var flag) || flag.ValueKind == JsonValueKind.True;
+            objects.Add(new DeclaredObject(name, required, FieldsOf(owned)));
+        }
+
+        return objects;
+    }
+
+    /// <summary>Compares each declared object field with the nested record its property holds: the property type names the nested record of the holding type and the field, an optional object maps to a nullable property, and the nested record carries one property per inner field.</summary>
+    /// <param name="source">The backend source each nested type is read from.</param>
+    /// <param name="owner">The holding type name the nested record names first.</param>
+    /// <param name="hintFile">The file the nested types are searched beside.</param>
+    /// <param name="objects">The declared object fields.</param>
+    /// <param name="properties">The carried properties by name with their types as written.</param>
+    /// <param name="label">The field label each clause names.</param>
+    /// <returns>The drift clauses, in declared order.</returns>
+    static List<string> ObjectDrift(
+        MessageSource source,
+        string owner,
+        string hintFile,
+        List<DeclaredObject> objects,
+        Dictionary<string, string> properties,
+        string label)
+    {
+        var drift = new List<string>();
+
+        foreach (var declared in objects)
+        {
+            var property = Naming.Pascal(declared.Name);
+
+            if (!properties.TryGetValue(property, out var actual))
+            {
+                continue;
+            }
+
+            var expected = owner + property;
+            var simple = NestedName(actual);
+
+            if (simple is null || !string.Equals(simple, expected, StringComparison.Ordinal))
+            {
+                drift.Add($"property '{property}' is '{SimpleType(actual)}' for {label} '{declared.Name}' of type 'object'");
+                continue;
+            }
+
+            var nullable = actual.Trim().TrimEnd('!', ' ').EndsWith('?');
+            var optional = !declared.Required;
+
+            if (optional == !nullable)
+            {
+                drift.Add($"property '{property}' is '{actual.Trim()}' for {label} '{declared.Name}' of type 'object'");
+                continue;
+            }
+
+            if (source.FileOf(simple, hintFile) is not { } file
+                || source.TypesIn(file, simple) is not { Count: > 0 } declarations)
+            {
+                continue;
+            }
+
+            drift.AddRange(Compare(declared.Inner, PropertiesOf(declarations), label, declared.Name));
+        }
+
+        return drift;
     }
 
     /// <summary>The carried properties by name with their types as written, across every part of a partial type.</summary>

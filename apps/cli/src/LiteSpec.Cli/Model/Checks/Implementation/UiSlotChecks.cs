@@ -1224,7 +1224,7 @@ internal static class UiSlotChecks
         return names;
     }
 
-    /// <summary>Adds one contract field's name and the row names under its list shape, when it carries them.</summary>
+    /// <summary>Adds one contract field's name with the row names under its list shape and the group names under its object shape, when it carries them.</summary>
     /// <param name="field">The input or output field object whose names are read.</param>
     /// <param name="names">The names collected so far, appended in place.</param>
     private static void AddFieldAndRows(JsonElement field, HashSet<string> names)
@@ -1242,9 +1242,45 @@ internal static class UiSlotChecks
         {
             foreach (var leaf in leaves.EnumerateArray())
             {
+                AddRowAndGroup(leaf, names);
+            }
+        }
+
+        if (field.ValueKind == JsonValueKind.Object
+            && string.Equals(Str(field, RecordFields.Type), "object", StringComparison.Ordinal)
+            && field.TryGetProperty(RecordFields.Fields, out var group)
+            && group.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var leaf in group.EnumerateArray())
+            {
                 if (Str(leaf, RecordFields.Name) is { Length: > 0 } leafName)
                 {
                     names.Add(leafName);
+                }
+            }
+        }
+    }
+
+    /// <summary>Adds one list row's name with the group names under its object shape, when it carries one.</summary>
+    /// <param name="row">The list row object whose names are read.</param>
+    /// <param name="names">The names collected so far, appended in place.</param>
+    private static void AddRowAndGroup(JsonElement row, HashSet<string> names)
+    {
+        if (Str(row, RecordFields.Name) is { Length: > 0 } leafName)
+        {
+            names.Add(leafName);
+        }
+
+        if (row.ValueKind == JsonValueKind.Object
+            && string.Equals(Str(row, RecordFields.Type), "object", StringComparison.Ordinal)
+            && row.TryGetProperty(RecordFields.Fields, out var group)
+            && group.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var leaf in group.EnumerateArray())
+            {
+                if (Str(leaf, RecordFields.Name) is { Length: > 0 } innerName)
+                {
+                    names.Add(innerName);
                 }
             }
         }

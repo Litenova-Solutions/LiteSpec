@@ -54,6 +54,16 @@ internal sealed record RecordSlots(
         var routeParameters = ScreenRouteRenderers.RouteParameters(screen.Field(RecordFields.Route) ?? "");
         var queryInputs = ScreenSlotLookup.QueryInputsOf(queryRecord).Select(static input => input.Name).ToList();
         var loadedFields = ScreenSlotLookup.LoadedFieldsOf(queryRecord);
+        var sections = FieldGroupsOf(slots, "sections");
+        var aside = FieldGroupsOf(slots, "aside");
+        var lines = RecordLinesOf(screen, slots);
+        ScreenSlotLookup.FailOnObjectInner(
+            screen,
+            "sections",
+            sections.SelectMany(static group => group.Fields.Select(static field => field.Field))
+                .Concat(aside.SelectMany(static group => group.Fields.Select(static field => field.Field)))
+                .Concat(lines.SelectMany(static line => line.Columns.Select(static column => column.Field))),
+            ScreenSlotLookup.OutputsNodeOf(queryRecord));
 
         return new RecordSlots(
             screen.Id,
@@ -69,9 +79,9 @@ internal sealed record RecordSlots(
             RecordModesOf(screen, model, slots, routeParameters, queryInputs, loadedFields),
             ScreenSlotLookup.TextOf(slots, "document"),
             RecordTabsOf(slots),
-            FieldGroupsOf(slots, "sections"),
-            RecordLinesOf(screen, slots),
-            FieldGroupsOf(slots, "aside"),
+            sections,
+            lines,
+            aside,
             ScreenSlotLookup.OutputTypesOf(queryRecord));
     }
 

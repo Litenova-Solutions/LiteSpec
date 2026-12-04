@@ -19,7 +19,7 @@ static class ScaffoldPlan
     /// <param name="Type">The record field type.</param>
     /// <param name="Required">Whether the record marks the input required.</param>
     /// <param name="Origin">The input origin: caller, claim, derived or verified-claim.</param>
-    /// <param name="RowFields">The row fields of a list input carrying rows, or null.</param>
+    /// <param name="RowFields">The row fields of a list input carrying rows, or the group fields of an object input, or null.</param>
     /// <param name="ScalarItem">The item type of a list input carrying scalars, or null.</param>
     /// <param name="Identifies">The identifies value the record states, or null.</param>
     public sealed record ScaffoldInput(
@@ -37,7 +37,7 @@ static class ScaffoldPlan
     /// <param name="Meaning">The value meaning the record states.</param>
     /// <param name="Type">The record field type.</param>
     /// <param name="Required">Whether the value is always present.</param>
-    /// <param name="RowFields">The row fields of a list value carrying rows, or null.</param>
+    /// <param name="RowFields">The row fields of a list value carrying rows, or the group fields of an object value, or null.</param>
     /// <param name="ScalarItem">The item type of a list value carrying scalars, or null.</param>
     /// <param name="Identifies">The identifies value the record states, or null.</param>
     public sealed record FieldShape(
@@ -308,7 +308,7 @@ static class ScaffoldPlan
 
     /// <summary>The record inputs in record order.</summary>
     /// <param name="record">The use case record.</param>
-    /// <returns>The inputs with their row and scalar item shapes.</returns>
+    /// <returns>The inputs with their row, object group and scalar item shapes.</returns>
     private static List<ScaffoldInput> ReadInputs(Record record)
     {
         var inputs = new List<ScaffoldInput>();
@@ -334,7 +334,7 @@ static class ScaffoldPlan
 
     /// <summary>The command output fields, in record order.</summary>
     /// <param name="record">The command record.</param>
-    /// <returns>The output fields; every output field is always present.</returns>
+    /// <returns>The output fields; every output field is always present except an optional object group.</returns>
     private static List<FieldShape> ReadCommandOutputs(Record record)
     {
         var outputs = new List<FieldShape>();
@@ -406,6 +406,23 @@ static class ScaffoldPlan
 
         var type = TextOf(entry, "type") ?? "text";
         var (rows, scalar) = ItemShapes(entry);
+
+        if (rows is null && type == "object"
+            && entry.TryGetProperty("fields", out var owned)
+            && owned.ValueKind == JsonValueKind.Array)
+        {
+            var group = new List<FieldShape>();
+
+            foreach (var field in owned.EnumerateArray())
+            {
+                if (field.ValueKind == JsonValueKind.Object)
+                {
+                    group.Add(ReadField(field, required: true));
+                }
+            }
+
+            rows = group;
+        }
 
         return new FieldShape(
             TextOf(entry, "name") ?? "value",

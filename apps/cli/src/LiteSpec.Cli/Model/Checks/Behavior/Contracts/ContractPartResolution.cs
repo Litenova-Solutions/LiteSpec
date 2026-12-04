@@ -182,7 +182,38 @@ internal static class ContractPartResolution
                 && shape.TryGetProperty(RecordFields.Fields, out var rows)
                 && rows.ValueKind == JsonValueKind.Array)
             {
-                foreach (var found in FieldIdentifies(rows, path))
+                foreach (var row in rows.EnumerateArray())
+                {
+                    if (row.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    var rowName = Str(row, RecordFields.Name) ?? "(no name)";
+                    var rowPath = $"{path}.{rowName}";
+
+                    if (Str(row, RecordFields.Identifies) is { Length: > 0 } rowTarget)
+                    {
+                        yield return (rowPath, rowTarget);
+                    }
+
+                    if (string.Equals(Str(row, RecordFields.Type), "object", StringComparison.Ordinal)
+                        && row.TryGetProperty(RecordFields.Fields, out var rowOwned)
+                        && rowOwned.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var found in FieldIdentifies(rowOwned, rowPath))
+                        {
+                            yield return found;
+                        }
+                    }
+                }
+            }
+
+            if (string.Equals(Str(entry, RecordFields.Type), "object", StringComparison.Ordinal)
+                && entry.TryGetProperty(RecordFields.Fields, out var owned)
+                && owned.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var found in FieldIdentifies(owned, path))
                 {
                     yield return found;
                 }

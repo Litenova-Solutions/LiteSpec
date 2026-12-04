@@ -410,7 +410,7 @@ internal static class ScreenSlotLookup
         return types;
     }
 
-    /// <summary>The top-level output fields of one query: every named output entry that no list's items hold, which the record a detail screen loads carries.</summary>
+    /// <summary>The top-level output fields of one query: every named output entry that no list's items and no object's group fields hold, which the record a detail screen loads carries.</summary>
     /// <param name="query">The query use case record, or null when the slot names none the model holds.</param>
     /// <returns>The field names in declared order.</returns>
     internal static List<string> LoadedFieldsOf(Record? query)
@@ -426,7 +426,7 @@ internal static class ScreenSlotLookup
         return names;
     }
 
-    /// <summary>Collects the named entries of one output node, leaving out each list's items.</summary>
+    /// <summary>Collects the named entries of one output node, leaving out each list's items and each object's group fields.</summary>
     /// <param name="node">The output node to search.</param>
     /// <param name="names">The field names found so far.</param>
     static void CollectLoadedFields(JsonElement node, List<string> names)
@@ -438,8 +438,19 @@ internal static class ScreenSlotLookup
                 names.Add(name);
             }
 
-            foreach (var property in node.EnumerateObject().Where(static property => property.Name != RecordFields.Items))
+            foreach (var property in node.EnumerateObject())
             {
+                if (property.NameEquals(RecordFields.Items))
+                {
+                    continue;
+                }
+
+                if (property.NameEquals(RecordFields.Fields)
+                    && string.Equals(TextOf(node, RecordFields.Type), "object", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 CollectLoadedFields(property.Value, names);
             }
         }
@@ -1214,6 +1225,142 @@ internal static class ScreenSlotLookup
             {
                 CollectOutputFields(entry, uniques, names);
             }
+        }
+    }
+
+    /// <summary>The outputs node of one use case record, or the default element when the record states none.</summary>
+    /// <param name="query">The use case record, or null when the slot names none the model holds.</param>
+    /// <returns>The outputs node.</returns>
+    internal static JsonElement OutputsNodeOf(Record? query) =>
+        query?.Raw.ValueKind == JsonValueKind.Object
+            && query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
+            ? outputs
+            : default;
+
+    /// <summary>The inputs array of one use case record, or the default element when the record states none.</summary>
+    /// <param name="command">The use case record, or null when the slot names none the model holds.</param>
+    /// <returns>The inputs array.</returns>
+    internal static JsonElement InputsNodeOf(Record? command) =>
+        command?.Raw.ValueKind == JsonValueKind.Object
+            && command.Raw.TryGetProperty(RecordFields.Inputs, out var inputs)
+            ? inputs
+            : default;
+
+    /// <summary>Throws when a slot binds a value inside an object group, which the generated route cannot type: a screen binds the group itself, never one value inside it.</summary>
+    /// <param name="screen">The screen record holding the page type slots, for the failure message.</param>
+    /// <param name="slot">The slot holding the bound field, for the failure message.</param>
+    /// <param name="bound">The field names the slot binds.</param>
+    /// <param name="roots">The contract nodes holding the object fields.</param>
+    internal static void FailOnObjectInner(Record screen, string slot, IEnumerable<string> bound, params JsonElement[] roots)
+    {
+        var top = new HashSet<string>(StringComparer.Ordinal);
+        var inner = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var root in roots)
+        {
+            CollectBindingNames(root, top, inner);
+        }
+
+        foreach (var field in bound)
+        {
+            var dot = field.IndexOf('.');
+            var head = dot >= 0 ? field[..dot] : null;
+            var name = dot >= 0 ? field[(dot + 1)..] : field;
+
+            if (name.Length > 0
+                && inner.TryGetValue(name, out var owner)
+                && (head is null || string.Equals(head, owner, StringComparison.Ordinal))
+                && !top.Contains(field)
+                && !top.Contains(name))
+            {
+                throw new InvalidOperationException(
+                    $"Screen '{screen.Id}' binds '{field}' in slot '{slot}', which is a value inside object field '{owner}'; show the object field itself instead.");
+            }
+        }
+    }
+
+    /// <summary>Collects the bindable names of one contract node: every top-level field and list row name, with each object group field mapped to its object field.</summary>
+    /// <param name="node">The contract node to search.</param>
+    /// <param name="top">The top-level and row names found so far.</param>
+    /// <param name="inner">The group field names with their object field, found so far.</param>
+    static void CollectBindingNames(JsonElement node, HashSet<string> top, Dictionary<string, string> inner)
+    {
+        if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in node.EnumerateArray())
+            {
+                CollectBindingNames(entry, top, inner);
+            }
+
+            return;
+        }
+
+        if (node.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        if (TextOf(node, RecordFields.Name) is { Length: > 0 } name
+            && TextOf(node, RecordFields.Type) is { Length: > 0 } type)
+        {
+            if (type == "object"
+                && node.TryGetProperty(RecordFields.Fields, out var owned)
+                && owned.ValueKind == JsonValueKind.Array)
+            {
+                top.Add(name);
+
+                foreach (var field in owned.EnumerateArray())
+                {
+                    if (field.ValueKind == JsonValueKind.Object
+                        && TextOf(field, RecordFields.Name) is { Length: > 0 } innerName)
+                    {
+                        inner.TryAdd(innerName, name);
+                    }
+                }
+
+                return;
+            }
+
+            top.Add(name);
+
+            if (type == "list"
+                && node.TryGetProperty(RecordFields.Items, out var shape)
+                && shape.ValueKind == JsonValueKind.Object
+                && shape.TryGetProperty(RecordFields.Fields, out var rows)
+                && rows.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var row in rows.EnumerateArray())
+                {
+                    if (row.ValueKind != JsonValueKind.Object
+                        || TextOf(row, RecordFields.Name) is not { Length: > 0 } rowName)
+                    {
+                        continue;
+                    }
+
+                    top.Add(rowName);
+
+                    if (TextOf(row, RecordFields.Type) == "object"
+                        && row.TryGetProperty(RecordFields.Fields, out var group)
+                        && group.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var field in group.EnumerateArray())
+                        {
+                            if (field.ValueKind == JsonValueKind.Object
+                                && TextOf(field, RecordFields.Name) is { Length: > 0 } innerName)
+                            {
+                                inner.TryAdd(innerName, rowName);
+                            }
+                        }
+                    }
+                }
+            }
+
+            return;
+        }
+
+        foreach (var property in node.EnumerateObject())
+        {
+            CollectBindingNames(property.Value, top, inner);
         }
     }
 

@@ -100,6 +100,9 @@ internal sealed record ListSlots(
             rowKey = rowAddress.Key;
         }
 
+        var columns = ScreenSlotLookup.ColumnsOf(slots);
+        ScreenSlotLookup.FailOnObjectInner(screen, "columns", columns.Select(static column => column.Field), ScreenSlotLookup.OutputsNodeOf(queryRecord));
+
         return new ListSlots(
             screen.Id,
             ScreenSlotLookup.NameOf(screen.Id),
@@ -115,7 +118,7 @@ internal sealed record ListSlots(
             primaryHref,
             filters,
             moreFilters,
-            ScreenSlotLookup.ColumnsOf(slots),
+            columns,
             ViewsOf(slots),
             rowHref,
             rowKey,

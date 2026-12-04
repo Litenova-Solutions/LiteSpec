@@ -20,7 +20,13 @@ internal static class ContractChecks
     /// <summary>The contract field types a use-case input or an integration-event payload field may carry.</summary>
     internal static readonly HashSet<string> ContractTypes = new(StringComparer.Ordinal)
     {
-        "text", "integer", "decimal", "money", "boolean", "date", "date-time", "duration", "email", "choice", "id", "file", "list",
+        "text", "integer", "decimal", "money", "boolean", "date", "date-time", "duration", "email", "choice", "id", "file", "list", "object",
+    };
+
+    /// <summary>The scalar contract field types an object field or a list row may hold.</summary>
+    internal static readonly HashSet<string> ContractScalarTypes = new(StringComparer.Ordinal)
+    {
+        "text", "integer", "decimal", "money", "boolean", "date", "date-time", "duration", "email", "choice", "id",
     };
 
     /// <summary>The input names that carry a claim a provider verifies, never a caller.</summary>
@@ -194,6 +200,12 @@ internal static class ContractChecks
 
             rowNames.Add(rowName);
 
+            if (rowType == "object")
+            {
+                var rowObject = row.TryGetProperty(RecordFields.Fields, out var owned) ? owned : default;
+                CheckObjectFields(record, label, $"row field '{rowName}' of {array} field '{name}'", rowObject, findings);
+            }
+
             if (rowType is not { Length: > 0 } || !ContractTypes.Contains(rowType))
             {
                 findings.Add(new Finding("record-invalid", $"{label} '{record.Id}' holds row field '{rowName}' of {array} field '{name}' with type '{rowType ?? "none"}' outside the contract types.", record.File, record.Line, SubjectOf(record)));
@@ -229,6 +241,67 @@ internal static class ContractChecks
             if (key.ValueKind != JsonValueKind.String || !rowNames.Contains(key.GetString()!))
             {
                 findings.Add(new Finding("record-invalid", $"{label} '{record.Id}' holds unique key '{key.ToString()}' on {array} field '{name}', which names no row field.", record.File, record.Line, SubjectOf(record)));
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Reports an object field that states no fields or one field, a group field with no name, a type outside
+    ///     the scalar types, or no required flag, and a choice group field with no choices or an id group field with no identifies.
+    /// </summary>
+    /// <param name="record">The record whose object field is judged.</param>
+    /// <param name="label">The record kind description that opens each finding.</param>
+    /// <param name="holder">The object field description each finding names, such as inputs field 'approval'.</param>
+    /// <param name="fields">The fields array of the object field, or a default element when the field states none.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    internal static void CheckObjectFields(Record record, string label, string holder, JsonElement fields, List<Finding> findings)
+    {
+        if (fields.ValueKind != JsonValueKind.Array || fields.GetArrayLength() == 0)
+        {
+            findings.Add(new Finding("record-invalid", $"{label} '{record.Id}' holds {holder} of type object with no fields.", record.File, record.Line, SubjectOf(record)));
+            return;
+        }
+
+        if (fields.GetArrayLength() == 1)
+        {
+            findings.Add(new Finding("record-invalid", $"{label} '{record.Id}' holds {holder} of type object with one field; an object groups two or more fields.", record.File, record.Line, SubjectOf(record)));
+            return;
+        }
+
+        foreach (var field in fields.EnumerateArray())
+        {
+            var fieldName = Str(field, RecordFields.Name);
+            var fieldType = Str(field, RecordFields.Type);
+
+            if (fieldName is not { Length: > 0 })
+            {
+                findings.Add(new Finding("record-invalid", $"{label} '{record.Id}' holds a field of {holder} with no name.", record.File, record.Line, SubjectOf(record)));
+                continue;
+            }
+
+            if (fieldType is not { Length: > 0 } || !ContractScalarTypes.Contains(fieldType))
+            {
+                findings.Add(new Finding("record-invalid", $"{label} '{record.Id}' holds field '{fieldName}' of {holder} with type '{fieldType ?? "none"}' outside the scalar types.", record.File, record.Line, SubjectOf(record)));
+                continue;
+            }
+
+            if (field.ValueKind != JsonValueKind.Object
+                || !field.TryGetProperty(RecordFields.Required, out var required)
+                || required.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                findings.Add(new Finding("record-invalid", $"{label} '{record.Id}' holds field '{fieldName}' of {holder} with no required.", record.File, record.Line, SubjectOf(record)));
+            }
+
+            if (fieldType == "choice"
+                && (!field.TryGetProperty(RecordFields.Choices, out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0))
+            {
+                findings.Add(new Finding("record-invalid", $"{label} '{record.Id}' holds field '{fieldName}' of {holder} of type choice with no choices.", record.File, record.Line, SubjectOf(record)));
+            }
+
+            if (fieldType == "id"
+                && Str(field, RecordFields.Identifies) is not { Length: > 0 })
+            {
+                findings.Add(new Finding("record-invalid", $"{label} '{record.Id}' holds field '{fieldName}' of {holder} of type id with no identifies.", record.File, record.Line, SubjectOf(record)));
             }
         }
     }

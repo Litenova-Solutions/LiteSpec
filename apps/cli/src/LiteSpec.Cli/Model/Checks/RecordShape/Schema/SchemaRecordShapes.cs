@@ -137,12 +137,39 @@ internal static class SchemaRecordShapes
         }
     }
 
-    /// <summary>Reports an outputs field that states no type, when the outputs are a list of fields.</summary>
+    /// <summary>Reports an outputs field that states no type, and an object output that states no group fields, in a list of fields or an include group.</summary>
     /// <param name="record">The use case record whose outputs list is judged.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void CheckOutputs(Record record, List<Finding> findings)
     {
-        if (!record.Raw.TryGetProperty(RecordFields.Outputs, out var outputs) || outputs.ValueKind != JsonValueKind.Array)
+        if (!record.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
+        {
+            return;
+        }
+
+        if (outputs.ValueKind == JsonValueKind.Object
+            && outputs.TryGetProperty(RecordFields.Include, out var include)
+            && include.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var group in include.EnumerateObject())
+            {
+                if (group.Value.ValueKind != JsonValueKind.Object
+                    || !group.Value.TryGetProperty(RecordFields.Fields, out var fields)
+                    || fields.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (var output in fields.EnumerateArray())
+                {
+                    CheckObjectOutput(record, output, findings);
+                }
+            }
+
+            return;
+        }
+
+        if (outputs.ValueKind != JsonValueKind.Array)
         {
             return;
         }
@@ -162,6 +189,22 @@ internal static class SchemaRecordShapes
             {
                 ContractChecks.CheckRowShape(record, "Use case", "outputs", Str(output, RecordFields.Name) ?? "(no name)", rows, findings);
             }
+
+            CheckObjectOutput(record, output, findings);
+        }
+    }
+
+    /// <summary>Reports an object output that states no group fields.</summary>
+    /// <param name="record">The use case record holding the output.</param>
+    /// <param name="output">The output field entry under test.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    internal static void CheckObjectOutput(Record record, JsonElement output, List<Finding> findings)
+    {
+        if (output.ValueKind == JsonValueKind.Object
+            && Str(output, RecordFields.Type) == "object")
+        {
+            var owned = output.TryGetProperty(RecordFields.Fields, out var group) ? group : default;
+            ContractChecks.CheckObjectFields(record, "Use case", $"outputs field '{Str(output, RecordFields.Name) ?? "(no name)"}'", owned, findings);
         }
     }
 

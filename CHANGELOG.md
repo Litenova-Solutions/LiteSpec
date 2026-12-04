@@ -62,6 +62,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 
 - `litespec scaffold <use-case-id>` writes the normal single-file C# files for one use case: message, handler, validator, result, and one definition file each for authorization, audit, tenancy and idempotency, plus the endpoint with transport models when a web entry point reaches the use case. Existing files are never overwritten; `--diff` prints each file it would write. Names follow the record id, so `use-case/spending.submit-expense` becomes `SubmitExpenseCommand` in `Application/Expenses/SubmitExpense/`.
 - `litespec sync` writes the pure data the records determine from the `sync` targets: refusal codes, permission lists, event decisions and frontend maps. `litespec sync --check` writes nothing and exits 1 when a file is missing, differs or is replaced. `sync-drift` reports the same in `model check`.
+- A contract field takes `type: object` with `fields:` holding two or more scalar fields, so a query result or a list row groups related values into one nested record.
 - Decision 0120, Scaffold Explicit Files and Sync Pure Data, records why.
 
 ### Part G: Warm Model, Agent Files and Plan Waves

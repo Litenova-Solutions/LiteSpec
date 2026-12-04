@@ -51,6 +51,19 @@ internal sealed record FormSlots(
         var variants = VariantsOf(slots, model, screen);
         var sectionFields = SectionFieldsOf(sections, variants);
         var lines = LinesOf(slots);
+        var objectRoots = new List<JsonElement> { ScreenSlotLookup.InputsNodeOf(commandRecord), ScreenSlotLookup.OutputsNodeOf(loadRecord) };
+
+        foreach (var variant in variants)
+        {
+            objectRoots.Add(ScreenSlotLookup.InputsNodeOf(ScreenSlotLookup.CommandRecordOf(variant.Command, model)));
+        }
+
+        ScreenSlotLookup.FailOnObjectInner(
+            screen,
+            "sections",
+            sectionFields.Concat(lines?.Columns.Select(static column => column.Field) ?? []),
+            [.. objectRoots]);
+
         var suppliedFields = SuppliedFieldsOf(sectionFields, lines);
         var routeParameters = ScreenRouteRenderers.RouteParameters(screen.Field(RecordFields.Route) ?? "");
         var queryInputs = ScreenSlotLookup.QueryInputsOf(loadRecord).Select(static input => input.Name).ToList();

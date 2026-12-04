@@ -25,7 +25,7 @@ Every integration event names the external system it travels in `via`. An outbou
 |:---|:---|
 | `direction` | `send` or `receive`. |
 | `eventType`, `source`, `subject` | The CloudEvents type, source, and what the subject identifies. |
-| `fields` | `{ name, meaning, type, identifies, items, required, classification }` entries, with the field types and the list shape use-case `inputs` use, as `litespec/core/use-cases#describe-every-use-case-input-with-origin-and-classification` states. A list field uses `type: list` with `items:`. |
+| `fields` | `{ name, meaning, type, identifies, items, fields, required, classification }` entries, with the field types and the list shape use-case `inputs` use, as `litespec/core/use-cases#describe-every-use-case-input-with-origin-and-classification` states. A list field uses `type: list` with `items:`. An object field uses `type: object` with `fields:` holding two or more scalar entries; `required: false` on the object means the whole group is present or absent together. |
 | `dataschema` | The URL the `fields` follow, optional. |
 | `trust` | `trigger-only` or `fields`. |
 | `correlation` | How an inbound event is matched, inbound only. |

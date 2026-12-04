@@ -30,6 +30,20 @@ outputs:
       - name: state
         meaning: The latest lifecycle state of the expense.
         type: text
+      - type: object
+        fields:
+        - name: approvedAt
+          meaning: The moment the manager approved the expense.
+          type: date-time
+          required: true
+        - name: approvedBy
+          meaning: The manager who approved the expense.
+          type: id
+          identifies: actor/manager
+          required: true
+        name: approval
+        meaning: The approval of the expense, present once a manager approves it.
+        required: false
       classification: internal
       reads:
       - aggregate/spending.expense

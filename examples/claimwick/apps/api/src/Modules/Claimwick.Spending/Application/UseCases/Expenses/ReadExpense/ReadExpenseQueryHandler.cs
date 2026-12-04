@@ -1,4 +1,5 @@
 using Claimwick.Spending.Contracts.Expenses.ReadExpense;
+using Claimwick.Spending.Contracts.Expenses.ReadExpense.Outputs;
 using Claimwick.Spending.Domain.Expenses;
 using Claimwick.Spending.Domain.Expenses.States;
 using LiteBus.Queries.Abstractions;
@@ -23,8 +24,14 @@ internal sealed class ReadExpenseQueryHandler : IQueryHandler<ReadExpenseQuery, 
         var expense = await _session.Query<Expense>()
             .Where(expense => expense.Id == query.ExpenseId)
             .FirstOrDefaultAsync(cancellationToken);
-        return expense is null ? null : new ReadExpenseQueryResult(expense.Id, StateName(expense.State));
+        return expense is null ? null : new ReadExpenseQueryResult(expense.Id, StateName(expense.State), ApprovalOf(expense.State));
     }
+
+    private static ReadExpenseQueryResultApproval? ApprovalOf(ExpenseState state) => state switch
+    {
+        ExpenseApprovedState approved => new(approved.DecidedAt, approved.ApprovedBy),
+        _ => null,
+    };
 
     private static string StateName(ExpenseState state) => state switch
     {
