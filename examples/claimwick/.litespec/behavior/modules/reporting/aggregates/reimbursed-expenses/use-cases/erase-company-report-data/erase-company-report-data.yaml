@@ -1,0 +1,59 @@
+type: use-case
+id: use-case/reporting.erase-company-report-data
+title: Erase Company Report Data
+summary: The closure process clears every reimbursed-expense row of one company.
+kind: command
+access:
+  grant: permission/erase-company-data
+  tenant: own
+  runsAs: system
+fulfills:
+- requirement/approval.erased-after-retention
+via:
+- module/closure
+inputs:
+- name: company
+  meaning: The company whose report rows are cleared.
+  type: text
+  required: true
+  origin: caller
+  classification: internal
+writes:
+- aggregate/reporting.reimbursed-expense
+idempotency:
+  mode: state
+  reason: a repeat finds no report rows left to clear
+  replay: acts-again
+  recognizedBy: the Cleared state already holds the outcome this command sets
+audit:
+  exemptBecause: Clearing removes listed report rows and trails nothing personal.
+steps:
+- statement: The closure process names one closed company.
+  cites:
+  - aggregate/reporting.reimbursed-expense
+- statement: Reporting clears every reimbursed-expense row of the company.
+  cites:
+  - result/erase-company-report-data.cleared
+  - aggregate/reporting.reimbursed-expense
+results:
+- id: result/erase-company-report-data.cleared
+  title: Cleared
+  outcome: success
+  meaning: The report rows of the company are cleared.
+- id: result/erase-company-report-data.nothing-to-clear
+  title: Nothing To Clear
+  outcome: success
+  meaning: The company has no report rows, so nothing is cleared.
+scenarios:
+- id: scenario/erase-company-report-data.clearing-company-rows-succeeds
+  title: Clearing Company Rows Succeeds
+  given: A company closed its account with listed reimbursements.
+  when: The closure process clears the report rows of the company.
+  then: Every reimbursed-expense row of the company is cleared.
+  result: result/erase-company-report-data.cleared
+- id: scenario/erase-company-report-data.company-without-rows-clears-nothing
+  title: Company Without Rows Clears Nothing
+  given: A company closed its account with no listed reimbursements.
+  when: The closure process clears the report rows of the company.
+  then: No row is cleared and the process completes.
+  result: result/erase-company-report-data.nothing-to-clear

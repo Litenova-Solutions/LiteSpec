@@ -1,0 +1,15 @@
+type: aggregate
+id: aggregate/reporting.reimbursed-expense
+title: Reimbursed Expense
+summary: One stored row for each reimbursed expense reporting lists for finance.
+states:
+- name: Kept
+  meaning: The row is listed for finance.
+- name: Cleared
+  meaning: The row was cleared by company erasure.
+transitions:
+- from: "-"
+  to: Kept
+- from: Kept
+  to: Cleared
+  movedBy: use-case/reporting.erase-company-report-data

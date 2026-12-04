@@ -132,6 +132,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `compatibility` field.</summary>
     public const string Compatibility = "compatibility";
 
+    /// <summary>Gets the name of the `completesWith` field.</summary>
+    public const string CompletesWith = "completesWith";
+
     /// <summary>Gets the name of the `computedBy` field.</summary>
     public const string ComputedBy = "computedBy";
 
@@ -170,6 +173,9 @@ public static class RecordFields
 
     /// <summary>Gets the name of the `correlation` field.</summary>
     public const string Correlation = "correlation";
+
+    /// <summary>Gets the name of the `correlationKey` field.</summary>
+    public const string CorrelationKey = "correlationKey";
 
     /// <summary>Gets the name of the `cost` field.</summary>
     public const string Cost = "cost";
@@ -248,6 +254,9 @@ public static class RecordFields
 
     /// <summary>Gets the name of the `erasedBy` field.</summary>
     public const string ErasedBy = "erasedBy";
+
+    /// <summary>Gets the name of the `erases` field.</summary>
+    public const string Erases = "erases";
 
     /// <summary>Gets the name of the `erasure` field.</summary>
     public const string Erasure = "erasure";
@@ -479,6 +488,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `onFailure` field.</summary>
     public const string OnFailure = "onFailure";
 
+    /// <summary>Gets the name of the `onHeld` field.</summary>
+    public const string OnHeld = "onHeld";
+
     /// <summary>Gets the name of the `onRefusal` field.</summary>
     public const string OnRefusal = "onRefusal";
 
@@ -520,6 +532,9 @@ public static class RecordFields
 
     /// <summary>Gets the name of the `parameters` field.</summary>
     public const string Parameters = "parameters";
+
+    /// <summary>Gets the name of the `participants` field.</summary>
+    public const string Participants = "participants";
 
     /// <summary>Gets the name of the `parts` field: the child entities and value objects inside the aggregate.</summary>
     public const string Parts = "parts";
@@ -628,6 +643,9 @@ public static class RecordFields
 
     /// <summary>Gets the name of the `retry` field.</summary>
     public const string Retry = "retry";
+
+    /// <summary>Gets the name of the `retryAfter` field.</summary>
+    public const string RetryAfter = "retryAfter";
 
     /// <summary>Gets the name of the `risk` field.</summary>
     public const string Risk = "risk";

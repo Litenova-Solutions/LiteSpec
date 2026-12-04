@@ -124,10 +124,21 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - A module `Domain/Services/` folder holds files plus one level of PascalCase concept folders, like `Values/` and `Exceptions/`, so a module past 12 shared services groups them by the concept they compute. LS1014 reads the method inputs of services in a concept folder that declares its own namespace.
 - A team may approve one offline visual mockup before the golden screens (Stage 1.5), and the Svelte pack documents `CommandPalette`, `ChartCard` and `RuleExplainer` as product composites.
 
+### Part K: Process Records and Tenant Erasure
+
+- The `process` record type (`process/<module>.<name>`, at `behavior/modules/<module>/processes/<name>/<name>.yaml`) records a workflow that spans modules: its trigger in `triggeredBy`, its `correlationKey`, its `participants`, its `steps`, each running one participant command after the steps it names in `after`, its `completesWith`, its `onHeld` retry, its `erases`, the goals it `serves`, and its scenarios.
+- A module record gains an optional `kind`: `domain` (the default), `composition` or `process`. A process module depends on every participant, holds no Contracts project, and runs each participant's public command in its own transaction; process and composition modules stay leaves that no other module depends on.
+- Each module that erases tenant data offers one idempotent erase command that takes the tenant and orders its own aggregates, and every such module takes part in the project's tenant-erasure process (`erases: tenant`).
+- `model check` reports `process-step-invalid` for a step waiting on a missing step, a cycle in the step order, a step running a record that is no command use case of a participant, or a run command whose `via` names no process module; `erasure-participant-missing` for an erasing module no tenant-erasure process lists, or two or more erasing modules with no such process; and `module-reference-undeclared` for a module project referencing another module's Contracts project or module project its `dependsOn` does not name. `module-dependency-invalid` also reports a process module missing a participant in `dependsOn`, a module depending on a process or composition module, and a process or composition module with a Contracts project.
+- The analyzers read `Application/Processes/<ProcessName>/` as the home of a process orchestrator that carries the `process/` mark, and `LS2021` lets an orchestrator hold the command mediator while it still forbids it in a command or query handler.
+- `litespec scaffold process/<module>.<name>` writes the orchestrator with one step per record step, and `litespec rules` shows the process contract for a process record and for files under `Application/Processes/`.
+- Claimwick adds the `closure` process module and its account-closure process, which erases one company's data in spending and reporting through their erase commands.
+- Decision 0134, Process Record and Module Kinds, records why and reopens decision 0015.
+
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (570):
+Added (575):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -232,6 +243,8 @@ Added (570):
 - `litespec/core/backend-architecture#give-each-use-case-its-own-models`
 - `litespec/core/backend-architecture#give-every-module-relationship-one-direction`
 - `litespec/core/backend-architecture#group-a-folder-that-holds-past-twelve-files`
+- `litespec/core/backend-architecture#keep-composition-modules-as-leaves`
+- `litespec/core/backend-architecture#keep-process-modules-as-leaves`
 - `litespec/core/backend-architecture#merge-modules-that-need-each-others-model`
 - `litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case`
 - `litespec/core/backend-architecture#own-each-layers-contract-types`
@@ -384,6 +397,8 @@ Added (570):
 - `litespec/core/principles#confine-atomic-consistency-to-one-use-case`
 - `litespec/core/principles#share-no-transaction-across-an-edge`
 - `litespec/core/privacy#enforce-a-data-class-through-its-aggregate`
+- `litespec/core/privacy#erase-tenant-data-inside-each-module`
+- `litespec/core/privacy#name-every-erasing-module-in-the-tenant-erasure-process`
 - `litespec/core/privacy#pause-deletion-while-a-hold-stands`
 - `litespec/core/privacy#round-an-event-start-to-a-calendar-end`
 - `litespec/core/release#boot-the-production-configuration-before-release`
@@ -576,6 +591,7 @@ Added (570):
 - `litespec/packs/dotnet/architecture#keep-use-case-folders-isolated`
 - `litespec/packs/dotnet/architecture#mirror-modules-aggregates-and-use-cases-in-one-namespace-tree`
 - `litespec/packs/dotnet/architecture#name-no-business-identifier-in-the-platform`
+- `litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes`
 - `litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder`
 - `litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions`
 - `litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project`

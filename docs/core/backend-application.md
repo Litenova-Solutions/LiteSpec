@@ -358,7 +358,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Rationale:** Some decisions reject a lagging copy: money still moving, or capacity still selling. The provider public query answers with the owner current value and nothing else, so the question stays narrow. The edge appears on both sides: the consumer `queries` edge names the public use case, and the provider record lists the consumer in `reachedThrough`.
 
-**Example:** A Claimwick reimbursement command asks spending for the current expense through spending public read-expense query, instead of reading a whole event profile through a general reader.
+**Example:** A Claimwick reimbursement command asks spending for the current expense through spending's public read-expense query, instead of reading a whole event profile through a general reader.
 
 **Checked by:** `litespec model check` reports `effect-undeclared` (level S) for another module's public query sent with no declared `queries` edge, `effect-unimplemented` (level S) for a declared `queries` edge no send takes, and `query-target-invalid` (level G) for a `queries` edge naming the calling module's own query.
 
@@ -374,7 +374,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Rationale:** Provider result types appear in Application code, while Domain takes plain values and identifiers, so no provider shape leaks into invariants. Handlers read their own module through the repository or the read session, endpoints send their own use case command alone, and each cross-module send travels through the mediator with its declared edge.
 
-**Example:** A Claimwick reimbursement command sends spending public read-expense query through the query mediator with a declared `queries` edge, and a reporting reaction sends spending public command through the command mediator with a declared `commands` edge.
+**Example:** A Claimwick reimbursement command sends spending's public read-expense query through the query mediator with a declared `queries` edge, and a reporting reaction sends spending's public command through the command mediator with a declared `commands` edge.
 
 **Checked by:** `litespec model check` reports `effect-undeclared` (level S) for another module's public query or public command sent with no declared edge, and `effect-unimplemented` (level S) for a declared `queries` or `commands` edge no send takes, and `dotnet build` reports `LS2029` for another module's public query or query result named outside a handler, reaction, or job, and for another module's public command or command result named outside a reaction or job.
 
@@ -418,13 +418,13 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: command-handler, reaction; when: cross-module
 
-**Statement:** A module that needs to know downstream work finished MUST learn it through its own public command that the downstream module calls, never by reacting to a downstream fact.
+**Statement:** A module that needs to know downstream work finished where no downstream driver and no process module can exist MUST learn it through its own public command that the downstream module calls, never by reacting to a downstream fact, following `litespec/core/backend-architecture#run-every-spanning-process-from-its-most-downstream-participant` where a driver exists.
 
-**Rationale:** An upstream module reacting to a downstream fact depends on the downstream module, breaking the one direction each module relationship keeps. Facts flow downstream alone, while completion confirmations travel upstream as commands through the upstream own pipeline.
+**Rationale:** An upstream module reacting to a downstream fact depends on the downstream module, breaking the one direction each module relationship keeps. Facts flow downstream alone, while completion confirmations travel upstream as commands through the upstream own pipeline. The standard stays the spanning-process driver: the most downstream participant or a process module running the participant's public commands. The upstream command remains only for the case where neither driver can exist. Settled by [decision/0109-module-contracts-publish-data](decision/0109-module-contracts-publish-data) and amended by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds).
 
-**Example:** When a Claimwick erasure spanning modules finishes its spending part, spending calls the owning module public confirm command naming the spending module, instead of the owner reacting to a spending fact.
+**Example:** Where no downstream driver and no process module can exist and a Claimwick erasure spanning modules finishes its spending part, spending calls the owning module's public confirm command naming the spending module, instead of the owner reacting to a spending fact.
 
-**Reviewed for:** Does any module react to a downstream fact instead of learning completion through its own public command? Look at each reaction to another module's fact beside the upstream public commands.
+**Reviewed for:** Does every upstream completion confirmation exist only where no downstream driver and no process module can exist, with the spanning-process provision followed elsewhere? Look at each upstream public command beside the process drivers.
 
 ### Stage Declared Module and Integration Events in the Commit
 

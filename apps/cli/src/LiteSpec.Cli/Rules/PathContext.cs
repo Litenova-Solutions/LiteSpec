@@ -63,6 +63,7 @@ internal sealed record PathContext(
         ["setting"] = "setting",
         ["notification"] = "notification",
         ["runbook"] = "runbook",
+        ["process"] = "process",
         ["permission"] = "permission",
         ["permission-set"] = "permission-set",
         ["external-system"] = "external-system",
@@ -440,6 +441,11 @@ internal sealed record PathContext(
     /// <returns>The artifact, or empty when the file names none.</returns>
     static string BackendArtifact(string[] segments, string name, string text)
     {
+        if (HasSegment(segments, "Processes"))
+        {
+            return "process";
+        }
+
         if (name.EndsWith("CommandHandler.cs", StringComparison.Ordinal))
         {
             return "command-handler";

@@ -26,8 +26,255 @@ internal static class LocalityChecks
         CheckLinks(model, findings);
         CheckUseCaseReferences(model, findings);
         CheckCycles(model, findings);
+        CheckLeafDependencies(model, findings);
+        CheckProcessParticipants(model, findings);
+        CheckLeafContracts(model, findings);
+        CheckProjectReferences(model, findings);
         CheckPublishers(model, findings);
         CheckExternalSystemPlacement(model, findings);
+    }
+
+    /// <summary>The kind of a module record: domain, composition, or process. An absent kind reads as domain.</summary>
+    /// <param name="module">The module record whose kind is read.</param>
+    /// <returns>The module kind as written, or domain when the record states none.</returns>
+    internal static string ModuleKindOf(Record module) =>
+        module.Field(RecordFields.Kind) is { Length: > 0 } kind ? kind : "domain";
+
+    /// <summary>Reports a dependsOn edge into a process or composition module, which stays a leaf with no dependents.</summary>
+    /// <param name="model">The loaded project model that holds every module record.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckLeafDependencies(ProjectModel model, List<Finding> findings)
+    {
+        foreach (var record in model.Records.Where(record => !record.Derived && record.Type == RecordTypes.Module).OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            foreach (var depended in record.Ids(RecordFields.DependsOn).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+            {
+                var baseId = Identifiers.BaseId(depended);
+
+                if (baseId.Equals(record.Id, StringComparison.Ordinal)
+                    || !model.ById.TryGetValue(baseId, out var target)
+                    || target.Type != RecordTypes.Module)
+                {
+                    continue;
+                }
+
+                var kind = ModuleKindOf(target);
+
+                if (kind is "process" or "composition")
+                {
+                    findings.Add(new Finding(
+                        "module-dependency-invalid",
+                        $"Module '{record.Id}' depends on '{baseId}', which is a {kind} module; a {kind} module stays a leaf and holds no dependents.",
+                        record.File,
+                        record.Line,
+                        SubjectOf(record)));
+                }
+            }
+        }
+    }
+
+    /// <summary>Reports a process module whose dependsOn lacks a participant module its process records name.</summary>
+    /// <param name="model">The loaded project model that holds every module and process record.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckProcessParticipants(ProjectModel model, List<Finding> findings)
+    {
+        foreach (var process in model.Records.Where(record => !record.Derived && record.Type == RecordTypes.Process).OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            if (ModuleOf(model, process) is not { Length: > 0 } home
+                || ModuleIdOf(model, home) is not { } moduleId
+                || !model.ById.TryGetValue(moduleId, out var module)
+                || module.Type != RecordTypes.Module
+                || !ModuleKindOf(module).Equals("process", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var depends = module.Ids(RecordFields.DependsOn)
+                .Select(Identifiers.BaseId)
+                .ToHashSet(StringComparer.Ordinal);
+
+            foreach (var participant in process.Ids(RecordFields.Participants)
+                .Select(Identifiers.BaseId)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal))
+            {
+                if (!depends.Contains(participant)
+                    && model.ById.TryGetValue(participant, out var resolved)
+                    && resolved.Type == RecordTypes.Module)
+                {
+                    findings.Add(new Finding(
+                        "module-dependency-invalid",
+                        $"Module '{moduleId}' is a process module whose 'dependsOn' lacks participant '{participant}' named by '{process.Id}'.",
+                        module.File,
+                        module.Line,
+                        SubjectOf(module)));
+                }
+            }
+        }
+    }
+
+    /// <summary>Reports a process or composition module that owns a Contracts project, which holds facts a leaf publishes none of.</summary>
+    /// <param name="model">The loaded project model that holds every module record and the module roots.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckLeafContracts(ProjectModel model, List<Finding> findings)
+    {
+        foreach (var root in model.Config.ModulesRoots.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            if (!Readers.Dotnet.SourceRoots.IsContractsProject(root)
+                || Readers.Dotnet.SourceRoots.ModuleNameOf(root) is not { Length: > 0 } owner
+                || ModuleIdOf(model, owner) is not { } id
+                || !model.ById.TryGetValue(id, out var module)
+                || module.Type != RecordTypes.Module)
+            {
+                continue;
+            }
+
+            var kind = ModuleKindOf(module);
+
+            if (kind is "process" or "composition")
+            {
+                findings.Add(new Finding(
+                    "module-dependency-invalid",
+                    $"Module '{id}' is a {kind} module and owns a Contracts project; a {kind} module holds no Contracts.",
+                    module.File,
+                    module.Line,
+                    SubjectOf(module)));
+            }
+        }
+    }
+
+    /// <summary>Reports a project reference to another module's Contracts project or module project that the referencing module's dependsOn does not name.</summary>
+    /// <param name="model">The loaded project model that holds every module record and the module roots.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckProjectReferences(ProjectModel model, List<Finding> findings)
+    {
+        var reported = new HashSet<(string From, string To)>();
+
+        foreach (var root in model.Config.ModulesRoots.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        {
+            if (Readers.Dotnet.SourceRoots.ModuleNameOf(root) is not { Length: > 0 } owner
+                || ModuleIdOf(model, owner) is not { } from
+                || !model.ById.TryGetValue(from, out var module)
+                || module.Type != RecordTypes.Module)
+            {
+                continue;
+            }
+
+            var depends = module.Ids(RecordFields.DependsOn)
+                .Select(Identifiers.BaseId)
+                .ToHashSet(StringComparer.Ordinal);
+
+            foreach (var project in ProjectFiles(root).Order(StringComparer.Ordinal))
+            {
+                foreach (var (target, line) in ProjectReferenceTargets(project))
+                {
+                    if (Readers.Dotnet.SourceRoots.ModuleNameOf(target) is not { Length: > 0 } name
+                        || ModuleIdOf(model, name) is not { } to
+                        || to.Equals(from, StringComparison.Ordinal)
+                        || depends.Contains(to))
+                    {
+                        continue;
+                    }
+
+                    if (!reported.Add((from, to)))
+                    {
+                        continue;
+                    }
+
+                    var leaf = Readers.Dotnet.SourceRoots.IsContractsProject(target) ? "the Contracts project" : "the module project";
+
+                    findings.Add(new Finding(
+                        "module-reference-undeclared",
+                        $"Module '{from}' references {leaf} of '{to}' with no 'dependsOn' naming it.",
+                        project,
+                        line,
+                        SubjectOf(module)));
+                }
+            }
+        }
+    }
+
+    /// <summary>The project files directly in a module root.</summary>
+    /// <param name="root">The module project root.</param>
+    /// <returns>Each project file path, or an empty list when the folder cannot be read.</returns>
+    private static List<string> ProjectFiles(string root)
+    {
+        try
+        {
+            if (!Directory.Exists(root))
+            {
+                return [];
+            }
+
+            return Directory.EnumerateFiles(root, "*.csproj", SearchOption.TopDirectoryOnly)
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>The module project folders a project file references, each with its line in the file.</summary>
+    /// <param name="project">The referencing project file.</param>
+    /// <returns>Each referenced project folder with its reference line, once.</returns>
+    private static List<(string Folder, int Line)> ProjectReferenceTargets(string project)
+    {
+        var referenced = new List<(string Folder, int Line)>();
+        System.Xml.Linq.XDocument document;
+
+        try
+        {
+            document = System.Xml.Linq.XDocument.Load(project, System.Xml.Linq.LoadOptions.SetLineInfo);
+        }
+        catch (Exception exception) when (exception is System.Xml.XmlException or IOException or UnauthorizedAccessException)
+        {
+            return referenced;
+        }
+
+        var folder = Path.GetDirectoryName(project) ?? project;
+
+        foreach (var element in document.Descendants())
+        {
+            if (!string.Equals(element.Name.LocalName, "ProjectReference", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var include = element.Attribute("Include")?.Value;
+
+            if (include is not { Length: > 0 })
+            {
+                continue;
+            }
+
+            string? target;
+
+            try
+            {
+                target = Path.GetFileName(Path.GetDirectoryName(
+                    Path.GetFullPath(Path.Combine(folder, include.Replace('\\', Path.DirectorySeparatorChar)))));
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                continue;
+            }
+
+            if (target is not { Length: > 0 })
+            {
+                continue;
+            }
+
+            var line = element is System.Xml.IXmlLineInfo info && info.HasLineInfo() ? info.LineNumber : 1;
+
+            if (!referenced.Any(entry => entry.Folder.Equals(Path.Combine(folder, target), StringComparison.Ordinal)))
+            {
+                referenced.Add((Path.Combine(folder, target), line));
+            }
+        }
+
+        return referenced;
     }
 
     /// <summary>Reports a use case input, output or steps entry that names another module's record with no declared dependency.</summary>

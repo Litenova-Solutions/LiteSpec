@@ -78,8 +78,8 @@ internal static class CommandEdgeChecks
         }
     }
 
-    /// <summary>Reports a use case naming a module in via that runs it from no reaction or job of that module. A runs edge on a use case is itself invalid, so it never counts as the call.</summary>
-    /// <param name="model">The loaded project model that holds every use case, reaction and job.</param>
+    /// <summary>Reports a use case naming a module in via that runs it from no reaction, job or process step of that module. A runs edge on a use case is itself invalid, so it never counts as the call.</summary>
+    /// <param name="model">The loaded project model that holds every use case, reaction, job and process record.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckPublicCommandsCalled(ProjectModel model, List<Finding> findings)
     {
@@ -94,6 +94,20 @@ internal static class CommandEdgeChecks
             }
 
             foreach (var target in holder.EdgeIds(RecordFields.Runs))
+            {
+                commanded.Add((module, Identifiers.BaseId(target)));
+            }
+        }
+
+        foreach (var process in model.Records.Where(record =>
+            !record.Derived && record.Type == RecordTypes.Process))
+        {
+            if (LocalityChecks.ModuleOf(model, process) is not { Length: > 0 } module)
+            {
+                continue;
+            }
+
+            foreach (var target in ProcessStepChecks.RunsOf(process))
             {
                 commanded.Add((module, Identifiers.BaseId(target)));
             }

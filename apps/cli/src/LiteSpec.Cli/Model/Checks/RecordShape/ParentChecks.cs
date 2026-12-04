@@ -144,8 +144,8 @@ internal static class ParentChecks
     }
 
     /// <summary>
-    ///     Reports a scenario whose home names no use case, reaction or job. A use case scenario names its result;
-    ///     a reaction or job scenario names its result or its outcome.
+    ///     Reports a scenario whose home names no use case, reaction, job or process. A use case scenario names its result;
+    ///     a reaction, job or process scenario names its result or its outcome.
     /// </summary>
     /// <param name="model">The loaded project model that resolves the use case, reaction or job named by the home.</param>
     /// <param name="record">The scenario record whose result, outcome and home are inspected.</param>
@@ -184,11 +184,29 @@ internal static class ParentChecks
             && Identifiers.TrySplit(candidate.Id, out _, out _, out var name)
             && name == home);
 
+        var processHome = model.Records.Any(candidate =>
+            candidate.Type == RecordTypes.Process
+            && Identifiers.TrySplit(candidate.Id, out _, out _, out var processName)
+            && processName == home);
+
+        if (processHome)
+        {
+            if (!record.Has(RecordFields.Result) && !record.Has(RecordFields.Outcome))
+            {
+                findings.Add(new Finding(
+                    "record-placement-invalid",
+                    $"Scenario '{record.Id}' has no parent and names neither result nor outcome.",
+                    record.File, record.Line, SubjectOf(record)));
+            }
+
+            return;
+        }
+
         if (!automation)
         {
             findings.Add(new Finding(
                 "record-placement-invalid",
-                $"Scenario '{record.Id}' has no parent and its home '{home}' names no use case, reaction or job.",
+                $"Scenario '{record.Id}' has no parent and its home '{home}' names no use case, reaction, job or process.",
                 record.File, record.Line, SubjectOf(record)));
             return;
         }

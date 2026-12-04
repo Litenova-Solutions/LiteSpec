@@ -16,6 +16,8 @@ public static class SpendingEventDecisions
     public const string ExpenseReimbursed = "consumed";
     /// <summary>The decision the records state for domain-event/expense.submitted: consumed.</summary>
     public const string ExpenseSubmitted = "consumed";
+    /// <summary>The decision the records state for domain-event/policy.company-closed: consumed.</summary>
+    public const string PolicyCompanyClosed = "consumed";
     /// <summary>The decision the records state for domain-event/receipt.attached: ignored.</summary>
     public const string ReceiptAttached = "ignored";
 
@@ -27,6 +29,7 @@ public static class SpendingEventDecisions
         ["domain-event/expense.refused"] = ExpenseRefused,
         ["domain-event/expense.reimbursed"] = ExpenseReimbursed,
         ["domain-event/expense.submitted"] = ExpenseSubmitted,
+        ["domain-event/policy.company-closed"] = PolicyCompanyClosed,
         ["domain-event/receipt.attached"] = ReceiptAttached,
     };
 }

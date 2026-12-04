@@ -20,7 +20,7 @@ public static class RecordFolders
     public static readonly HashSet<string> BehaviorModuleFolders = new(StringComparer.Ordinal)
     {
         "aggregates", "use-cases", "rules", "reactions", "jobs", "notifications", "settings",
-        "external-systems", "read-models", "rule-tables",
+        "external-systems", "read-models", "rule-tables", "processes",
     };
 
     /// <summary>The typed folders an aggregate holds beside its aggregate record: its use cases, its events, its published facts and its rules.</summary>
@@ -59,6 +59,7 @@ public static class RecordFolders
         Scaffold("actor", "intent/actors/{name}", "{name}.yaml"),
         Scaffold("role", "intent/roles/{name}", "{name}.yaml"),
         Scaffold("module", "behavior/modules/{name}", "module.yaml"),
+        Scaffold("process", "behavior/modules/{module}/processes/{name}", "{name}.yaml"),
         Scaffold("rulebook", "behavior/rulebooks/{name}", "rulebook.yaml"),
         At("term", "", "glossary.yaml"),
         At("cast", "", "cast.yaml"),
@@ -75,6 +76,7 @@ public static class RecordFolders
         At("scenario", "behavior/modules/{module}/use-cases/{name}", "{name}.yaml"),
         At("scenario", "behavior/modules/{module}/reactions/{name}", "{name}.yaml"),
         At("scenario", "behavior/modules/{module}/jobs/{name}", "{name}.yaml"),
+        At("scenario", "behavior/modules/{module}/processes/{name}", "{name}.yaml"),
         // A domain event and a rule each sit in their own folder beside the aggregate or module they belong to,
         // so each has room for its explanation. litespec new places them from the identifier home.
         Scaffold("domain-event", "behavior/modules/{module}/aggregates/{aggregate}/domain-events/{name}", "{name}.yaml"),

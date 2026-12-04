@@ -17,7 +17,7 @@ Each layer answers one question. Each layer is written from the layer above it, 
 | Record layer | Question | Writes | Records |
 |:--|:--|:--|:--|
 | Intent | Why build it, and what do we promise? | people and agents | goal, direction, problem, feature, requirement, constraint, decision, research, flow, actor, role, term (`layer: intent`) |
-| Behavior | How does the system behave to keep the promises? | agents | module, rulebook, aggregate, rule, domain-event, module-event, integration-event, use-case, result, scenario, reaction, job, read-model, notification, setting, rule-table, permission, refusal-set, refusal, entry-point, screen, external-system, term (`layer: behavior`) |
+| Behavior | How does the system behave to keep the promises? | agents | module, process, rulebook, aggregate, rule, domain-event, module-event, integration-event, use-case, result, scenario, reaction, job, read-model, notification, setting, rule-table, permission, refusal-set, refusal, entry-point, screen, external-system, term (`layer: behavior`) |
 | Implementation | How is it built and operated? | agents | code, technical decisions, runbooks, operating procedures |
 | Proof | How do we know it holds? | the builder | tests, check results, computed completion, the rendered book |
 
@@ -49,6 +49,7 @@ A record type is one kind of statement a project writes. Each type answers one q
 | `actor` | intent | Who or what touches the product? |
 | `role` | intent | Which permission sets exist? |
 | `module` | behavior | Which product areas exist? |
+| `process` | behavior | Which cross-module workflows does the product run? |
 | `rulebook` | behavior | Which rulebooks exist? |
 | `aggregate` | behavior | Which things stay consistent? |
 | `rule` | behavior | What holds? |
@@ -139,6 +140,7 @@ Each parent with child records holds them in a folder named for the child type i
 | `actor` | Intent | product | `intent/actors/<name>/<name>.yaml` | product | `actor/<name>` |
 | `role` | Intent | product | `intent/roles/<name>/<name>.yaml` | product | `role/<name>` |
 | `module` | Behavior | module | `behavior/modules/<m>/module.yaml` | product | `module/<name>` |
+| `process` | Behavior | module | `behavior/modules/<m>/processes/<name>/<name>.yaml` | module | `process/<module>.<name>` |
 | `rulebook` | Behavior | product | `behavior/rulebooks/<area>/rulebook.yaml` | product | `rulebook/<name>` |
 | `term` | Intent, Behavior | product | `glossary.yaml` | product | `term/<name>` |
 | `cast` | Root | product | `cast.yaml`, with `cast.md` beside it | product | `cast/<name>` |
@@ -168,7 +170,7 @@ Each parent with child records holds them in a folder named for the child type i
 | `runbook` | Implementation | product, module | `implementation/runbooks/<name>/<name>.yaml`, `implementation/modules/<m>/runbooks/<name>/<name>.yaml` | product or module | `runbook/<name>` |
 | `waiver` | Governance | product, module | `governance/waivers/<name>/<name>.yaml`, `governance/modules/<m>/waivers/<name>/<name>.yaml` | product or module | `waiver/<name>` |
 
-Inside `behavior/modules/<m>/`, the subfolders are the typed folders from the closed set: `aggregates/`, `use-cases/`, `rules/`, `reactions/`, `jobs/`, `read-models/`, `notifications/`, `settings/`, `rule-tables/` and `external-systems/`. Inside `behavior/rulebooks/<area>/`, the only subfolder is `rule-tables/`. Each aggregate sits in `aggregates/<aggregates>/`, where `<aggregates>` is the plural of the aggregate name (`expenses` for `aggregate/spending.expense`), and holds its `use-cases/`, `domain-events/`, `module-events/`, `integration-events/` and `rules/` folders with its `refusals.yaml` beside `aggregate.yaml`. The record id stays singular. Any other subfolder of a module is a `record-placement-invalid` finding.
+Inside `behavior/modules/<m>/`, the subfolders are the typed folders from the closed set: `aggregates/`, `use-cases/`, `rules/`, `reactions/`, `jobs/`, `processes/`, `read-models/`, `notifications/`, `settings/`, `rule-tables/` and `external-systems/`. Inside `behavior/rulebooks/<area>/`, the only subfolder is `rule-tables/`. Each aggregate sits in `aggregates/<aggregates>/`, where `<aggregates>` is the plural of the aggregate name (`expenses` for `aggregate/spending.expense`), and holds its `use-cases/`, `domain-events/`, `module-events/`, `integration-events/` and `rules/` folders with its `refusals.yaml` beside `aggregate.yaml`. The record id stays singular. Any other subfolder of a module is a `record-placement-invalid` finding.
 
 A module is declared by its `behavior/modules/<m>/` folder, and a folder under `behavior/modules/` without a declared module behind it gets a `record-placement-invalid` finding. A rulebook is declared by its `behavior/rulebooks/<area>/` folder, and a folder under `behavior/rulebooks/` without a declared rulebook behind it gets a `record-placement-invalid` finding.
 
@@ -227,7 +229,7 @@ A consumer keeps its documentation in one folder per record layer, so the folder
 | Folder | Record layer | Holds |
 |:---|:---|:---|
 | `.litespec/intent/` | Intent | Goals, directions, problems with their features and requirements, product-level requirements, constraints, decisions, roles, flows, actors, research, and the product documents the business publishes, such as legal texts |
-| `.litespec/behavior/` | Behavior | Modules with their aggregates, use cases, rules, domain events, reactions, jobs, read models, notifications, settings, module events, integration events, permissions and refusal sets; rulebooks with their rule tables; entry points with their screens; external systems |
+| `.litespec/behavior/` | Behavior | Modules with their aggregates, use cases, rules, domain events, reactions, jobs, processes, read models, notifications, settings, module events, integration events, permissions and refusal sets; rulebooks with their rule tables; entry points with their screens; external systems |
 | `.litespec/implementation/` | Implementation | Technical decisions under `decisions/` at product or module level; runbooks and operating procedures; product copy rules under `writing/`; the API contract under `api/`; and guides for people working in the code. The guides describe code and hold no records |
 | `.litespec/proof/` | Proof | Evidence the tools compute or a run leaves behind: generated registers, gate files, test runs, and operating logs. No person writes a fact here that a tool can compute |
 | `.litespec/governance/` | Governance | Waivers at product level or under modules, and project conventions under `conventions/` |
@@ -343,6 +345,7 @@ An identifier is the one name every link and citation uses for a record. It name
 | `flow` | `flow/<name>` | `flow/submit-and-reimburse` |
 | `step` | `step/<flow>.<act>` | `step/submit-and-reimburse.submit-expense` |
 | `module` | `module/<name>` | `module/spending` |
+| `process` | `process/<module>.<name>` | `process/closure.account-closure` |
 | `rulebook` | `rulebook/<name>` | `rulebook/travel` |
 | `aggregate` | `aggregate/<module>.<name>` | `aggregate/spending.expense` |
 | `rule` | `rule/<home>.<name>` | `rule/expense.approver-is-not-submitter` |
@@ -429,13 +432,21 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `except.fallback` | requirement | requirement | falls back to | is the fallback for |
 | `holds` | actor | role | holds | is held by |
 | `actor` | flow | actor | is taken by | takes |
-| `serves` | flow | goal | serves | is served by |
+| `serves` | flow, process | goal | serves | is served by |
 | `solves` | flow | problem | solves | is solved by |
 | `basedOn` | flow | constraint | is based on | is a basis for |
 | `steps.actor` | flow | actor | is performed by | performs |
 | `steps.carries` | flow | requirement | carries | is carried by |
 | `steps.branches.then` | flow | flow step | continues at | is continued from |
 | `steps.branches.carries` | flow | requirement | carries | is carried by |
+| `triggeredBy` | process | domain event, module event | is triggered by | triggers |
+| `participants` | process | module | coordinates | is coordinated by |
+| `steps.runs` | process | use case | runs | is run by |
+| `completesWith.runs` | process | use case | completes with | completes |
+| `result` | scenario | result, derived result | ends in | is shown by |
+| `exercises` | scenario | rule | exercises | is exercised by |
+| `competesWith` | scenario | use case | competes with | is competed with by |
+| `probe.as` | scenario | person | is probed as | calls the probe of |
 | `dependsOn` | module | module | depends on | is depended on by |
 | `transitions.movedBy` | aggregate | use case, job | is moved by | moves |
 | `dataClasses.basedOn` | aggregate | constraint, requirement, decision | rests on | is the basis for |
@@ -443,10 +454,6 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `dataClasses.enforcedBy` | aggregate | job, use case | is enforced by | enforces |
 | `concurrency.refusal` | aggregate | refusal | is refused as | is the refusal for |
 | `refusal` | result, rule | refusal | is refused as | is the refusal for |
-| `result` | scenario | result, derived result | ends in | is shown by |
-| `exercises` | scenario | rule | exercises | is exercised by |
-| `competesWith` | scenario | use case | competes with | is competed with by |
-| `probe.as` | scenario | person | is probed as | calls the probe of |
 | `access.recentSignInWindow` | use case | setting | is limited by | limits |
 | `access.preconditions` | use case | rule | is authorized under | authorizes |
 | `serves` | use case, reaction, job, screen | flow step | serves | is served by |
@@ -806,6 +813,8 @@ The book shows each flow as record detail:
 - The Then clauses of its scenarios, as context.
 
 Field tables render as tables. A use case's scenarios group under their result. Field names stay out of flow detail as literal text. The book renders each record's explanation file under its fields, anchored at the record.
+
+The book shows each process under its module in Behavior, beside the flows it resembles: its trigger and key, the participants it coordinates, the steps with the command each runs and the steps each waits for, the command that completes it, and the Then clauses of its scenarios, as context.
 
 ### How Record Fields and Explanations Share the Work
 

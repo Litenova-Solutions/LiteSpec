@@ -106,9 +106,9 @@ public sealed class RecordTypesTests
         Assert.Contains("read-model", RecordTypes.WithHome);
         Assert.Equal("behavior", RecordTypes.LayerByType["read-model"]);
         Assert.True(RecordTypes.LinkTargets["keyedBy"].SetEquals(["aggregate"]));
-        Assert.True(RecordTypes.LinkTargets["from"].SetEquals(["module-event", "integration-event"]));
-        Assert.True(RecordTypes.LinkTargets["erasedBy"].SetEquals(["module-event", "integration-event"]));
-        Assert.True(RecordTypes.LinkTargets["removedBy"].SetEquals(["module-event", "integration-event"]));
+        Assert.True(RecordTypes.LinkTargets["from"].SetEquals(["domain-event", "module-event", "integration-event"]));
+        Assert.True(RecordTypes.LinkTargets["erasedBy"].SetEquals(["domain-event", "module-event", "integration-event"]));
+        Assert.True(RecordTypes.LinkTargets["removedBy"].SetEquals(["domain-event", "module-event", "integration-event"]));
         Assert.True(RecordTypes.LinkTargets["reads"].SetEquals(["aggregate", "setting", "read-model", "rule-table"]));
     }
 

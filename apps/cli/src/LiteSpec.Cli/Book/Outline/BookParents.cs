@@ -41,6 +41,7 @@ static class BookParents
             ["occasion"] = new("occasion", ["cast"], "cast"),
             ["figure"] = new("figure", ["cast"], "cast"),
             ["module"] = new("module", ["product"], "product"),
+            ["process"] = new("process", ["module"], "module"),
             ["rulebook"] = new("rulebook", ["product"], "product"),
             ["role"] = new("role", ["product"], "product"),
             ["flow"] = new("flow", ["product"], "product"),
@@ -251,7 +252,7 @@ static class BookParents
             "scenario" => ScenarioParent(index, record, id),
             "rule" => RuleParent(index, record, id),
             "domain-event" => AggregateFromFile(index, record) ?? AggregateNameParent(index, id),
-            "reaction" or "job" or "notification" or "setting" or "read-model" => ModuleFromFile(index, record) ?? ModuleParent(index, id),
+            "reaction" or "job" or "notification" or "setting" or "read-model" or "process" => ModuleFromFile(index, record) ?? ModuleParent(index, id),
             "rule-table" => RulebookFromFile(index, record) ?? ModuleFromFile(index, record) ?? RulebookParent(index, id) ?? ModuleParent(index, id),
             "screen" => EntryPointFromFile(index, record) ?? ScreenParent(index, id),
             _ => null,
@@ -563,7 +564,7 @@ static class BookParents
         // The container wins: the use case, reaction or job whose file holds the scenario.
         var file = StrProp(record, "file");
         if (file is { Length: > 0 }
-            && index.ById.Values.FirstOrDefault(owner => StrProp(owner, "file") == file && StrProp(owner, "type") is "use-case" or "reaction" or "job") is { } filed)
+            && index.ById.Values.FirstOrDefault(owner => StrProp(owner, "file") == file && StrProp(owner, "type") is "use-case" or "reaction" or "job" or "process") is { } filed)
         {
             return StrProp(filed, "id");
         }

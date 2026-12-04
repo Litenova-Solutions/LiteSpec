@@ -158,7 +158,7 @@ public sealed class ParentCheckTests
 
         var finding = Assert.Single(Checker.Check(model).Findings, found => found.Code == "record-placement-invalid");
         Assert.Equal("G", finding.Tier);
-        Assert.Equal("Scenario 'scenario/no-such-case.filing-succeeds' has no parent and its home 'no-such-case' names no use case, reaction or job.", finding.Message);
+        Assert.Equal("Scenario 'scenario/no-such-case.filing-succeeds' has no parent and its home 'no-such-case' names no use case, reaction, job or process.", finding.Message);
         Assert.Equal("scenario/no-such-case.filing-succeeds", finding.Subject);
     }
 

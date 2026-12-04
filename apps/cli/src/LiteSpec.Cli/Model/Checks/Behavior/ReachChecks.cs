@@ -28,9 +28,15 @@ internal static class ReachChecks
             return;
         }
 
+        var runByProcess = model.Records
+            .Where(record => !record.Derived && record.Type == RecordTypes.Process)
+            .SelectMany(ProcessStepChecks.RunsOf)
+            .Select(Identifiers.BaseId)
+            .ToHashSet(StringComparer.Ordinal);
+
         foreach (var useCase in model.Records.Where(record => record.Type == RecordTypes.UseCase))
         {
-            if (ModelBuilder.BackgroundOnly(model, useCase) || UseCaseQueries.RunByUseCase(model, useCase))
+            if (ModelBuilder.BackgroundOnly(model, useCase) || UseCaseQueries.RunByUseCase(model, useCase) || runByProcess.Contains(useCase.Id))
             {
                 continue;
             }

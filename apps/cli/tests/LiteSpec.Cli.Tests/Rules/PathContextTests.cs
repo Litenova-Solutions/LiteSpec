@@ -185,6 +185,23 @@ public sealed class PathContextTests
         Assert.Contains("concern: application, artifact: variant-set", result.Output);
     }
 
+    /// <summary>An orchestrator file in an Application Processes folder derives the process artifact.</summary>
+    /// <proves>litespec/core/scopes#name-the-artifact-of-every-provision-on-a-page-that-names-one</proves>
+    [Fact]
+    public void RulesProcessesFileDerivesProcessArtifact()
+    {
+        using var root = CopyFixtureWithFile(
+            "apps/api/src/Demo/Billing/Application/Processes/Renewal/RenewalOrchestrator.cs",
+            "/// <implements>process/billing.renewal</implements>\nsealed class RenewalOrchestrator;\n");
+        var result = TestCli.Run(
+            "rules",
+            "--root", root.Path,
+            "apps/api/src/Demo/Billing/Application/Processes/Renewal/RenewalOrchestrator.cs");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("artifact: process", result.Output);
+    }
+
     /// <summary>Copies the rules-basic fixture to a temporary root and adds one file.</summary>
     /// <param name="relative">The added file path, with forward-slash segments.</param>
     /// <param name="contents">The added file contents.</param>

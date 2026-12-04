@@ -8,7 +8,7 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
 namespace LiteSpec.Cli.Model.Checks.Intent;
 
-/// <summary>The Intent checks: a problem is an outside pain with evidence, an actor is a person, organization or system named from a flow, a problem, an access position or a represented external system, and a goal is moved by a flow or a quality requirement.</summary>
+/// <summary>The Intent checks: a problem is an outside pain with evidence, an actor is a person, organization or system named from a flow, a problem, an access position or a represented external system, and a goal is moved by a flow, a process or a quality requirement.</summary>
 /// <follows>litespec/core/intent#admit-only-outside-pains-as-problems</follows>
 /// <follows>litespec/core/intent#grade-problem-evidence-by-kind</follows>
 /// <follows>litespec/core/intent#name-every-actor-from-a-flow-a-problem-or-an-access-position</follows>
@@ -190,7 +190,7 @@ internal static class IntentChecks
         }
     }
 
-    /// <summary>Reports each goal moved by no flow and no quality requirement.</summary>
+    /// <summary>Reports each goal moved by no flow, process or quality requirement.</summary>
     /// <param name="model">The loaded project model that holds every record.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckGoalsMoved(ProjectModel model, List<Finding> findings)
@@ -200,6 +200,14 @@ internal static class IntentChecks
         foreach (var flow in model.Records.Where(record => record.Type == RecordTypes.Flow))
         {
             foreach (var id in flow.Ids(RecordFields.Serves))
+            {
+                moved.Add(id);
+            }
+        }
+
+        foreach (var process in model.Records.Where(record => record.Type == RecordTypes.Process))
+        {
+            foreach (var id in process.Ids(RecordFields.Serves))
             {
                 moved.Add(id);
             }
@@ -221,7 +229,7 @@ internal static class IntentChecks
             {
                 findings.Add(new Finding(
                     "goal-mover-missing",
-                    $"Goal '{goal.Id}' is moved by no flow and no quality requirement.",
+                    $"Goal '{goal.Id}' is moved by no flow, process or quality requirement.",
                     goal.File, goal.Line, SubjectOf(goal)));
             }
         }

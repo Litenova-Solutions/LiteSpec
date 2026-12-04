@@ -393,7 +393,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS2021 = Create("LS2021", LayersCategory, CommandHandlerStages,
         "Message Sent Outside an Entry Point",
         "'{0}' holds '{1}', {2}",
-        "A command or query handler holds the query mediator to send another module's public query. A reaction or a job holds the command and query mediators. No module type holds the event mediator: only the pipeline publishes events. A use case handler loads, calls one act, and stages; follow-on work runs from a reaction or a job after the commit.");
+        "A command or query handler holds the query mediator to send another module's public query. A reaction, a job, or a process orchestrator holds the command and query mediators. No module type holds the event mediator: only the pipeline publishes events. A use case handler loads, calls one act, and stages; follow-on work runs from a reaction, a job, or a process orchestrator after the commit.");
 
     /// <summary>The LS2022 descriptor: User code publishes an event.</summary>
     public static readonly DiagnosticDescriptor LS2022 = Create("LS2022", LayersCategory, EmitAfterCommit,

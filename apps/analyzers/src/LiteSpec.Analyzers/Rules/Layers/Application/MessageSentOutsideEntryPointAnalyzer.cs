@@ -10,7 +10,7 @@ namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>
 ///     LS2021: a command or query handler holds the query mediator to send another module's public query, a
-///     reaction or a job holds the command and query mediators, and no module type holds the event mediator.
+///     reaction, a job, or a process orchestrator holds the command and query mediators, and no module type holds the event mediator.
 ///     The platform composes the pipeline and is exempt, with the Kernel.
 /// </summary>
 /// <follows>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</follows>
@@ -100,7 +100,7 @@ public sealed class MessageSentOutsideEntryPointAnalyzer : LayerAnalyzer
     private static bool IsMediator(ITypeSymbol type) =>
         type is INamedTypeSymbol named && MediatorNames.Contains(named.Name);
 
-    /// <summary>Returns true when the type may hold the mediator: a handler, reaction or job holds the query mediator, and a reaction or a job holds the command mediator; otherwise false.</summary>
+    /// <summary>Returns true when the type may hold the mediator: a handler, reaction, job, or process orchestrator holds the query mediator, and a reaction, a job, or a process orchestrator holds the command mediator; otherwise false.</summary>
     /// <param name="owner">The type holding the mediator.</param>
     /// <param name="mediator">The simple name of the mediator held.</param>
     /// <returns>True when the holder's role may hold the mediator; otherwise false.</returns>
@@ -108,12 +108,43 @@ public sealed class MessageSentOutsideEntryPointAnalyzer : LayerAnalyzer
     {
         if (mediator.Equals("IQueryMediator", StringComparison.Ordinal))
         {
-            return IsHandler(owner) || TriggerTypes.IsReactionOrJob(owner);
+            return IsHandler(owner) || TriggerTypes.IsReactionOrJob(owner) || IsOrchestrator(owner);
         }
 
         if (mediator.Equals("ICommandMediator", StringComparison.Ordinal))
         {
-            return TriggerTypes.IsReactionOrJob(owner);
+            if (IsHandler(owner))
+            {
+                return false;
+            }
+
+            return TriggerTypes.IsReactionOrJob(owner) || IsOrchestrator(owner);
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type is a process orchestrator: a type under Application Processes or implementing the saga orchestrator contract; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is a process orchestrator; otherwise false.</returns>
+    private static bool IsOrchestrator(INamedTypeSymbol type)
+    {
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name.Equals("ISagaOrchestrator", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            var path = reference.SyntaxTree.FilePath.Replace('\\', '/');
+
+            if (path.Contains("/Application/Processes/", StringComparison.Ordinal))
+            {
+                return true;
+            }
         }
 
         return false;
@@ -126,12 +157,12 @@ public sealed class MessageSentOutsideEntryPointAnalyzer : LayerAnalyzer
     {
         if (mediator.Equals("IQueryMediator", StringComparison.Ordinal))
         {
-            return "which only a handler, a reaction, or a job may hold";
+            return "which only a handler, a reaction, a job, or a process orchestrator may hold";
         }
 
         if (mediator.Equals("ICommandMediator", StringComparison.Ordinal))
         {
-            return "which only a reaction or a job may hold";
+            return "which only a reaction, a job, or a process orchestrator may hold";
         }
 
         return "which only the platform may hold";

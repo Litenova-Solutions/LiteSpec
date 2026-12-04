@@ -22,7 +22,9 @@ With `rules <...> --all`, the full list prints: each checked provision on its ow
 
 The target is a file or folder path under the consumer root, or a record identifier such as `use-case/spending.submit-expense`. To look up the standard itself, pass a provision identifier or a page identifier such as `litespec/backend/application`. For a path, the command reads the file's marks, `implements`, `follows`, and `proves`, in XML, attribute, typed-constant, and `proves()` call form.
 
-When the target is a use case, reaction or job record id, or a code file implementing one, a contract card prints first, one card per record in file order. The card names the record, then states one line per contract item: the kind and access, each input field with its type and whether it is required, each output field with its group, each result with its outcome and, for a refusal, its code and sentence, the raised events, the read and written records, each effect with its timing, the rules it computes by, and each scenario title. A reaction prints its trigger and outcomes where a use case prints results and raised events.
+When the target is a use case, reaction, job or process record id, or a code file implementing one, a contract card prints first, one card per record in file order. The card names the record, then states one line per contract item: the kind and access, each input field with its type and whether it is required, each output field with its group, each result with its outcome and, for a refusal, its code and sentence, the raised events, the read and written records, each effect with its timing, the rules it computes by, and each scenario title. A reaction prints its trigger and outcomes where a use case prints results and raised events.
+
+A process card prints its trigger with its correlation key, its participants, one line per step with the command it runs and the steps it waits for, its completion command, and each scenario title.
 
 A provision applies when its scope meets the target. An artifact-scoped provision matches the target artifact and each marked record of its artifact. A page-scope provision, one without an artifact, matches the target layer. A provision with a `when` condition needs its condition met by the marked record on a code path:
 
@@ -56,7 +58,7 @@ The concern-wide provisions, which govern only through the target's concern, sta
 
 The layer is read from the layout: the top folder of the module, one of `Domain`, `Application`, `Ports`, `Infrastructure`, or `WebApi`, with `Contracts`, `Notifications`, `ExternalSystems`, and `ReadModels` read under their parent layer. A file in a `{Product}.{Module}.Contracts` project reads as application. A frontend route, module, or frame maps to its frontend layer, a test file to tests, a record file to records, and an operations file to operations.
 
-The artifact is read from the file's role suffix, its folder, and the records it marks. A record identifier resolves to the records layer with its type's artifact.
+The artifact is read from the file's role suffix, its folder, and the records it marks. A file under `Application/Processes/` reads as the process artifact. A record identifier resolves to the records layer with its type's artifact.
 
 The result holds only provisions on pages the consumer's stacks, shape, and selected extensions apply, minus the provisions a selected extension replaces.
 
@@ -108,6 +110,12 @@ List the provisions that govern a use case record:
 
 ```bash
 litespec rules --root ../consumer use-case/spending.submit-expense
+```
+
+List the provisions that govern a process record:
+
+```bash
+litespec rules --root ../consumer process/closure.account-closure
 ```
 
 Print the report skeleton for the change set:

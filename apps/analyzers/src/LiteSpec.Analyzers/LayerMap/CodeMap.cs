@@ -27,6 +27,7 @@ internal sealed class CodeMap
         "Composition",
         "Reactions",
         "Jobs",
+        "Processes",
         "ReadModels",
         "Settings",
         "Startup",

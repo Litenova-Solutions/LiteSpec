@@ -15,6 +15,7 @@ oneOf:
 - $ref: '#/$defs/actorPage'
 - $ref: '#/$defs/rolePage'
 - $ref: '#/$defs/flowPage'
+- $ref: '#/$defs/processPage'
 - $ref: '#/$defs/modulePage'
 - $ref: '#/$defs/rulebookPage'
 - $ref: '#/$defs/aggregatePage'
@@ -4162,6 +4163,39 @@ $defs:
     uniqueItems: true
     items:
       $ref: '#/$defs/constraintId'
+  processId:
+    type: string
+    pattern: '^process/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
+  processTriggerEvent:
+    description: The event that starts a process instance, named as one domain-event or module-event identifier.
+    anyOf:
+    - $ref: '#/$defs/domainEventId'
+    - $ref: '#/$defs/moduleEventId'
+  processStepKey:
+    description: The key of one process step, naming the step inside its process.
+    type: string
+    pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+  processStep:
+    description: One ordered command of a process, with the steps it waits for.
+    type: object
+    additionalProperties: false
+    required:
+    - id
+    - runs
+    properties:
+      id:
+        $ref: '#/$defs/processStepKey'
+      runs:
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: runs
+        x-read-back-as: is run by
+      after:
+        description: The keys of the steps that finish before this step runs.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/processStepKey'
   flowPage:
     type: object
     additionalProperties: false
@@ -4219,6 +4253,89 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/flowStep'
+  processPage:
+    type: object
+    additionalProperties: false
+    required:
+    - type
+    - id
+    - title
+    - summary
+    - triggeredBy
+    - correlationKey
+    - participants
+    - steps
+    - completesWith
+    - serves
+    properties:
+      type:
+        const: process
+      id:
+        $ref: '#/$defs/processId'
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      terms:
+        $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
+      summary:
+        $ref: '#/$defs/nonEmptyString'
+      triggeredBy:
+        $ref: '#/$defs/processTriggerEvent'
+        x-reads-as: is triggered by
+        x-read-back-as: triggers
+      correlationKey:
+        description: The field of the trigger event that keys one process instance.
+        $ref: '#/$defs/nonEmptyString'
+      participants:
+        description: The modules the process drives, each running one of its commands.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/moduleId'
+        x-reads-as: coordinates
+        x-read-back-as: is coordinated by
+      steps:
+        description: The ordered commands of the process, each running in its own transaction.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/processStep'
+      completesWith:
+        description: The command that completes the process after every step reports done.
+        type: object
+        additionalProperties: false
+        required:
+        - runs
+        properties:
+          runs:
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: completes with
+            x-read-back-as: completes
+      onHeld:
+        description: The wait before the driver retries a held step.
+        type: object
+        additionalProperties: false
+        required:
+        - retryAfter
+        properties:
+          retryAfter:
+            $ref: '#/$defs/isoDuration'
+      erases:
+        description: The tenant scope the process erases, marking the tenant-erasure process.
+        enum:
+        - tenant
+      serves:
+        $ref: '#/$defs/flowServesArray'
+        x-reads-as: serves
+        x-read-back-as: is served by
+      scenarios:
+        description: The scenarios of the process, each with its given, when and then.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/scenarioEntry'
   modulePage:
     type: object
     additionalProperties: false
@@ -4250,6 +4367,12 @@ $defs:
         $ref: '#/$defs/sentenceArray'
       excludes:
         $ref: '#/$defs/sentenceArray'
+      kind:
+        description: "The module kind: domain for behavior it owns, composition for read-only composition, or process for a driver of a spanning process. An absent kind reads as domain."
+        enum:
+        - domain
+        - composition
+        - process
   rulebookPage:
     type: object
     additionalProperties: false

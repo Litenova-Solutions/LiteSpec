@@ -398,6 +398,51 @@
       }
     },
     {
+      "type": "process",
+      "id": "process/lending.loan-closure",
+      "title": "Loan Closure",
+      "owner": "lending-team",
+      "status": "approved",
+      "effectiveStatus": "approved",
+      "decider": null,
+      "decideBy": null,
+      "file": ".litespec/behavior/modules/lending/processes/loan-closure/loan-closure.yaml",
+      "line": 1,
+      "fields": {
+        "type": "process",
+        "id": "process/lending.loan-closure",
+        "title": "Loan Closure",
+        "summary": "Closes a borrowed loan once the member returns the copy.",
+        "triggeredBy": "module-event/lending.loan-borrowed",
+        "correlationKey": "loanId",
+        "participants": [
+          "module/lending"
+        ],
+        "steps": [
+          {
+            "id": "step/loan-closure.return-copy",
+            "runs": "use-case/lending.return-copy",
+            "after": []
+          }
+        ],
+        "completesWith": {
+          "runs": "use-case/lending.return-copy"
+        },
+        "serves": "goal/faster-borrowing"
+      },
+      "links": {
+        "triggeredBy": [
+          "module-event/lending.loan-borrowed"
+        ],
+        "participants": [
+          "module/lending"
+        ],
+        "serves": [
+          "goal/faster-borrowing"
+        ]
+      }
+    },
+    {
       "type": "step",
       "id": "step/borrowing.borrow-copy",
       "title": "The member borrows a copy before closing.",

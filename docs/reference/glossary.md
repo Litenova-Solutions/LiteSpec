@@ -1036,6 +1036,16 @@ Home: docs/core/intent.md
 
 Source: plain English.
 
+### Process
+
+One multi-step workflow across modules that one driver runs through the participants' public commands, each in its own transaction. The record names the trigger, the key, the participants, the steps with their order, and the command that completes it.
+
+Layer: Behavior.
+
+Home: docs/core/model.md
+
+Source: LiteSpec.
+
 ### Product
 
 The software capability offered to users, with its boundary and the exclusions that override its requirements. The product stands above the record layers as their root.

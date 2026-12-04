@@ -1,0 +1,39 @@
+type: process
+id: process/closure.account-closure
+title: Account Closure
+summary: When a company closes its account, the closure process erases the company data in spending and in reporting.
+triggeredBy: module-event/spending.company-closed
+correlationKey: companyId
+participants:
+- module/spending
+- module/reporting
+steps:
+- id: erase-spending-data
+  runs: use-case/spending.erase-company-data
+- id: erase-reporting-data
+  runs: use-case/reporting.erase-company-report-data
+  after:
+  - erase-spending-data
+completesWith:
+  runs: use-case/reporting.erase-company-report-data
+erases: tenant
+serves:
+- goal/company-data-erased
+terms:
+- term/erase
+- term/expense
+scenarios:
+- id: scenario/account-closure.company-data-erased
+  title: Company Data Erased
+  given: A company closed its account with decided expenses past their retention.
+  when: The closure process erases the company data.
+  then: The personal data of every decided expense is erased in spending and every report row is cleared in reporting.
+  outcome: completed
+  exercises:
+  - rule/expense.erased-after-retention
+- id: scenario/account-closure.company-without-data-clears-nothing
+  title: Company Without Data Clears Nothing
+  given: A company closed its account with no decided expenses.
+  when: The closure process erases the company data.
+  then: No data is erased and the process completes.
+  outcome: completed

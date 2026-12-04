@@ -90,6 +90,7 @@ Each record type takes the name form its row states, in the word class that fits
 | decision | number and subject | `0001-room-hold-length` |
 | use case | verb first | `hold-room` |
 | module | plural noun of the business area | `orders` |
+| process | the capability as a noun phrase | `account-closure` |
 | aggregate | singular noun | `order`, `ticket-resale` |
 | rule | the assertion, keeping its negation word | `order.checkout-commits-with-holds`, `expense.approver-is-not-submitter` |
 | domain-event | `<aggregate>.<past participle>` | `order.placed` |

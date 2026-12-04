@@ -4,6 +4,7 @@ title: Erased After Retention
 kind: precondition
 statement: The personal data of an expense is erased only after its retention ends.
 governs:
+- use-case/spending.erase-company-data
 - use-case/spending.erase-personal-data
 - aggregate/spending.expense
 refusal: refusal/spending.retention-not-ended

@@ -29,6 +29,11 @@ public sealed class MessageSentOutsideEntryPointAnalyzerTests
         {
             public abstract class BackgroundService { }
         }
+
+        namespace LiteBus.Sagas.Abstractions
+        {
+            public interface ISagaOrchestrator<TState, TMessage> { }
+        }
         """;
 
     /// <summary>LS2021 reports a command handler taking the command mediator.</summary>
@@ -469,4 +474,86 @@ public sealed class MessageSentOutsideEntryPointAnalyzerTests
                     """),
             ],
             assemblyName: "Shop.Orders");
+
+    /// <summary>LS2021 accepts a process orchestrator under Processes holding the command mediator.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2021 accepts a process orchestrator under Processes holding the command mediator")]
+    public Task AcceptsAnOrchestratorUnderProcessesHoldingTheCommandMediator() =>
+        Verify.AnalyzerAsync<MessageSentOutsideEntryPointAnalyzer>(
+            [
+                ("Claimwick.Spending.Contracts/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Application/Processes/AccountClosure/AccountClosureOrchestrator.cs", """
+                    using LiteBus.Commands.Abstractions;
+
+                    namespace Claimwick.Spending.Application.Processes.AccountClosure;
+
+                    internal sealed class AccountClosureOrchestrator(ICommandMediator commands)
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2021 accepts an orchestrator implementing the saga contract holding the command mediator.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2021 accepts an orchestrator implementing the saga contract holding the command mediator")]
+    public Task AcceptsAnOrchestratorImplementingTheContractHoldingTheCommandMediator() =>
+        Verify.AnalyzerAsync<MessageSentOutsideEntryPointAnalyzer>(
+            [
+                ("Claimwick.Spending.Contracts/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Application/AccountClosure/AccountClosureOrchestrator.cs", """
+                    using LiteBus.Commands.Abstractions;
+                    using LiteBus.Sagas.Abstractions;
+
+                    namespace Claimwick.Spending.Application.AccountClosure;
+
+                    internal sealed class AccountClosureOrchestrator(ICommandMediator commands)
+                        : ISagaOrchestrator<object, object>
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2021 reports a command handler under Processes holding the command mediator.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2021 reports a command handler under Processes holding the command mediator")]
+    public Task ReportsACommandHandlerUnderProcessesHoldingTheCommandMediator() =>
+        Verify.AnalyzerAsync<MessageSentOutsideEntryPointAnalyzer>(
+            [
+                ("Claimwick.Spending.Contracts/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Application/Processes/AccountClosure/CloseCompanyAccountCommandHandler.cs", """
+                    using LiteBus.Commands.Abstractions;
+
+                    namespace Claimwick.Spending.Application.Processes.AccountClosure;
+
+                    internal sealed class CloseCompanyAccountCommandHandler({|LS2021:ICommandMediator|} commands)
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2021 reports a name like an orchestrator outside Processes holding the command mediator.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2021 reports a name like an orchestrator outside Processes holding the command mediator")]
+    public Task ReportsANameLikeAnOrchestratorOutsideProcessesHoldingTheCommandMediator() =>
+        Verify.AnalyzerAsync<MessageSentOutsideEntryPointAnalyzer>(
+            [
+                ("Claimwick.Spending.Contracts/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Application/AccountClosure/AccountClosureOrchestrator.cs", """
+                    using LiteBus.Commands.Abstractions;
+
+                    namespace Claimwick.Spending.Application.AccountClosure;
+
+                    internal sealed class AccountClosureOrchestrator({|LS2021:ICommandMediator|} commands)
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

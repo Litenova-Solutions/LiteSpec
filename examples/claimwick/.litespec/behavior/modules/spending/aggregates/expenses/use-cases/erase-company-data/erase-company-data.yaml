@@ -1,0 +1,73 @@
+type: use-case
+id: use-case/spending.erase-company-data
+title: Erase Company Data
+summary: Finance erases the personal data of every decided expense of one company after its retention.
+kind: command
+access:
+  grant: permission/remove-personal-data
+  tenant: own
+  runsAs: system
+fulfills:
+- requirement/approval.erased-after-retention
+via:
+- module/closure
+raises:
+- domain-event/expense.personal-data-erased
+inputs:
+- name: company
+  meaning: The company whose data is erased.
+  type: text
+  required: true
+  origin: caller
+  classification: internal
+writes:
+- aggregate/spending.expense
+idempotency:
+  mode: state
+  reason: a repeat finds no personal data left to erase
+  replay: acts-again
+  recognizedBy: the Erased state already holds the outcome this command sets
+audit:
+  exemptBecause: Erasure keeps the business facts for the tax file and trails nothing personal.
+steps:
+- statement: Finance names one closed company.
+  cites:
+  - aggregate/spending.expense
+- statement: Spending refuses the erasure with `spending.retention-not-ended` when retention stands.
+  cites:
+  - result/erase-company-data.retention-not-ended
+  - rule/expense.erased-after-retention
+- statement: Spending pseudonymizes every decided expense of the company and raises the erased event.
+  cites:
+  - result/erase-company-data.erased
+  - domain-event/expense.personal-data-erased
+  - aggregate/spending.expense
+results:
+- id: result/erase-company-data.erased
+  title: Erased
+  outcome: success
+  meaning: The personal data of the company expenses is erased.
+- id: result/erase-company-data.retention-not-ended
+  title: Retention Not Ended
+  outcome: refusal
+  refusal: refusal/spending.retention-not-ended
+  message: The retention of these expenses has not ended, so their personal data stays.
+  translations:
+    nl: De bewaartermijn van deze uitgaven is nog niet verstreken, dus de persoonsgegevens blijven bewaard.
+scenarios:
+- id: scenario/erase-company-data.erasing-company-data-succeeds
+  title: Erasing Company Data Succeeds
+  given: A company closed its account and its retention ended.
+  when: Finance erases the personal data of the company.
+  then: The personal data of every decided expense of the company is erased.
+  result: result/erase-company-data.erased
+  exercises:
+  - rule/expense.erased-after-retention
+- id: scenario/erase-company-data.erasing-before-retention-ends-is-refused
+  title: Erasing Before Retention Ends Is Refused
+  given: A company closed its account this week.
+  when: Finance erases the personal data of the company.
+  then: The erasure is refused because the retention of the expenses has not ended.
+  result: result/erase-company-data.retention-not-ended
+  exercises:
+  - rule/expense.erased-after-retention

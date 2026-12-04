@@ -23,7 +23,7 @@ public sealed class MarkRulesTests
     [InlineData(CodeKind.Endpoint, "use-case")]
     [InlineData(CodeKind.FrontendModule, "use-case")]
     [InlineData(CodeKind.Test, "scenario,rule,requirement,decision,external-system,module-event,integration-event,litespec")]
-    [InlineData(CodeKind.Technical, "aggregate,use-case,reaction,job,external-system,domain-event,rule,notification,setting,module-event,integration-event,read-model")]
+    [InlineData(CodeKind.Technical, "aggregate,use-case,reaction,job,external-system,domain-event,rule,notification,setting,module-event,integration-event,read-model,process")]
     public void RecordTypesNamesExpectedTypes(CodeKind kind, string expected)
     {
         var types = MarkRules.RecordTypes(kind);
@@ -107,6 +107,7 @@ public sealed class MarkRulesTests
         Assert.True(MarkRules.Accepts(CodeKind.Technical, "rule/spending.receipt-required"));
         Assert.True(MarkRules.Accepts(CodeKind.Technical, "notification/spending.approval-reminder"));
         Assert.True(MarkRules.Accepts(CodeKind.Technical, "setting/spending.max-open-expenses"));
+        Assert.True(MarkRules.Accepts(CodeKind.Technical, "process/spending.account-closure"));
         Assert.True(MarkRules.Accepts(CodeKind.Technical, "integration-event/expense-submitted"));
         Assert.False(MarkRules.Accepts(CodeKind.Technical, "decision/0002-keep-expenses-as-documents"));
         Assert.False(MarkRules.Accepts(CodeKind.Technical, "waiver/export-review-bypass"));

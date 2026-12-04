@@ -18,6 +18,7 @@ public static class ScaffoldCommand
     /// <summary>The usage text for the scaffold command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage: litespec scaffold <use-case-id> [--root <consumer>] [--diff] [--help]
+               litespec scaffold process/<module>.<name> [--root <consumer>] [--diff] [--help]
                litespec scaffold screen/<id> [--root <consumer>] [--diff] [--help]
 
         Writes the code files of one use case from its record: the command or query
@@ -29,6 +30,11 @@ public static class ScaffoldCommand
         skipped and listed. With --diff it writes nothing and prints each file it would
         create with its full content.
 
+        With process/<module>.<name> it writes the orchestrator of one process under the
+        driving module's Application/Processes folder: the orchestrator class driving the
+        record steps through the saga contract, with one saga step per record step. An
+        existing file is never overwritten: it is skipped and listed.
+
         With screen/<id> it writes the starting route of one screen under the frontend's
         routes folder. For a screen whose page type has generated: false it writes the
         route once, composing the page type component with its regions filled from the
@@ -36,12 +42,13 @@ public static class ScaffoldCommand
         file is never overwritten: it is skipped and listed.
 
           <use-case-id>  The use case to scaffold, with or without the use-case/ prefix.
+          process/<module>.<name>   The process whose orchestrator to write.
           screen/<id>   The screen whose starting route to write, with or without the screen/ prefix.
           --root      The consumer repository to read. Defaults to the working directory.
           --diff      Write nothing; print each file it would create with its full content.
           --help      Print this text and exit.
 
-        Exit codes: 0 the files are written, 1 the use case or screen cannot scaffold or a file cannot be written, 2 the options are invalid, the project file is missing, or a record file does not parse.
+        Exit codes: 0 the files are written, 1 the use case, process or screen cannot scaffold or a file cannot be written, 2 the options are invalid, the project file is missing, or a record file does not parse.
         """;
 
     /// <summary>Runs the scaffold command.</summary>
@@ -118,6 +125,11 @@ public static class ScaffoldCommand
             return RunScreen(config, model, parsed.Positionals[0], parsed.Has("--diff"), stdout, stderr);
         }
 
+        if (parsed.Positionals[0].StartsWith("process/", StringComparison.Ordinal))
+        {
+            return RunProcess(config, model, parsed.Positionals[0], parsed.Has("--diff"), stdout, stderr);
+        }
+
         if (!ScaffoldPlan.TryBuild(model, parsed.Positionals[0], out var plan, out var planError) || plan is null)
         {
             stderr.WriteLine(planError ?? $"Use case '{parsed.Positionals[0]}' not found.");
@@ -161,6 +173,36 @@ public static class ScaffoldCommand
         if (!ScreenScaffoldPlan.TryBuild(model, rawId, out var plan, out var planError) || plan is null)
         {
             stderr.WriteLine(planError ?? $"Screen '{rawId}' not found.");
+            return 1;
+        }
+
+        if (diff)
+        {
+            foreach (var file in plan.Files.Where(file => !File.Exists(Path.Combine(config.Root, file.RelativePath))))
+            {
+                stdout.WriteLine($"--- {Display(config.Root, file.RelativePath)}");
+                stdout.Write(file.Content);
+            }
+
+            return 0;
+        }
+
+        return WriteFiles(config.Root, plan.Files, stdout, stderr);
+    }
+
+    /// <summary>Runs the scaffold of one process: the orchestrator driving the record steps.</summary>
+    /// <param name="config">The consumer configuration holding the root the files resolve under.</param>
+    /// <param name="model">The built project model the files render from.</param>
+    /// <param name="rawId">The process id, with the process prefix.</param>
+    /// <param name="diff">Whether to print the files without writing them.</param>
+    /// <param name="stdout">The writer receiving the command output.</param>
+    /// <param name="stderr">The writer receiving the command errors.</param>
+    /// <returns>The exit code: 0 written, 1 unscaffoldable or unwritable, 2 unused here.</returns>
+    private static int RunProcess(ConsumerConfig config, ProjectModel model, string rawId, bool diff, TextWriter stdout, TextWriter stderr)
+    {
+        if (!ProcessScaffoldPlan.TryBuild(model, rawId, out var plan, out var planError) || plan is null)
+        {
+            stderr.WriteLine(planError ?? $"Process '{rawId}' not found.");
             return 1;
         }
 

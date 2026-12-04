@@ -138,6 +138,38 @@ A restore brings back rows erased since the backup, so the restore runbook names
 
 **Reviewed for:** Does every restore runbook name its sweep job? Check the restore runbooks.
 
+### Erase Tenant Data Inside Each Module
+
+**ID:** `litespec/core/privacy#erase-tenant-data-inside-each-module`
+
+**Strength:** required
+
+**Applies to:** artifact: record:use-case; when: erasure
+
+**Statement:** A module that holds tenant data MUST erase it in one idempotent command that takes the tenant and orders its own aggregates itself, never by chaining one reaction per aggregate.
+
+**Rationale:** One command keeps the teardown inside the module that owns the data, with one access check, one idempotency, and one failure policy. One reaction per aggregate spreads one erasure over many reactions with many orderings, and a new aggregate joins no teardown until its reaction is written. Ordering the aggregates inside the command clears child rows before the parent rows they point to. Settled by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds).
+
+**Example:** In Claimwick, the spending module erases one company's data with one idempotent erase-company-data command taking the tenant, clearing expense rows before the policy rows they point to itself instead of chaining one reaction per aggregate. A second run finds nothing to erase.
+
+**Reviewed for:** Does every module that holds tenant data erase it in one idempotent command taking the tenant, ordering its own aggregates itself? Check the module erase commands beside their aggregates.
+
+### Name Every Erasing Module in the Tenant Erasure Process
+
+**ID:** `litespec/core/privacy#name-every-erasing-module-in-the-tenant-erasure-process`
+
+**Strength:** required
+
+**Applies to:** artifact: record:module
+
+**Statement:** Every module that erases tenant data MUST take part in the tenant-erasure process.
+
+**Rationale:** A module outside the process keeps its rows after the process raises completion, so erased data returns and the closure reopens. Naming every erasing module in the process keeps the completion honest: the process raises its completion fact only after every participant reports its part done, under `litespec/core/automation#raise-completion-only-when-every-module-is-done`. Settled by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds).
+
+**Example:** In Claimwick, spending and reporting each erase company's data, so the account-closure process names both. Without reporting, report rows stay behind after closure.
+
+**Checked by:** `litespec model check` reports `erasure-participant-missing` for a module that erases tenant data and takes no part in the tenant-erasure process.
+
 ## Conventions
 
 None.

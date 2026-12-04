@@ -23,6 +23,7 @@ Use this generated page to find the folder and file each record type lives in, r
 | `actor` | `intent/actors/{name}` | `{name}.yaml` |
 | `role` | `intent/roles/{name}` | `{name}.yaml` |
 | `module` | `behavior/modules/{name}` | `module.yaml` |
+| `process` | `behavior/modules/{module}/processes/{name}` | `{name}.yaml` |
 | `rulebook` | `behavior/rulebooks/{name}` | `rulebook.yaml` |
 | `term` | `` | `glossary.yaml` |
 | `cast` | `` | `cast.yaml` |
@@ -39,6 +40,7 @@ Use this generated page to find the folder and file each record type lives in, r
 | `scenario` | `behavior/modules/{module}/use-cases/{name}` | `{name}.yaml` |
 | `scenario` | `behavior/modules/{module}/reactions/{name}` | `{name}.yaml` |
 | `scenario` | `behavior/modules/{module}/jobs/{name}` | `{name}.yaml` |
+| `scenario` | `behavior/modules/{module}/processes/{name}` | `{name}.yaml` |
 | `domain-event` | `behavior/modules/{module}/aggregates/{aggregate}/domain-events/{name}` | `{name}.yaml` |
 | `rule` | `behavior/modules/{module}/aggregates/{aggregate}/rules/{name}` | `{name}.yaml` |
 | `rule` | `behavior/modules/{module}/rules/{name}` | `{name}.yaml` |

@@ -8,8 +8,8 @@ namespace LiteSpec.Cli.Rules;
 
 /// <summary>
 ///     The contract card of <c>litespec rules</c>: one compact restatement of each use case,
-///     reaction or job the target names, printed before the provisions so the agent reads the
-///     record's contract without opening its file.
+///     reaction, job or process the target names, printed before the provisions so the agent reads
+///     the record's contract without opening its file.
 /// </summary>
 /// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 internal static class RulesContractCard
@@ -29,7 +29,7 @@ internal static class RulesContractCard
     /// <summary>The access field naming the identity the use case runs as beside its grant.</summary>
     const string RunsAs = "runsAs";
 
-    /// <summary>Prints one card per use case, reaction or job the target names: the record id itself, or each such record a code file implements.</summary>
+    /// <summary>Prints one card per use case, reaction, job or process the target names: the record id itself, or each such record a code file implements.</summary>
     /// <param name="config">The consumer configuration holding the record roots.</param>
     /// <param name="target">The rules target.</param>
     public static void Print(ConsumerConfig config, PathContext target)
@@ -48,7 +48,7 @@ internal static class RulesContractCard
         }
     }
 
-    /// <summary>The record ids a card restates: the record id itself, or each use case, reaction or job the code file implements, in file order.</summary>
+    /// <summary>The record ids a card restates: the record id itself, or each use case, reaction, job or process the code file implements, in file order.</summary>
     /// <param name="config">The consumer configuration holding the consumer root.</param>
     /// <param name="target">The rules target.</param>
     /// <returns>The card record ids, each once.</returns>
@@ -84,11 +84,11 @@ internal static class RulesContractCard
         return ImplementsOf(text).Where(IsCardId).Distinct(StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>Whether the identifier names a record a card restates: a use case, reaction or job.</summary>
+    /// <summary>Whether the identifier names a record a card restates: a use case, reaction, job or process.</summary>
     /// <param name="id">The record identifier.</param>
-    /// <returns>True for a use case, reaction or job.</returns>
+    /// <returns>True for a use case, reaction, job or process.</returns>
     static bool IsCardId(string id) =>
-        PathContext.ArtifactOf(id) is RecordTypes.UseCase or RecordTypes.Reaction or RecordTypes.Job;
+        PathContext.ArtifactOf(id) is RecordTypes.UseCase or RecordTypes.Reaction or RecordTypes.Job or RecordTypes.Process;
 
     /// <summary>The implements marks in the file text, in file order.</summary>
     /// <param name="text">The file text.</param>
@@ -170,6 +170,11 @@ internal static class RulesContractCard
     /// <returns>The card lines.</returns>
     static List<string> Lines(JsonElement root)
     {
+        if (string.Equals(Text(root, RecordFields.Type), RecordTypes.Process, StringComparison.Ordinal))
+        {
+            return ProcessLines(root);
+        }
+
         var lines = new List<string>();
         var id = Text(root, RecordFields.Id);
         var title = Text(root, RecordFields.Title);
@@ -279,6 +284,96 @@ internal static class RulesContractCard
         }
 
         return lines;
+    }
+
+    /// <summary>One process card's lines: the header, then the trigger, participants, steps, completion and scenarios.</summary>
+    /// <param name="root">The parsed process record object.</param>
+    /// <returns>The card lines.</returns>
+    static List<string> ProcessLines(JsonElement root)
+    {
+        var lines = new List<string>();
+        var id = Text(root, RecordFields.Id);
+        var title = Text(root, RecordFields.Title);
+        lines.Add(title.Length > 0 ? $"Contract: {id} - {title}" : $"Contract: {id}");
+
+        if (Text(root, RecordFields.TriggeredBy) is { Length: > 0 } trigger)
+        {
+            lines.Add($"triggeredBy: {trigger}");
+        }
+
+        if (Text(root, RecordFields.CorrelationKey) is { Length: > 0 } key)
+        {
+            lines.Add($"correlationKey: {key}");
+        }
+
+        ListLine(lines, root, RecordFields.Participants);
+
+        foreach (var entry in Objects(root, RecordFields.Steps))
+        {
+            var stepId = Text(entry, RecordFields.Id);
+            var stepRuns = Text(entry, RecordFields.Runs);
+
+            if (stepId.Length == 0 || stepRuns.Length == 0)
+            {
+                continue;
+            }
+
+            var after = AfterOf(entry);
+
+            lines.Add(after.Count > 0
+                ? $"step {stepId}: runs {stepRuns}, after {string.Join(", ", after)}"
+                : $"step {stepId}: runs {stepRuns}");
+        }
+
+        if (root.TryGetProperty(RecordFields.CompletesWith, out var completes)
+            && completes.ValueKind == JsonValueKind.Object
+            && completes.TryGetProperty(RecordFields.Runs, out var completed)
+            && completed.ValueKind == JsonValueKind.String
+            && completed.GetString() is { Length: > 0 } completesWith)
+        {
+            lines.Add($"completesWith: {completesWith}");
+        }
+
+        if (Text(root, RecordFields.Erases) is { Length: > 0 } erases)
+        {
+            lines.Add($"erases: {erases}");
+        }
+
+        ListLine(lines, root, RecordFields.Serves);
+
+        foreach (var entry in Objects(root, RecordFields.Scenarios))
+        {
+            var scenarioId = Text(entry, RecordFields.Id);
+            var scenarioTitle = Text(entry, RecordFields.Title);
+
+            if (scenarioId.Length == 0)
+            {
+                continue;
+            }
+
+            lines.Add(scenarioTitle.Length > 0
+                ? $"scenario {scenarioId}: {scenarioTitle}"
+                : $"scenario {scenarioId}");
+        }
+
+        return lines;
+    }
+
+    /// <summary>The step keys the step waits for, in written order.</summary>
+    /// <param name="entry">The parsed step object.</param>
+    /// <returns>The after keys, or none when the step waits for none.</returns>
+    static List<string> AfterOf(JsonElement entry)
+    {
+        if (!entry.TryGetProperty(RecordFields.After, out var after) || after.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return after.EnumerateArray()
+            .Where(item => item.ValueKind == JsonValueKind.String)
+            .Select(item => item.GetString()!)
+            .Where(key => key.Length > 0)
+            .ToList();
     }
 
     /// <summary>The access display of a use case: its grant, tenant and runsAs.</summary>

@@ -26,6 +26,8 @@ fields:
   type: date-time
   from: module-event/spending.expense-reimbursed#reimbursedAt
   classification: internal
+removedBy:
+- module-event/spending.company-closed
 freshness:
   mode: snapshot
   within: PT5S

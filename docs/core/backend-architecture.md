@@ -107,7 +107,7 @@ The tree fixes every type's address: a reader moves from a Domain aggregate to i
 | Module `Domain/{Aggregates}/Exceptions/` | one exception per refusal rule; files, plus one level of PascalCase concept subfolders |
 | Module `Domain/{Aggregates}/UseCases/` | one folder per use case declared under that aggregate, in the exact PascalCase name of the use case; no files |
 | Module `Domain/{Aggregates}/UseCases/{UseCase}/` | the partial root file and the input records only that use case reads; files only |
-| Module `Application/` | `UseCases/`, `Reactions/`, `Jobs/`, `Settings/`, `Startup/`, each omitted when empty; no other files or folders |
+| Module `Application/` | `UseCases/`, `Reactions/`, `Jobs/`, `Processes/`, `Settings/`, `Startup/`, each omitted when empty; no other files or folders |
 | Module `Application/UseCases/` | one folder per use case declared under an aggregate the module owns, and one folder per module-level query; no files |
 | Module `WebApi/{Aggregates}/`, `Mcp/{Aggregates}/` | one folder per use case declared under that aggregate; no files |
 | Module `Application/Settings/` | the module options class; no other files |
@@ -137,9 +137,11 @@ The tree fixes every type's address: a reader moves from a Domain aggregate to i
 | Module `Application/Reactions/On{Fact}/` | the event-handler classes of the module answering that fact; no other files or folders |
 | Module `Application/Jobs/` | one `{Job}/` folder per recurring scheduled job; no files |
 | Module `Application/Jobs/{Job}/` | the job, schedule, and optional selection classes of that job; no other files or folders |
+| Module `Application/Processes/` | one `{Process}/` folder per process record the module drives; no files |
+| Module `Application/Processes/{Process}/` | the process orchestrator driving the process steps; files only |
 | Module `ReadModels/` | one folder per declared read model of the module, in the plural; created only in modules that declare a read model; no files |
 | Module `ReadModels/{Plural}/` | the flat read-model document, the optional composite key, the optional reader interface, a `Models/` subfolder for read-model sub-types when the model holds them, and a `Projections/` subfolder holding one projection per source event when the model follows one; no other files or folders |
-| Each use case folder holding its message, result, handler, validator, parser, mapping, and definitions, and each folder under `Reactions/`, `Jobs/`, and `Settings/` | Files only, except `Inputs/`, `Outputs/`, `Requests/`, `Responses/`, and `Definitions/` subfolders where the rows above allow them, each created only when it holds a part |
+| Each use case folder holding its message, result, handler, validator, parser, mapping, and definitions, and each folder under `Reactions/`, `Jobs/`, `Processes/`, and `Settings/` | Files only, except `Inputs/`, `Outputs/`, `Requests/`, `Responses/`, and `Definitions/` subfolders where the rows above allow them, each created only when it holds a part |
 
 A `Domain/{Aggregates}/` folder groups into `States/`, `Entities/`, `Values/`, `Events/`, `Exceptions/`, and `UseCases/` with one folder per use case. A `Domain/{Aggregates}/UseCases/` folder holds no files, and a `Domain/{Aggregates}/Values/` or `Exceptions/` folder groups into one level of concept subfolders.
 
@@ -431,13 +433,45 @@ Kernel values are the exception: money, typed identifiers, dates, and closed set
 
 **Applies to:** artifact: command-handler, reaction, job
 
-**Statement:** A process spanning modules MUST run from its most downstream participant, or from a process module depending on every participant, through the participants' public commands, with choreography only where it creates no cycle.
+**Statement:** A process spanning modules MUST run from its most downstream participant, or from a process module that depends on every participant and holds no Contracts, through the participants' public commands, each in its own transaction, with choreography only where it creates no cycle.
 
-**Rationale:** A spanning process takes one driver: the most downstream participant, which already depends on every other participant, or a process module that depends on all of them. The driver runs the process through the participants' public commands and follows their facts, so each edge points upstream and the graph holds no cycle. Choreography, where each participant reacts to the others' facts, stays allowed where it creates no cycle: two participants answering each other's facts depend on each other both ways. Settled by [decision/0109-module-contracts-publish-data](decision/0109-module-contracts-publish-data).
+**Rationale:** A spanning process takes one driver: the most downstream participant, which already depends on every other participant, or a process module that depends on all of them. The driver sends the participants' public commands and follows their facts, so each edge points upstream and the graph holds no cycle. A process module owns no aggregate, so it publishes no Contracts. Each step keeps its own transaction, so one refused step leaves the others committed, with their compensations named on the process record. Choreography stays allowed where it creates no cycle: two participants answering each other's facts depend on each other both ways. Settled by [decision/0109-module-contracts-publish-data](decision/0109-module-contracts-publish-data) and amended by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds).
 
-**Example:** In the Claimwick product, a period close spanning spending and reporting runs from the reporting module, which sends spending's public commands for each spending step and follows spending's facts. Spending answers no reporting fact.
+**Example:** In the Claimwick product, the account-closure process runs from a process module that depends on spending and reporting, holds no Contracts, and runs the spending erase-company-data command and the reporting erase-company-data command, each in its own transaction. The period close still runs from reporting, which sends spending's public commands for each spending step and follows spending's facts.
 
-**Reviewed for:** Does every process spanning modules run from its most downstream participant or a process module through public commands, with choreography where it creates no cycle? Look at the spanning processes beside their participants' public commands.
+**Checked by:** `litespec model check` reports `process-step-invalid` for a process step whose `runs` is not a participant's public command, for a step `after` naming a missing step, and for a cycle in the step order.
+
+### Keep Process Modules as Leaves
+
+**ID:** `litespec/core/backend-architecture#keep-process-modules-as-leaves`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A module with kind `process` MUST stay a leaf in the module graph, with no module depending on it and no Contracts project of its own.
+
+**Rationale:** A process module depends on every participant it drives, so an edge into it points back toward the participants and closes a cycle. It owns no aggregate and publishes no data, so a Contracts project on it carries facts no reader needs. Settled by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds), amending [decision/0110-module-dependencies-form-a-dag](decision/0110-module-dependencies-form-a-dag).
+
+**Example:** In the Claimwick product, the account-closure process module depends on spending and reporting and holds no Contracts. Spending and reporting send nothing to it and answer none of its facts.
+
+**Checked by:** `litespec model check` reports `module-dependency-invalid` for a dependency edge into a module with kind `process` and for a Contracts reference naming a process module.
+
+### Keep Composition Modules as Leaves
+
+**ID:** `litespec/core/backend-architecture#keep-composition-modules-as-leaves`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A module with kind `composition` MUST stay a leaf in the module graph, with no module depending on it and no Contracts project of its own.
+
+**Rationale:** A composition module reads other modules through their public queries and read models and writes nothing outside itself, so nothing builds on it. An edge into it turns a read-only view into a foundation other behavior rests on. Settled by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds), amending [decision/0110-module-dependencies-form-a-dag](decision/0110-module-dependencies-form-a-dag).
+
+**Example:** In the Claimwick product, a spend-export composition module reads spending expenses through spending's public queries and builds the export file. No module sends to it and no module reacts to it.
+
+**Checked by:** `litespec model check` reports `module-dependency-invalid` for a dependency edge into a module with kind `composition` and for a Contracts project on one.
 
 ### Merge Modules That Need Each Other's Model
 

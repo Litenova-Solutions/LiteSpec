@@ -1,0 +1,14 @@
+type: module
+id: module/closure
+title: Closure
+summary: Closure erases one company data across spending and reporting when the company closes its account.
+dependsOn:
+- module/spending
+- module/reporting
+covers:
+- Closure runs the account-closure process across spending and reporting.
+- Closure depends on every participant and owns no aggregate of its own.
+excludes:
+- Closure changes no expense or report row itself; each participant erases its own aggregates in its own command.
+- Closure publishes no facts and answers none.
+kind: process

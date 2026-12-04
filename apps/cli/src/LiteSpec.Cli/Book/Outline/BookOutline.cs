@@ -41,7 +41,7 @@ static class BookOutline
     /// <summary>The record types that top the intent layer under their type groups, in display order.</summary>
     static readonly IReadOnlyList<string> IntentTopOrder = ["direction", "goal", "problem", "requirement", "flow", "constraint", "research", "decision", "actor", "role", "term"];
     /// <summary>The record types under a module, in display order: aggregates with their use cases first, then the module's other records by type.</summary>
-    static readonly IReadOnlyList<string> ModuleChildOrder = ["aggregate", "use-case", "rule", "domain-event", "reaction", "job", "read-model", "rule-table", "notification", "setting", "permission"];
+    static readonly IReadOnlyList<string> ModuleChildOrder = ["aggregate", "use-case", "rule", "domain-event", "reaction", "job", "process", "read-model", "rule-table", "notification", "setting", "permission"];
     /// <summary>The record types under a rulebook, in display order: its rule tables.</summary>
     static readonly IReadOnlyList<string> RulebookChildOrder = ["rule-table"];
     /// <summary>The record types under an aggregate, in display order.</summary>
@@ -580,7 +580,7 @@ static class BookOutline
             "runbook" => "implementation",
             "term" => IsBehaviorTerm(record) ? "behavior" : "intent",
             "goal" or "direction" or "problem" or "feature" or "requirement" or "constraint" or "research" or "flow" or "step" or "actor" or "role" => "intent",
-            "module" or "rulebook" or "aggregate" or "rule" or "use-case" or "result" or "scenario" or "domain-event" or "module-event" or "integration-event" or "reaction" or "job" or "notification" or "setting" or "read-model" or "rule-table" or "permission" or "entry-point" or "screen" or "external-system" => "behavior",
+            "module" or "process" or "rulebook" or "aggregate" or "rule" or "use-case" or "result" or "scenario" or "domain-event" or "module-event" or "integration-event" or "reaction" or "job" or "notification" or "setting" or "read-model" or "rule-table" or "permission" or "entry-point" or "screen" or "external-system" => "behavior",
             _ => "intent",
         };
 

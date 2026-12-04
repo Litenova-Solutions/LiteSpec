@@ -256,11 +256,11 @@ static class ScaffoldPlan
         return true;
     }
 
-    /// <summary>The module project folder the use case files go under.</summary>
+    /// <summary>The module project folder the scaffolded files go under.</summary>
     /// <param name="model">The built project model holding the consumer configuration.</param>
     /// <param name="module">The record module name.</param>
     /// <returns>The project folder, or null when no configured root holds the module.</returns>
-    private static string? ModuleProjectOf(ProjectModel model, string module)
+    internal static string? ModuleProjectOf(ProjectModel model, string module)
     {
         var wanted = Naming.Pascal(module);
         string? fallback = null;
@@ -309,7 +309,7 @@ static class ScaffoldPlan
     /// <summary>The record inputs in record order.</summary>
     /// <param name="record">The use case record.</param>
     /// <returns>The inputs with their row, object group and scalar item shapes.</returns>
-    private static List<ScaffoldInput> ReadInputs(Record record)
+    internal static List<ScaffoldInput> ReadInputs(Record record)
     {
         var inputs = new List<ScaffoldInput>();
 

@@ -1,0 +1,9 @@
+type: domain-event
+id: domain-event/policy.company-closed
+title: Company Closed
+meaning: The company closed its account and discontinued its spending policy.
+fields:
+- name: companyId
+  type: text
+terms:
+- term/erase

@@ -79,14 +79,27 @@ static class ModelLinks
     {
         foreach (var element in model.Code.Elements)
         {
-            if (LinkKind(element.Kind) is not { } kind)
-            {
-                continue;
-            }
+            var kind = LinkKind(element.Kind);
 
             foreach (var mark in element.Marks)
             {
                 if (mark.Verb != MarkVerb.Implements)
+                {
+                    continue;
+                }
+
+                if (mark.RecordId.StartsWith("process/", StringComparison.Ordinal))
+                {
+                    if (element.Kind == CodeKind.Technical)
+                    {
+                        model.Implements.Add(new ImplementsLink(
+                            PathText.Relative(model.Config.Root, mark.File), mark.RecordId, "process"));
+                    }
+
+                    continue;
+                }
+
+                if (kind is null)
                 {
                     continue;
                 }

@@ -10,3 +10,4 @@ covers:
 - <one thing the module owns, in one sentence>
 excludes:
 - <one thing the module leaves to another module, in one sentence>
+kind: <domain, composition or process; domain owns behavior, composition reads only, process drives a spanning process. Remove this line for a domain module>

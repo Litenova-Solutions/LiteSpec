@@ -50,6 +50,8 @@ A record file holds its record in YAML, with the entries under `records`. A name
 | `flow.md` | `.litespec/intent/flows/<name>/<name>.md` | Explains the flow beside its record file. |
 | `module.yaml` | `.litespec/behavior/modules/<module>/module.yaml` | Declares one product area; Behavior folders follow it. |
 | `module.md` | `.litespec/behavior/modules/<module>/module.md` | Explains the module beside its module file. |
+| `process.yaml` | `.litespec/behavior/modules/<module>/processes/<name>/<name>.yaml` | Records one spanning process with its trigger, participants, ordered steps and completion. |
+| `process.md` | `.litespec/behavior/modules/<module>/processes/<name>/<name>.md` | Explains the process beside its record file. |
 | `rulebook.yaml` | `.litespec/behavior/rulebooks/<area>/rulebook.yaml` | Declares one rulebook with the variants it has sets for. |
 | `rulebook.md` | `.litespec/behavior/rulebooks/<area>/rulebook.md` | Explains the rulebook beside its record file. |
 | `aggregate.yaml` | `.litespec/behavior/modules/<module>/aggregates/<aggregate>/aggregate.yaml` | Defines one aggregate, with its states, data classes and retention rules. |
@@ -120,6 +122,7 @@ An explanation file lives in the record's folder beside its record file, sharing
 | research | Findings, Open Questions (optional), Source Notes (optional) |
 | decision | Context, Options, Decision, Consequences, Evidence (optional), Revisit Conditions |
 | module | Coverage, Boundaries, Example (optional) |
+| process | Trigger, Participants, Steps, Erasure (optional), Example (optional) |
 | rulebook | Variants, Example (optional) |
 | feature | Capabilities, Success Criteria, Boundaries, Example (optional) |
 | requirement | Example (optional) |

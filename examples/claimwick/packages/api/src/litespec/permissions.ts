@@ -1,6 +1,7 @@
 // Written by litespec sync from the records. Edit the records, then run litespec sync.
 export const permissions = {
   SpendingApproveExpense: "permission/approve-expense",
+  ReportingEraseCompanyData: "permission/erase-company-data",
   SpendingExportExpenses: "permission/export-expenses",
   SpendingListExpenses: "permission/list-expenses",
   ReportingListReimbursedExpenses: "permission/list-reimbursed-expenses",

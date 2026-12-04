@@ -4069,6 +4069,21 @@
       ]
     },
     {
+      "file": "docs/intent/decisions/0134-process-record-and-module-kinds/0134-process-record-and-module-kinds.md",
+      "path": "intent/decisions/0134-process-record-and-module-kinds/0134-process-record-and-module-kinds",
+      "style": "decision",
+      "area": "intent",
+      "title": "Process Record and Module Kinds",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
       "file": "docs/intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence.md",
       "path": "intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence",
       "style": "research",
@@ -5397,7 +5412,7 @@
       "style": "command",
       "area": "tools",
       "title": "Scaffold",
-      "intent": "\u0060litespec scaffold\u0060 writes the code files of one use case from its record, into the folders the .NET pack states, or the starting route of one screen from its record.",
+      "intent": "\u0060litespec scaffold\u0060 writes the code files of one use case from its record, into the folders the .NET pack states, the orchestrator of one process from its record, or the starting route of one screen from its record.",
       "sections": [
         "Name",
         "Synopsis",

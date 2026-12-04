@@ -37,7 +37,7 @@ public static class MarkRules
     private static readonly string[] TechnicalImplementsTypes =
     [
         "aggregate", "use-case", "reaction", "job", "external-system",
-        "domain-event", "rule", "notification", "setting", "module-event", "integration-event", "read-model",
+        "domain-event", "rule", "notification", "setting", "module-event", "integration-event", "read-model", "process",
     ];
     /// <summary>The record types a follows mark names.</summary>
     private static readonly string[] FollowsTypes = ["litespec", "decision", "waiver"];

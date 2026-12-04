@@ -139,4 +139,24 @@ public sealed class RulesContractCardTests
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("Contract:", result.Output);
     }
+
+    /// <summary>A process record id prints its trigger, participants, steps and completion.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void RulesProcessIdPrintsTriggerParticipantsAndSteps()
+    {
+        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        var result = TestCli.Run("rules", "--root", root, "process/closure.account-closure");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("Contract: process/closure.account-closure - Account Closure", result.Output);
+        Assert.Contains("triggeredBy: module-event/spending.company-closed", result.Output);
+        Assert.Contains("correlationKey: companyId", result.Output);
+        Assert.Contains("participants: module/spending, module/reporting", result.Output);
+        Assert.Contains("step erase-spending-data: runs use-case/spending.erase-company-data", result.Output);
+        Assert.Contains("step erase-reporting-data: runs use-case/reporting.erase-company-report-data, after erase-spending-data", result.Output);
+        Assert.Contains("completesWith: use-case/reporting.erase-company-report-data", result.Output);
+        Assert.Contains("erases: tenant", result.Output);
+        Assert.Contains("scenario scenario/account-closure.company-data-erased: Company Data Erased", result.Output);
+    }
 }

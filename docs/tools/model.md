@@ -49,6 +49,8 @@ It also rewrites each marked project-scope skill copy that differs from what the
 
 `query` prints one record with its links in both directions, showing its identifier and its folder path; agents use it to load a record's context. For a `step/<flow>.<act>` id it prints the step with its `title`, `statement`, `failure`, and branches, the screens and use cases serving it, the requirements it carries with the use cases fulfilling them, and for each serving or fulfilling record the code files whose marks name it and the tests proving its scenarios. Its completion block carries the stage with three counts, `inScope`, `parked` and `total`: `heldBy` lists only the in-scope records holding the stage back, and `parkedBy` lists each parked record with the waiver parking it and its `expiresOn`.
 
+For a `process/<module>.<name>` id it prints the process with its trigger, correlation key, participants, steps and completion command, as the record states them.
+
 With `--search <text>`, it lists the written records and flow steps whose identifier, title, summary, or statement holds the text, case-insensitive, one line each with identifier, title, and path. An exact identifier match comes first, then other identifier matches, then title, summary, and statement matches, each group by identifier.
 
 With `--list <type>`, it lists every written record of the type, such as `use-case`, one line each with identifier, title, and path, by identifier, or only those of one module with `--module <module>`. With `--search` or `--list`, no match prints nothing and exits 0.
@@ -158,6 +160,12 @@ Print one flow step with its trace:
 
 ```bash
 litespec model query --root ../consumer step/submit-and-reimburse.submit-expense
+```
+
+Print one process with its participants and steps:
+
+```bash
+litespec model query --root ../consumer process/closure.account-closure
 ```
 
 Find the records that mention a word:

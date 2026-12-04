@@ -6,6 +6,8 @@ namespace Claimwick.Reporting;
 /// <summary>The permissions the reporting module declares.</summary>
 public static class ReportingPermissions
 {
+    /// <summary>The right to erase the company report rows on account closure.</summary>
+    public const string EraseCompanyData = "permission/erase-company-data";
     /// <summary>The right to list the reimbursed expenses with the employee each was paid to.</summary>
     public const string ListReimbursedExpenses = "permission/list-reimbursed-expenses";
 }

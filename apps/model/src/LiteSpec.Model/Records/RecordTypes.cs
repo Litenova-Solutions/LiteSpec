@@ -111,6 +111,9 @@ public static class RecordTypes
     /// <summary>Gets the `problem` record type name.</summary>
     public const string Problem = "problem";
 
+    /// <summary>Gets the `process` record type name.</summary>
+    public const string Process = "process";
+
     /// <summary>Gets the `product` record type name.</summary>
     public const string Product = "product";
 
@@ -166,7 +169,7 @@ public static class RecordTypes
     public static readonly HashSet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         "product", "goal", "direction", "constraint", "research", "decision", "requirement", "problem",
-        "feature", "actor", "role", "permission", "flow", "step", "module", "rulebook",
+        "feature", "actor", "role", "permission", "flow", "step", "module", "process", "rulebook",
         "aggregate", "rule", "use-case", "result", "scenario", "domain-event", "module-event", "integration-event",
         "reaction", "job", "notification", "setting", "read-model", "rule-table",
         "entry-point", "screen", "external-system", "runbook", "waiver", "term",
@@ -192,7 +195,7 @@ public static class RecordTypes
             ["research"] = "intent", ["decision"] = "intent", ["requirement"] = "intent",
             ["problem"] = "intent", ["feature"] = "intent",
             ["actor"] = "intent", ["role"] = "intent", ["flow"] = "intent", ["step"] = "intent", ["term"] = "intent",
-            ["module"] = "behavior", ["rulebook"] = "behavior", ["aggregate"] = "behavior", ["rule"] = "behavior",
+            ["module"] = "behavior", ["process"] = "behavior", ["rulebook"] = "behavior", ["aggregate"] = "behavior", ["rule"] = "behavior",
             ["use-case"] = "behavior", ["result"] = "behavior", ["scenario"] = "behavior",
             ["domain-event"] = "behavior", ["module-event"] = "behavior", ["integration-event"] = "behavior", ["reaction"] = "behavior",
             ["job"] = "behavior", ["notification"] = "behavior", ["setting"] = "behavior", ["read-model"] = "behavior", ["rule-table"] = "behavior",
@@ -220,7 +223,7 @@ public static class RecordTypes
     public static readonly HashSet<string> WithHome = new HashSet<string>(StringComparer.Ordinal)
     {
         "requirement", "aggregate", "rule", "use-case", "result",
-        "scenario", "domain-event", "module-event", "reaction", "job", "notification", "setting", "screen", "read-model", "rule-table", "step",
+        "scenario", "domain-event", "module-event", "reaction", "job", "notification", "setting", "screen", "read-model", "rule-table", "step", "process",
     };
 
     /// <summary>Types the small size requires.</summary>
@@ -292,6 +295,7 @@ public static class RecordTypes
             ["grantedTo"] = new HashSet<string> { "role" },
             ["represents"] = new HashSet<string> { "actor" },
             ["dependsOn"] = new HashSet<string> { "module" },
+            ["participants"] = new HashSet<string> { "module" },
             ["terms"] = new HashSet<string> { "term" },
             ["result"] = new HashSet<string> { "result" },
             ["actor"] = new HashSet<string> { "actor" },

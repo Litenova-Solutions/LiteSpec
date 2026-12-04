@@ -24,9 +24,9 @@ public static class RecordFiles
 
     /// <summary>
     ///     The typed child arrays of each container page type, with the entry type each list
-    ///     defaults to: a use case holds results and scenarios, a reaction or job holds scenarios,
-    ///     a permission set holds permissions, and an entry point set holds entry points. An entry
-    ///     states no type when it is the type its list holds.
+    ///     defaults to: a use case holds results and scenarios, a reaction, job or process holds
+    ///     scenarios, a permission set holds permissions, and an entry point set holds entry
+    ///     points. An entry states no type when it is the type its list holds.
     /// </summary>
     public static readonly IReadOnlyList<(string PageType, string Field, string EntryType)> ChildLists =
     [
@@ -34,6 +34,7 @@ public static class RecordFiles
         (RecordTypes.UseCase, RecordFields.Scenarios, RecordTypes.Scenario),
         (RecordTypes.Reaction, RecordFields.Scenarios, RecordTypes.Scenario),
         (RecordTypes.Job, RecordFields.Scenarios, RecordTypes.Scenario),
+        (RecordTypes.Process, RecordFields.Scenarios, RecordTypes.Scenario),
         (RecordTypes.PermissionSet, RecordFields.Permissions, RecordTypes.Permission),
         (RecordTypes.EntryPointSet, RecordFields.EntryPoints, RecordTypes.EntryPoint),
     ];

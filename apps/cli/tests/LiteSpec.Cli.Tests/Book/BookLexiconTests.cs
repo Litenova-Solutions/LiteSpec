@@ -173,7 +173,7 @@ public sealed class BookLexiconTests
         var serves = lexicon.Links.Where(link => link.Field == "serves").ToList();
         Assert.Single(serves);
         Assert.Equal(
-            new List<string> { "flow", "use-case", "reaction", "job", "screen" },
+            new List<string> { "flow", "process", "use-case", "reaction", "job", "screen" },
             serves[0].Carriers.ToList());
 
         Assert.True(lexicon.TryPhrase("serves", "flow", out var forward, out var inverse));
@@ -197,8 +197,8 @@ public sealed class BookLexiconTests
             new List<string>
             {
                 "requirement", "rule", "domain-event", "product", "goal", "direction", "constraint",
-                "research", "decision", "problem", "feature", "actor", "role", "flow", "module",
-                "rulebook", "aggregate", "use-case", "result", "scenario", "reaction", "job",
+                "research", "decision", "problem", "feature", "actor", "role", "flow", "process", "scenario", "module",
+                "rulebook", "aggregate", "use-case", "result", "reaction", "job",
                 "notification", "external-system", "module-event", "integration-event", "read-model",
                 "runbook", "waiver", "permission-set", "permission", "entry-point", "entry-point-set",
                 "screen", "setting", "rule-table", "refusal-set", "index", "tutorial", "how-to",
