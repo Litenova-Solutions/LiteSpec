@@ -52,7 +52,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (SpansAggregates(serviceFiles[service.File], aggregateTypes))
+            if (reach.SpansAggregates(service, aggregateTypes))
             {
                 continue;
             }
@@ -90,7 +90,9 @@ internal static partial class ClosedFolderChecks
         {
             var name = Path.GetFileName(aggregate);
 
-            if (string.Equals(name, "Services", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "Rulebooks", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(name, "Services", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "Rulebooks", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "Values", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -173,8 +175,14 @@ internal static partial class ClosedFolderChecks
         /// <param name="service">The service type under test.</param>
         /// <returns>True when a file names the type; otherwise false.</returns>
         public bool IsConsumed(ServiceType service) =>
-            consumers.Any(consumer => consumer.Names.Contains(service.Name))
-            || serviceFiles.Any(file => file.Value.Contains(service.Name) && ConsumesThroughFile(file.Key, service));
+            IsConsumedCore(service, new HashSet<string>(StringComparer.Ordinal) { service.File + "#" + service.Name });
+
+        /// <summary>Whether the service type or any Services type that consumes it spans two or more aggregates.</summary>
+        /// <param name="service">The service type under test.</param>
+        /// <param name="aggregateTypes">The aggregate folder of each type the module's aggregate folders declare.</param>
+        /// <returns>True when the type or a consuming service spans two or more aggregates; otherwise false.</returns>
+        public bool SpansAggregates(ServiceType service, Dictionary<string, string> aggregateTypes) =>
+            SpansAggregatesCore(service, aggregateTypes, new HashSet<string>(StringComparer.Ordinal) { service.File + "#" + service.Name });
 
         /// <summary>The distinct use case homes the service type serves, directly or through the Services files that name it.</summary>
         /// <param name="service">The service type under test.</param>
@@ -187,15 +195,61 @@ internal static partial class ClosedFolderChecks
             return [.. homes];
         }
 
-        /// <summary>Whether a Services file that names the type consumes it: a second file always does, and the type's own file does when another of its types is consumed.</summary>
-        /// <param name="file">The Services file naming the type.</param>
-        /// <param name="service">The named service type.</param>
-        /// <returns>True when the naming file passes on consumers; otherwise false.</returns>
-        private bool ConsumesThroughFile(string file, ServiceType service) =>
-            !string.Equals(file, service.File, StringComparison.Ordinal)
-            || declared.Any(other => string.Equals(other.File, file, StringComparison.Ordinal)
-                && !string.Equals(other.Name, service.Name, StringComparison.Ordinal)
-                && consumers.Any(consumer => consumer.Names.Contains(other.Name)));
+        /// <summary>Whether the service type is named outside Services, directly or through another Services file.</summary>
+        /// <param name="service">The service type under test.</param>
+        /// <param name="visited">The service types already checked, by file and name.</param>
+        /// <returns>True when a consumer reaches the type; otherwise false.</returns>
+        private bool IsConsumedCore(ServiceType service, HashSet<string> visited)
+        {
+            if (consumers.Any(consumer => consumer.Names.Contains(service.Name)))
+            {
+                return true;
+            }
+
+            foreach (var file in serviceFiles.Where(file => file.Value.Contains(service.Name)).Select(file => file.Key))
+            {
+                if (!string.Equals(file, service.File, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                foreach (var other in declared.Where(other => string.Equals(other.File, file, StringComparison.Ordinal) && !string.Equals(other.Name, service.Name, StringComparison.Ordinal)))
+                {
+                    if (visited.Add(other.File + "#" + other.Name) && IsConsumedCore(other, visited))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Whether the service file or any consuming Services file names types of at least two aggregates.</summary>
+        /// <param name="service">The service type under test.</param>
+        /// <param name="aggregateTypes">The aggregate folder of each type the module's aggregate folders declare.</param>
+        /// <param name="visited">The service types already checked, by file and name.</param>
+        /// <returns>True when the type or a consuming service spans two or more aggregates; otherwise false.</returns>
+        private bool SpansAggregatesCore(ServiceType service, Dictionary<string, string> aggregateTypes, HashSet<string> visited)
+        {
+            if (ClosedFolderChecks.SpansAggregates(serviceFiles[service.File], aggregateTypes))
+            {
+                return true;
+            }
+
+            foreach (var file in serviceFiles.Where(file => file.Value.Contains(service.Name)).Select(file => file.Key))
+            {
+                foreach (var passing in declared.Where(other => string.Equals(other.File, file, StringComparison.Ordinal)))
+                {
+                    if (visited.Add(passing.File + "#" + passing.Name) && SpansAggregatesCore(passing, aggregateTypes, visited))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
 
         /// <summary>Adds the use case homes of every file naming the service, following each naming Services file to the consumers of the types it declares.</summary>
         /// <param name="service">The service type whose consumers are collected.</param>
@@ -400,7 +454,9 @@ internal static partial class ClosedFolderChecks
 
             foreach (var declared in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                if (declared.Identifier.IsMissing || declared.Identifier.Span.Length == 0)
+                if (declared.Identifier.IsMissing
+                    || declared.Identifier.Span.Length == 0
+                    || IsPrivateNested(declared))
                 {
                     continue;
                 }
@@ -411,7 +467,9 @@ internal static partial class ClosedFolderChecks
 
             foreach (var declared in tree.GetRoot().DescendantNodes().OfType<EnumDeclarationSyntax>())
             {
-                if (declared.Identifier.IsMissing || declared.Identifier.Span.Length == 0)
+                if (declared.Identifier.IsMissing
+                    || declared.Identifier.Span.Length == 0
+                    || IsPrivateNested(declared))
                 {
                     continue;
                 }
@@ -423,4 +481,11 @@ internal static partial class ClosedFolderChecks
 
         return types;
     }
+
+    /// <summary>Whether a type declaration is nested inside another type and marked private: a private nested helper serves only its enclosing type and is not a shared service type.</summary>
+    /// <param name="declared">The type or enum declaration to inspect.</param>
+    /// <returns>True when nested inside a type declaration with a private modifier; otherwise false.</returns>
+    private static bool IsPrivateNested(BaseTypeDeclarationSyntax declared) =>
+        declared.Parent is TypeDeclarationSyntax
+        && declared.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PrivateKeyword));
 }

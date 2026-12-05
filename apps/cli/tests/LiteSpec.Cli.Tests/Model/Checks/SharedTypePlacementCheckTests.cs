@@ -205,6 +205,40 @@ public sealed class SharedTypePlacementCheckTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>A private nested helper inside a consumed service reports nothing: private nested types are implementation details of their enclosing service.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void PrivateNestedTypeInServiceReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var inner = ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanRateCalculation.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(inner)!);
+        File.WriteAllText(inner, "namespace Library.Lending.Domain.Services.Fees;\n\npublic sealed class LoanRateCalculation\n{\n    private sealed record RateStep(decimal Amount);\n}\n");
+        WriteService(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFees.cs"), "LoanFees", "LoanRateCalculation");
+        WriteConsumer(ProductFile(temp.Path, "Lending", "Domain", "Loans", "UseCases", "BorrowCopy", "Loan.BorrowCopy.cs"), "Library.Lending.Domain.Loans.UseCases.BorrowCopy");
+        WriteConsumer(ProductFile(temp.Path, "Lending", "Domain", "Loans", "UseCases", "ReturnCopy", "Loan.ReturnCopy.cs"), "Library.Lending.Domain.Loans.UseCases.ReturnCopy");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A model in Domain Services consumed by a cross-aggregate service reports nothing: it forms part of that service's domain contract.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ModelConsumedByCrossAggregateServiceReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Holds", "Values", "HoldQueue.cs"), "Library.Lending.Domain.Holds.Values", "HoldQueue");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "Models", "FeeBreakdown.cs"), "Library.Lending.Domain.Services.Fees.Models", "FeeBreakdown");
+        WriteService(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFees.cs"), "LoanFees", "Loan", "HoldQueue", "FeeBreakdown");
+        WriteConsumer(ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs"), "Library.Lending.Application.UseCases.Loans.BorrowCopy");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>Runs the closed-folder check and keeps the shared-type findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The shared-type findings.</returns>
