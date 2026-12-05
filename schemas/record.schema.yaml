@@ -455,6 +455,15 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/slotFieldGroupField'
+      area:
+        description: The domain area the group belongs to.
+        type: string
+        pattern: '^[a-z][a-z0-9-]*$'
+      source:
+        description: The screen that owns the data the group shows.
+        $ref: '#/$defs/screenId'
+        x-reads-as: links to source
+        x-read-back-as: is source for
   slotLine:
     description: One collection field a record or form slot shows with the columns of its items.
     type: object
@@ -578,6 +587,15 @@ $defs:
         $ref: '#/$defs/screenId'
         x-reads-as: opens
         x-read-back-as: is opened by
+      area:
+        description: The domain area the list belongs to.
+        type: string
+        pattern: '^[a-z][a-z0-9-]*$'
+      source:
+        description: The screen that owns the data the list shows.
+        $ref: '#/$defs/screenId'
+        x-reads-as: links to source
+        x-read-back-as: is source for
   slotVariant:
     description: One named alternative of a form slot, with the command it runs and its sections.
     type: object
@@ -744,6 +762,15 @@ $defs:
         maxItems: 5
         items:
           $ref: '#/$defs/slotChartSeries'
+      area:
+        description: The domain area the chart belongs to.
+        type: string
+        pattern: '^[a-z][a-z0-9-]*$'
+      source:
+        description: The screen that owns the data the chart shows.
+        $ref: '#/$defs/screenId'
+        x-reads-as: links to source
+        x-read-back-as: is source for
   slotContext:
     description: The surrounding facts a decision slot shows beside its branches.
     type: object
@@ -5595,6 +5622,41 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/entryPointSection'
+      areas:
+        description: The domain areas the entry point surfaces, each with its hue slot.
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - id
+          - slot
+          properties:
+            id:
+              type: string
+              pattern: '^[a-z][a-z0-9-]*$'
+            slot:
+              anyOf:
+              - type: integer
+                minimum: 1
+                maximum: 8
+              - const: neutral
+            summary:
+              $ref: '#/$defs/nonEmptyString'
+      companion:
+        description: The companion panel the entry point offers beside its screens.
+        type: object
+        additionalProperties: false
+        properties:
+          title:
+            $ref: '#/$defs/nonEmptyString'
+          defaultMode:
+            enum:
+            - collapsed
+            - docked
+          toggleShortcut:
+            $ref: '#/$defs/nonEmptyString'
     allOf:
     - if:
         required:
@@ -5996,6 +6058,16 @@ $defs:
         $ref: '#/$defs/screenId'
         x-reads-as: belongs to
         x-read-back-as: owns
+      area:
+        description: The domain area the screen belongs to.
+        type: string
+        pattern: '^[a-z][a-z0-9-]*$'
+      companion:
+        description: True when the screen shows the entry point companion panel.
+        type: boolean
+      fullWidthMain:
+        description: True when the main region of the screen spans the full content width.
+        type: boolean
     oneOf:
     - required:
       - route

@@ -22,6 +22,12 @@ internal static class TokenLimitChecks
     /// <summary>The five tones, each with text, fill and edge.</summary>
     private static readonly string[] Tones = ["neutral", "positive", "caution", "destructive", "info"];
 
+    /// <summary>The four status tones read for hue distance from categories.</summary>
+    private static readonly string[] StatusTones = ["positive", "caution", "destructive", "info"];
+
+    /// <summary>The neutral chroma cap: a slot below it reads as grey.</summary>
+    private const double NeutralChroma = 0.025;
+
     /// <summary>An rgb() color with integer or percent channels and an optional alpha.</summary>
     private static readonly Regex RgbColor = new(
         @"^rgba?\(\s*(?<red>[^,]+?)\s*,\s*(?<green>[^,]+?)\s*,\s*(?<blue>[^,)]+?)\s*(?:,[^)]*)?\)$",
@@ -32,7 +38,9 @@ internal static class TokenLimitChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
-        if (TokensFileOf(model) is not { } tokensFile)
+        var (tokensFile, preset) = TokensAndPresetOf(model);
+
+        if (tokensFile is null)
         {
             return;
         }
@@ -68,15 +76,15 @@ internal static class TokenLimitChecks
         {
             if (root.TryGetProperty(scheme, out var group) && group.Kind == JsonKind.Object)
             {
-                CheckScheme(tokensFile, root, scheme, group, findings);
+                CheckScheme(tokensFile, preset, root, scheme, group, findings);
             }
         }
     }
 
-    /// <summary>The token file the design contract names, or null when no contract names one that exists.</summary>
+    /// <summary>The token file the design contract names with the style preset it selects.</summary>
     /// <param name="model">The loaded project model that holds the consumer root.</param>
-    /// <returns>The absolute token file path, or null.</returns>
-    private static string? TokensFileOf(ProjectModel model)
+    /// <returns>The absolute token file path with the style preset, or nulls.</returns>
+    private static (string? File, string? Preset) TokensAndPresetOf(ProjectModel model)
     {
         try
         {
@@ -84,7 +92,7 @@ internal static class TokenLimitChecks
 
             if (!File.Exists(projectFile))
             {
-                return null;
+                return (null, null);
             }
 
             var project = YamlText.Parse(File.ReadAllText(projectFile));
@@ -92,37 +100,38 @@ internal static class TokenLimitChecks
 
             if (contract is not { Length: > 0 })
             {
-                return null;
+                return (null, null);
             }
 
             var contractFile = Combine(model.Config.Root, contract);
 
             if (!File.Exists(contractFile) || MetadataOf(contractFile) is not { } metadata)
             {
-                return null;
+                return (null, null);
             }
 
             var tokens = ChildOf(metadata, "tokens")?.GetString();
 
             if (tokens is not { Length: > 0 })
             {
-                return null;
+                return (null, null);
             }
 
+            var preset = ChildOf(ChildOf(metadata, "style"), "preset")?.GetString();
             var file = Combine(model.Config.Root, tokens);
 
             if (File.Exists(file))
             {
-                return file;
+                return (file, preset);
             }
 
             var beside = Combine(Path.GetDirectoryName(contractFile) ?? model.Config.Root, tokens);
 
-            return File.Exists(beside) ? beside : null;
+            return File.Exists(beside) ? (beside, preset) : (null, null);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonTextException)
         {
-            return null;
+            return (null, null);
         }
     }
 
@@ -180,11 +189,12 @@ internal static class TokenLimitChecks
 
     /// <summary>Evaluates every token limit in one scheme.</summary>
     /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="preset">The style preset the design contract selects, or null.</param>
     /// <param name="root">The token file aliases resolve against.</param>
     /// <param name="scheme">The scheme name.</param>
     /// <param name="group">The scheme group.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckScheme(string tokensFile, JsonText root, string scheme, JsonText group, List<Finding> findings)
+    private static void CheckScheme(string tokensFile, string? preset, JsonText root, string scheme, JsonText group, List<Finding> findings)
     {
         var roles = new Dictionary<string, ResolvedColor>(StringComparer.Ordinal);
 
@@ -203,9 +213,10 @@ internal static class TokenLimitChecks
         }
 
         CheckContrastLimits(tokensFile, scheme, roles, findings);
-        CheckSurfaces(tokensFile, scheme, root, group, roles, findings);
+        CheckSurfaces(tokensFile, scheme, preset, root, group, roles, findings);
         CheckTones(tokensFile, scheme, roles, findings);
         CheckCategories(tokensFile, scheme, root, group, roles, findings);
+        CheckAccents(tokensFile, scheme, root, group, roles, findings);
         CheckCharts(tokensFile, scheme, roles, findings);
         CheckMagnitude(tokensFile, root, scheme, group, findings);
     }
@@ -457,13 +468,20 @@ internal static class TokenLimitChecks
     /// <summary>Checks each layer against the surface it sits on, the layer edge against both, and the separator against the edge.</summary>
     /// <param name="tokensFile">The absolute token file path.</param>
     /// <param name="scheme">The scheme name.</param>
+    /// <param name="preset">The style preset the design contract selects, or null.</param>
     /// <param name="root">The token file aliases resolve against.</param>
     /// <param name="group">The scheme group.</param>
     /// <param name="roles">The resolved roles by name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckSurfaces(string tokensFile, string scheme, JsonText root, JsonText group, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    private static void CheckSurfaces(string tokensFile, string scheme, string? preset, JsonText root, JsonText group, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
     {
-        CheckSeparation(tokensFile, scheme, roles, "layer-1", "page", 1.08, findings);
+        var bordered = string.Equals(preset, "bordered", StringComparison.Ordinal);
+        var matched = Ready(roles, "layer-1", "page") && SameColor(roles["layer-1"], roles["page"]);
+
+        if (!(bordered && matched))
+        {
+            CheckSeparation(tokensFile, scheme, roles, "layer-1", "page", 1.08, findings);
+        }
         CheckSeparation(tokensFile, scheme, roles, "layer-2", "layer-1", 1.08, findings);
         CheckSeparation(tokensFile, scheme, roles, "layer-accent", "layer-1", 1.06, findings);
         CheckSeparation(tokensFile, scheme, roles, "layer-accent", "layer-2", 1.06, findings);
@@ -656,6 +674,7 @@ internal static class TokenLimitChecks
             CheckSeparation(tokensFile, scheme, roles, fillRole, "layer-1", 1.10, findings);
             CheckContrast(tokensFile, scheme, roles, edgeRole, "layer-1", 1.50, findings);
             CheckContrast(tokensFile, scheme, roles, textRole, fillRole, 4.5, findings);
+            CheckContrast(tokensFile, scheme, roles, textRole, "layer-1", 4.5, findings);
 
             if (Ready(roles, edgeRole, fillRole) && SameColor(roles[edgeRole], roles[fillRole]))
             {
@@ -663,6 +682,393 @@ internal static class TokenLimitChecks
                     "design-token-limit-failed",
                     $"Token role '{edgeRole}' equals '{fillRole}' in scheme '{scheme}'; the category edge must differ from its fill.",
                     tokensFile, roles[edgeRole].Line, null));
+            }
+
+            CheckCategorySoft(tokensFile, scheme, root, group, categoryNode, key, roles, findings);
+        }
+
+        CheckCategoryMarkPairs(tokensFile, scheme, categoryNode, roles, findings);
+        CheckCategoryToneDistances(tokensFile, scheme, categoryNode, roles, findings);
+    }
+
+    /// <summary>Verifies an optional category soft tint parses as a color.</summary>
+    /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="scheme">The scheme name.</param>
+    /// <param name="root">The token file aliases resolve against.</param>
+    /// <param name="group">The scheme group.</param>
+    /// <param name="categoryNode">The category group.</param>
+    /// <param name="key">The slot key.</param>
+    /// <param name="roles">The resolved roles by name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckCategorySoft(string tokensFile, string scheme, JsonText root, JsonText group, JsonText categoryNode, string key, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    {
+        if (!categoryNode.TryGetProperty(key, out var slotNode) || slotNode.Kind != JsonKind.Object)
+        {
+            return;
+        }
+
+        if (!slotNode.TryGetProperty("soft", out _))
+        {
+            return;
+        }
+
+        var role = $"category.{key}.soft";
+        var resolved = ResolveRole(root, group, role);
+        roles[role] = resolved;
+
+        if (resolved.Problem is { } problem)
+        {
+            findings.Add(new Finding(
+                "design-token-limit-failed",
+                $"Token role '{role}' has no color in scheme '{scheme}': {problem}.",
+                tokensFile, resolved.Line, null));
+        }
+    }
+
+    /// <summary>Checks every pair of chromatic category marks for hue distance.</summary>
+    /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="scheme">The scheme name.</param>
+    /// <param name="categoryNode">The category group.</param>
+    /// <param name="roles">The resolved roles by name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckCategoryMarkPairs(string tokensFile, string scheme, JsonText categoryNode, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    {
+        var slots = SlotKeysOf(categoryNode);
+
+        for (var first = 0; first < slots.Count; first++)
+        {
+            for (var second = first + 1; second < slots.Count; second++)
+            {
+                CheckMarkPair(tokensFile, scheme, slots[first], slots[second], roles, findings);
+            }
+        }
+    }
+
+    /// <summary>The declared category slot keys in file order.</summary>
+    /// <param name="categoryNode">The category group.</param>
+    /// <returns>The slot keys.</returns>
+    private static List<string> SlotKeysOf(JsonText categoryNode)
+    {
+        var slots = new List<string>();
+
+        for (var slot = 1; slot <= 8; slot++)
+        {
+            var key = slot.ToString(CultureInfo.InvariantCulture);
+
+            if (categoryNode.TryGetProperty(key, out _))
+            {
+                slots.Add(key);
+            }
+        }
+
+        return slots;
+    }
+
+    /// <summary>Reports two chromatic category marks below their hue distance.</summary>
+    /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="scheme">The scheme name.</param>
+    /// <param name="first">The first slot key.</param>
+    /// <param name="second">The second slot key.</param>
+    /// <param name="roles">The resolved roles by name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckMarkPair(string tokensFile, string scheme, string first, string second, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    {
+        var firstRole = $"category.{first}.mark";
+        var secondRole = $"category.{second}.mark";
+
+        if (!Ready(roles, firstRole, secondRole))
+        {
+            return;
+        }
+
+        if (!IsChromatic(roles[firstRole]) || !IsChromatic(roles[secondRole]))
+        {
+            return;
+        }
+
+        var distance = OklabDistance(roles[firstRole], roles[secondRole]);
+
+        if (distance < 0.08 - Tolerance)
+        {
+            findings.Add(new Finding(
+                "design-token-limit-failed",
+                $"Category marks '{firstRole}' and '{secondRole}' read {distance.ToString("0.000", CultureInfo.InvariantCulture)} apart in scheme '{scheme}', below the 0.08 limit.",
+                tokensFile, roles[firstRole].Line, null));
+        }
+    }
+
+    /// <summary>Checks each chromatic category against each chromatic status tone.</summary>
+    /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="scheme">The scheme name.</param>
+    /// <param name="categoryNode">The category group.</param>
+    /// <param name="roles">The resolved roles by name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckCategoryToneDistances(string tokensFile, string scheme, JsonText categoryNode, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    {
+        foreach (var slot in SlotKeysOf(categoryNode))
+        {
+            CheckSlotToneDistances(tokensFile, scheme, slot, roles, findings);
+        }
+    }
+
+    /// <summary>Reports one chromatic category below its tone distances.</summary>
+    /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="scheme">The scheme name.</param>
+    /// <param name="slot">The slot key.</param>
+    /// <param name="roles">The resolved roles by name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckSlotToneDistances(string tokensFile, string scheme, string slot, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    {
+        var markRole = $"category.{slot}.mark";
+        var fillRole = $"category.{slot}.fill";
+
+        if (!roles.TryGetValue(markRole, out var mark) || mark.Problem is not null || !IsChromatic(mark))
+        {
+            return;
+        }
+
+        foreach (var tone in StatusTones)
+        {
+            CheckToneMarkDistance(tokensFile, scheme, markRole, mark, tone, roles, findings);
+            CheckToneFillDistance(tokensFile, scheme, fillRole, tone, roles, findings);
+        }
+    }
+
+    /// <summary>Reports one category mark below its tone text distance.</summary>
+    /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="scheme">The scheme name.</param>
+    /// <param name="markRole">The mark role name.</param>
+    /// <param name="mark">The mark color.</param>
+    /// <param name="tone">The tone name.</param>
+    /// <param name="roles">The resolved roles by name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckToneMarkDistance(string tokensFile, string scheme, string markRole, ResolvedColor mark, string tone, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    {
+        var toneRole = $"tone.{tone}.text";
+
+        if (!roles.TryGetValue(toneRole, out var toneText) || toneText.Problem is not null || !IsChromatic(toneText))
+        {
+            return;
+        }
+
+        var distance = OklabDistance(mark, toneText);
+
+        if (distance < 0.06 - Tolerance)
+        {
+            findings.Add(new Finding(
+                "design-token-limit-failed",
+                $"Category mark '{markRole}' reads {distance.ToString("0.000", CultureInfo.InvariantCulture)} from tone '{toneRole}' in scheme '{scheme}', below the 0.06 limit.",
+                tokensFile, mark.Line, null));
+        }
+    }
+
+    /// <summary>Reports one category fill below its tone fill distance.</summary>
+    /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="scheme">The scheme name.</param>
+    /// <param name="fillRole">The fill role name.</param>
+    /// <param name="tone">The tone name.</param>
+    /// <param name="roles">The resolved roles by name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckToneFillDistance(string tokensFile, string scheme, string fillRole, string tone, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    {
+        var toneRole = $"tone.{tone}.fill";
+        var textRole = $"tone.{tone}.text";
+
+        if (!roles.TryGetValue(fillRole, out var fill) || fill.Problem is not null)
+        {
+            return;
+        }
+
+        if (!roles.TryGetValue(toneRole, out var toneFill) || toneFill.Problem is not null)
+        {
+            return;
+        }
+
+        if (!roles.TryGetValue(textRole, out var toneText) || toneText.Problem is not null || !IsChromatic(toneText))
+        {
+            return;
+        }
+
+        var distance = OklabDistance(fill, toneFill);
+
+        if (distance < 0.008 - Tolerance)
+        {
+            findings.Add(new Finding(
+                "design-token-limit-failed",
+                $"Category fill '{fillRole}' reads {distance.ToString("0.000", CultureInfo.InvariantCulture)} from tone '{toneRole}' in scheme '{scheme}', below the 0.008 limit.",
+                tokensFile, fill.Line, null));
+        }
+    }
+
+    /// <summary>Converts sRGB channels to OKLab.</summary>
+    /// <param name="red">The red channel, zero to one.</param>
+    /// <param name="green">The green channel, zero to one.</param>
+    /// <param name="blue">The blue channel, zero to one.</param>
+    /// <returns>The L, A and B coordinates.</returns>
+    private static (double L, double A, double B) OklabOf(double red, double green, double blue)
+    {
+        var r = LinearOf(red);
+        var g = LinearOf(green);
+        var b = LinearOf(blue);
+        var l = Math.Cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+        var m = Math.Cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+        var s = Math.Cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+
+        return (
+            0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s);
+    }
+
+    /// <summary>The OKLab distance of two roles.</summary>
+    /// <param name="first">The first role.</param>
+    /// <param name="second">The second role.</param>
+    /// <returns>The distance.</returns>
+    private static double OklabDistance(ResolvedColor first, ResolvedColor second)
+    {
+        var before = OklabOf(first.Red, first.Green, first.Blue);
+        var after = OklabOf(second.Red, second.Green, second.Blue);
+        var dL = before.L - after.L;
+        var dA = before.A - after.A;
+        var dB = before.B - after.B;
+
+        return Math.Sqrt(dL * dL + dA * dA + dB * dB);
+    }
+
+    /// <summary>The OKLab chroma of one role.</summary>
+    /// <param name="color">The role.</param>
+    /// <returns>The chroma.</returns>
+    private static double ChromaOf(ResolvedColor color)
+    {
+        var lab = OklabOf(color.Red, color.Green, color.Blue);
+
+        return Math.Sqrt(lab.A * lab.A + lab.B * lab.B);
+    }
+
+    /// <summary>Whether one role reads as chromatic rather than grey.</summary>
+    /// <param name="color">The role.</param>
+    /// <returns>True when the chroma reaches 0.025.</returns>
+    private static bool IsChromatic(ResolvedColor color) =>
+        color.Problem is null && ChromaOf(color) >= NeutralChroma - Tolerance;
+
+    /// <summary>Checks each declared accent slot for chroma and hue distance.</summary>
+    /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="scheme">The scheme name.</param>
+    /// <param name="root">The token file aliases resolve against.</param>
+    /// <param name="group">The scheme group.</param>
+    /// <param name="roles">The resolved roles by name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckAccents(string tokensFile, string scheme, JsonText root, JsonText group, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    {
+        if (!group.TryGetProperty("accent", out var accentNode) || accentNode.Kind != JsonKind.Object)
+        {
+            return;
+        }
+
+        for (var slot = 1; slot <= 8; slot++)
+        {
+            var key = slot.ToString(CultureInfo.InvariantCulture);
+
+            if (accentNode.TryGetProperty(key, out var slotNode))
+            {
+                CheckAccentSlot(tokensFile, scheme, root, key, slotNode, roles, findings);
+            }
+        }
+    }
+
+    /// <summary>Resolves one accent slot to its tint or direct color.</summary>
+    /// <param name="root">The token file aliases resolve against.</param>
+    /// <param name="slotNode">The accent slot node.</param>
+    /// <returns>The color with its line, or the reason the slot has none.</returns>
+    private static ResolvedColor ResolveAccentColor(JsonText root, JsonText slotNode)
+    {
+        if (slotNode.Kind == JsonKind.Object && slotNode.TryGetProperty("tint", out var tintNode))
+        {
+            return ResolveValue(root, tintNode, tintNode.Line, new HashSet<string>(StringComparer.Ordinal));
+        }
+
+        return ResolveValue(root, slotNode, slotNode.Line, new HashSet<string>(StringComparer.Ordinal));
+    }
+
+    /// <summary>Checks one accent slot for chroma and hue distance.</summary>
+    /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="scheme">The scheme name.</param>
+    /// <param name="root">The token file aliases resolve against.</param>
+    /// <param name="key">The slot key.</param>
+    /// <param name="slotNode">The accent slot node.</param>
+    /// <param name="roles">The resolved roles by name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckAccentSlot(string tokensFile, string scheme, JsonText root, string key, JsonText slotNode, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    {
+        var role = $"accent.{key}";
+        var resolved = ResolveAccentColor(root, slotNode);
+        roles[role] = resolved;
+
+        if (resolved.Problem is { } problem)
+        {
+            findings.Add(new Finding(
+                "design-token-limit-failed",
+                $"Token role '{role}' has no color in scheme '{scheme}': {problem}.",
+                tokensFile, resolved.Line, null));
+            return;
+        }
+
+        var cap = string.Equals(scheme, "dark", StringComparison.Ordinal) ? 0.11 : 0.09;
+        var chroma = ChromaOf(resolved);
+
+        if (chroma > cap + Tolerance)
+        {
+            findings.Add(new Finding(
+                "design-token-limit-failed",
+                $"Accent '{role}' chroma {chroma.ToString("0.000", CultureInfo.InvariantCulture)} in scheme '{scheme}' exceeds the {cap.ToString("0.00", CultureInfo.InvariantCulture)} limit.",
+                tokensFile, resolved.Line, null));
+        }
+
+        CheckAccentDistances(tokensFile, scheme, role, resolved, roles, findings);
+    }
+
+    /// <summary>Reports one accent below its category and tone distances.</summary>
+    /// <param name="tokensFile">The absolute token file path.</param>
+    /// <param name="scheme">The scheme name.</param>
+    /// <param name="role">The accent role name.</param>
+    /// <param name="accent">The accent color.</param>
+    /// <param name="roles">The resolved roles by name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckAccentDistances(string tokensFile, string scheme, string role, ResolvedColor accent, Dictionary<string, ResolvedColor> roles, List<Finding> findings)
+    {
+        for (var slot = 1; slot <= 8; slot++)
+        {
+            var markRole = $"category.{slot}.mark";
+
+            if (roles.TryGetValue(markRole, out var mark) && mark.Problem is null && IsChromatic(mark))
+            {
+                var distance = OklabDistance(accent, mark);
+
+                if (distance < 0.06 - Tolerance)
+                {
+                    findings.Add(new Finding(
+                        "design-token-limit-failed",
+                        $"Accent '{role}' reads {distance.ToString("0.000", CultureInfo.InvariantCulture)} from category mark '{markRole}' in scheme '{scheme}', below the 0.06 limit.",
+                        tokensFile, accent.Line, null));
+                }
+            }
+        }
+
+        foreach (var tone in StatusTones)
+        {
+            var toneRole = $"tone.{tone}.text";
+
+            if (roles.TryGetValue(toneRole, out var toneText) && toneText.Problem is null && IsChromatic(toneText))
+            {
+                var distance = OklabDistance(accent, toneText);
+
+                if (distance < 0.06 - Tolerance)
+                {
+                    findings.Add(new Finding(
+                        "design-token-limit-failed",
+                        $"Accent '{role}' reads {distance.ToString("0.000", CultureInfo.InvariantCulture)} from tone '{toneRole}' in scheme '{scheme}', below the 0.06 limit.",
+                        tokensFile, accent.Line, null));
+                }
             }
         }
     }

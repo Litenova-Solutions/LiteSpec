@@ -510,8 +510,10 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `offers` | screen | use case | offers | is offered by |
 | `leadsTo` | screen | screen | leads to | is reached from |
 | `custom.regions.from` | screen | use case | reads | is read by |
+| `slots.aside.source` | screen | screen | links to source | is source for |
 | `slots.cancelTo` | screen | screen | cancels to | is cancelled to from |
 | `slots.chart.query` | screen | use case | reads | is read by |
+| `slots.chart.source` | screen | screen | links to source | is source for |
 | `slots.command` | screen | use case | runs | is run by |
 | `slots.commands` | screen | use case | runs | is run by |
 | `slots.context.query` | screen | use case | reads | is read by |
@@ -533,10 +535,16 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `slots.primary` | screen | use case | runs as its primary action | is the primary action of |
 | `slots.query` | screen | use case | reads | is read by |
 | `slots.rowOpens` | screen | screen | opens | is opened by |
+| `slots.sections.source` | screen | screen | links to source | is source for |
+| `slots.steps.sections.source` | screen | screen | links to source | is source for |
 | `slots.summaryChart.query` | screen | use case | reads | is read by |
+| `slots.summaryChart.source` | screen | screen | links to source | is source for |
+| `slots.tabs.sections.source` | screen | screen | links to source | is source for |
 | `slots.variants.command` | screen | use case | runs | is run by |
+| `slots.variants.sections.source` | screen | screen | links to source | is source for |
 | `slots.workLists.query` | screen | use case | reads | is read by |
 | `slots.workLists.rowOpens` | screen | screen | opens | is opened by |
+| `slots.workLists.source` | screen | screen | links to source | is source for |
 | `ruleTable` | screen | rule table | reads values from | provides values to |
 | `parentScreen` | screen | screen | belongs to | owns |
 | `governs` | rule | aggregate, use case | governs | is governed by |

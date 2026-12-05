@@ -143,6 +143,30 @@ Dialogs, side sheets, popovers, and tabs animate on `150ms` to `200ms` transitio
 
 The consumer owns its brand as tokens, and the package owns how those tokens reach the page. The consumer keeps its design tokens in its DTCG tokens file, and `litespec sync` writes them into `src/lib/app/tokens.generated.css`. The package `theme.css` reads the token CSS variables, so no route or component names a raw color, radius, or font. Density is the one choice a route makes: it sets the `data-density` attribute to `public-light`, `application-balanced`, or `admin-dense`, and the attribute changes region spacing only. Controls stay 36px tall and compact actions stay 32px in every density. The Claimwick console takes its palette from the generated token stylesheet and marks its console density with `data-density`.
 
+#### The Four-Tier Style Model
+
+Style runs in four tiers: the style preset, the root attribute set, the registered consumer components, and the area slot mapping. The preset names one complete look. The root attributes adjust one axis each: `data-radius` of `tight`, `standard`, or `soft`; `data-surface` of `outlined` or `filled`; `data-card-header` of `divided` or `banded`; `data-card-footer` of `divided` or `plain`; `data-area-mark` of `chip`, `bar`, or `none`; `data-primary-style` of `ink` or `brand`; and `data-figures` of `split-decimals` or `plain`. The registered consumer components are the project components the package allows beside its own. The area slot mapping sets `data-area-slot` to `1` through `8` or `neutral`, which points the five area variables at one numbered category or at the neutral tone. The Claimwick console uses the standard preset with an outlined surface and a divided header, and its spending chart sets `data-area-slot="1"`.
+
+#### The Single In-Shell Canvas
+
+`AppShell` draws one centered canvas of `1200px` for every in-shell route, so list, record, form, settings, work, and report routes share one content width. On desktop the page keeps `scrollbar-gutter: stable`, so a short route and a tall route align. On mobile at `720px` and below the canvas keeps full width with no forced gutter. The Claimwick expense list and expense record both fill the same `1200px` canvas, and neither route shifts when its table grows.
+
+#### Card Headers and Source Footers
+
+Every card uses one header row of `68px` and one source footer row of `40px`. The header carries the title, the description, and the commands; the footer carries the source line. A `divided` header draws a rule under the header, and a `banded` header fills the header band. A `divided` footer draws a rule above the footer, and a `plain` footer leaves the footer on the card surface. The Claimwick expense record shows its title and Approve command in the `68px` header and its imported-at line in the `40px` footer.
+
+#### MetricDelta Beside ValueChange
+
+`MetricDelta` and `ValueChange` answer different questions. `ValueChange` shows one replaced value: the old value struck in the destructive tone above the new value in the positive tone. `MetricDelta` shows the move beside a metric tile value: the direction and size of the change without repeating the replaced value. The Claimwick expense history shows an amount correction as one `ValueChange` named Amount, while the November summary shows each tile total with a `MetricDelta` naming the move against October.
+
+#### Notice Areas and Tones
+
+`Notice` takes a tone of `info`, `success`, `warning`, or `danger` and draws through the area slot mapping, so each tone reads its mark, text, fill, edge, and soft colors from one category or tone entry. The Claimwick per-diem note renders in the `info` tone, the approval confirmation in `success`, the missing receipt in `warning`, and the duplicate block in `danger`.
+
+#### ChartCard Kinds
+
+`ChartCard` renders one of four kinds with the same title, description, and table view contract: `grouped-bar` for grouped bars across positions, `period-grid` for period cells in a grid, `line` for one line per series, and `ranked-bars` for bars ordered by value. A chart holds at most five series, one per chart token. The Claimwick expense report fills a `grouped-bar` card with monthly totals and toggles the table view for the same figures.
+
 ### Extension Points
 
 The props a page type takes mirror its regions, and nothing else crosses the route boundary. The only snippets a page type accepts are its declared extension points: a cell renderer for a column `as: cell:<Name>`, the `drawing` region, the body of a `WorkPage` mode, and the `context` of a `WorkPage`. A column with `as: cell:<Name>` renders its own cell snippet, so a state column renders its badge through the named renderer instead of a hand-built cell. The Claimwick expense decision fills the body of its `WorkPage` mode with the approval form, and a custom drawing lives in its `drawing` region instead of a new element.

@@ -38,6 +38,10 @@ Claimwick locks its app shell with the workspace switcher, its expense list, its
 
 `litespec ui audit` runs two sensor sets. The `consumer` set is the default: the tier 1 physics sensors (overlap, horizontal overflow, contrast, exactly one `h1`, visible focus, focus after navigation, `Escape` dismissal without scroll lock, layout shift within the limit, the default locale, console errors, and failed requests), the content sensors (`raw-identifier-shown`, raw i18n keys, `status-text-duplicate`, `copy-casing-invalid`, `text-wrap-invalid`), and `axe-core`. The `gallery` set (`--sensors gallery`) runs every sensor, and LiteSpec CI runs it against the package gallery, where the package proves the drawing rules it makes true.
 
+#### Calibrated Token Distance Checks
+
+The gallery set checks every token pair by its calibrated OKLab distance, so two tokens that read as one color fail even when their hex values differ. The calibration fixes one distance limit per pair kind: text against its surface, edge against its surface, and mark against its soft fill. The Claimwick gallery passes its blue info mark against its soft info fill and its muted text against its card surface at the calibrated limits in light and dark modes.
+
 The audit reads the declared page type from records for every route, including routes with parameters. Each route loads at desktop (`1440x900` and `1280x800`), narrow-desktop (`1120px` and `1024px` widths), and mobile (`390x844`) in light and dark modes, so a run passes or fails without judgment. The suite reports each breach with its measured value, and the worker fixes the route or files a ticket. The `axe-core` sensor runs the `axe-core` ruleset against the rendered page in each state and mode and fails the route on any critical or serious violation.
 
 A Claimwick expense route that passes the physics checks but renders a destructive delete as a gray outline fails the content check, and a route with an `axe-core` serious violation fails before the critic scores it. A Claimwick mileage claim route that moves its heading after a click fails the layout shift check, and an expense detail that shows a raw identifier in its visible copy fails `raw-identifier-shown`.
@@ -55,6 +59,14 @@ The navigation sensors find primary navigation as the links inside `nav[aria-lab
 ### Cross-Route Widths and the Default Locale
 
 The audit compares the main content width of routes that share a page type and reports an audit finding when one route drifts. It also checks the outer viewport padding of standalone empty, authentication, and outcome screens, where no app shell supplies the usual content frame.
+
+#### Route Geometry Drift
+
+`route-geometry-drift` compares the rendered geometry of routes that share a page type: content width, header height, and card padding at desktop, narrow-desktop, and mobile widths in light and dark modes. A route whose content column is narrower than the locked baseline, or whose header sits higher, fails with the measured values. The Claimwick expense list and approval list share the list page type, so a narrower approval table fails `route-geometry-drift` with both widths.
+
+#### Control Uniformity and Card Edge Checks
+
+`control-uniformity-invalid` fails a row of controls whose heights or baselines differ, so a 36px input beside a 32px button in one field row fails with both heights. `card-edge-clearance-invalid` fails a card whose content touches its edge, so a metric value with no clearance to the card border fails with the measured gap. `inline-gap-invalid` fails text whose words touch or split mid-word: it reads `Range.getClientRects()` for each word box and fails words whose boxes overlap or whose gap reads zero. A Claimwick expense form row with a short date field beside a full amount field passes all three, while a metric tile whose value touches the card edge fails `card-edge-clearance-invalid`.
 
 On a fresh anonymous load, the audit compares `document.documentElement.lang` with the first value in the entry point's `languages`. A mismatch reports `default-locale-mismatch`, so server markup and client localization start from the same declared locale.
 

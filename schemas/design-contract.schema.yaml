@@ -38,3 +38,105 @@ properties:
     description: The path of the token file in W3C Design Tokens format, relative to the package.
     type: string
     minLength: 1
+  style:
+    description: The visual surface and card bundle the package ships, with its selected options.
+    type: object
+    additionalProperties: false
+    properties:
+      preset:
+        description: The default visual surface and card bundle.
+        enum:
+        - bordered
+        - layered
+      primary:
+        description: The primary color role the package uses for actions and emphasis.
+        enum:
+        - ink
+        - brand
+      radius:
+        description: The corner radius scale the package uses.
+        enum:
+        - tight
+        - standard
+        - soft
+      figures:
+        description: How the package renders money figures.
+        enum:
+        - split-decimals
+        - plain
+      density:
+        description: The density the package renders at.
+        enum:
+        - public-light
+        - application-balanced
+        - admin-dense
+      surface:
+        description: How the page surface renders behind cards.
+        enum:
+        - outlined
+        - filled
+      cardHeader:
+        description: How a card header renders against the card body.
+        enum:
+        - divided
+        - banded
+      cardFooter:
+        description: How a card footer renders against the card body.
+        enum:
+        - divided
+        - plain
+      areaMark:
+        description: How a domain area mark renders on cards and lists.
+        enum:
+        - chip
+        - bar
+        - none
+  areas:
+    description: Domain areas mapped to a categorical hue slot (1..8) or neutral.
+    type: object
+    propertyNames:
+      pattern: '^[a-z][a-z0-9-]*$'
+    additionalProperties:
+      type: object
+      additionalProperties: false
+      required:
+      - slot
+      properties:
+        slot:
+          anyOf:
+          - type: integer
+            minimum: 1
+            maximum: 8
+          - const: neutral
+        label:
+          type: string
+          minLength: 1
+  components:
+    description: Registered domain composites shipped by the consumer UI package.
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - job
+      properties:
+        name:
+          type: string
+          pattern: '^[A-Z][A-Za-z0-9]*$'
+        job:
+          type: string
+          minLength: 1
+        slots:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        tokens:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        fixture:
+          type: string
+          minLength: 1
