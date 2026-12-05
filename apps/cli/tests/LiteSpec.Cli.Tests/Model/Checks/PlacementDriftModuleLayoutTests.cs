@@ -594,6 +594,35 @@ public sealed class PlacementDriftModuleLayoutTests
         Assert.Null(finding.Subject);
     }
 
+    /// <summary>Irregular, compound and settings plural aggregate folders resolve to their singular aggregate root prefix.</summary>
+    /// <param name="plural">The plural aggregate folder name.</param>
+    /// <param name="expected">The expected singular aggregate root name.</param>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Theory]
+    [InlineData("People", "Person")]
+    [InlineData("Businesses", "Business")]
+    [InlineData("ChartsOfAccounts", "ChartOfAccounts")]
+    [InlineData("DocumentIntakeSettings", "DocumentIntakeSettings")]
+    [InlineData("Entries", "Entry")]
+    [InlineData("Loans", "Loan")]
+    public void SingularOfResolvesIrregularAndCompoundAggregatePlurals(string plural, string expected)
+    {
+        Assert.Equal(expected, PlacementPath.SingularOf(plural));
+    }
+
+    /// <summary>An input sub-part interface prefixed with I and the use case command name reports nothing in Inputs.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void InputSubPartInterfaceWithUseCaseCommandPrefixReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DriftModel(temp.Path);
+        var file = ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "IBorrowCopyCommandLineParts.cs");
+        WriteCode(file, "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs", "IBorrowCopyCommandLineParts");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>Runs the placement check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The code placement findings.</returns>

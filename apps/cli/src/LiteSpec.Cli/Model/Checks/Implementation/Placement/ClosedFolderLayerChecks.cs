@@ -755,8 +755,10 @@ internal static partial class ClosedFolderChecks
         foreach (var file in ChildFiles(inputs))
         {
             var fileName = Path.GetFileName(file);
-            var isCommand = fileName.StartsWith(useCase + "Command", StringComparison.Ordinal);
-            var isQuery = fileName.StartsWith(useCase + "Query", StringComparison.Ordinal);
+            var isCommand = fileName.StartsWith(useCase + "Command", StringComparison.Ordinal)
+                || fileName.StartsWith("I" + useCase + "Command", StringComparison.Ordinal);
+            var isQuery = fileName.StartsWith(useCase + "Query", StringComparison.Ordinal)
+                || fileName.StartsWith("I" + useCase + "Query", StringComparison.Ordinal);
 
             if (!isCommand && !isQuery)
             {

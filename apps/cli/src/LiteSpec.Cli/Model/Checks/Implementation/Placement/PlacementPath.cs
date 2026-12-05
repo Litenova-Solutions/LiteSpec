@@ -275,14 +275,44 @@ internal readonly record struct PlacementPath(string? Module, string? Aggregate,
         return SameName(SingularOf(folder), SingularOf(aggregate));
     }
 
-    /// <summary>The singular of an aggregate name: expenses to expense, policies to policy.</summary>
+    /// <summary>The singular of an aggregate name: expenses to expense, policies to policy, people to person, businesses to business, charts of accounts to chart of accounts.</summary>
     /// <param name="name">The aggregate name in either number.</param>
     /// <returns>The name with a trailing plural lowered to the singular, or the name unchanged when it names none.</returns>
     internal static string SingularOf(string name)
     {
+        if (name.EndsWith("People", StringComparison.OrdinalIgnoreCase))
+        {
+            return name[..^6] + (char.IsUpper(name[^6]) ? "Person" : "person");
+        }
+
+        if (name.EndsWith("Settings", StringComparison.OrdinalIgnoreCase))
+        {
+            return name;
+        }
+
+        var ofIndex = name.IndexOf("Of", StringComparison.Ordinal);
+        if (ofIndex > 1 && ofIndex + 2 < name.Length && char.IsUpper(name[ofIndex + 2]))
+        {
+            var head = SingularOf(name[..ofIndex]);
+            if (!string.Equals(head, name[..ofIndex], StringComparison.Ordinal))
+            {
+                return head + name[ofIndex..];
+            }
+        }
+
         if (name.EndsWith("ies", StringComparison.OrdinalIgnoreCase) && name.Length > 3)
         {
             return name[..^3] + "y";
+        }
+
+        if ((name.EndsWith("sses", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith("shes", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith("ches", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith("xes", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith("zes", StringComparison.OrdinalIgnoreCase))
+            && name.Length > 4)
+        {
+            return name[..^2];
         }
 
         if (name.EndsWith('s') && !name.EndsWith("ss", StringComparison.OrdinalIgnoreCase) && name.Length > 1)
