@@ -1,0 +1,53 @@
+{
+  "name": "@litespec/ui-svelte",
+  "version": "7.0.0",
+  "type": "module",
+  "description": "The LiteSpec page types, shell, layout, fields, overlays, values and charts for Svelte 5 frontends, built on the shadcn-svelte baseline.",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "ui-source-lock.yaml"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "svelte": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "svelte": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./theme.css": "./dist/theme/theme.css",
+    "./page-types.generated": {
+      "types": "./dist/page-types.generated.d.ts",
+      "default": "./dist/page-types.generated.js"
+    }
+  },
+  "scripts": {
+    "generate": "node ./scripts/generate-page-types.mjs",
+    "build": "svelte-package --input src --output dist",
+    "prepack": "svelte-package --input src --output dist",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
+  },
+  "dependencies": {
+    "@lucide/svelte": "1.67.0",
+    "@tanstack/table-core": "9.3.1",
+    "bits-ui": "2.20.3",
+    "clsx": "2.1.1",
+    "tailwind-merge": "3.7.0",
+    "tailwind-variants": "4.0.2"
+  },
+  "peerDependencies": {
+    "svelte": "^5.57.0"
+  },
+  "devDependencies": {
+    "@sveltejs/package": "3.0.2",
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "svelte": "catalog:",
+    "svelte-check": "4.7.8",
+    "typescript": "catalog:",
+    "yaml": "catalog:"
+  }
+}

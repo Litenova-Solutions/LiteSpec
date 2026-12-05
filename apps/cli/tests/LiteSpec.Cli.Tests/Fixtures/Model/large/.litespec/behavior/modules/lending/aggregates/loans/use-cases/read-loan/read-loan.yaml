@@ -1,0 +1,87 @@
+type: use-case
+id: use-case/lending.read-loan
+title: Read Loan
+kind: query
+access:
+  grant: permission/read-loans
+  tenant: own
+serves:
+- step/borrow-and-return.review-loans
+fulfills:
+- requirement/borrowing.max-active-loans
+via:
+- entry-point/library-app
+raises: []
+inputs:
+- name: loanId
+  meaning: The loan to read.
+  type: id
+  identifies: aggregate/lending.loan
+  required: true
+  origin: caller
+  classification: internal
+outputs:
+  include:
+    loan:
+      fields:
+      - name: loan
+        type: id
+        identifies: aggregate/lending.loan
+        meaning: The read loan.
+      - name: copy
+        type: id
+        identifies: aggregate/lending.copy
+        meaning: The copy on loan.
+      - name: reader
+        type: text
+        meaning: The reader holding the copy.
+      - name: dueDate
+        type: date
+        meaning: The day the loan is due.
+      classification: internal
+      reads:
+      - aggregate/lending.loan
+      freshness:
+        mode: immediate
+paging:
+  mode: none
+  reason: One loan answers the query.
+reads:
+- aggregate/lending.loan
+audit:
+  exemptBecause: Read-only query whose output contains no sensitive personal data export.
+steps:
+- statement: The reader names one loan.
+  cites:
+  - aggregate/lending.loan
+- statement: The library returns the loan with its due date.
+  cites:
+  - result/read-loan.read
+  - aggregate/lending.loan
+- statement: The library answers that no loan matches when the identity is unknown.
+  cites:
+  - result/read-loan.unknown
+results:
+- id: result/read-loan.read
+  title: Read
+  outcome: success
+  meaning: The loan is read.
+- id: result/read-loan.unknown
+  title: Unknown
+  outcome: success
+  meaning: No loan answers the identity.
+scenarios:
+- id: scenario/read-loan.reading-a-current-loan-succeeds
+  title: Reading A Current Loan Succeeds
+  given: A reader holds one active loan.
+  when: The reader opens the loan.
+  then: The loan is read with its due date.
+  result: result/read-loan.read
+  exercises: []
+- id: scenario/read-loan.reading-an-unknown-loan-finds-nothing
+  title: Reading An Unknown Loan Finds Nothing
+  given: No loan carries the named identity.
+  when: The reader opens the loan.
+  then: The read answers that no loan matches.
+  result: result/read-loan.unknown
+  exercises: []

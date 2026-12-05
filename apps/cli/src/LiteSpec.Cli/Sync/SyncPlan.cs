@@ -1,0 +1,854 @@
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Checks;
+using LiteSpec.Cli.Model.CompletionStages;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Screens;
+using LiteSpec.Cli.Model.Ui;
+using LiteSpec.Cli.Sync.Screens;
+using LiteSpec.Model;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     The files <c>litespec sync</c> writes: the C# data files every configured .NET target
+///     renders in memory from the built model, the TypeScript files every frontend with
+///     a client receives beside its client, and the generated routes, navigation and tokens
+///     of every Svelte frontend. The command and the sync-drift check share this
+///     plan, so the check reports exactly what the command would write.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class SyncPlan
+{
+    /// <summary>One file the plan renders: its absolute path and its expected text.</summary>
+    /// <param name="AbsolutePath">The absolute file path.</param>
+    /// <param name="Content">The expected file text with LF line endings.</param>
+    public sealed record SyncedFile(string AbsolutePath, string Content);
+
+    /// <summary>One replaced file the plan deletes: the old generated file with the file that replaces it.</summary>
+    /// <param name="AbsolutePath">The absolute path of the old file, which exists on disk.</param>
+    /// <param name="ReplacedBy">The absolute path of the file that replaces it.</param>
+    public sealed record DeletedFile(string AbsolutePath, string ReplacedBy);
+
+    /// <summary>The rendered files with the target errors that stopped nothing else: an invalid target reports and renders nothing.</summary>
+    /// <param name="Files">The rendered files in target then module order.</param>
+    /// <param name="Deletions">The replaced files that exist on disk, in the order of the files that replace them.</param>
+    /// <param name="Errors">The target errors, one per invalid target, in target order.</param>
+    /// <param name="ScreenErrors">The screens whose generated route cannot render from their records, each with its reason, in route order; every other file still renders.</param>
+    public sealed record Plan(IReadOnlyList<SyncedFile> Files, IReadOnlyList<DeletedFile> Deletions, IReadOnlyList<string> Errors, IReadOnlyList<ScreenError> ScreenErrors);
+
+    /// <summary>One screen whose generated route cannot render from its records.</summary>
+    /// <param name="Screen">The screen record.</param>
+    /// <param name="Message">Why the route cannot render, naming the screen and the slot.</param>
+    public sealed record ScreenError(Record Screen, string Message);
+
+    /// <summary>Renders every configured target and every frontend client in memory from the built model.</summary>
+    /// <param name="model">The built project model the files render from.</param>
+    /// <returns>The rendered files with the target errors.</returns>
+    public static Plan Build(ProjectModel model)
+    {
+        var files = new List<SyncedFile>();
+        var errors = new List<string>();
+        var screenErrors = new List<ScreenError>();
+
+        foreach (var target in model.Config.Sync)
+        {
+            if (target.Stack is not ("dotnet" or "android"))
+            {
+                continue;
+            }
+
+            if (Validate(target, out var error) is false)
+            {
+                errors.Add(error!);
+                continue;
+            }
+
+            files.AddRange(RenderTarget(model, target));
+        }
+
+        files.AddRange(RenderFrontends(model));
+        files.AddRange(RenderBrowserFrontends(model, screenErrors));
+
+        return new Plan(files, DeletionsOf(files), errors, screenErrors);
+    }
+
+    /// <summary>Whether the target names a supported kind and stack combination.</summary>
+    /// <param name="target">The declared target.</param>
+    /// <param name="error">The target error when the combination is unsupported.</param>
+    /// <returns>True when the target renders; otherwise false.</returns>
+    private static bool Validate(SyncTarget target, out string? error)
+    {
+        error = null;
+
+        if (target.Kind is not ("refusal-codes" or "permissions" or "event-decisions" or "closed-sets" or "module-wiring"))
+        {
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets or module-wiring.";
+            return false;
+        }
+
+        if (target.Stack is not ("dotnet" or "android"))
+        {
+            error = $"Sync target stack '{target.Stack}' is unknown; use dotnet or android.";
+            return false;
+        }
+
+        if (target.Namespace.Length == 0)
+        {
+            error = $"Sync target '{target.Kind}' for stack '{target.Stack}' names no namespace.";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Renders one validated .NET target.</summary>
+    /// <param name="model">The built project model the files render from.</param>
+    /// <param name="target">The validated target.</param>
+    /// <returns>The rendered files in module order.</returns>
+    private static List<SyncedFile> RenderTarget(ProjectModel model, SyncTarget target) =>
+        target.Kind switch
+        {
+            "refusal-codes" => RenderRefusalCodesDotnet(model, target),
+            "permissions" => RenderPermissionsDotnet(model, target),
+            "event-decisions" => RenderEventDecisions(model, target),
+            "module-wiring" => RenderModuleWiring(model, target),
+            _ => RenderClosedSets(model, target),
+        };
+
+    /// <summary>Renders the TypeScript files of every frontend that names a client.</summary>
+    /// <param name="model">The built project model the files render from.</param>
+    /// <returns>The rendered files in frontend order.</returns>
+    private static List<SyncedFile> RenderFrontends(ProjectModel model)
+    {
+        var files = new List<SyncedFile>();
+        var refusals = model.RefusalSets.OrderBy(entry => entry.Code, StringComparer.Ordinal).ToList();
+        var permissions = model.Records
+            .Where(record => record.Type == RecordTypes.Permission && !record.Derived && record.Module is not null)
+            .Select(record => (record.Module!, Permission: record))
+            .ToList();
+        var capabilities = ScreenCapabilities(model);
+
+        foreach (var frontend in model.Config.Frontends)
+        {
+            if (frontend.Client is null)
+            {
+                continue;
+            }
+
+            var folder = LitespecFolder(frontend.Client.Generated);
+
+            if (refusals.Count > 0)
+            {
+                files.Add(new SyncedFile(
+                    Path.Combine(folder, "refusals.ts"),
+                    RefusalCodesRenderer.RenderTypeScript(refusals)));
+            }
+
+            if (permissions.Count > 0 || capabilities.Count > 0)
+            {
+                files.Add(new SyncedFile(
+                    Path.Combine(folder, "permissions.ts"),
+                    PermissionsRenderer.RenderTypeScript(permissions)));
+            }
+
+            if (capabilities.Count > 0)
+            {
+                files.Add(new SyncedFile(
+                    Path.Combine(folder, "capabilities.ts"),
+                    CapabilitiesRenderer.RenderTypeScript(capabilities)));
+            }
+        }
+
+        return files;
+    }
+
+    /// <summary>Renders the generated files of every Svelte frontend: the standard routes, the navigation and the tokens.</summary>
+    /// <param name="model">The built project model holding the screens and entry points.</param>
+    /// <param name="screenErrors">The list that receives each screen whose route cannot render.</param>
+    /// <returns>The rendered files in frontend then route order.</returns>
+    private static List<SyncedFile> RenderBrowserFrontends(ProjectModel model, List<ScreenError> screenErrors)
+    {
+        var files = new List<SyncedFile>();
+
+        foreach (var frontend in model.Config.Frontends)
+        {
+            if (frontend.Platform is not "svelte")
+            {
+                continue;
+            }
+
+            files.AddRange(RenderRoutes(model, frontend, screenErrors));
+            files.Add(new SyncedFile(
+                Path.Combine(frontend.FrameRoot, "navigation.generated.ts"),
+                RenderNavigation(model, frontend)));
+            files.Add(new SyncedFile(
+                Path.Combine(frontend.FrameRoot, "tokens.generated.css"),
+                RenderTokens(model)));
+        }
+
+        return files;
+    }
+
+    /// <summary>Renders one route file pair per generated screen of a frontend.</summary>
+    /// <param name="model">The built project model holding the screen records.</param>
+    /// <param name="frontend">The frontend the routes belong to.</param>
+    /// <param name="screenErrors">The list that receives each screen whose route cannot render; the other screens still render.</param>
+    /// <returns>The rendered files in route then screen order.</returns>
+    private static List<SyncedFile> RenderRoutes(ProjectModel model, FrontendConfig frontend, List<ScreenError> screenErrors)
+    {
+        var files = new List<SyncedFile>();
+        var types = PageTypeCatalog.ForProject(model.Config);
+        var entryPoints = new HashSet<string>(FrontendRecords.EntryPointsOf(model, frontend), StringComparer.Ordinal);
+        var seen = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var screen in model.Records
+            .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
+            .OrderBy(record => record.Field(RecordFields.Route) ?? "", StringComparer.Ordinal)
+            .ThenBy(record => record.Id, StringComparer.Ordinal))
+        {
+            if (screen.Field(RecordFields.Route) is not { Length: > 0 } route)
+            {
+                continue;
+            }
+
+            if (FrontendRecords.EntryPointOf(screen) is not { } point || !entryPoints.Contains(point))
+            {
+                continue;
+            }
+
+            if (screen.Field(RecordFields.PageType) is not { Length: > 0 } pageType)
+            {
+                continue;
+            }
+
+            if (!types.TryGetValue(pageType, out var definition) || !definition.Generated)
+            {
+                continue;
+            }
+
+            if (ScreenRouteRenderers.For(pageType) is not { } renderer)
+            {
+                throw new InvalidOperationException(
+                    $"Screen '{screen.Id}' fills generated page type '{pageType}' with no route renderer.");
+            }
+
+            if (seen.TryGetValue(route, out var first))
+            {
+                throw new InvalidOperationException(
+                    $"Screens '{first}' and '{screen.Id}' share route '{route}'; each generated screen needs its own route.");
+            }
+
+            seen[route] = screen.Id;
+
+            GeneratedRoute rendered;
+
+            try
+            {
+                rendered = renderer.Render(screen, model, definition, FrontendInfo.From(frontend));
+            }
+            catch (InvalidOperationException exception)
+            {
+                screenErrors.Add(new ScreenError(screen, exception.Message));
+                continue;
+            }
+
+            files.Add(new SyncedFile(rendered.SvelteAbsolutePath(frontend.Path), rendered.Svelte));
+            files.Add(new SyncedFile(rendered.TypeScriptAbsolutePath(frontend.Path), rendered.TypeScript));
+        }
+
+        return files;
+    }
+
+    /// <summary>Renders the navigation of one frontend: the groups, levels, storage and density of its entry points.</summary>
+    /// <param name="model">The built project model holding the entry point and screen records.</param>
+    /// <param name="frontend">The frontend the navigation belongs to.</param>
+    /// <returns>The navigation file text with LF line endings.</returns>
+    private static string RenderNavigation(ProjectModel model, FrontendConfig frontend)
+    {
+        var groups = new List<NavigationRenderer.NavigationGroup>();
+        var levels = new List<NavigationRenderer.DetailLevel>();
+        var seenLevels = new HashSet<string>(StringComparer.Ordinal);
+        string? storage = null;
+        string? density = null;
+
+        foreach (var point in FrontendRecords.EntryPointsOf(model, frontend))
+        {
+            if (!model.ById.TryGetValue(point, out var entry)
+                || entry.Raw.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            groups.AddRange(NavigationGroupsOf(entry.Raw, model));
+
+            if (entry.Raw.TryGetProperty("detailLevels", out var declared)
+                && declared.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var level in declared.EnumerateArray())
+                {
+                    if (level.ValueKind == JsonValueKind.Object
+                        && level.TryGetProperty("id", out var id)
+                        && id.ValueKind == JsonValueKind.String
+                        && id.GetString() is { Length: > 0 } levelId
+                        && level.TryGetProperty("label", out var label)
+                        && label.ValueKind == JsonValueKind.String
+                        && label.GetString() is { Length: > 0 } levelLabel
+                        && seenLevels.Add(levelId))
+                    {
+                        levels.Add(new NavigationRenderer.DetailLevel(levelId, levelLabel));
+                    }
+                }
+            }
+
+            storage ??= JsonString(entry.Raw, "detailLevelStorage");
+            density ??= JsonString(entry.Raw, "density");
+        }
+
+        return NavigationRenderer.RenderTypeScript(groups, levels, storage, density);
+    }
+
+    /// <summary>The navigation groups one entry point declares, with each item href resolved from its screen route.</summary>
+    /// <param name="entry">The entry point record node.</param>
+    /// <param name="model">The built project model holding the screen records.</param>
+    /// <returns>The groups in declaration order, skipping items with no label or no address.</returns>
+    private static List<NavigationRenderer.NavigationGroup> NavigationGroupsOf(JsonElement entry, ProjectModel model)
+    {
+        var groups = new List<NavigationRenderer.NavigationGroup>();
+
+        if (!entry.TryGetProperty("navigation", out var navigation)
+            || navigation.ValueKind != JsonValueKind.Array)
+        {
+            return groups;
+        }
+
+        foreach (var group in navigation.EnumerateArray())
+        {
+            if (group.ValueKind != JsonValueKind.Object
+                || JsonString(group, "name") is not { Length: > 0 } name)
+            {
+                continue;
+            }
+
+            var items = new List<NavigationRenderer.NavigationItem>();
+
+            if (group.TryGetProperty("items", out var declared)
+                && declared.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in declared.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.Object
+                        && JsonString(item, "label") is { Length: > 0 } label
+                        && ItemHrefOf(item, model) is { Length: > 0 } href)
+                    {
+                        items.Add(new NavigationRenderer.NavigationItem(
+                            label, href, JsonString(item, "detailLevel")));
+                    }
+                }
+            }
+
+            groups.Add(new NavigationRenderer.NavigationGroup(
+                name, items, JsonString(group, "detailLevel")));
+        }
+
+        return groups;
+    }
+
+    /// <summary>The address one navigation item opens: its screen's route, or the item's own route.</summary>
+    /// <param name="item">The navigation item node.</param>
+    /// <param name="model">The built project model holding the screen records.</param>
+    /// <returns>The route, or null when neither the screen nor the item names one.</returns>
+    private static string? ItemHrefOf(JsonElement item, ProjectModel model)
+    {
+        if (JsonString(item, "screen") is { Length: > 0 } screenId
+            && model.ById.TryGetValue(screenId, out var screen)
+            && screen.Field(RecordFields.Route) is { Length: > 0 } route)
+        {
+            return route;
+        }
+
+        return JsonString(item, "route");
+    }
+
+    /// <summary>Renders the tokens of one project: the resolved roles of the DTCG file the design contract names.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <returns>The tokens file text with LF line endings; the header alone when no tokens file resolves.</returns>
+    private static string RenderTokens(ProjectModel model)
+    {
+        if (TokensFileOf(model) is not { } file)
+        {
+            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
+        }
+
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
+        }
+
+        JsonText root;
+
+        try
+        {
+            root = JsonText.Parse(text);
+        }
+        catch (JsonTextException)
+        {
+            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
+        }
+
+        if (root.Kind != JsonKind.Object)
+        {
+            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
+        }
+
+        return TokensCssRenderer.RenderCss(TokensCssRenderer.ReadSchemes(root));
+    }
+
+    /// <summary>The token file the design contract names, or null when no contract names one that exists.</summary>
+    /// <param name="model">The loaded project model that holds the consumer root.</param>
+    /// <returns>The absolute token file path, or null.</returns>
+    private static string? TokensFileOf(ProjectModel model)
+    {
+        try
+        {
+            var projectFile = ConsumerRoot.ProjectFile(model.Config.Root);
+
+            if (!File.Exists(projectFile))
+            {
+                return null;
+            }
+
+            var project = YamlText.Parse(File.ReadAllText(projectFile));
+            var contract = ChildOf(ChildOf(ChildOf(project, "ui"), "package"), "designContract")?.GetString();
+
+            if (contract is not { Length: > 0 })
+            {
+                return null;
+            }
+
+            var contractFile = Combine(model.Config.Root, contract);
+
+            if (!File.Exists(contractFile) || MetadataOf(contractFile) is not { } metadata)
+            {
+                return null;
+            }
+
+            var tokens = ChildOf(metadata, "tokens")?.GetString();
+
+            if (tokens is not { Length: > 0 })
+            {
+                return null;
+            }
+
+            var file = Combine(model.Config.Root, tokens);
+
+            if (File.Exists(file))
+            {
+                return file;
+            }
+
+            var beside = Combine(Path.GetDirectoryName(contractFile) ?? model.Config.Root, tokens);
+
+            return File.Exists(beside) ? beside : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonTextException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The metadata block opening a design contract, or null when it carries none.</summary>
+    /// <param name="contractFile">The absolute design contract path.</param>
+    /// <returns>The parsed metadata, or null.</returns>
+    private static JsonText? MetadataOf(string contractFile)
+    {
+        string raw;
+
+        try
+        {
+            raw = File.ReadAllText(contractFile);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        if (!raw.StartsWith("---", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var end = raw.IndexOf("\n---", 3, StringComparison.Ordinal);
+
+        if (end < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return YamlText.Parse(raw.Substring(3, end - 3).Trim('\r', '\n'));
+        }
+        catch (JsonTextException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The named child of a JSON object, or null when the value is no object or holds no such child.</summary>
+    /// <param name="value">The value whose child is read, or null.</param>
+    /// <param name="name">The child name.</param>
+    /// <returns>The child, or null.</returns>
+    private static JsonText? ChildOf(JsonText? value, string name) =>
+        value is { Kind: JsonKind.Object } && value.TryGetProperty(name, out var child) ? child : null;
+
+    /// <summary>The string a JSON object holds under a key, or null.</summary>
+    /// <param name="node">The object holding the key.</param>
+    /// <param name="key">The key.</param>
+    /// <returns>The string, or null.</returns>
+    private static string? JsonString(JsonElement node, string key) =>
+        node.ValueKind == JsonValueKind.Object
+        && node.TryGetProperty(key, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    /// <summary>Every screen route with the permissions the use cases the screen offers need.</summary>
+    /// <param name="model">The built project model holding the screen and use case records.</param>
+    /// <returns>The capabilities in route order.</returns>
+    private static List<CapabilitiesRenderer.ScreenCapability> ScreenCapabilities(ProjectModel model)
+    {
+        var screens = new List<CapabilitiesRenderer.ScreenCapability>();
+
+        foreach (var screen in model.Records
+            .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
+            .OrderBy(record => record.Field(RecordFields.Route) ?? "", StringComparer.Ordinal)
+            .ThenBy(record => record.Id, StringComparer.Ordinal))
+        {
+            if (screen.Field(RecordFields.Route) is not { Length: > 0 } route)
+            {
+                continue;
+            }
+
+            var permissions = new SortedSet<string>(StringComparer.Ordinal);
+
+            foreach (var offered in screen.Ids(RecordFields.Offers))
+            {
+                if (model.ById.TryGetValue(offered, out var useCase)
+                    && UseCaseQueries.GrantedPermission(useCase) is { } grant)
+                {
+                    permissions.Add(grant);
+                }
+            }
+
+            if (screens.All(known => known.Route != route))
+            {
+                screens.Add(new CapabilitiesRenderer.ScreenCapability(route, [.. permissions]));
+            }
+        }
+
+        return screens;
+    }
+
+    /// <summary>The replaced generated files that exist on disk, one per rendered C# file.</summary>
+    /// <param name="files">The rendered files.</param>
+    /// <returns>The old files that exist and the command deletes, in render order.</returns>
+    private static List<DeletedFile> DeletionsOf(IReadOnlyList<SyncedFile> files)
+    {
+        var deletions = new List<DeletedFile>();
+
+        foreach (var file in files)
+        {
+            if (!file.AbsolutePath.EndsWith(".cs", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var old = Path.Combine(
+                Path.GetDirectoryName(file.AbsolutePath) ?? "",
+                Path.GetFileNameWithoutExtension(file.AbsolutePath) + ".generated.cs");
+
+            if (File.Exists(old))
+            {
+                deletions.Add(new DeletedFile(old, file.AbsolutePath));
+            }
+        }
+
+        return deletions;
+    }
+
+    /// <summary>Renders one C# file per module holding refusals.</summary>
+    /// <param name="model">The built project model holding the refusal sets.</param>
+    /// <param name="target">The validated target.</param>
+    /// <returns>The rendered files in module order.</returns>
+    private static List<SyncedFile> RenderRefusalCodesDotnet(ProjectModel model, SyncTarget target)
+    {
+        var files = new List<SyncedFile>();
+
+        foreach (var (module, entries) in ByModule(model.RefusalSets.Select(entry => (entry.Module, Entry: entry))))
+        {
+            var folder = DotnetFolder(model.Config.Root, target, module);
+            var name = SyncNaming.ModulePascal(module);
+
+            files.Add(new SyncedFile(
+                Path.Combine(folder, $"{name}RefusalCodes.cs"),
+                RefusalCodesRenderer.RenderDotnet(module, [.. entries], SyncNaming.ResolveModule(target.Namespace, module))));
+        }
+
+        return files;
+    }
+
+    /// <summary>Renders one C# file per module holding permissions.</summary>
+    /// <param name="model">The built project model holding the permission records.</param>
+    /// <param name="target">The validated target.</param>
+    /// <returns>The rendered files in module order.</returns>
+    private static List<SyncedFile> RenderPermissionsDotnet(ProjectModel model, SyncTarget target)
+    {
+        var files = new List<SyncedFile>();
+        var permissions = model.Records
+            .Where(record => record.Type == RecordTypes.Permission && !record.Derived && record.Module is not null)
+            .Select(record => (record.Module!, record));
+
+        foreach (var (module, entries) in ByModule(permissions))
+        {
+            var folder = DotnetFolder(model.Config.Root, target, module);
+            var name = SyncNaming.ModulePascal(module);
+
+            files.Add(new SyncedFile(
+                Path.Combine(folder, $"{name}Permissions.cs"),
+                PermissionsRenderer.RenderDotnet(module, entries, SyncNaming.ResolveModule(target.Namespace, module))));
+        }
+
+        return files;
+    }
+
+    /// <summary>Renders one C# file per module holding domain events, with the decision the records state for each event.</summary>
+    /// <param name="model">The built project model holding the domain event records.</param>
+    /// <param name="target">The validated target.</param>
+    /// <returns>The rendered files in module order.</returns>
+    private static List<SyncedFile> RenderEventDecisions(ProjectModel model, SyncTarget target)
+    {
+        var files = new List<SyncedFile>();
+        var consumers = RecordEntries.DomainEventConsumers(model);
+        var events = model.Records
+            .Where(record => record.Type == RecordTypes.DomainEvent && !record.Derived && record.Module is not null)
+            .Select(record => (record.Module!, record));
+
+        foreach (var (module, entries) in ByModule(events))
+        {
+            var decisions = new List<EventDecisionsRenderer.EventDecision>();
+
+            foreach (var record in entries)
+            {
+                if (!Identifiers.TrySplit(record.Id, out _, out var aggregate, out var eventName) || aggregate is null)
+                {
+                    continue;
+                }
+
+                var ignored = record.Flag(RecordFields.Ignored);
+                var consumed = consumers.TryGetValue(record.Id, out var named) && named.Count > 0;
+
+                decisions.Add(new EventDecisionsRenderer.EventDecision(
+                    record.Id, aggregate, eventName, DomainEventOutcomes.FromRecord(ignored, consumed)));
+            }
+
+            if (decisions.Count == 0)
+            {
+                continue;
+            }
+
+            var folder = DotnetFolder(model.Config.Root, target, module);
+            var name = SyncNaming.ModulePascal(module);
+
+            files.Add(new SyncedFile(
+                Path.Combine(folder, $"{name}EventDecisions.cs"),
+                EventDecisionsRenderer.RenderDotnet(module, decisions, SyncNaming.ResolveModule(target.Namespace, module))));
+        }
+
+        return files;
+    }
+
+    /// <summary>Renders one C# wiring file per module holding its refusal map and its message contracts.</summary>
+    /// <param name="model">The built project model holding the refusal sets and the use case records.</param>
+    /// <param name="target">The validated target.</param>
+    /// <returns>The rendered files in module order.</returns>
+    private static List<SyncedFile> RenderModuleWiring(ProjectModel model, SyncTarget target)
+    {
+        var refusals = ByModule(model.RefusalSets.Select(entry => (entry.Module, Entry: entry)))
+            .ToDictionary(group => group.Module, group => group.Entries, StringComparer.Ordinal);
+        var contracts = ByModule(model.Records
+                .Where(record => record.Type == RecordTypes.UseCase && !record.Derived && record.Module is not null)
+                .Select(record => (record.Module!, new ModuleWiringRenderer.WiredUseCase(record.Id, record.Field(RecordFields.Kind) ?? "command"))))
+            .ToDictionary(group => group.Module, group => group.Entries, StringComparer.Ordinal);
+
+        var files = new List<SyncedFile>();
+
+        foreach (var module in refusals.Keys
+            .Union(contracts.Keys, StringComparer.Ordinal)
+            .OrderBy(candidate => candidate, StringComparer.Ordinal))
+        {
+            var entries = refusals.TryGetValue(module, out var held) ? held : [];
+            var uses = contracts.TryGetValue(module, out var named) ? named : [];
+
+            if (entries.Count == 0 && uses.Count == 0)
+            {
+                continue;
+            }
+
+            var folder = DotnetFolder(model.Config.Root, target, module);
+            var name = SyncNaming.ModulePascal(module);
+
+            files.Add(new SyncedFile(
+                Path.Combine(folder, $"{name}ModuleWiring.cs"),
+                ModuleWiringRenderer.RenderDotnet(module, [.. entries], [.. uses], SyncNaming.ResolveModule(target.Namespace, module))));
+        }
+
+        return files;
+    }
+
+    /// <summary>Renders one C# file per home holding closed value sets.</summary>
+    /// <param name="model">The built project model holding the rule-table and setting records.</param>
+    /// <param name="target">The validated target.</param>
+    /// <returns>The rendered files in home order.</returns>
+    private static List<SyncedFile> RenderClosedSets(ProjectModel model, SyncTarget target)
+    {
+        var files = new List<SyncedFile>();
+        var candidates = model.Records
+            .Where(record => !record.Derived && record.Type is RecordTypes.RuleTable or RecordTypes.Setting)
+            .Select(record => (Home: HomeOf(record), Record: record))
+            .Where(entry => entry.Home is not null)
+            .Select(entry => (entry.Home!, entry.Record));
+
+        foreach (var (home, entries) in ByModule(candidates))
+        {
+            var sets = new List<ClosedSetsRenderer.ClosedSet>();
+
+            foreach (var record in entries)
+            {
+                if (!Identifiers.TrySplit(record.Id, out _, out _, out var setName))
+                {
+                    continue;
+                }
+
+                var values = ChoiceTexts(record);
+
+                if (values is null)
+                {
+                    continue;
+                }
+
+                sets.Add(new ClosedSetsRenderer.ClosedSet(record.Id, setName, values));
+            }
+
+            if (sets.Count == 0)
+            {
+                continue;
+            }
+
+            var folder = DotnetFolder(model.Config.Root, target, home);
+            var pascal = SyncNaming.ModulePascal(home);
+
+            files.Add(new SyncedFile(
+                Path.Combine(folder, $"{pascal}ClosedSets.cs"),
+                ClosedSetsRenderer.RenderDotnet(home, sets, SyncNaming.ResolveModule(target.Namespace, home))));
+        }
+
+        return files;
+    }
+
+    /// <summary>Groups entries by module in module order, skipping empty groups.</summary>
+    /// <param name="entries">The entries with their module.</param>
+    /// <typeparam name="T">The entry type.</typeparam>
+    /// <returns>The non-empty groups in module order.</returns>
+    private static IReadOnlyList<(string Module, IReadOnlyList<T> Entries)> ByModule<T>(IEnumerable<(string Module, T Entry)> entries)
+    {
+        var groups = new Dictionary<string, List<T>>(StringComparer.Ordinal);
+
+        foreach (var (module, entry) in entries)
+        {
+            if (!groups.TryGetValue(module, out var held))
+            {
+                held = [];
+                groups[module] = held;
+            }
+
+            held.Add(entry);
+        }
+
+        return [.. groups
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => (group.Key, (IReadOnlyList<T>)group.Value))];
+    }
+
+    /// <summary>The home declaring a closed value set: the record's module, or the home its identifier names.</summary>
+    /// <param name="record">The rule-table or setting record.</param>
+    /// <returns>The home name, or null when neither the folder nor the identifier names one.</returns>
+    private static string? HomeOf(Record record)
+    {
+        if (record.Module is not null)
+        {
+            return record.Module;
+        }
+
+        return Identifiers.TrySplit(record.Id, out _, out var home, out _) ? home : null;
+    }
+
+    /// <summary>The allowed value texts of a closed value set, or null when the record states no choices list.</summary>
+    /// <param name="record">The rule-table or setting record.</param>
+    /// <returns>The value texts, or null when the record holds no choices array.</returns>
+    private static List<string>? ChoiceTexts(Record record)
+    {
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Choices, out var choices)
+            || choices.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var values = new List<string>();
+
+        foreach (var choice in choices.EnumerateArray())
+        {
+            if (choice.ValueKind == JsonValueKind.String && choice.GetString() is { } text)
+            {
+                values.Add(text);
+            }
+            else if (choice.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
+            {
+                values.Add(choice.GetRawText());
+            }
+        }
+
+        return values;
+    }
+
+    /// <summary>The folder one .NET module writes into: the resolved path, or the path with a PascalCase module folder.</summary>
+    /// <param name="root">The consumer root.</param>
+    /// <param name="target">The validated target.</param>
+    /// <param name="module">The record module name.</param>
+    /// <returns>The absolute module folder.</returns>
+    private static string DotnetFolder(string root, SyncTarget target, string module) =>
+        SyncNaming.HasModulePlaceholder(target.Path)
+            ? Combine(root, SyncNaming.ResolveModule(target.Path, module))
+            : Path.Combine(Combine(root, target.Path), SyncNaming.ModulePascal(module));
+
+    /// <summary>The litespec folder beside a frontend client: the src folder of the generated client folder with litespec appended.</summary>
+    /// <param name="generated">The absolute generated client folder.</param>
+    /// <returns>The absolute litespec folder.</returns>
+    private static string LitespecFolder(string generated) =>
+        Path.Combine(Path.GetDirectoryName(generated) ?? generated, "litespec");
+
+    /// <summary>Combines a root with a forward-slash relative path into an absolute path.</summary>
+    /// <param name="root">The absolute root.</param>
+    /// <param name="relative">The relative path, written with forward slashes.</param>
+    /// <returns>The absolute combined path.</returns>
+    private static string Combine(string root, string relative) =>
+        Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
+}

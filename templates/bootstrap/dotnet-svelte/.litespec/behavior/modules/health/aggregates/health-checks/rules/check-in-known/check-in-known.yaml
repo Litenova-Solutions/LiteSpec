@@ -1,0 +1,8 @@
+type: rule
+id: rule/health.check-in-known
+title: Check-in Known
+kind: invariant
+statement: A read names a check-in the store holds.
+governs:
+- aggregate/health.health-check
+rationale: Reading an unknown check-in answers 404 with the check-in-unknown refusal instead of an empty record.

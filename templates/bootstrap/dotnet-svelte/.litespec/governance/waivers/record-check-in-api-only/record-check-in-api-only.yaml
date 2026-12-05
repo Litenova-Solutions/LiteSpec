@@ -1,0 +1,13 @@
+type: waiver
+id: waiver/record-check-in-api-only
+title: Record Check-in API Only
+summary: The starter ships no form screen, so recording stays in the API and its probes.
+kind: lasting
+waives:
+- use-case-unreached
+- step-screen-missing
+appliesTo:
+- use-case/health.record-check-in
+- step/look-over-check-ins.record-check-in
+reason: The starter ships one list route and one record route, so no screen offers the record command and no screen serves the record step. Recording runs through the API and its probes.
+consequences: The sample web app lists and reads check-ins; recording stays available through the API and its probes. A form screen would change the starter's two-route shape.

@@ -1,0 +1,45 @@
+using Claimwick.Kernel.Domain;
+using Claimwick.Kernel.Values;
+using Claimwick.Spending.Contracts.Expenses;
+using Claimwick.Spending.Domain.Receipts.Values;
+using Claimwick.Spending.Domain.Expenses.Exceptions;
+using Claimwick.Spending.Domain.Expenses.States;
+using Claimwick.Spending.Domain.Receipts.Events;
+using Claimwick.Spending.Domain.Receipts.Exceptions;
+
+namespace Claimwick.Spending.Domain.Expenses;
+
+/// <summary>One work expense an employee submitted for approval and reimbursement.</summary>
+/// <implements>aggregate/spending.expense</implements>
+internal sealed partial class Expense : AggregateRoot<ExpenseId>
+{
+    private Expense(ExpenseId id, Guid employeeId, Money total, ReceiptId? receiptId)
+    {
+        Id = id;
+        EmployeeId = employeeId;
+        Total = total;
+        ReceiptId = receiptId;
+        State = new ExpenseSubmittedState();
+    }
+
+    /// <summary>The employee who submitted the expense.</summary>
+    public Guid EmployeeId { get; }
+
+    /// <summary>The exact amount with its currency.</summary>
+    public Money Total { get; }
+
+    /// <summary>The attached receipt, when one is attached.</summary>
+    public ReceiptId? ReceiptId { get; private set; }
+
+    /// <summary>The current lifecycle state.</summary>
+    public ExpenseState State { get; private set; }
+
+    /// <summary>Refuses an export with no approved expense.</summary>
+    public static void RequireApprovedForExport(int approvedCount)
+    {
+        if (approvedCount == 0)
+        {
+            throw new ExpenseNothingApprovedDomainException();
+        }
+    }
+}

@@ -8,8 +8,8 @@ namespace LiteSpec.Maintain.Tests.Support;
 /// </summary>
 static class Cli
 {
-    /// <summary>Gets the LiteSpec repository root, found above the test binary.</summary>
-    public static string Repository { get; } = FindRepository();
+    /// <summary>Gets the LiteSpec repository root, found above the test sources.</summary>
+    public static string Repository { get; } = RepositoryRoot.Root;
 
     /// <summary>Runs <c>litespec-maintain</c> with the arguments, in the working directory when one is given.</summary>
     /// <param name="args">The command arguments.</param>
@@ -62,17 +62,4 @@ static class Cli
     /// <param name="prefix">The prefix in the temporary folder name.</param>
     /// <returns>The fresh temporary folder.</returns>
     public static TempFolder Temp(string prefix) => new(prefix);
-
-    static string FindRepository()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-        {
-            if (File.Exists(Path.Combine(folder.FullName, "litespec.manifest.yaml")))
-            {
-                return folder.FullName;
-            }
-        }
-
-        throw new InvalidOperationException("The test binary sits outside a LiteSpec checkout.");
-    }
 }

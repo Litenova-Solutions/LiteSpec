@@ -1,0 +1,36 @@
+type: process
+# id: process/<module>.<name>
+id: process/sample.account-closure
+title: <Title in Title Case>
+terms:
+- <term id, or remove this line>
+summary: <what spanning work this process drives across modules, in one sentence>
+triggeredBy: domain-event/<aggregate>.<name>
+correlationKey: <the trigger field that keys one instance>
+participants:
+- module/<name>
+- module/<name, or remove this line>
+steps:
+- id: <step key>
+  runs: use-case/<module>.<name>
+  after:
+  - <the key of the step this step waits for>
+completesWith:
+  runs: use-case/<module>.<name>
+onHeld:
+  retryAfter: <ISO 8601 duration, such as P7D, or remove this line>
+erases: <tenant, or remove this line>
+# A process carries serves, solves, or basedOn.
+serves:
+- goal/<name>
+scenarios:
+- id: scenario/<process>.<name>
+  title: <Title in Title Case>
+  terms:
+  - <term id, or remove this line>
+  given: <the situation>
+  when: <the trigger fires>
+  then: <the expected ending>
+  outcome: completed
+  exercises:
+  - rule/<home>.<name, or remove this line>

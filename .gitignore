@@ -19,3 +19,10 @@ node_modules/
 
 # Agent working files stay local.
 .agents/
+.fuse/
+
+# The npm packages build into dist and svelte-package keeps its work folder; neither is committed.
+apps/ui-svelte/dist/
+apps/ui-svelte/.svelte-kit/
+apps/ui-svelte/gallery/.svelte-kit/
+apps/ui-svelte/gallery/build/

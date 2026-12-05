@@ -1,0 +1,1016 @@
+using LiteSpec.Analyzers.Rules.Domain;
+using LiteSpec.Analyzers.Tests.Support;
+
+namespace LiteSpec.Analyzers.Tests.Domain;
+
+/// <summary>Tests for LS1014, construction of aggregate parts outside their Domain folder.</summary>
+public sealed class AggregateAccessAnalyzerTests
+{
+    private const string Stubs = """
+        namespace Claimwick.Spending.Domain;
+
+        public abstract class AggregateRoot<TId>;
+
+        public abstract class Entity<TId>;
+
+        public interface IStronglyTypedId;
+
+        public readonly record struct ExpenseId(System.Guid Value);
+
+        public readonly record struct ExpenseLineId(System.Guid Value);
+        """;
+
+    private const string Root = """
+        namespace Claimwick.Spending.Domain.Expenses;
+
+        public sealed class Expense : AggregateRoot<ExpenseId>
+        {
+            public Expense(ExpenseId id)
+            {
+            }
+
+            public static Expense Submit(ExpenseId id)
+            {
+                return new Expense(id);
+            }
+        }
+        """;
+
+    private const string RootWithInput = """
+        namespace Claimwick.Spending.Domain.Expenses;
+
+        public sealed class Expense : AggregateRoot<ExpenseId>
+        {
+            public Expense(ExpenseId id)
+            {
+            }
+
+            public static Expense Submit(ExpenseId id, ExpenseLineInput input)
+            {
+                return new Expense(id);
+            }
+        }
+        """;
+
+    private const string Line = """
+        namespace Claimwick.Spending.Domain.Expenses;
+
+        public sealed class ExpenseLine : Entity<ExpenseLineId>
+        {
+            public ExpenseLine(ExpenseLineId id)
+            {
+            }
+        }
+        """;
+
+    private const string Input = """
+        namespace Claimwick.Spending.Domain.Expenses;
+
+        public sealed record ExpenseLineInput(int Quantity);
+        """;
+
+    /// <summary>LS1014 reports a handler constructing an entity of an aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler constructing an entity of an aggregate")]
+    public Task ReportsAHandlerConstructingAnEntity() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLine.cs", Line),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(ExpenseLineId id)
+                        {
+                            var line = new {|LS1014:ExpenseLine|}(id);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a handler constructing a module domain service from Domain/Services, which belongs to no aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a handler constructing a module domain service")]
+    public Task AcceptsAHandlerConstructingAModuleDomainService() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Services/SpendingRounding.cs", """
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    internal sealed class SpendingRounding
+                    {
+                        internal decimal Round(decimal amount) => decimal.Round(amount, 2);
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Services;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal decimal Handle(decimal amount) => new SpendingRounding().Round(amount);
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a handler constructing input records the root takes as a list, in a sub-namespace of the aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts input records the root takes as a list")]
+    public Task AcceptsInputRecordsTheRootTakesAsAList() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public Expense(ExpenseId id)
+                        {
+                        }
+
+                        public static Expense Submit(ExpenseId id, System.Collections.Generic.IReadOnlyList<Inputs.ExpenseLineInput> lines)
+                        {
+                            return new Expense(id);
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/Inputs/ExpenseLineInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Inputs;
+
+                    public sealed record ExpenseLineInput(int Quantity);
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Inputs;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal ExpenseLineInput[] Handle()
+                        {
+                            return [new ExpenseLineInput(1)];
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler constructing the aggregate root itself.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler constructing the aggregate root itself")]
+    public Task ReportsAHandlerConstructingTheRoot() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(ExpenseId id)
+                        {
+                            var expense = new {|LS1014:Expense|}(id);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler constructing an event or an exception of an aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler constructing an event or an exception of an aggregate")]
+    public Task ReportsAHandlerConstructingAnEventOrAnException() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Events/ExpenseClosedEvent.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class ExpenseClosedEvent
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseClosedException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class ExpenseClosedException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/CloseExpense/CloseExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.CloseExpense;
+
+                    internal sealed class CloseExpenseCommandHandler
+                    {
+                        internal void Handle()
+                        {
+                            var fact = new {|LS1014:ExpenseClosedEvent|}();
+                            throw new {|LS1014:ExpenseClosedException|}();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts the root constructing its parts inside its own folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts the root constructing its parts inside its own folder")]
+    public Task AcceptsConstructionInsideTheAggregateFolder() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    using Claimwick.Spending.Domain;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public Expense(ExpenseId id)
+                        {
+                        }
+
+                        public static Expense Submit(ExpenseId id, ExpenseLineId lineId)
+                        {
+                            var line = new ExpenseLine(lineId);
+                            return new Expense(id);
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLine.cs", Line),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a handler constructing the root's input record.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a handler constructing the root's input record")]
+    public Task AcceptsConstructionOfAnInputRecord() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", RootWithInput),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLineInput.cs", Input),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle()
+                        {
+                            var input = new ExpenseLineInput(2);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a handler constructing typed identifiers.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a handler constructing typed identifiers")]
+    public Task AcceptsConstructionOfTypedIdentifiers() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/CorrelationKey.cs", """
+                    using Claimwick.Spending.Domain;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class CorrelationKey : IStronglyTypedId
+                    {
+                        public CorrelationKey(string value)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle()
+                        {
+                            var id = new ExpenseId(System.Guid.NewGuid());
+                            var key = new CorrelationKey("submit");
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports construction from the one-modules-project deviation.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports construction from the one-modules-project deviation")]
+    public Task ReportsConstructionUnderOneModulesProject() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Modules/Spending/Contracts/Stubs.cs", Stubs),
+                ("Claimwick.Modules/Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Modules/Spending/Domain/Expenses/ExpenseLine.cs", Line),
+                ("Claimwick.Modules/Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(ExpenseLineId id)
+                        {
+                            var line = new {|LS1014:ExpenseLine|}(id);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS1014 stays silent in a test project.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 stays silent in a test project")]
+    public Task StaysSilentInATestProject() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending.Tests/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending.Tests/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending.Tests/Domain/Expenses/ExpenseLine.cs", Line),
+                ("Claimwick.Spending.Tests/ExpenseTests.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Tests;
+
+                    internal sealed class ExpenseTests
+                    {
+                        internal void BuildsALine(ExpenseLineId id)
+                        {
+                            var line = new ExpenseLine(id);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending.Tests");
+
+    private const string Repository = """
+        namespace Claimwick.Spending.Domain.Expenses;
+
+        public sealed record ExpenseTotals(decimal Submitted, decimal Approved);
+
+        public sealed record ExpenseYear(int Year);
+
+        public interface IExpenseRepository
+        {
+            System.Threading.Tasks.Task<ExpenseTotals> TotalsAsync(ExpenseId id);
+
+            System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ExpenseTotals>> AllTotalsAsync();
+
+            System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ExpenseYear>> YearsAsync();
+        }
+        """;
+
+    /// <summary>LS1014 accepts a repository building the query result its Domain interface returns.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a repository building the result its Domain interface returns")]
+    public Task AcceptsARepositoryBuildingTheResultItsInterfaceReturns() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/IExpenseRepository.cs", Repository),
+                ("Claimwick.Spending/Infrastructure/Persistence/ExpenseRepository.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class ExpenseRepository : IExpenseRepository
+                    {
+                        public System.Threading.Tasks.Task<ExpenseTotals> TotalsAsync(ExpenseId id)
+                        {
+                            return System.Threading.Tasks.Task.FromResult(new ExpenseTotals(0m, 0m));
+                        }
+
+                        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ExpenseTotals>> AllTotalsAsync()
+                        {
+                            return System.Threading.Tasks.Task.FromResult<System.Collections.Generic.IReadOnlyList<ExpenseTotals>>(new[] { new ExpenseTotals(1m, 1m) });
+                        }
+
+                        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ExpenseYear>> YearsAsync()
+                        {
+                            return System.Threading.Tasks.Task.FromResult<System.Collections.Generic.IReadOnlyList<ExpenseYear>>(new[] { new ExpenseYear(2026) });
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 still reports a handler building the result a repository interface returns.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler building the result a repository interface returns")]
+    public Task ReportsAHandlerBuildingARepositoryResult() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/IExpenseRepository.cs", Repository),
+                ("Claimwick.Spending/Application/Expenses/ListExpenses/ListExpensesQueryHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.ListExpenses;
+
+                    internal sealed class ListExpensesQueryHandler
+                    {
+                        internal ExpenseTotals Handle()
+                        {
+                            return new {|LS1014:ExpenseTotals|}(0m, 0m);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a repository building the result its interface returns inside a lambda.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a repository building its interface result inside a lambda")]
+    public Task AcceptsARepositoryBuildingItsResultInsideALambda() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/IExpenseRepository.cs", Repository),
+                ("Claimwick.Spending/Infrastructure/Persistence/ExpenseRepository.cs", """
+                    using System.Linq;
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class ExpenseRepository : IExpenseRepository
+                    {
+                        public System.Threading.Tasks.Task<ExpenseTotals> TotalsAsync(ExpenseId id)
+                        {
+                            var totals = new[] { 1m }.Select(amount => new ExpenseTotals(amount, amount)).First();
+                            return System.Threading.Tasks.Task.FromResult(totals);
+                        }
+
+                        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ExpenseTotals>> AllTotalsAsync()
+                        {
+                            return System.Threading.Tasks.Task.FromResult<System.Collections.Generic.IReadOnlyList<ExpenseTotals>>(new[] { new ExpenseTotals(1m, 1m) });
+                        }
+
+                        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ExpenseYear>> YearsAsync()
+                        {
+                            return System.Threading.Tasks.Task.FromResult<System.Collections.Generic.IReadOnlyList<ExpenseYear>>(new[] { new ExpenseYear(2026) });
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a handler constructing a nested input reached through properties and type arguments.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a nested input reached through properties and type arguments")]
+    public Task AcceptsANestedInputReachedThroughPropertiesAndTypeArguments() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public Expense(ExpenseId id)
+                        {
+                        }
+
+                        public static Expense Submit(ExpenseId id, ExpenseSubmitInput input)
+                        {
+                            return new Expense(id);
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseSubmitInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseSubmitInput(
+                        ExpenseLineInput Line,
+                        System.Collections.Generic.IReadOnlyList<ExpenseLineInput> Lines);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLineInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseLineInput(ExpenseDetailInput Detail);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseDetailInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseDetailInput(int Quantity);
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle()
+                        {
+                            var detail = new ExpenseDetailInput(1);
+                            var line = new ExpenseLineInput(detail);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler constructing an entity when the root takes a nested input.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports an entity when the root takes a nested input")]
+    public Task ReportsAnEntityWhenTheRootTakesANestedInput() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public Expense(ExpenseId id)
+                        {
+                        }
+
+                        public static Expense Submit(ExpenseId id, ExpenseSubmitInput input)
+                        {
+                            return new Expense(id);
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseSubmitInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseSubmitInput(ExpenseLineInput Line);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLineInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseLineInput(ExpenseDetailInput Detail);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseDetailInput.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseDetailInput(int Quantity);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLine.cs", Line),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(ExpenseLineId id)
+                        {
+                            var line = new {|LS1014:ExpenseLine|}(id);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a cyclic input pair without hanging the reach walk.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a cyclic input pair without hanging")]
+    public Task AcceptsACyclicInputPairWithoutHanging() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public Expense(ExpenseId id)
+                        {
+                        }
+
+                        public static Expense Submit(ExpenseId id, ExpenseNodeA input)
+                        {
+                            return new Expense(id);
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseNodeA.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseNodeA(ExpenseNodeB? Next);
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseNodeB.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record ExpenseNodeB(ExpenseNodeA? Next);
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle()
+                        {
+                            var next = new ExpenseNodeB(null);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a repository throwing its aggregate not-found refusal.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a repository throwing its not-found refusal")]
+    public Task AcceptsARepositoryThrowingItsNotFoundRefusal() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseNotFoundException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    public sealed class ExpenseNotFoundException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/IExpenseRepository.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public interface IExpenseRepository
+                    {
+                        System.Threading.Tasks.Task<Expense> GetByIdAsync(ExpenseId id, System.Threading.CancellationToken cancellationToken);
+                    }
+                    """),
+                ("Claimwick.Spending/Infrastructure/Persistence/ExpenseRepository.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class ExpenseRepository : IExpenseRepository
+                    {
+                        public System.Threading.Tasks.Task<Expense> GetByIdAsync(ExpenseId id, System.Threading.CancellationToken cancellationToken)
+                        {
+                            throw new ExpenseNotFoundException();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports another Infrastructure class throwing the aggregate refusal.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports another Infrastructure class throwing the refusal")]
+    public Task ReportsAnotherInfrastructureClassThrowingTheRefusal() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseNotFoundException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    public sealed class ExpenseNotFoundException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/IExpenseRepository.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public interface IExpenseRepository
+                    {
+                        System.Threading.Tasks.Task<Expense> GetByIdAsync(ExpenseId id, System.Threading.CancellationToken cancellationToken);
+                    }
+                    """),
+                ("Claimwick.Spending/Infrastructure/Persistence/ExpenseReader.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class ExpenseReader
+                    {
+                        internal void Handle()
+                        {
+                            throw new {|LS1014:ExpenseNotFoundException|}();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a Domain service throwing the refusal of the aggregate its rule belongs to.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a Domain service throwing an aggregate refusal")]
+    public Task AcceptsADomainServiceThrowingAnAggregateRefusal() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    public sealed class ExpenseOverLimitException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Services/SpendingLimitService.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    internal sealed class SpendingLimitService
+                    {
+                        public void RefuseOverLimit(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new ExpenseOverLimitException();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports an Application query handler throwing an aggregate refusal itself.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a query handler throwing an aggregate refusal")]
+    public Task ReportsAQueryHandlerThrowingAnAggregateRefusal() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    public sealed class ExpenseOverLimitException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/ReadSpendingLimit/ReadSpendingLimitQueryHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Application.Expenses.ReadSpendingLimit;
+
+                    internal sealed class ReadSpendingLimitQueryHandler
+                    {
+                        internal void Handle(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new {|LS1014:ExpenseOverLimitException|}();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a handler building a value a Domain service of the module takes as a method input.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a handler building a Domain service input")]
+    public Task AcceptsAHandlerBuildingADomainServiceInput() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed record ClaimedAmount(decimal Amount);
+                    """),
+                ("Claimwick.Spending/Domain/Services/SpendingLimitService.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    public sealed class SpendingLimitService
+                    {
+                        public SpendingLimitService(ClaimedAmount ceiling)
+                        {
+                        }
+
+                        public bool Exceeds(ClaimedAmount claimed)
+                        {
+                            return false;
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/ReadSpendingLimit/ReadSpendingLimitQueryHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+                    using Claimwick.Spending.Domain.Services;
+
+                    namespace Claimwick.Spending.Application.Expenses.ReadSpendingLimit;
+
+                    internal sealed class ReadSpendingLimitQueryHandler
+                    {
+                        internal bool Handle(SpendingLimitService limits, decimal claimed)
+                        {
+                            return limits.Exceeds(new ClaimedAmount(claimed));
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a handler building a value that a Domain service in a Services concept folder, with its own namespace, takes as a method input.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a handler building the input of a service in a concept folder")]
+    public Task AcceptsAHandlerBuildingAConceptFolderServiceInput() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed record ClaimedAmount(decimal Amount);
+                    """),
+                ("Claimwick.Spending/Domain/Services/Limits/SpendingLimitService.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Domain.Services.Limits;
+
+                    public sealed class SpendingLimitService
+                    {
+                        public bool Exceeds(ClaimedAmount claimed)
+                        {
+                            return false;
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/ReadSpendingLimit/ReadSpendingLimitQueryHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+                    using Claimwick.Spending.Domain.Services.Limits;
+
+                    namespace Claimwick.Spending.Application.Expenses.ReadSpendingLimit;
+
+                    internal sealed class ReadSpendingLimitQueryHandler
+                    {
+                        internal bool Handle(SpendingLimitService limits, decimal claimed)
+                        {
+                            return limits.Exceeds(new ClaimedAmount(claimed));
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler building a value a Domain service takes only through its constructor.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler building a value no root or service method takes")]
+    public Task ReportsAHandlerBuildingAValueNoMethodTakes() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed record ClaimedAmount(decimal Amount);
+                    """),
+                ("Claimwick.Spending/Domain/Services/SpendingLimitService.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    public sealed class SpendingLimitService
+                    {
+                        public SpendingLimitService(ClaimedAmount ceiling)
+                        {
+                        }
+
+                        public bool Exceeds(decimal claimed)
+                        {
+                            return false;
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/ReadSpendingLimit/ReadSpendingLimitQueryHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+                    using Claimwick.Spending.Domain.Services;
+
+                    namespace Claimwick.Spending.Application.Expenses.ReadSpendingLimit;
+
+                    internal sealed class ReadSpendingLimitQueryHandler
+                    {
+                        internal bool Handle(SpendingLimitService limits, decimal claimed)
+                        {
+                            return limits.Exceeds(new {|LS1014:ClaimedAmount|}(claimed).Amount);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a Domain service returning a value of an aggregate it computes.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a Domain service returning an aggregate value")]
+    public Task AcceptsADomainServiceReturningAnAggregateValue() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed record ClaimedAmount(decimal Amount);
+                    """),
+                ("Claimwick.Spending/Domain/Services/ClaimTotalService.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    public sealed class ClaimTotalService
+                    {
+                        public ClaimedAmount Total(decimal first, decimal second)
+                        {
+                            return new ClaimedAmount(first + second);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a Domain service building an entity of an aggregate, which only the root builds.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a Domain service building an aggregate entity")]
+    public Task ReportsADomainServiceBuildingAnAggregateEntity() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLine.cs", Line),
+                ("Claimwick.Spending/Domain/Services/ExpenseLineService.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Domain.Services;
+
+                    public sealed class ExpenseLineService
+                    {
+                        public ExpenseLine Open(ExpenseLineId id)
+                        {
+                            return new {|LS1014:ExpenseLine|}(id);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+}

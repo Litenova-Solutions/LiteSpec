@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2004: a command handler writes only through repositories.</summary>
-/// <follows>litespec/backend/dotnet/persistence#stage-aggregate-writes-through-repositories</follows>
+/// <follows>litespec/packs/dotnet/persistence#stage-aggregate-writes-through-repositories</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class CommandPipelineAnalyzer : LayerAnalyzer
 {
@@ -242,14 +242,40 @@ public sealed class CommandPipelineAnalyzer : LayerAnalyzer
     /// <returns>True when the type is session or context; otherwise false.</returns>
     private static bool IsSessionOrContext(ITypeSymbol type)
     {
-        if (type.Name == "IDocumentSession" || type.Name == "DbContext")
+        if (type.Name == "IDocumentSession"
+            || type.Name == "DbContext"
+            || (type.Name == "DbSet" && IsEfCoreNamespace(type.ContainingNamespace)))
         {
             return true;
         }
 
-        for (var current = type.BaseType; current != null; current = current.BaseType)
+        for (INamedTypeSymbol? current = type.BaseType; current != null; current = current.BaseType)
         {
             if (current.Name == "DbContext")
+            {
+                return true;
+            }
+        }
+
+        foreach (INamedTypeSymbol contract in type.AllInterfaces)
+        {
+            if (contract.Name == "IDocumentSession")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the namespace contains an EntityFrameworkCore segment; otherwise false.</summary>
+    /// <param name="namespaceSymbol">The namespace under inspection.</param>
+    /// <returns>True when any namespace segment is EntityFrameworkCore; otherwise false.</returns>
+    private static bool IsEfCoreNamespace(INamespaceSymbol? namespaceSymbol)
+    {
+        for (INamespaceSymbol? current = namespaceSymbol; current != null && !current.IsGlobalNamespace; current = current.ContainingNamespace)
+        {
+            if (current.Name.Equals("EntityFrameworkCore", StringComparison.Ordinal))
             {
                 return true;
             }

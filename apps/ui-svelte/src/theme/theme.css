@@ -1,0 +1,434 @@
+/*
+ * The theme of the LiteSpec shared UI package: the token CSS variables every
+ * component reads, the style attributes a route sets, and the one region
+ * rhythm page types share. Density changes region spacing only; controls stay
+ * 36px tall and compact actions 32px in every density. The consuming app
+ * imports tailwindcss first and this file after it; @source lets Tailwind see
+ * the classes the package components use.
+ *
+ * The four style tiers are the style preset, the root data attributes, the
+ * registered consumer components, and the area slot mapping. A consumer
+ * generated tokens file always wins over the neutral fallbacks below because
+ * the fallbacks sit in :where blocks with zero specificity, independent of
+ * import order.
+ */
+@source "../";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-page: var(--page);
+  --color-layer-1: var(--layer-1);
+  --color-layer-2: var(--layer-2);
+  --color-layer-accent: var(--layer-accent);
+  --color-layer-edge: var(--layer-edge);
+  --color-separator: var(--separator);
+  --color-control-boundary: var(--control-boundary);
+  --color-area-mark: var(--area-mark);
+  --color-area-text: var(--area-text);
+  --color-area-fill: var(--area-fill);
+  --color-area-edge: var(--area-edge);
+  --color-area-soft: var(--area-soft);
+  --shadow-surface: var(--elevation-surface);
+  --shadow-overlay: var(--elevation-overlay);
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+}
+
+/* Neutral light fallbacks with zero specificity, so a consumer generated
+   tokens file always wins regardless of import order. */
+:where(:root) {
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --background: #f4f4f5;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --secondary: #e9e9ec;
+  --secondary-foreground: #18181b;
+  --muted: #e9e9ec;
+  --muted-foreground: #52525b;
+  --accent: #e9e9ec;
+  --accent-foreground: #18181b;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --border: #d0d0d6;
+  --input: #d0d0d6;
+  --ring: #2563eb;
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.558 0.288 302.321);
+  --page: #f4f4f5;
+  --layer-1: #ffffff;
+  --layer-2: #ffffff;
+  --layer-accent: #ffffff;
+  --layer-edge: #d0d0d6;
+  --separator: #d0d0d6;
+  --control-boundary: #d0d0d6;
+  --area-mark: var(--tone-neutral-mark, #52525b);
+  --area-text: var(--tone-neutral-text, #3f3f46);
+  --area-fill: var(--tone-neutral-fill, #e9e9ec);
+  --area-edge: var(--tone-neutral-edge, #d0d0d6);
+  --area-soft: var(--tone-neutral-soft, #f4f4f5);
+  --elevation-surface: 0 1px 2px rgb(15 15 20 / 0.05);
+  --elevation-overlay: 0 8px 24px rgb(15 15 20 / 0.12);
+  --radius: 0.625rem;
+  --ui-region-gap: 1.5rem;
+  --ui-section-gap: 1rem;
+  --ui-card-shadow: var(--elevation-surface, 0 1px 2px rgb(15 15 20 / 0.05));
+}
+
+/* Warm-lift dark fallbacks with zero specificity. */
+:where(.dark) {
+  --background: #0e0e0d;
+  --foreground: #f3f2ee;
+  --card: #171715;
+  --card-foreground: #f3f2ee;
+  --popover: #171715;
+  --popover-foreground: #f3f2ee;
+  --primary: #f3f2ee;
+  --primary-foreground: #0e0e0d;
+  --secondary: #262624;
+  --secondary-foreground: #f3f2ee;
+  --muted: #262624;
+  --muted-foreground: #a8a5a0;
+  --accent: #262624;
+  --accent-foreground: #f3f2ee;
+  --destructive: #f87171;
+  --destructive-foreground: #0e0e0d;
+  --border: #363531;
+  --input: #363531;
+  --ring: #60a5fa;
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --page: #0e0e0d;
+  --layer-1: #171715;
+  --layer-2: #171715;
+  --layer-accent: #171715;
+  --layer-edge: #363531;
+  --separator: #363531;
+  --control-boundary: #363531;
+  --area-mark: var(--tone-neutral-mark, #d4d0c8);
+  --area-text: var(--tone-neutral-text, #e7e4de);
+  --area-fill: var(--tone-neutral-fill, #262624);
+  --area-edge: var(--tone-neutral-edge, #363531);
+  --area-soft: var(--tone-neutral-soft, #171715);
+  --elevation-surface: none;
+  --elevation-overlay: 0 12px 32px rgb(0 0 0 / 0.45);
+  --ui-card-shadow: none;
+}
+
+[data-density="application-balanced"] {
+  --ui-region-gap: 1.5rem;
+  --ui-section-gap: 1rem;
+}
+
+[data-density="public-light"] {
+  --ui-region-gap: 2rem;
+  --ui-section-gap: 1.25rem;
+}
+
+[data-density="admin-dense"] {
+  --ui-region-gap: 1rem;
+  --ui-section-gap: 0.75rem;
+}
+
+/* Corner radius axis. */
+[data-radius="tight"] {
+  --radius: 0.5rem;
+}
+
+[data-radius="standard"] {
+  --radius: 0.75rem;
+}
+
+[data-radius="soft"] {
+  --radius: 1rem;
+}
+
+/* Card surface axis. Outlined rests on the surface elevation and draws flat
+   in dark mode; filled draws flat in both modes. */
+[data-surface="outlined"] {
+  --ui-card-shadow: var(--elevation-surface, 0 1px 2px rgb(15 15 20 / 0.05));
+  --ui-card-background: var(--layer-1);
+  --ui-card-border: var(--layer-edge);
+}
+
+.dark [data-surface="outlined"] {
+  --ui-card-shadow: none;
+}
+
+:where(.dark) [data-surface="outlined"] {
+  --ui-card-shadow: none;
+}
+
+[data-surface="filled"] {
+  --ui-card-shadow: none;
+  --ui-card-background: var(--layer-2);
+  --ui-card-border: var(--separator);
+}
+
+/* Card header axis. Divided draws a rule under the header; banded fills the
+   header band with the second layer. */
+[data-card-header="divided"] {
+  --ui-card-head-border: var(--separator);
+  --ui-card-head-background: transparent;
+}
+
+[data-card-header="banded"] {
+  --ui-card-head-background: var(--layer-2);
+  --ui-card-head-border: transparent;
+}
+
+/* Card footer axis. Divided draws a rule above the footer; plain leaves the
+   footer on the card surface. */
+[data-card-footer="divided"] {
+  --ui-card-foot-border: var(--separator);
+  --ui-card-foot-background: transparent;
+}
+
+[data-card-footer="plain"] {
+  --ui-card-foot-border: transparent;
+  --ui-card-foot-background: transparent;
+}
+
+/* Area mark axis. */
+[data-area-mark="chip"] {
+  --ui-area-marker: chip;
+}
+
+[data-area-mark="bar"] {
+  --ui-area-marker: bar;
+}
+
+[data-area-mark="none"] {
+  --ui-area-marker: none;
+}
+
+/* Primary action axis. Ink draws the primary action in near-black; brand
+   draws it in the product blue. */
+[data-primary-style="ink"] {
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+}
+
+:where(.dark) [data-primary-style="ink"],
+.dark [data-primary-style="ink"] {
+  --primary: #f3f2ee;
+  --primary-foreground: #0e0e0d;
+}
+
+[data-primary-style="brand"] {
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+}
+
+:where(.dark) [data-primary-style="brand"],
+.dark [data-primary-style="brand"] {
+  --primary: #60a5fa;
+  --primary-foreground: #0e0e0d;
+}
+
+/* Figure axis. Split decimals draws the integer and fraction parts in
+   separate spans; plain draws one figure. */
+[data-figures="split-decimals"] {
+  --ui-figure-variant: split-decimals;
+}
+
+[data-figures="plain"] {
+  --ui-figure-variant: plain;
+}
+
+/* Area slot bridge: each slot maps the five area variables to one numbered
+   category, so Section, MetricGrid, Notice, and ChartCard read one set of
+   area variables while the consumer themes each category once. */
+[data-area-slot="1"] {
+  --area-mark: var(--category-1-mark);
+  --area-text: var(--category-1-text);
+  --area-fill: var(--category-1-fill);
+  --area-edge: var(--category-1-edge);
+  --area-soft: var(--category-1-soft);
+}
+
+[data-area-slot="2"] {
+  --area-mark: var(--category-2-mark);
+  --area-text: var(--category-2-text);
+  --area-fill: var(--category-2-fill);
+  --area-edge: var(--category-2-edge);
+  --area-soft: var(--category-2-soft);
+}
+
+[data-area-slot="3"] {
+  --area-mark: var(--category-3-mark);
+  --area-text: var(--category-3-text);
+  --area-fill: var(--category-3-fill);
+  --area-edge: var(--category-3-edge);
+  --area-soft: var(--category-3-soft);
+}
+
+[data-area-slot="4"] {
+  --area-mark: var(--category-4-mark);
+  --area-text: var(--category-4-text);
+  --area-fill: var(--category-4-fill);
+  --area-edge: var(--category-4-edge);
+  --area-soft: var(--category-4-soft);
+}
+
+[data-area-slot="5"] {
+  --area-mark: var(--category-5-mark);
+  --area-text: var(--category-5-text);
+  --area-fill: var(--category-5-fill);
+  --area-edge: var(--category-5-edge);
+  --area-soft: var(--category-5-soft);
+}
+
+[data-area-slot="6"] {
+  --area-mark: var(--category-6-mark);
+  --area-text: var(--category-6-text);
+  --area-fill: var(--category-6-fill);
+  --area-edge: var(--category-6-edge);
+  --area-soft: var(--category-6-soft);
+}
+
+[data-area-slot="7"] {
+  --area-mark: var(--category-7-mark);
+  --area-text: var(--category-7-text);
+  --area-fill: var(--category-7-fill);
+  --area-edge: var(--category-7-edge);
+  --area-soft: var(--category-7-soft);
+}
+
+[data-area-slot="8"] {
+  --area-mark: var(--category-8-mark);
+  --area-text: var(--category-8-text);
+  --area-fill: var(--category-8-fill);
+  --area-edge: var(--category-8-edge);
+  --area-soft: var(--category-8-soft);
+}
+
+[data-area-slot="neutral"] {
+  --area-mark: var(--tone-neutral-mark);
+  --area-text: var(--tone-neutral-text);
+  --area-fill: var(--tone-neutral-fill);
+  --area-edge: var(--tone-neutral-edge);
+  --area-soft: var(--tone-neutral-soft);
+}
+
+/* Desktop keeps the classic scrollbar gutter so the canvas does not shift
+   when a route grows taller; mobile at 720px and below keeps full width
+   with no forced gutter. */
+@media (min-width: 721px) {
+  html {
+    overflow-y: scroll;
+    scrollbar-gutter: stable;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"],
+  summary,
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+  /* A heading or region the shell focuses after a route change is not a
+     control, so it draws no focus ring. */
+  [tabindex="-1"]:focus {
+    outline: none;
+  }
+}
+
+@layer components {
+  /* One rhythm for the regions of every page type, on the density scale. */
+  .ui-page-regions {
+    row-gap: var(--ui-region-gap);
+  }
+  /* One card surface for every page type, drawn from variables only. */
+  .ui-card {
+    background-color: var(--ui-card-background, var(--layer-1));
+    border: 1px solid var(--ui-card-border, var(--layer-edge));
+    border-radius: var(--radius);
+    box-shadow: var(--ui-card-shadow, none);
+  }
+  /* Unified card header: one 68px row for the title, description, and
+     commands, drawn from variables only. */
+  .ui-card-head {
+    display: flex;
+    align-items: center;
+    min-height: 68px;
+    gap: var(--ui-section-gap);
+    border-bottom: 1px solid var(--ui-card-head-border, var(--separator));
+    background-color: var(--ui-card-head-background, transparent);
+  }
+  /* Unified card footer: one 40px source row, drawn from variables only. */
+  .ui-card-foot {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    gap: var(--ui-section-gap);
+    border-top: 1px solid var(--ui-card-foot-border, var(--separator));
+    background-color: var(--ui-card-foot-background, transparent);
+  }
+  /* One area chip for a category or tone mark, drawn from variables only. */
+  .ui-area-chip {
+    background-color: var(--area-soft);
+    color: var(--area-text);
+    border: 1px solid var(--area-edge);
+    border-radius: var(--radius);
+  }
+  /* One empty value: muted words on no surface, drawn from variables only. */
+  .ui-nil {
+    color: var(--muted-foreground);
+    background-color: transparent;
+    border: 1px dashed var(--separator);
+    border-radius: var(--radius);
+  }
+}

@@ -1,11 +1,11 @@
 $schema: 'https://json-schema.org/draft/2020-12/schema'
-$id: 'https://litespec.dev/6.0.0/schemas/record.schema.yaml'
+$id: 'https://litespec.dev/7.0.0/schemas/record.schema.yaml'
 title: LiteSpec Project Record
-description: 'The record file holding a consumer record page: one page record or one container page, with the entry records it carries.'
+description: 'The record file holding a consumer record page: one page record or one container page, with the child entries it carries.'
 oneOf:
 - $ref: '#/$defs/productPage'
 - $ref: '#/$defs/goalPage'
-- $ref: '#/$defs/visionPage'
+- $ref: '#/$defs/directionPage'
 - $ref: '#/$defs/constraintPage'
 - $ref: '#/$defs/researchPage'
 - $ref: '#/$defs/decisionPage'
@@ -14,8 +14,10 @@ oneOf:
 - $ref: '#/$defs/requirementPage'
 - $ref: '#/$defs/actorPage'
 - $ref: '#/$defs/rolePage'
-- $ref: '#/$defs/journeyPage'
+- $ref: '#/$defs/flowPage'
+- $ref: '#/$defs/processPage'
 - $ref: '#/$defs/modulePage'
+- $ref: '#/$defs/rulebookPage'
 - $ref: '#/$defs/aggregatePage'
 - $ref: '#/$defs/useCasePage'
 - $ref: '#/$defs/reactionPage'
@@ -23,16 +25,19 @@ oneOf:
 - $ref: '#/$defs/notificationPage'
 - $ref: '#/$defs/externalSystemPage'
 - $ref: '#/$defs/integrationEventPage'
+- $ref: '#/$defs/moduleEventPage'
+- $ref: '#/$defs/readModelPage'
 - $ref: '#/$defs/runbookPage'
-- $ref: '#/$defs/departurePage'
-- $ref: '#/$defs/permissionListPage'
+- $ref: '#/$defs/waiverPage'
+- $ref: '#/$defs/permissionSetPage'
 - $ref: '#/$defs/entryPointPage'
-- $ref: '#/$defs/entryPointListPage'
+- $ref: '#/$defs/entryPointSetPage'
 - $ref: '#/$defs/screenPage'
 - $ref: '#/$defs/settingPage'
-- $ref: '#/$defs/settingSetPage'
-- $ref: '#/$defs/ruleSetPage'
-- $ref: '#/$defs/retentionSchedulePage'
+- $ref: '#/$defs/rulePage'
+- $ref: '#/$defs/domainEventPage'
+- $ref: '#/$defs/ruleTablePage'
+- $ref: '#/$defs/refusalSetPage'
 - $ref: '#/$defs/indexPage'
 - $ref: '#/$defs/tutorialPage'
 - $ref: '#/$defs/howToPage'
@@ -40,7 +45,7 @@ oneOf:
 - $ref: '#/$defs/commandPage'
 - $ref: '#/$defs/configurationPage'
 - $ref: '#/$defs/glossaryPage'
-- $ref: '#/$defs/exampleCastPage'
+- $ref: '#/$defs/castPage'
 $defs:
   productId:
     type: string
@@ -48,9 +53,9 @@ $defs:
   goalId:
     type: string
     pattern: '^goal/[a-z0-9][a-z0-9-]*$'
-  visionId:
+  directionId:
     type: string
-    pattern: '^vision/[a-z0-9][a-z0-9-]*$'
+    pattern: '^direction/[a-z0-9][a-z0-9-]*$'
   constraintId:
     type: string
     pattern: '^constraint/[a-z0-9][a-z0-9-]*$'
@@ -62,7 +67,7 @@ $defs:
     pattern: '^decision/[0-9]{4}-[a-z0-9][a-z0-9-]*$'
   requirementId:
     type: string
-    pattern: '^requirement/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
+    pattern: '^requirement/[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)?$'
   problemId:
     type: string
     pattern: '^problem/[a-z0-9][a-z0-9-]*$'
@@ -78,15 +83,18 @@ $defs:
   permissionId:
     type: string
     pattern: '^permission/[a-z0-9][a-z0-9-]*$'
-  journeyId:
+  flowId:
     type: string
-    pattern: '^journey/[a-z0-9][a-z0-9-]*$'
-  journeyStepId:
+    pattern: '^flow/[a-z0-9][a-z0-9-]*$'
+  flowStepId:
     type: string
-    pattern: '^journey/[a-z0-9][a-z0-9-]*#s[0-9]+$'
+    pattern: '^step/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
   moduleId:
     type: string
     pattern: '^module/[a-z0-9][a-z0-9-]*$'
+  rulebookId:
+    type: string
+    pattern: '^rulebook/[a-z0-9][a-z0-9-]*$'
   aggregateId:
     type: string
     pattern: '^aggregate/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
@@ -98,16 +106,16 @@ $defs:
     pattern: '^use-case/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
   resultId:
     type: string
-    pattern: '^result/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
+    pattern: '^result/[a-z0-9][a-z0-9-]*\.(?!(?:forbidden|invalid-input|not-found|conflict|unauthenticated|sign-in-too-old|rule-not-stated)$)[a-z0-9][a-z0-9-]*$'
   derivedResultId:
     type: string
-    pattern: '^result/[a-z0-9][a-z0-9-]*\.(forbidden|invalid-input)$'
+    pattern: '^result/[a-z0-9][a-z0-9-]*\.(forbidden|invalid-input|not-found|conflict|unauthenticated|sign-in-too-old|rule-not-stated)$'
   scenarioId:
     type: string
     pattern: '^scenario/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
-  eventId:
+  domainEventId:
     type: string
-    pattern: '^event/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
+    pattern: '^domain-event/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
   entryPointId:
     type: string
     pattern: '^entry-point/[a-z0-9][a-z0-9-]*$'
@@ -120,9 +128,63 @@ $defs:
   externalOperationRef:
     type: string
     pattern: '^external-system/[a-z0-9][a-z0-9-]*#[a-z0-9][a-z0-9-]*$'
+  aggregateFieldRef:
+    type: string
+    pattern: '^aggregate/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*#[A-Za-z0-9]+$'
+  aggregatePartRef:
+    type: string
+    pattern: '^aggregate/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*#[a-z0-9]+(-[a-z0-9]+)*$'
+  aggregatePart:
+    description: One child entity or value object inside the aggregate, with its kebab-case name and whether it carries its own identity.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    properties:
+      name:
+        type: string
+        pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+      identity:
+        description: True when the part carries its own identity, so an identifies field can name it.
+        type: boolean
+      choices:
+        description: The closed set of values the part holds, when the part is a closed set.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: string
+      states:
+        description: The lifecycle states of the part, each with its name, meaning and the states it moves to.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/aggregatePartState'
+  aggregatePartState:
+    description: One lifecycle state of an aggregate part, with its name, meaning and the states it moves to.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - meaning
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      meaning:
+        $ref: '#/$defs/nonEmptyString'
+      transitions:
+        description: The states this state moves to, by name.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
   reactionId:
     type: string
     pattern: '^reaction/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
+  readModelId:
+    type: string
+    pattern: '^read-model/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
   jobId:
     type: string
     pattern: '^job/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
@@ -132,30 +194,63 @@ $defs:
   settingId:
     type: string
     pattern: '^setting/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
+  ruleTableId:
+    type: string
+    pattern: '^rule-table/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
+  ruleTableIdArray:
+    type: array
+    uniqueItems: true
+    items:
+      $ref: '#/$defs/ruleTableId'
+  ruleTableRowRef:
+    type: string
+    pattern: '^rule-table/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*#[a-z0-9][a-z0-9-]*$'
   integrationEventId:
     type: string
     pattern: '^integration-event/[a-z0-9][a-z0-9-]*$'
+  publishedEventId:
+    anyOf:
+    - $ref: '#/$defs/moduleEventId'
+    - $ref: '#/$defs/integrationEventId'
+  readModelSourceEventId:
+    description: An event a read model takes rows from, a module event, an outbound integration event, or a domain event of the read model's own module.
+    anyOf:
+    - $ref: '#/$defs/moduleEventId'
+    - $ref: '#/$defs/integrationEventId'
+    - $ref: '#/$defs/domainEventId'
+  moduleEventId:
+    type: string
+    pattern: '^module-event/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
   runbookId:
     type: string
     pattern: '^runbook/[a-z0-9][a-z0-9-]*$'
-  departureId:
+  waiverId:
     type: string
-    pattern: '^departure/[a-z0-9][a-z0-9-]*$'
+    pattern: '^waiver/[a-z0-9][a-z0-9-]*$'
   termId:
     type: string
     pattern: '^term/[a-z0-9][a-z0-9-]*$'
-  refusalCode:
+  castId:
     type: string
-    pattern: '^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
+    pattern: '^cast/[a-z0-9][a-z0-9-]*$'
+  partyId:
+    type: string
+    pattern: '^party/[a-z0-9][a-z0-9-]*$'
+  personId:
+    type: string
+    pattern: '^person/[a-z0-9][a-z0-9-]*$'
+  occasionId:
+    type: string
+    pattern: '^occasion/[a-z0-9][a-z0-9-]*$'
+  figureId:
+    type: string
+    pattern: '^figure/[a-z0-9][a-z0-9-]*$'
+  refusalId:
+    type: string
+    pattern: '^refusal/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
   findingCode:
     type: string
     pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
-  findingCodeArray:
-    type: array
-    minItems: 1
-    uniqueItems: true
-    items:
-      $ref: '#/$defs/findingCode'
   standardsProvisionId:
     type: string
     pattern: '^litespec/[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*#[a-z0-9]+(?:-[a-z0-9]+)*$'
@@ -165,6 +260,11 @@ $defs:
   genericRecordId:
     type: string
     pattern: '^[a-z][a-z-]+/[a-z0-9][a-z0-9._-]*$'
+  identifiesId:
+    description: The record an id field refers to, or an identified part of an aggregate as aggregate/<module>.<aggregate>#<part>.
+    anyOf:
+    - $ref: '#/$defs/genericRecordId'
+    - $ref: '#/$defs/aggregatePartRef'
   classification:
     enum:
     - public
@@ -178,6 +278,614 @@ $defs:
   nonEmptyString:
     type: string
     minLength: 1
+  sentenceArray:
+    description: A list of plain sentences, each one complete sentence ending in a period.
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      $ref: '#/$defs/nonEmptyString'
+  sourcedStatement:
+    description: One statement with the names of the sources in this record that support it.
+    type: object
+    additionalProperties: false
+    required:
+    - statement
+    - sources
+    properties:
+      statement:
+        $ref: '#/$defs/nonEmptyString'
+      sources:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: string
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+  useCaseStep:
+    description: One step of a use case, in order, with the entries it applies.
+    type: object
+    additionalProperties: false
+    required:
+    - statement
+    properties:
+      statement:
+        $ref: '#/$defs/nonEmptyString'
+      cites:
+        $ref: '#/$defs/useCaseStepAppliesArray'
+        x-reads-as: applies
+        x-read-back-as: is applied in
+  useCaseStepAppliesArray:
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      anyOf:
+      - $ref: '#/$defs/ruleId'
+      - $ref: '#/$defs/resultId'
+      - $ref: '#/$defs/settingId'
+      - $ref: '#/$defs/domainEventId'
+      - $ref: '#/$defs/readModelId'
+      - $ref: '#/$defs/externalSystemId'
+      - $ref: '#/$defs/aggregateId'
+      - $ref: '#/$defs/ruleTableId'
+  screenState:
+    description: One state a screen can show, and what the screen shows in it.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - shows
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      shows:
+        $ref: '#/$defs/nonEmptyString'
+      detailLevel:
+        $ref: '#/$defs/detailLevelName'
+  screenMode:
+    description: One mutually exclusive branch of a WorkPage decision, with the commands that branch offers.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - label
+    - offers
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        $ref: '#/$defs/nonEmptyString'
+      when:
+        description: The states of the read record that show this branch instead of the others.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/nonEmptyString'
+      offers:
+        $ref: '#/$defs/useCaseIdArray'
+        x-reads-as: offers
+        x-read-back-as: is offered by
+  slotOutputColumn:
+    description: One output field a list, record or report slot shows, with how the page renders it.
+    type: object
+    additionalProperties: false
+    required:
+    - field
+    properties:
+      field:
+        description: The field as the use case spells it in its outputs.
+        $ref: '#/$defs/nonEmptyString'
+      as:
+        description: How the page renders the field.
+        anyOf:
+        - enum:
+          - text
+          - money
+          - date
+          - stateBadge
+          - link
+        - type: string
+          pattern: '^cell:[A-Z][A-Za-z0-9]*$'
+      label:
+        description: The label the page shows for the field, when it differs from the use case spelling.
+        $ref: '#/$defs/nonEmptyString'
+  slotFilterRange:
+    description: One date range a list slot filters by, naming the two inputs that bound it.
+    type: object
+    additionalProperties: false
+    required:
+    - from
+    - to
+    properties:
+      from:
+        description: The input naming the start of the range.
+        $ref: '#/$defs/nonEmptyString'
+      to:
+        description: The input naming the end of the range.
+        $ref: '#/$defs/nonEmptyString'
+  slotFieldGroupField:
+    description: One field of a field group, with the grid columns it spans and how the page renders it.
+    type: object
+    additionalProperties: false
+    required:
+    - field
+    properties:
+      field:
+        description: The field as the use case spells it in its inputs or outputs.
+        $ref: '#/$defs/nonEmptyString'
+      span:
+        description: 'The grid columns the field spans: 3, 4, 6, 8 or 12.'
+        enum:
+        - 3
+        - 4
+        - 6
+        - 8
+        - 12
+      as:
+        description: How the page renders the field.
+        anyOf:
+        - enum:
+          - text
+          - money
+          - date
+          - stateBadge
+          - link
+        - type: string
+          pattern: '^cell:[A-Z][A-Za-z0-9]*$'
+      options:
+        description: The query whose rows the form field offers as its choices.
+        $ref: '#/$defs/slotFieldOptions'
+      suggestedBy:
+        description: The query that proposes the form field's value before the reader changes it.
+        $ref: '#/$defs/slotFieldSuggestion'
+  slotFieldGroup:
+    description: One titled group of fields a slot shows together.
+    type: object
+    additionalProperties: false
+    required:
+    - title
+    - fields
+    properties:
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      fields:
+        description: The fields of the group, as the use case spells them.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroupField'
+      area:
+        description: The domain area the group belongs to.
+        type: string
+        pattern: '^[a-z][a-z0-9-]*$'
+      source:
+        description: The screen that owns the data the group shows.
+        $ref: '#/$defs/screenId'
+        x-reads-as: links to source
+        x-read-back-as: is source for
+  slotLine:
+    description: One collection field a record or form slot shows with the columns of its items.
+    type: object
+    additionalProperties: false
+    required:
+    - field
+    - columns
+    properties:
+      field:
+        description: The collection field as the use case spells it.
+        $ref: '#/$defs/nonEmptyString'
+      columns:
+        description: The item fields the slot shows.
+        type: array
+        minItems: 1
+        items:
+          anyOf:
+          - $ref: '#/$defs/nonEmptyString'
+          - $ref: '#/$defs/slotOutputColumn'
+          - $ref: '#/$defs/slotInputColumn'
+      rowOpens:
+        description: The screen an item of a record slot opens, whose address inputs the item fields of the same name fill.
+        $ref: '#/$defs/screenId'
+        x-reads-as: opens
+        x-read-back-as: is opened by
+      rowInputs:
+        $ref: '#/$defs/slotInputSources'
+        description: The item field that fills each address input of the opened screen, by input name, when the names differ.
+  slotInputSources:
+    description: The field that fills each input, by input name, for the inputs whose name differs from the field that fills them; every other input fills by its own name.
+    type: object
+    minProperties: 1
+    propertyNames:
+      pattern: '^[a-z][A-Za-z0-9]*$'
+    additionalProperties:
+      $ref: '#/$defs/nonEmptyString'
+  slotInputColumn:
+    description: One item input a form line shows, with the query that offers its choices.
+    type: object
+    additionalProperties: false
+    required:
+    - field
+    - options
+    properties:
+      field:
+        description: The item input as the command spells it.
+        $ref: '#/$defs/nonEmptyString'
+      options:
+        $ref: '#/$defs/slotFieldOptions'
+  slotFieldOptions:
+    description: The query whose rows a form field offers as its choices, with the row fields that give each choice its value and its label.
+    type: object
+    additionalProperties: false
+    required:
+    - query
+    - value
+    - label
+    properties:
+      query:
+        description: The offered query that lists the choices. Its inputs fill by name from the page address, the loaded record and the form values.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: takes its choices from
+        x-read-back-as: gives the choices of
+      list:
+        description: The list output whose rows are the choices, when the query outputs more than one list.
+        $ref: '#/$defs/nonEmptyString'
+      value:
+        description: The row field the command receives when the reader picks the choice.
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The row field the reader reads for the choice.
+        $ref: '#/$defs/nonEmptyString'
+      inputs:
+        $ref: '#/$defs/slotInputSources'
+        description: The page, record or form field that fills each query input, by input name, when the names differ.
+  slotFieldSuggestion:
+    description: The query that proposes a form field's value, with the output field that holds the proposal.
+    type: object
+    additionalProperties: false
+    required:
+    - query
+    - field
+    properties:
+      query:
+        description: The offered query that proposes the value. Its inputs fill by name from the page address, the loaded record and the form values.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: takes its proposal from
+        x-read-back-as: proposes the value of
+      field:
+        description: The output field holding the proposed value.
+        $ref: '#/$defs/nonEmptyString'
+      inputs:
+        $ref: '#/$defs/slotInputSources'
+        description: The page, record or form field that fills each query input, by input name, when the names differ.
+  slotWorkList:
+    description: One titled list a home slot shows, with the query that fills it.
+    type: object
+    additionalProperties: false
+    required:
+    - title
+    - query
+    - columns
+    properties:
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      query:
+        description: The offered use case that lists the rows.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      columns:
+        description: The output fields the slot shows per row.
+        type: array
+        minItems: 1
+        items:
+          anyOf:
+          - $ref: '#/$defs/nonEmptyString'
+          - $ref: '#/$defs/slotOutputColumn'
+      rowOpens:
+        description: The screen a row opens.
+        $ref: '#/$defs/screenId'
+        x-reads-as: opens
+        x-read-back-as: is opened by
+      area:
+        description: The domain area the list belongs to.
+        type: string
+        pattern: '^[a-z][a-z0-9-]*$'
+      source:
+        description: The screen that owns the data the list shows.
+        $ref: '#/$defs/screenId'
+        x-reads-as: links to source
+        x-read-back-as: is source for
+  slotVariant:
+    description: One named alternative of a form slot, with the command it runs and its sections.
+    type: object
+    additionalProperties: false
+    required:
+    - label
+    - command
+    - sections
+    properties:
+      label:
+        description: The label a person reads for the alternative.
+        $ref: '#/$defs/nonEmptyString'
+      command:
+        description: The offered use case the alternative runs.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: runs
+        x-read-back-as: is run by
+      sections:
+        description: The field groups of the command the alternative shows.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroup'
+  slotSettingGroup:
+    description: One titled group of a settings slot, reading its fields from a query or showing its own columns.
+    type: object
+    additionalProperties: false
+    required:
+    - title
+    properties:
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      query:
+        description: The offered use case that reads the group.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      command:
+        description: The offered use case that writes the group.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: runs
+        x-read-back-as: is run by
+      fields:
+        description: The field groups of the query the slot shows.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroup'
+      columns:
+        description: The output fields of the query the slot shows.
+        type: array
+        minItems: 1
+        items:
+          anyOf:
+          - $ref: '#/$defs/nonEmptyString'
+          - $ref: '#/$defs/slotOutputColumn'
+      list:
+        description: The list output of the query whose rows the columns show, when the query outputs more than one list.
+        $ref: '#/$defs/nonEmptyString'
+      rowOpens:
+        description: The screen a row opens.
+        $ref: '#/$defs/screenId'
+        x-reads-as: opens
+        x-read-back-as: is opened by
+  slotStep:
+    description: One named step of a wizard slot, with the command fields it shows.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The label a person reads for the step.
+        $ref: '#/$defs/nonEmptyString'
+      sections:
+        description: The field groups of the command the step shows.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroup'
+  slotTab:
+    description: One named tab of a record slot, with the query fields it shows.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The label a person reads for the tab.
+        $ref: '#/$defs/nonEmptyString'
+      sections:
+        description: The field groups of the query the tab shows.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroup'
+  slotView:
+    description: One named saved view of a list slot.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The label a person reads for the view.
+        $ref: '#/$defs/nonEmptyString'
+  slotMetric:
+    description: One value a metric slot shows, read from a query field.
+    type: object
+    additionalProperties: false
+    required:
+    - query
+    - field
+    properties:
+      query:
+        description: The offered use case that answers the value.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      field:
+        description: The output field holding the value, or a list output whose item count is the value.
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The label the page shows for the value.
+        $ref: '#/$defs/nonEmptyString'
+      inputs:
+        $ref: '#/$defs/slotInputSources'
+        description: The page or record field that fills each query input, by input name, when the names differ.
+  slotChartSeries:
+    description: One series a chart slot draws.
+    type: object
+    additionalProperties: false
+    required:
+    - field
+    properties:
+      field:
+        description: The output field holding the series values.
+        $ref: '#/$defs/nonEmptyString'
+      label:
+        description: The label the page shows for the series.
+        $ref: '#/$defs/nonEmptyString'
+  slotChart:
+    description: One chart a slot shows, read from a query.
+    type: object
+    additionalProperties: false
+    required:
+    - query
+    properties:
+      query:
+        description: The offered use case that answers the chart rows.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      series:
+        description: The series the chart draws, at most five so each takes its own theme chart color.
+        type: array
+        minItems: 1
+        maxItems: 5
+        items:
+          $ref: '#/$defs/slotChartSeries'
+      area:
+        description: The domain area the chart belongs to.
+        type: string
+        pattern: '^[a-z][a-z0-9-]*$'
+      source:
+        description: The screen that owns the data the chart shows.
+        $ref: '#/$defs/screenId'
+        x-reads-as: links to source
+        x-read-back-as: is source for
+  slotContext:
+    description: The surrounding facts a decision slot shows beside its branches.
+    type: object
+    additionalProperties: false
+    minProperties: 1
+    properties:
+      query:
+        description: The offered use case that reads the surrounding facts.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      fields:
+        description: The field groups of the query the slot shows.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/slotFieldGroup'
+  slotOnboarding:
+    description: The first-run guidance a home slot shows.
+    type: object
+    additionalProperties: false
+    required:
+    - message
+    - steps
+    properties:
+      message:
+        description: What the guidance says in one sentence.
+        $ref: '#/$defs/nonEmptyString'
+      steps:
+        description: The ordered onboarding steps, each a screen the guidance opens.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/screenId'
+        x-reads-as: guides through
+        x-read-back-as: is an onboarding step of
+  slotDrawing:
+    description: The drawing a slot shows, rendered by a package component.
+    type: object
+    additionalProperties: false
+    required:
+    - component
+    properties:
+      component:
+        description: The package component that renders the drawing.
+        $ref: '#/$defs/nonEmptyString'
+  slotCustomRegion:
+    description: One region of a local layout, naming what it holds and where its fields come from.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - holds
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      holds:
+        description: What the screen writes in the region.
+        enum:
+        - listQuery
+        - detailQuery
+        - query
+        - command
+        - commands
+        - field
+        - inputField
+        - outputFields
+        - inputFields
+        - fieldGroups
+        - lines
+        - screen
+        - screens
+        - sentence
+        - modes
+        - tabs
+        - steps
+        - views
+        - facet
+        - context
+        - drawing
+        - metrics
+        - workLists
+        - variants
+        - settingGroups
+        - chart
+        - onboarding
+      component:
+        description: The package component that renders the region, for a drawing or a composed region.
+        $ref: '#/$defs/nonEmptyString'
+      from:
+        description: The offered use case the region reads, for a region with fields.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      fields:
+        description: The fields the region shows, as the use case spells them.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/nonEmptyString'
+  sessionPolicy:
+    description: How long a session on this entry point lasts, and the records whose chosen identity it keeps.
+    type: object
+    additionalProperties: false
+    minProperties: 1
+    properties:
+      lifetime:
+        $ref: '#/$defs/isoDuration'
+      idleTimeout:
+        $ref: '#/$defs/isoDuration'
+      holds:
+        description: The aggregates whose chosen record the session keeps, which supplies each caller input identifying one.
+        $ref: '#/$defs/aggregateIdArray'
+        x-reads-as: holds in its session
+        x-read-back-as: is held in the session of
   termIdArray:
     type: array
     uniqueItems: true
@@ -193,6 +901,11 @@ $defs:
     uniqueItems: true
     items:
       $ref: '#/$defs/permissionId'
+  roleIdArray:
+    type: array
+    uniqueItems: true
+    items:
+      $ref: '#/$defs/roleId'
   moduleIdArray:
     type: array
     uniqueItems: true
@@ -203,22 +916,34 @@ $defs:
     uniqueItems: true
     items:
       $ref: '#/$defs/aggregateId'
+  decisionIdArray:
+    type: array
+    uniqueItems: true
+    items:
+      $ref: '#/$defs/decisionId'
   ruleIdArray:
     type: array
     uniqueItems: true
     items:
       $ref: '#/$defs/ruleId'
-  eventIdArray:
+  domainEventIdArray:
     type: array
     uniqueItems: true
     items:
-      $ref: '#/$defs/eventId'
-  entryPointIdArray:
+      $ref: '#/$defs/domainEventId'
+  useCaseViaArray:
     type: array
     minItems: 1
     uniqueItems: true
     items:
-      $ref: '#/$defs/entryPointId'
+      anyOf:
+      - $ref: '#/$defs/entryPointId'
+      - $ref: '#/$defs/moduleId'
+  screenIdArray:
+    type: array
+    uniqueItems: true
+    items:
+      $ref: '#/$defs/screenId'
   problemIdArray:
     type: array
     minItems: 1
@@ -236,23 +961,16 @@ $defs:
     uniqueItems: true
     items:
       $ref: '#/$defs/requirementId'
-  journeyServesArray:
-    type: array
-    minItems: 1
-    maxItems: 1
-    uniqueItems: true
-    items:
-      $ref: '#/$defs/goalId'
   useCaseIdArray:
     type: array
     uniqueItems: true
     items:
       $ref: '#/$defs/useCaseId'
-  journeyStepIdArray:
+  flowStepIdArray:
     type: array
     uniqueItems: true
     items:
-      $ref: '#/$defs/journeyStepId'
+      $ref: '#/$defs/flowStepId'
   riskArray:
     type: array
     uniqueItems: true
@@ -262,25 +980,22 @@ $defs:
       - physical-access
       - personal-data
       - access
-  departureSubjectArray:
+  waiverSubjectArray:
     type: array
     uniqueItems: true
     items:
       anyOf:
       - $ref: '#/$defs/genericRecordId'
-      - $ref: '#/$defs/journeyStepId'
-  genericIdArray:
-    type: array
-    uniqueItems: true
-    items:
-      $ref: '#/$defs/genericRecordId'
-  basedOnArray:
+      - $ref: '#/$defs/flowStepId'
+  ruleBasedOnArray:
     type: array
     uniqueItems: true
     items:
       anyOf:
       - $ref: '#/$defs/constraintId'
       - $ref: '#/$defs/researchId'
+      - $ref: '#/$defs/decisionId'
+      - $ref: '#/$defs/requirementId'
   decisionBasedOnArray:
     type: array
     uniqueItems: true
@@ -288,30 +1003,25 @@ $defs:
       anyOf:
       - $ref: '#/$defs/constraintId'
       - $ref: '#/$defs/researchId'
-      - $ref: '#/$defs/visionId'
+      - $ref: '#/$defs/directionId'
       - $ref: '#/$defs/requirementId'
   researchIdArray:
     type: array
     uniqueItems: true
     items:
       $ref: '#/$defs/researchId'
-  citesArray:
+  requirementBasedOnArray:
     type: array
     uniqueItems: true
     items:
       anyOf:
       - $ref: '#/$defs/goalId'
-      - $ref: '#/$defs/visionId'
+      - $ref: '#/$defs/directionId'
       - $ref: '#/$defs/problemId'
       - $ref: '#/$defs/featureId'
       - $ref: '#/$defs/constraintId'
       - $ref: '#/$defs/researchId'
       - $ref: '#/$defs/decisionId'
-  decidesArray:
-    type: array
-    uniqueItems: true
-    items:
-      $ref: '#/$defs/genericRecordId'
   governsArray:
     type: array
     uniqueItems: true
@@ -326,15 +1036,54 @@ $defs:
       anyOf:
       - $ref: '#/$defs/aggregateId'
       - $ref: '#/$defs/settingId'
-  refusalValue:
-    anyOf:
-    - $ref: '#/$defs/resultId'
-    - $ref: '#/$defs/derivedResultId'
-    - $ref: '#/$defs/refusalCode'
+      - $ref: '#/$defs/readModelId'
+      - $ref: '#/$defs/ruleTableId'
   scenarioResultValue:
     anyOf:
     - $ref: '#/$defs/resultId'
     - $ref: '#/$defs/derivedResultId'
+  outcomeName:
+    enum:
+    - completed
+    - skipped
+    - suppressed
+    - failed
+    - retry-scheduled
+    - nothing-selected
+  outcomeEntry:
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - meaning
+    properties:
+      name:
+        $ref: '#/$defs/outcomeName'
+      meaning:
+        $ref: '#/$defs/nonEmptyString'
+  outcomesArray:
+    type: array
+    minItems: 1
+    items:
+      $ref: '#/$defs/outcomeEntry'
+  tracksStateObject:
+    type: object
+    additionalProperties: false
+    required:
+    - aggregate
+    - pending
+    - done
+    properties:
+      aggregate:
+        $ref: '#/$defs/aggregateId'
+        x-reads-as: settles
+        x-read-back-as: is settled by
+      pending:
+        $ref: '#/$defs/nonEmptyString'
+      done:
+        $ref: '#/$defs/nonEmptyString'
+      refused:
+        $ref: '#/$defs/nonEmptyString'
   settingValue:
     anyOf:
     - type: string
@@ -357,7 +1106,7 @@ $defs:
       $ref: '#/$defs/authKind'
   grantValue:
     type: string
-    pattern: '^(permission/[a-z0-9][a-z0-9-]*|self\(permission/[a-z0-9][a-z0-9-]*\)|anonymous|system)$'
+    pattern: '^(permission/[a-z0-9][a-z0-9-]*|self\(permission/[a-z0-9][a-z0-9-]*\)|signed-in|anonymous|system)$'
   tenantScope:
     enum:
     - own
@@ -373,8 +1122,68 @@ $defs:
     properties:
       grant:
         $ref: '#/$defs/grantValue'
+        x-reads-as: is granted through
+        x-read-back-as: grants
       tenant:
         $ref: '#/$defs/tenantScope'
+      tenantReason:
+        description: The reason the use case runs without a tenant or across tenants, stated when tenant is none or cross.
+        $ref: '#/$defs/nonEmptyString'
+      recentSignInWindow:
+        anyOf:
+        - $ref: '#/$defs/isoDuration'
+        - $ref: '#/$defs/settingId'
+        x-reads-as: is limited by
+        x-read-back-as: limits
+      scope:
+        enum:
+        - self
+      identityInput:
+        $ref: '#/$defs/nonEmptyString'
+      preconditions:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/ruleId'
+        x-reads-as: is authorized under
+        x-read-back-as: authorizes
+      runsAs:
+        enum:
+        - system
+    allOf:
+    - if:
+        required:
+        - grant
+        properties:
+          grant:
+            const: system
+      then:
+        not:
+          required:
+          - runsAs
+    - if:
+        required:
+        - grant
+        properties:
+          grant:
+            const: anonymous
+      then:
+        not:
+          required:
+          - runsAs
+    - if:
+        required:
+        - scope
+      then:
+        required:
+        - identityInput
+    - if:
+        required:
+        - identityInput
+      then:
+        required:
+        - scope
   freshnessValue:
     type: object
     additionalProperties: false
@@ -385,19 +1194,22 @@ $defs:
         enum:
         - immediate
         - snapshot
-        - bounded
-        - advisory
+        - eventual
       within:
         $ref: '#/$defs/isoDuration'
-      authority:
-        $ref: '#/$defs/genericRecordId'
+      decidedBy:
+        anyOf:
+        - $ref: '#/$defs/useCaseId'
+        - $ref: '#/$defs/aggregateId'
+        x-reads-as: is decided by
+        x-read-back-as: decides
     allOf:
     - if:
         required:
         - mode
         properties:
           mode:
-            const: bounded
+            const: eventual
       then:
         required:
         - within
@@ -406,21 +1218,408 @@ $defs:
         - mode
         properties:
           mode:
-            const: advisory
+            const: immediate
       then:
-        required:
-        - authority
-  outputField:
+        not:
+          required:
+          - decidedBy
+  contractValueType:
+    enum:
+    - text
+    - integer
+    - decimal
+    - money
+    - boolean
+    - date
+    - date-time
+    - duration
+    - email
+    - choice
+    - id
+    - list
+    - object
+    - file
+  contractScalarType:
+    enum:
+    - text
+    - integer
+    - decimal
+    - money
+    - boolean
+    - date
+    - date-time
+    - duration
+    - email
+    - choice
+    - id
+  contractFieldChoices:
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      $ref: '#/$defs/nonEmptyString'
+  contractContentTypes:
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      type: string
+      pattern: '^[a-z]+/[a-z0-9.+-]+$'
+  contractMaxSize:
+    type: string
+    pattern: '^[0-9]+(\.[0-9]+)? (B|KB|MB|GB)$'
+  contractRowField:
     type: object
     additionalProperties: false
     required:
     - name
+    - type
+    - required
     - meaning
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      type:
+        $ref: '#/$defs/contractScalarType'
+      required:
+        type: boolean
+      meaning:
+        $ref: '#/$defs/nonEmptyString'
+      identifies:
+        $ref: '#/$defs/identifiesId'
+        x-reads-as: identifies
+        x-read-back-as: is identified by
+      choices:
+        $ref: '#/$defs/contractFieldChoices'
+    allOf:
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: id
+      then:
+        required:
+        - identifies
+      else:
+        not:
+          required:
+          - identifies
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: choice
+      then:
+        required:
+        - choices
+      else:
+        not:
+          required:
+          - choices
+  contractObjectFields:
+    description: "The fields of an object value: two or more scalar contract fields that travel as one group."
+    type: array
+    minItems: 2
+    items:
+      $ref: '#/$defs/contractRowField'
+  contractObjectRowField:
+    description: "One object field inside a list row: a named group of two or more scalar fields."
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - type
+    - required
+    - meaning
+    - fields
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      type:
+        const: object
+      required:
+        type: boolean
+      meaning:
+        $ref: '#/$defs/nonEmptyString'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
+  contractScalarItem:
+    description: One scalar item of a list value, with its type and the properties that type needs; a list of files holds items of type file.
+    type: object
+    additionalProperties: false
+    required:
+    - type
+    properties:
+      type:
+        anyOf:
+        - $ref: '#/$defs/contractScalarType'
+        - const: file
+      identifies:
+        $ref: '#/$defs/identifiesId'
+        x-reads-as: identifies
+        x-read-back-as: is identified by
+      choices:
+        $ref: '#/$defs/contractFieldChoices'
+      contentTypes:
+        $ref: '#/$defs/contractContentTypes'
+      maxSize:
+        $ref: '#/$defs/contractMaxSize'
+      unique:
+        type: boolean
+    allOf:
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: id
+      then:
+        required:
+        - identifies
+      else:
+        not:
+          required:
+          - identifies
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: choice
+      then:
+        required:
+        - choices
+      else:
+        not:
+          required:
+          - choices
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: file
+      then:
+        required:
+        - contentTypes
+        - maxSize
+      else:
+        not:
+          anyOf:
+          - required:
+            - contentTypes
+          - required:
+            - maxSize
+  contractRowItem:
+    description: "One row shape of a list value: an object with named fields."
+    type: object
+    additionalProperties: false
+    required:
+    - fields
+    properties:
+      type:
+        const: object
+      fields:
+        type: array
+        minItems: 1
+        items:
+          anyOf:
+          - $ref: '#/$defs/contractRowField'
+          - $ref: '#/$defs/contractObjectRowField'
+      unique:
+        description: The row fields whose values identify one row, so no two rows share them.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
+  contractListItems:
+    description: "The items of a list value: one scalar item shape or one row shape."
+    anyOf:
+    - $ref: '#/$defs/contractScalarItem'
+    - $ref: '#/$defs/contractRowItem'
+  contractValueRules:
+    description: Ties a value field's type to the properties that type needs, so an id names a record in identifies, a list names its item shape in items, an object names its fields, a choice lists its choices and a file names its media types and size.
+    allOf:
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: id
+      then:
+        required:
+        - identifies
+        properties:
+          identifies:
+            $ref: '#/$defs/identifiesId'
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: list
+      then:
+        required:
+        - items
+        properties:
+          items:
+            $ref: '#/$defs/contractListItems'
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: object
+      then:
+        required:
+        - fields
+        properties:
+          fields:
+            $ref: '#/$defs/contractObjectFields'
+      else:
+        not:
+          required:
+          - fields
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: id
+      else:
+        not:
+          required:
+          - identifies
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: list
+      else:
+        not:
+          required:
+          - items
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: choice
+      then:
+        required:
+        - choices
+      else:
+        not:
+          required:
+          - choices
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: file
+      then:
+        required:
+        - contentTypes
+        - maxSize
+      else:
+        not:
+          anyOf:
+          - required:
+            - contentTypes
+          - required:
+            - maxSize
+  moneyValue:
+    type: object
+    additionalProperties: false
+    required:
+    - amount
+    - currency
+    properties:
+      amount:
+        type: number
+      currency:
+        type: string
+        pattern: '^[A-Z]{3}$'
+  amountSign:
+    description: "The sign convention of an amount field, naming which direction reads positive."
+    enum:
+    - money-in-positive
+    - money-out-positive
+  outputField:
+    type: object
+    additionalProperties: false
+    x-rejected-fields:
+      required: "Output fields take no `required` key, except a `type: object` field, which states `required: false` when the whole group is present or absent together. Put `required` on input fields and on row fields under `items`."
+    required:
+    - name
+    - meaning
+    - type
     properties:
       name:
         $ref: '#/$defs/nonEmptyString'
       meaning:
         $ref: '#/$defs/nonEmptyString'
+      type:
+        $ref: '#/$defs/contractValueType'
+      identifies:
+        $ref: '#/$defs/identifiesId'
+        x-reads-as: identifies
+        x-read-back-as: is identified by
+      held:
+        description: How the module keeps the identifier the field names. Opaque states the module stores and passes the identifier but never loads, queries, or reasons about the named aggregate.
+        enum:
+        - opaque
+      items:
+        $ref: '#/$defs/contractListItems'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
+      required:
+        type: boolean
+      choices:
+        $ref: '#/$defs/contractFieldChoices'
+      contentTypes:
+        $ref: '#/$defs/contractContentTypes'
+      maxSize:
+        $ref: '#/$defs/contractMaxSize'
+      unique:
+        type: boolean
+      sign:
+        $ref: '#/$defs/amountSign'
+    allOf:
+    - $ref: '#/$defs/contractValueRules'
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            enum:
+            - money
+            - decimal
+      else:
+        not:
+          required:
+          - sign
+    - if:
+        required:
+        - held
+      then:
+        required:
+        - identifies
+    - if:
+        required:
+        - type
+        properties:
+          type:
+            const: object
+      else:
+        not:
+          required:
+          - required
   outputGroup:
     type: object
     additionalProperties: false
@@ -438,13 +1637,17 @@ $defs:
       classification:
         $ref: '#/$defs/classification'
       reads:
-        $ref: '#/$defs/aggregateIdArray'
+        $ref: '#/$defs/readsArray'
+        x-reads-as: reads
+        x-read-back-as: is read by
       freshness:
         $ref: '#/$defs/freshnessValue'
       visibleWhen:
         $ref: '#/$defs/nonEmptyString'
-      cites:
+      widenedBy:
         $ref: '#/$defs/requirementId'
+        x-reads-as: widens
+        x-read-back-as: is widened by
   queryOutput:
     type: object
     additionalProperties: false
@@ -516,9 +1719,35 @@ $defs:
         enum:
         - atomic
         - per-record
-        - compensated
-      cites:
+      boundBy:
         $ref: '#/$defs/ruleIdArray'
+        x-reads-as: is kept by
+        x-read-back-as: keeps
+      guards:
+        description: The aggregates the command reads and does not write whose rule in boundBy must still hold when the command commits.
+        $ref: '#/$defs/aggregateIdArray'
+        x-reads-as: holds the guard of
+        x-read-back-as: is guarded by
+  conflictsObject:
+    description: How a command resolves a write that conflicts with another, under the concurrency extension.
+    type: object
+    additionalProperties: false
+    required:
+    - subject
+    - winner
+    - refusal
+    properties:
+      subject:
+        $ref: '#/$defs/nonEmptyString'
+      winner:
+        enum:
+        - first-write
+        - last-write
+        - merge
+      refusal:
+        $ref: '#/$defs/refusalId'
+        x-reads-as: is refused as
+        x-read-back-as: is the refusal for
   onFailureValue:
     type: object
     additionalProperties: false
@@ -532,14 +1761,18 @@ $defs:
         - discard
       retry:
         $ref: '#/$defs/retryPolicy'
-      then:
+      ifExhausted:
         const: dead-letter
       deadLetter:
         $ref: '#/$defs/deadLetterPolicy'
       surfacesIn:
         $ref: '#/$defs/entryPointId'
+        x-reads-as: surfaces in
+        x-read-back-as: surfaces
       runbook:
         $ref: '#/$defs/runbookId'
+        x-reads-as: is answered by
+        x-read-back-as: answers
     allOf:
     - if:
         required:
@@ -550,28 +1783,30 @@ $defs:
       then:
         required:
         - retry
-        - then
+        - ifExhausted
   effectEntry:
     type: object
     additionalProperties: false
     required:
     - timing
     properties:
-      runs:
-        $ref: '#/$defs/useCaseId'
       sends:
         $ref: '#/$defs/notificationId'
-      emits:
-        $ref: '#/$defs/integrationEventId'
+        x-reads-as: sends
+        x-read-back-as: is sent by
       calls:
         $ref: '#/$defs/externalOperationRef'
+        x-reads-as: calls
+        x-read-back-as: is called by
+      queries:
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: queries
+        x-read-back-as: is queried by
       timing:
         enum:
         - inline
         - after-commit
         - async
-      sharesTransaction:
-        type: boolean
       onFailure:
         $ref: '#/$defs/onFailureValue'
       onExhausted:
@@ -580,119 +1815,61 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       forEach:
         $ref: '#/$defs/nonEmptyString'
-    allOf:
-    - anyOf:
-      - required:
-        - runs
-      - required:
-        - sends
-      - required:
-        - emits
-      - required:
-        - calls
-    - not:
-        required:
-        - runs
-        - sends
-    - not:
-        required:
-        - runs
-        - emits
-    - not:
-        required:
-        - runs
-        - calls
-    - not:
-        required:
-        - sends
-        - emits
-    - not:
-        required:
-        - sends
-        - calls
-    - not:
-        required:
-        - emits
-        - calls
-    - if:
-        required:
-        - runs
-        properties:
-          timing:
-            const: inline
-      then:
-        required:
-        - sharesTransaction
+    oneOf:
+    - required:
+      - sends
+    - required:
+      - calls
+    - required:
+      - queries
   triggeredEffectEntry:
     type: object
     additionalProperties: false
     properties:
       runs:
         $ref: '#/$defs/useCaseId'
+        x-reads-as: runs
+        x-read-back-as: is run by
+      onRefusal:
+        $ref: '#/$defs/useCaseId'
+        description: The use case of the reaction's own module that records a refusal of the use case in runs. A refusal commits nothing, so this run never follows a committed one.
+        x-reads-as: runs on refusal
+        x-read-back-as: records the refusal for
       sends:
         $ref: '#/$defs/notificationId'
-      emits:
-        $ref: '#/$defs/integrationEventId'
+        x-reads-as: sends
+        x-read-back-as: is sent by
       calls:
         $ref: '#/$defs/externalOperationRef'
+        x-reads-as: calls
+        x-read-back-as: is called by
+      queries:
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: queries
+        x-read-back-as: is queried by
       timing:
         enum:
         - inline
         - after-commit
         - async
-      sharesTransaction:
-        type: boolean
-      onFailure:
-        $ref: '#/$defs/onFailureValue'
       onExhausted:
         $ref: '#/$defs/nonEmptyString'
       before:
         $ref: '#/$defs/nonEmptyString'
       forEach:
         $ref: '#/$defs/nonEmptyString'
-    allOf:
-    - anyOf:
-      - required:
-        - runs
-      - required:
-        - sends
-      - required:
-        - emits
-      - required:
-        - calls
-    - not:
-        required:
-        - runs
-        - sends
-    - not:
-        required:
-        - runs
-        - emits
-    - not:
-        required:
-        - runs
-        - calls
-    - not:
-        required:
-        - sends
-        - emits
-    - not:
-        required:
-        - sends
-        - calls
-    - not:
-        required:
-        - emits
-        - calls
-    - if:
-        required:
-        - runs
-        properties:
-          timing:
-            const: inline
-      then:
-        required:
-        - sharesTransaction
+    dependentRequired:
+      onRefusal:
+      - runs
+    oneOf:
+    - required:
+      - runs
+    - required:
+      - sends
+    - required:
+      - calls
+    - required:
+      - queries
   isoDuration:
     type: string
     pattern: '^P(?=.*\d)(?:\d+Y)?(?:\d+M)?(?:\d+W)?(?:\d+D)?(?:T(?:\d+H)?(?:\d+M)?(?:\d+(?:\.\d+)?S)?)?$'
@@ -737,7 +1914,6 @@ $defs:
         enum:
         - key
         - state
-        - not-pending
         - none
       key:
         $ref: '#/$defs/nonEmptyString'
@@ -747,7 +1923,19 @@ $defs:
         - account
         - login
         - global
+      replay:
+        description: "What a recognized repeat of the command does: returns the first result, refuses with a named refusal, or acts again."
+        enum:
+        - returns-first-result
+        - refuses
+        - acts-again
+      recognizedBy:
+        description: The state the command checks to recognize a repeat, in one sentence.
+        $ref: '#/$defs/nonEmptyString'
       reason:
+        $ref: '#/$defs/nonEmptyString'
+      enforcement:
+        description: How the once-only promise is enforced, in one sentence.
         $ref: '#/$defs/nonEmptyString'
     allOf:
     - if:
@@ -765,31 +1953,133 @@ $defs:
         - mode
         properties:
           mode:
+            const: state
+      then:
+        required:
+        - recognizedBy
+    - if:
+        required:
+        - mode
+        properties:
+          mode:
             const: none
       then:
         required:
         - reason
+        not:
+          required:
+          - replay
   auditObject:
     type: object
     additionalProperties: false
     required:
     - level
-    - target
+    - targetKind
     properties:
       level:
         enum:
         - required
         - optional
         - none
+      category:
+        description: The audit category the use case writes under, from the fixed category vocabulary.
+        enum:
+        - authentication
+        - authorization-denial
+        - grant-change
+        - monetary-action
+        - tenant-configuration
+        - personal-data-read
+        - bulk-export
+        - background-process-change
       target:
+        description: The audited record as one input, a list of two or more inputs forming a composite target, the outputs field carrying it when the handler determines it, a batch cutoff input, or a per-record aggregate reference.
+        anyOf:
+        - $ref: '#/$defs/nonEmptyString'
+        - type: array
+          minItems: 2
+          uniqueItems: true
+          items:
+            $ref: '#/$defs/nonEmptyString'
+        - $ref: '#/$defs/auditTargetFromOutput'
+        - $ref: '#/$defs/auditTargetBatch'
+        - $ref: '#/$defs/auditTargetPerRecord'
+      targetKind:
+        $ref: '#/$defs/nonEmptyString'
+      properties:
+        description: The field names the audit trail records for the use case.
+        type: array
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
+    allOf:
+    - if:
+        required:
+        - level
+        properties:
+          level:
+            enum:
+            - required
+            - optional
+      then:
+        required:
+        - category
+    - if:
+        required:
+        - level
+        properties:
+          level:
+            const: none
+      then:
+        not:
+          anyOf:
+          - required:
+            - category
+          - required:
+            - target
+  auditTargetFromOutput:
+    description: The outputs field carrying the audited record when the handler determines the target.
+    type: object
+    additionalProperties: false
+    required:
+    - from
+    - field
+    properties:
+      from:
+        const: outputs
+      field:
+        $ref: '#/$defs/nonEmptyString'
+  auditTargetBatch:
+    description: The input cutoff or selector field identifying a batch audit target where each execution records against a batch boundary rather than one named aggregate.
+    type: object
+    additionalProperties: false
+    required:
+    - kind
+    - by
+    properties:
+      kind:
+        const: batch
+      by:
+        $ref: '#/$defs/nonEmptyString'
+  auditTargetPerRecord:
+    description: The per-record aggregate target named explicitly alongside each processed record.
+    type: object
+    additionalProperties: false
+    required:
+    - kind
+    - aggregate
+    properties:
+      kind:
+        const: per-record
+      aggregate:
         $ref: '#/$defs/nonEmptyString'
   auditExempt:
     type: object
     additionalProperties: false
     required:
-    - exempt
+    - exemptBecause
     properties:
-      exempt:
+      exemptBecause:
         $ref: '#/$defs/nonEmptyString'
   auditValue:
     anyOf:
@@ -802,14 +2092,65 @@ $defs:
     - anonymize
     - retain
     - exempt
-  enforcedByValue:
+  retentionBasisArray:
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      anyOf:
+      - $ref: '#/$defs/constraintId'
+      - $ref: '#/$defs/requirementId'
+      - $ref: '#/$defs/decisionId'
+  periodStart:
     anyOf:
-    - $ref: '#/$defs/reactionId'
-    - $ref: '#/$defs/jobId'
+    - $ref: '#/$defs/domainEventId'
+    - $ref: '#/$defs/moduleEventId'
+    - $ref: '#/$defs/integrationEventId'
+    - $ref: '#/$defs/aggregateFieldRef'
+    - type: string
+      pattern: '^.+ to .+$'
     - enum:
-      - record-expiry
-      - store-ttl
-      - query-filter
+      - financial-year-end
+      - calendar-year-end
+    - $ref: '#/$defs/periodStartRounded'
+  periodStartRounded:
+    type: object
+    additionalProperties: false
+    required:
+    - event
+    - rounding
+    properties:
+      event:
+        anyOf:
+        - $ref: '#/$defs/domainEventId'
+        - $ref: '#/$defs/moduleEventId'
+        - $ref: '#/$defs/integrationEventId'
+        - $ref: '#/$defs/aggregateFieldRef'
+      rounding:
+        enum:
+        - financial-year-end
+        - calendar-year-end
+  retentionHold:
+    type: object
+    additionalProperties: false
+    required:
+    - reason
+    - heldOn
+    properties:
+      reason:
+        $ref: '#/$defs/nonEmptyString'
+      heldOn:
+        $ref: '#/$defs/isoDate'
+      liftedOn:
+        $ref: '#/$defs/isoDate'
+  enforcedByArray:
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      anyOf:
+      - $ref: '#/$defs/jobId'
+      - $ref: '#/$defs/useCaseId'
   basedOnValue:
     anyOf:
     - $ref: '#/$defs/decisionId'
@@ -838,8 +2179,9 @@ $defs:
     - classification
     - fields
     - onErasure
-    - basis
+    - basedOn
     - period
+    - periodStartsAt
     - enforcedBy
     - purpose
     properties:
@@ -854,21 +2196,24 @@ $defs:
           $ref: '#/$defs/nonEmptyString'
       onErasure:
         $ref: '#/$defs/erasurePosition'
-      basis:
-        enum:
-        - statute
-        - business
-        - engineering
+      basedOn:
+        $ref: '#/$defs/retentionBasisArray'
+        x-reads-as: rests on
+        x-read-back-as: is the basis for
       period:
         $ref: '#/$defs/periodValue'
+      periodStartsAt:
+        $ref: '#/$defs/periodStart'
+        x-reads-as: starts at
+        x-read-back-as: starts the period of
       enforcedBy:
-        $ref: '#/$defs/enforcedByValue'
+        $ref: '#/$defs/enforcedByArray'
+        x-reads-as: is enforced by
+        x-read-back-as: enforces
       purpose:
         $ref: '#/$defs/nonEmptyString'
       reason:
         $ref: '#/$defs/nonEmptyString'
-      basedOn:
-        $ref: '#/$defs/acceptanceBasedOnArray'
       reach:
         enum:
         - own-tenant
@@ -879,6 +2224,11 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/dataClassException'
+      retentionHolds:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/retentionHold'
     allOf:
     - if:
         required:
@@ -930,18 +2280,44 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       fallback:
         $ref: '#/$defs/requirementId'
+        x-reads-as: falls back to
+        x-read-back-as: is the fallback for
   scheduleObject:
     type: object
     additionalProperties: false
     properties:
       every:
-        $ref: '#/$defs/isoDuration'
+        description: How often the schedule runs, as a duration or as the setting that states it.
+        x-reads-as: runs every
+        x-read-back-as: sets interval for
+        anyOf:
+        - $ref: '#/$defs/isoDuration'
+        - $ref: '#/$defs/settingId'
       cron:
         $ref: '#/$defs/nonEmptyString'
       at:
         const: startup
-      timezone:
-        $ref: '#/$defs/nonEmptyString'
+      timeZone:
+        anyOf:
+        - $ref: '#/$defs/nonEmptyString'
+        - type: object
+          additionalProperties: false
+          required:
+          - setting
+          properties:
+            setting:
+              $ref: '#/$defs/settingId'
+              x-reads-as: takes its time zone from
+              x-read-back-as: is the time zone of
+        - type: object
+          additionalProperties: false
+          required:
+          - field
+          properties:
+            field:
+              $ref: '#/$defs/aggregateFieldRef'
+              x-reads-as: takes its time zone from
+              x-read-back-as: is the time zone of
     allOf:
     - anyOf:
       - required:
@@ -964,7 +2340,8 @@ $defs:
         - at
   reactionTriggerEvent:
     anyOf:
-    - $ref: '#/$defs/eventId'
+    - $ref: '#/$defs/domainEventId'
+    - $ref: '#/$defs/moduleEventId'
     - $ref: '#/$defs/integrationEventId'
   reactionTriggeredBy:
     type: array
@@ -972,41 +2349,111 @@ $defs:
     uniqueItems: true
     items:
       $ref: '#/$defs/reactionTriggerEvent'
-  contractValueType:
-    enum:
-    - text
-    - integer
-    - decimal
-    - money
-    - boolean
-    - date
-    - date-time
-    - duration
-    - email
-    - choice
-    - id
-  contractFieldChoices:
-    type: array
-    minItems: 1
-    uniqueItems: true
-    items:
-      $ref: '#/$defs/nonEmptyString'
-  contractFieldOf:
-    anyOf:
-    - $ref: '#/$defs/genericRecordId'
-    - $ref: '#/$defs/contractFieldChoices'
-  moneyValue:
-    type: object
-    additionalProperties: false
-    required:
-    - amount
-    - currency
-    properties:
-      amount:
-        type: number
-      currency:
-        type: string
-        pattern: '^[A-Z]{3}$'
+  settingDefaultRules:
+    allOf:
+    - if:
+        required:
+        - value
+        properties:
+          value:
+            required:
+            - type
+            properties:
+              type:
+                const: integer
+      then:
+        properties:
+          value:
+            properties:
+              default:
+                type: number
+    - if:
+        required:
+        - value
+        properties:
+          value:
+            required:
+            - type
+            properties:
+              type:
+                const: duration
+      then:
+        properties:
+          value:
+            properties:
+              default:
+                $ref: '#/$defs/isoDuration'
+    - if:
+        required:
+        - value
+        properties:
+          value:
+            required:
+            - type
+            properties:
+              type:
+                const: money
+      then:
+        properties:
+          value:
+            properties:
+              default:
+                $ref: '#/$defs/moneyValue'
+    - if:
+        required:
+        - value
+        properties:
+          value:
+            required:
+            - type
+            properties:
+              type:
+                const: boolean
+      then:
+        properties:
+          value:
+            properties:
+              default:
+                type: boolean
+    - if:
+        required:
+        - value
+        properties:
+          value:
+            required:
+            - type
+            properties:
+              type:
+                enum:
+                - text
+                - choice
+      then:
+        properties:
+          value:
+            properties:
+              default:
+                type: string
+    - if:
+        required:
+        - value
+        properties:
+          value:
+            required:
+            - type
+            properties:
+              type:
+                const: choice
+      then:
+        properties:
+          value:
+            required:
+            - choices
+      else:
+        properties:
+          value:
+            not:
+              required:
+              - choices
   leaseObject:
     type: object
     additionalProperties: false
@@ -1029,7 +2476,9 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       requirement:
         $ref: '#/$defs/requirementId'
-  integrationEventPayload:
+        x-reads-as: claims
+        x-read-back-as: is claimed by
+  integrationEventField:
     type: object
     additionalProperties: false
     required:
@@ -1046,49 +2495,55 @@ $defs:
         $ref: '#/$defs/classification'
       type:
         $ref: '#/$defs/contractValueType'
-      of:
-        $ref: '#/$defs/contractFieldOf'
-      many:
-        description: True when the field holds a list of values of its type.
+      identifies:
+        $ref: '#/$defs/identifiesId'
+        x-reads-as: identifies
+        x-read-back-as: is identified by
+      items:
+        $ref: '#/$defs/contractListItems'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
+      choices:
+        $ref: '#/$defs/contractFieldChoices'
+      contentTypes:
+        $ref: '#/$defs/contractContentTypes'
+      maxSize:
+        $ref: '#/$defs/contractMaxSize'
+      unique:
         type: boolean
       required:
         type: boolean
     allOf:
-    - if:
-        required:
-        - type
-        properties:
-          type:
-            enum:
-            - id
-            - choice
-      then:
-        required:
-        - of
-      else:
-        not:
-          required:
-          - of
-    - if:
-        required:
-        - type
-        properties:
-          type:
-            const: id
-      then:
-        properties:
-          of:
-            $ref: '#/$defs/genericRecordId'
-    - if:
-        required:
-        - type
-        properties:
-          type:
-            const: choice
-      then:
-        properties:
-          of:
-            $ref: '#/$defs/contractFieldChoices'
+    - $ref: '#/$defs/contractValueRules'
+  domainEventField:
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - type
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      type:
+        $ref: '#/$defs/contractValueType'
+      identifies:
+        $ref: '#/$defs/identifiesId'
+        x-reads-as: identifies
+        x-read-back-as: is identified by
+      items:
+        $ref: '#/$defs/contractListItems'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
+      choices:
+        $ref: '#/$defs/contractFieldChoices'
+      contentTypes:
+        $ref: '#/$defs/contractContentTypes'
+      maxSize:
+        $ref: '#/$defs/contractMaxSize'
+      unique:
+        type: boolean
+    allOf:
+    - $ref: '#/$defs/contractValueRules'
   externalOperation:
     type: object
     additionalProperties: false
@@ -1096,7 +2551,10 @@ $defs:
     - name
     - direction
     - timeout
-    - onTimeout
+    - rejected
+    - accepted
+    - unknown
+    - onUnknown
     - response
     - cache
     properties:
@@ -1104,14 +2562,27 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       direction:
         enum:
-        - out
-        - in
+        - send
+        - receive
       timeout:
-        $ref: '#/$defs/nonEmptyString'
-      onTimeout:
-        $ref: '#/$defs/nonEmptyString'
+        $ref: '#/$defs/isoDuration'
       retries:
         $ref: '#/$defs/nonEmptyString'
+      rejected:
+        description: What the outside system does when it refuses the call, and what the caller does then.
+        $ref: '#/$defs/nonEmptyString'
+      accepted:
+        description: What the outside system does when it accepts the call, and what the caller then records.
+        $ref: '#/$defs/nonEmptyString'
+      unknown:
+        description: The cases where the outcome cannot be known, such as a timeout or a dropped connection.
+        $ref: '#/$defs/nonEmptyString'
+      onUnknown:
+        description: How an unknown outcome is handled. A provider deduplication key, a reconciliation against the provider, or a retry the receiver tolerates.
+        enum:
+        - dedupe-key
+        - reconcile
+        - retry-safe
       response:
         $ref: '#/$defs/nonEmptyString'
       cache:
@@ -1126,11 +2597,17 @@ $defs:
         enum:
         - call
         - event
-        - impossible
+        - unsupported
+        - manual
+        - not-applicable
       operation:
         $ref: '#/$defs/externalOperationRef'
+        x-reads-as: is erased through
+        x-read-back-as: erases
       event:
-        $ref: '#/$defs/integrationEventId'
+        $ref: '#/$defs/publishedEventId'
+        x-reads-as: is erased through
+        x-read-back-as: carries the erasure of
       reason:
         $ref: '#/$defs/nonEmptyString'
     allOf:
@@ -1157,105 +2634,80 @@ $defs:
         - mode
         properties:
           mode:
-            const: impossible
+            enum:
+            - unsupported
+            - manual
+            - not-applicable
       then:
         required:
         - reason
-  retentionProcessor:
+  externalProcess:
     type: object
     additionalProperties: false
     required:
-    - system
-    - forwarding
-    - basedOn
-    properties:
-      system:
-        $ref: '#/$defs/externalSystemId'
-      forwarding:
-        $ref: '#/$defs/erasureValue'
-      basedOn:
-        $ref: '#/$defs/acceptanceBasedOnArray'
-  retentionRow:
-    type: object
-    additionalProperties: false
-    required:
+    - aggregate
     - dataClass
-    - covers
-    - basis
-    - period
-    - enforcedBy
-    - purpose
     properties:
+      aggregate:
+        $ref: '#/$defs/aggregateId'
+        x-reads-as: processes
+        x-read-back-as: is processed by
       dataClass:
         $ref: '#/$defs/nonEmptyString'
-      covers:
-        type: array
-        minItems: 1
-        uniqueItems: true
-        items:
-          $ref: '#/$defs/aggregateId'
-      basis:
-        enum:
-        - statute
-        - business
-        - engineering
-      period:
-        $ref: '#/$defs/periodValue'
-      enforcedBy:
-        anyOf:
-        - $ref: '#/$defs/reactionId'
-        - $ref: '#/$defs/jobId'
-      purpose:
-        $ref: '#/$defs/nonEmptyString'
-      cites:
-        $ref: '#/$defs/requirementId'
-      processors:
-        type: array
-        items:
-          $ref: '#/$defs/retentionProcessor'
-      conflicts:
-        $ref: '#/$defs/nonEmptyString'
-  journeyStep:
+  flowStep:
     type: object
     additionalProperties: false
     required:
     - id
+    - title
     - statement
     properties:
       id:
-        type: string
-        pattern: '^s[0-9]+$'
+        $ref: '#/$defs/flowStepId'
+      title:
+        $ref: '#/$defs/nonEmptyString'
       statement:
         $ref: '#/$defs/nonEmptyString'
       actor:
         $ref: '#/$defs/actorId'
-      system:
-        anyOf:
-        - $ref: '#/$defs/externalSystemId'
-        - $ref: '#/$defs/jobId'
-        - $ref: '#/$defs/reactionId'
+        x-reads-as: is performed by
+        x-read-back-as: performs
+      carries:
+        $ref: '#/$defs/requirementIdArray'
+        x-reads-as: carries
+        x-read-back-as: is carried by
       failure:
         $ref: '#/$defs/nonEmptyString'
-    not:
-      required:
-      - actor
-      - system
-  journeyBranch:
+      branches:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/flowBranch'
+  flowBranch:
     type: object
     additionalProperties: false
     required:
-    - step
-    - condition
-    - nextStep
+    - when
+    oneOf:
+    - required:
+      - then
+    - required:
+      - ends
     properties:
-      step:
-        type: string
-        pattern: '^s[0-9]+$'
-      condition:
+      when:
         $ref: '#/$defs/nonEmptyString'
-      nextStep:
-        type: string
-        pattern: '^(s[0-9]+|end)$'
+      then:
+        $ref: '#/$defs/flowStepId'
+        x-reads-as: continues at
+        x-read-back-as: is continued from
+      ends:
+        $ref: '#/$defs/nonEmptyString'
+      instead:
+        $ref: '#/$defs/nonEmptyString'
+      carries:
+        $ref: '#/$defs/requirementIdArray'
+        x-reads-as: carries
+        x-read-back-as: is carried by
   problemEvidence:
     type: object
     additionalProperties: false
@@ -1268,7 +2720,11 @@ $defs:
       claim:
         $ref: '#/$defs/nonEmptyString'
       source:
-        $ref: '#/$defs/nonEmptyString'
+        anyOf:
+        - $ref: '#/$defs/researchId'
+        - $ref: '#/$defs/nonEmptyString'
+        x-reads-as: cites as evidence
+        x-read-back-as: is cited as evidence by
       readOn:
         $ref: '#/$defs/isoDate'
       kind:
@@ -1276,11 +2732,27 @@ $defs:
         - observed
         - reported
         - assumed
+  goalObservation:
+    type: object
+    additionalProperties: false
+    required:
+    - observedOn
+    - value
+    - source
+    properties:
+      observedOn:
+        $ref: '#/$defs/isoDate'
+      value:
+        anyOf:
+        - $ref: '#/$defs/nonEmptyString'
+        - type: number
+      source:
+        $ref: '#/$defs/nonEmptyString'
   researchSource:
     type: object
     additionalProperties: false
     required:
-    - key
+    - name
     - readOn
     oneOf:
     - required:
@@ -1288,7 +2760,7 @@ $defs:
     - required:
       - path
     properties:
-      key:
+      name:
         type: string
         pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
       url:
@@ -1299,6 +2771,8 @@ $defs:
         $ref: '#/$defs/isoDate'
       publishedOn:
         $ref: '#/$defs/isoDate'
+      note:
+        $ref: '#/$defs/nonEmptyString'
   appliedValue:
     type: object
     additionalProperties: false
@@ -1346,8 +2820,24 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       to:
         $ref: '#/$defs/nonEmptyString'
-      by:
-        $ref: '#/$defs/useCaseId'
+      movedBy:
+        anyOf:
+        - $ref: '#/$defs/useCaseId'
+        - $ref: '#/$defs/jobId'
+        x-reads-as: is moved by
+        x-read-back-as: moves
+      after:
+        $ref: '#/$defs/isoDuration'
+    allOf:
+    - if:
+        required:
+        - after
+      then:
+        required:
+        - movedBy
+        properties:
+          movedBy:
+            $ref: '#/$defs/jobId'
   aggregateData:
     type: object
     additionalProperties: false
@@ -1364,6 +2854,30 @@ $defs:
         $ref: '#/$defs/classification'
       dataClass:
         $ref: '#/$defs/nonEmptyString'
+  httpRoute:
+    description: The route template of the use case endpoint, path only with each route input as {name}.
+    type: string
+    pattern: '^/[^\s?#]*$'
+  httpObject:
+    type: object
+    additionalProperties: false
+    required:
+    - method
+    - route
+    properties:
+      method:
+        description: The HTTP method of the use case endpoint.
+        enum:
+        - GET
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+      route:
+        $ref: '#/$defs/httpRoute'
+      created:
+        description: The created-resource location template the endpoint answers with 201, with each parameter naming an output field. Absent when the command answers no created resource.
+        $ref: '#/$defs/httpRoute'
   useCaseInput:
     type: object
     additionalProperties: false
@@ -1380,72 +2894,214 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       type:
         $ref: '#/$defs/contractValueType'
-      of:
-        $ref: '#/$defs/contractFieldOf'
-      many:
-        description: True when the field holds a list of values of its type.
+      identifies:
+        $ref: '#/$defs/identifiesId'
+        x-reads-as: identifies
+        x-read-back-as: is identified by
+      held:
+        description: How the module keeps the identifier the field names. Opaque states the module stores and passes the identifier but never loads, queries, or reasons about the named aggregate.
+        enum:
+        - opaque
+      items:
+        $ref: '#/$defs/contractListItems'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
+      choices:
+        $ref: '#/$defs/contractFieldChoices'
+      contentTypes:
+        $ref: '#/$defs/contractContentTypes'
+      maxSize:
+        $ref: '#/$defs/contractMaxSize'
+      unique:
         type: boolean
       required:
         type: boolean
       rules:
-        type: array
-        uniqueItems: true
-        items:
-          $ref: '#/$defs/nonEmptyString'
+        $ref: '#/$defs/ruleIdArray'
+        x-reads-as: is checked by
+        x-read-back-as: checks
       origin:
         enum:
         - caller
         - claim
         - derived
+        - verified-claim
+      verifiedBy:
+        anyOf:
+        - $ref: '#/$defs/entryPointId'
+        - $ref: '#/$defs/externalSystemId'
+        x-reads-as: is verified by
+        x-read-back-as: verifies
       classification:
         $ref: '#/$defs/classification'
+      sign:
+        $ref: '#/$defs/amountSign'
     allOf:
+    - $ref: '#/$defs/contractValueRules'
+    - if:
+        required:
+        - origin
+        properties:
+          origin:
+            const: verified-claim
+      then:
+        required:
+        - verifiedBy
+      else:
+        not:
+          required:
+          - verifiedBy
     - if:
         required:
         - type
         properties:
           type:
             enum:
-            - id
-            - choice
-      then:
-        required:
-        - of
+            - money
+            - decimal
       else:
         not:
           required:
-          - of
+          - sign
     - if:
         required:
-        - type
-        properties:
-          type:
-            const: id
+        - held
       then:
-        properties:
-          of:
-            $ref: '#/$defs/genericRecordId'
-    - if:
         required:
-        - type
-        properties:
-          type:
-            const: choice
-      then:
-        properties:
-          of:
-            $ref: '#/$defs/contractFieldChoices'
-  recordsArray:
+        - identifies
+  densityValue:
+    enum:
+    - public-light
+    - application-balanced
+    - admin-dense
+  brandWordArray:
     type: array
+    minItems: 3
+    maxItems: 3
+    uniqueItems: true
     items:
-      oneOf:
-      - $ref: '#/$defs/permissionEntry'
-      - $ref: '#/$defs/ruleEntry'
-      - $ref: '#/$defs/resultEntry'
-      - $ref: '#/$defs/scenarioEntry'
-      - $ref: '#/$defs/eventEntry'
-      - $ref: '#/$defs/entryPointEntry'
-      - $ref: '#/$defs/settingEntry'
+      type: string
+      pattern: '^\S+$'
+  brandObject:
+    type: object
+    additionalProperties: false
+    required:
+    - reader
+    - accountableFor
+    - is
+    - isNot
+    - do
+    - doNot
+    properties:
+      reader:
+        $ref: '#/$defs/nonEmptyString'
+      accountableFor:
+        $ref: '#/$defs/nonEmptyString'
+      is:
+        $ref: '#/$defs/brandWordArray'
+      isNot:
+        $ref: '#/$defs/brandWordArray'
+      do:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
+      doNot:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
+  localeMap:
+    description: Localized text by BCP 47 language tag, beside the product language the record states.
+    type: object
+    minProperties: 1
+    additionalProperties: false
+    patternProperties:
+      "^[a-z]{2,3}(-[A-Z]{2})?$":
+        $ref: '#/$defs/nonEmptyString'
+  refusalEntry:
+    type: object
+    additionalProperties: false
+    required:
+    - id
+    - title
+    - meaning
+    properties:
+      id:
+        $ref: '#/$defs/refusalId'
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      terms:
+        $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
+      meaning:
+        $ref: '#/$defs/nonEmptyString'
+      status:
+        description: The HTTP status the refusal answers with when a use case reached via an api or browser entry point names it. A refusal reporting an upstream system refusing or unreachable answers 503. A server fault is never a refusal, so 500 stays out.
+        type: integer
+        enum:
+        - 400
+        - 401
+        - 403
+        - 404
+        - 409
+        - 422
+        - 428
+        - 429
+        - 503
+      message:
+        description: The message a person reads when the refusal reaches them, in the product's language.
+        $ref: '#/$defs/nonEmptyString'
+      translations:
+        description: The message in each interface language beside the product's, by BCP 47 language tag.
+        $ref: '#/$defs/localeMap'
+      field:
+        description: The input field the refusal reports on, as the use case spells it.
+        $ref: '#/$defs/nonEmptyString'
+      retryable:
+        description: True when sending the same command again can succeed without changing it.
+        type: boolean
+      fields:
+        description: The typed values the refusal carries beside its message, each with its name, type and meaning.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/refusalField'
+      parameters:
+        description: The values the meaning varies by, each named in `meaning` as `{name}`; the generator writes a constructor taking them.
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - name
+          - meaning
+          properties:
+            name:
+              description: The parameter name, a C# identifier named in `meaning` as `{name}`.
+              type: string
+              pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+            meaning:
+              $ref: '#/$defs/nonEmptyString'
+  refusalField:
+    description: One typed value a refusal carries beside its message, with its name, type and meaning.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - type
+    - meaning
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      type:
+        $ref: '#/$defs/contractScalarType'
+      meaning:
+        $ref: '#/$defs/nonEmptyString'
   requirementPage:
     type: object
     additionalProperties: false
@@ -1465,6 +3121,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       kind:
         enum:
         - functional
@@ -1500,8 +3158,10 @@ $defs:
         - production
       evidence:
         $ref: '#/$defs/nonEmptyString'
-      cites:
-        $ref: '#/$defs/citesArray'
+      basedOn:
+        $ref: '#/$defs/requirementBasedOnArray'
+        x-reads-as: is based on
+        x-read-back-as: is a basis for
       except:
         type: array
         minItems: 1
@@ -1537,14 +3197,31 @@ $defs:
         - environment
         - response
         - measure
+    - if:
+        required:
+        - id
+        properties:
+          id:
+            pattern: '^requirement/[a-z0-9][a-z0-9-]*$'
+      then:
+        required:
+        - basedOn
+        properties:
+          basedOn:
+            $ref: '#/$defs/requirementBasedOnArray'
+            minItems: 1
+            x-reads-as: is based on
+            x-read-back-as: is a basis for
   permissionEntry:
     type: object
     additionalProperties: false
+    x-rejected-fields:
+      heldBy: Name the roles in the permission's `grantedTo` list.
     required:
-    - type
     - id
     - title
     - meaning
+    - grantedTo
     properties:
       type:
         const: permission
@@ -1554,6 +3231,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       meaning:
         $ref: '#/$defs/nonEmptyString'
       group:
@@ -1561,7 +3240,12 @@ $defs:
         pattern: '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'
       risk:
         $ref: '#/$defs/riskArray'
-  ruleEntry:
+      grantedTo:
+        $ref: '#/$defs/roleIdArray'
+        minItems: 1
+        x-reads-as: is granted to
+        x-read-back-as: grants
+  rulePage:
     type: object
     additionalProperties: false
     required:
@@ -1579,33 +3263,48 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       kind:
         enum:
         - invariant
         - precondition
         - calculation
-        - cross-aggregate
         - atomicity
         - reservation
-        - commercial-data
-        - default
+        - frozen-value
       statement:
         $ref: '#/$defs/nonEmptyString'
       governs:
         $ref: '#/$defs/governsArray'
-      binds:
-        $ref: '#/$defs/aggregateIdArray'
+        x-reads-as: governs
+        x-read-back-as: is governed by
       refusal:
-        $ref: '#/$defs/refusalValue'
+        $ref: '#/$defs/refusalId'
+        x-reads-as: is refused as
+        x-read-back-as: is the refusal for
       basedOn:
-        $ref: '#/$defs/basedOnArray'
+        $ref: '#/$defs/ruleBasedOnArray'
+        x-reads-as: is based on
+        x-read-back-as: is a basis for
+      source:
+        enum:
+        - law
+        - product-choice
+        - contract
       fulfills:
         $ref: '#/$defs/requirementIdArray'
+        x-reads-as: fulfills
+        x-read-back-as: is fulfilled by
       releasedBy:
         $ref: '#/$defs/releasedByValue'
+        x-reads-as: is released by
+        x-read-back-as: releases
       frozenWhen:
         $ref: '#/$defs/nonEmptyString'
       retainedIn:
+        $ref: '#/$defs/nonEmptyString'
+      rationale:
         $ref: '#/$defs/nonEmptyString'
     allOf:
     - if:
@@ -1622,7 +3321,7 @@ $defs:
         - kind
         properties:
           kind:
-            const: commercial-data
+            const: frozen-value
       then:
         required:
         - frozenWhen
@@ -1635,20 +3334,23 @@ $defs:
             const: atomicity
       then:
         required:
-        - binds
-      else:
-        not:
-          required:
-          - binds
+        - governs
+    - if:
+        required:
+        - source
+        properties:
+          source:
+            const: law
+      then:
+        required:
+        - basedOn
   resultEntry:
     type: object
     additionalProperties: false
     required:
-    - type
     - id
     - title
     - outcome
-    - meaning
     properties:
       type:
         const: result
@@ -1658,14 +3360,24 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       outcome:
         enum:
         - success
         - refusal
-      code:
-        $ref: '#/$defs/refusalCode'
+      refusal:
+        $ref: '#/$defs/refusalId'
+        x-reads-as: is refused as
+        x-read-back-as: is the refusal for
       meaning:
         $ref: '#/$defs/nonEmptyString'
+      message:
+        description: The message a person reads when the result reaches them, in the product's language.
+        $ref: '#/$defs/nonEmptyString'
+      translations:
+        description: The message in each interface language beside the product's, by BCP 47 language tag.
+        $ref: '#/$defs/localeMap'
       recorded:
         type: boolean
       codes:
@@ -1683,18 +3395,27 @@ $defs:
             const: refusal
       then:
         required:
-        - code
+        - refusal
+        not:
+          required:
+          - meaning
+      else:
+        required:
+        - meaning
   scenarioEntry:
     type: object
     additionalProperties: false
     required:
-    - type
     - id
     - title
     - given
     - when
     - then
-    - result
+    oneOf:
+    - required:
+      - result
+    - required:
+      - outcome
     properties:
       type:
         const: scenario
@@ -1704,6 +3425,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       given:
         $ref: '#/$defs/nonEmptyString'
       when:
@@ -1712,13 +3435,105 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       result:
         $ref: '#/$defs/scenarioResultValue'
+        x-reads-as: ends in
+        x-read-back-as: is shown by
+      outcome:
+        $ref: '#/$defs/outcomeName'
       exercises:
         $ref: '#/$defs/ruleIdArray'
+        x-reads-as: exercises
+        x-read-back-as: is exercised by
+      competesWith:
+        description: The command that runs at the same moment as this scenario's command, for a command whose consistency guards an aggregate.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: competes with
+        x-read-back-as: is competed with by
       examples:
         type: array
         items:
           type: object
-  eventEntry:
+      probe:
+        $ref: '#/$defs/scenarioProbe'
+  scenarioProbe:
+    description: "The black-box probe of the scenario: who calls, what request is sent and what response is expected."
+    type: object
+    additionalProperties: false
+    required:
+    - request
+    - expect
+    properties:
+      as:
+        description: The cast person id that calls, such as person/ava. Omitted means anonymous.
+        $ref: '#/$defs/personId'
+        x-reads-as: is probed as
+        x-read-back-as: calls the probe of
+      request:
+        $ref: '#/$defs/scenarioProbeRequest'
+      expect:
+        $ref: '#/$defs/scenarioProbeExpect'
+  scenarioProbeRequest:
+    description: The HTTP request the probe sends to the running product.
+    type: object
+    additionalProperties: false
+    required:
+    - method
+    - path
+    properties:
+      method:
+        description: The HTTP method of the probe request.
+        enum:
+        - GET
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+      path:
+        description: The request path from the base address, with {name} placeholders resolved from verify.values.
+        type: string
+        pattern: '^/'
+      body: {}
+  scenarioProbeExpect:
+    description: The response the probe expects from the running product.
+    type: object
+    additionalProperties: false
+    required:
+    - status
+    properties:
+      status:
+        description: The expected HTTP status code.
+        type: integer
+        minimum: 100
+        maximum: 599
+      refusal:
+        description: The expected problem code, such as spending.receipt-missing. The response is a problem whose code equals this, or whose type ends with /<this>.
+        $ref: '#/$defs/nonEmptyString'
+      fields:
+        description: JSON Pointer checks on the response body.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/scenarioProbeField'
+  scenarioProbeField:
+    description: One JSON Pointer check on the probe response body.
+    type: object
+    additionalProperties: false
+    required:
+    - path
+    properties:
+      path:
+        description: The JSON Pointer of the checked value, such as /state.
+        type: string
+        pattern: '^/'
+      equals: {}
+      present:
+        description: True when the path must exist, false when it must be absent.
+        type: boolean
+    anyOf:
+    - required:
+      - equals
+    - required:
+      - present
+  domainEventPage:
     type: object
     additionalProperties: false
     required:
@@ -1726,32 +3541,158 @@ $defs:
     - id
     - title
     - meaning
-    - carries
+    - fields
     properties:
       type:
-        const: event
+        const: domain-event
       id:
-        $ref: '#/$defs/eventId'
+        $ref: '#/$defs/domainEventId'
       title:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       meaning:
         $ref: '#/$defs/nonEmptyString'
-      carries:
+      fields:
         type: array
         uniqueItems: true
         items:
+          $ref: '#/$defs/domainEventField'
+      ignored:
+        type: boolean
+  mcpUseCase:
+    $comment: Composed from schemas/fragments/ext/ai-mcp.schema.yaml, the home of the ai-mcp extension schema.
+    description: "The MCP tool exposure of the use case: the tool name, what it does and whether it changes state."
+    type: object
+    additionalProperties: false
+    required:
+    - tool
+    properties:
+      tool:
+        $ref: '#/$defs/nonEmptyString'
+      description:
+        $ref: '#/$defs/nonEmptyString'
+      readOnly:
+        type: boolean
+      contentTrust:
+        description: 'Whether the tool returns only text the product wrote, or external or user-uploaded text a model must treat as untrusted data.'
+        enum:
+        - trusted
+        - untrusted
+      confirmation:
+        description: 'Where a person confirms a state-changing tool call: in the chat client prompt, or by reviewing the result inside the product.'
+        enum:
+        - client-prompt
+        - product-review
+  mcpEntryPoint:
+    $comment: Composed from schemas/fragments/ext/ai-mcp.schema.yaml, the home of the ai-mcp extension schema.
+    description: "The MCP server block of the entry point: the server name, its transport and the tools it mounts."
+    type: object
+    additionalProperties: false
+    required:
+    - serverName
+    properties:
+      serverName:
+        $ref: '#/$defs/nonEmptyString'
+      transport:
+        description: 'How clients reach the server: a local stdio process or a hosted Streamable HTTP endpoint.'
+        enum:
+        - stdio
+        - streamable-http
+      protectedResourceMetadata:
+        description: 'The path of the OAuth protected resource metadata document a hosted Streamable HTTP server publishes, such as /.well-known/oauth-protected-resource.'
+        $ref: '#/$defs/nonEmptyString'
+      tools:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
           $ref: '#/$defs/nonEmptyString'
+  entryPointLinkItem:
+    description: One navigation item of an entry point, naming its label and the screen or route it opens.
+    type: object
+    additionalProperties: false
+    required:
+    - label
+    properties:
+      label:
+        $ref: '#/$defs/nonEmptyString'
+      screen:
+        $ref: '#/$defs/screenId'
+        x-reads-as: opens
+        x-read-back-as: is opened from
+      route:
+        $ref: '#/$defs/nonEmptyString'
+      detailLevel:
+        $ref: '#/$defs/detailLevelName'
+  entryPointNavigation:
+    description: One navigation group of an entry point, with the items it holds.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - items
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      items:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/entryPointLinkItem'
+      detailLevel:
+        $ref: '#/$defs/detailLevelName'
+  entryPointDetailLevel:
+    description: One detail level of an entry point, in order, with the audiences it serves.
+    type: object
+    additionalProperties: false
+    required:
+    - id
+    - label
+    properties:
+      id:
+        description: The level identifier the navigation groups, items and screen states name.
+        type: string
+        pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+      label:
+        $ref: '#/$defs/nonEmptyString'
+      audiences:
+        $ref: '#/$defs/actorIdArray'
+        x-reads-as: is used by
+        x-read-back-as: uses
+  detailLevelName:
+    description: The detail level that first shows a group, item or state, by level id; shown from that level up.
+    type: string
+    pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+  entryPointSection:
+    description: One named section of an entry point, with its title and ordered items.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - title
+    - items
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      items:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/entryPointLinkItem'
   entryPointEntry:
     type: object
     additionalProperties: false
     required:
-    - type
     - id
     - title
     - kind
-    - auth
+    - authentication
+    - audience
     properties:
       type:
         const: entry-point
@@ -1761,6 +3702,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       kind:
         enum:
         - browser
@@ -1769,33 +3712,116 @@ $defs:
         - device
         - cli
         - mcp
-        - served-content
-      auth:
+      authentication:
         $ref: '#/$defs/authKindArray'
-      path:
+      audience:
+        $ref: '#/$defs/actorIdArray'
+        x-reads-as: is used by
+        x-read-back-as: uses
+      session:
+        $ref: '#/$defs/sessionPolicy'
+      reauthenticateWhen:
+        $ref: '#/$defs/sentenceArray'
+      excludes:
+        $ref: '#/$defs/sentenceArray'
+      density:
+        description: How much the entry point's screens show at once.
+        $ref: '#/$defs/densityValue'
+      voice:
+        description: How the product addresses this entry point's audience.
         $ref: '#/$defs/nonEmptyString'
-      contentType:
-        $ref: '#/$defs/nonEmptyString'
-      cacheControl:
-        $ref: '#/$defs/nonEmptyString'
-      versioning:
-        $ref: '#/$defs/nonEmptyString'
-      fulfills:
-        $ref: '#/$defs/requirementIdArray'
+      languages:
+        description: The BCP 47 language tags the entry point serves, the first being its default.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: string
+          pattern: '^[a-z]{2,3}(-[A-Z]{2})?$'
+      formats:
+        description: The money and moment pattern options the entry point's screens render.
+        type: object
+        additionalProperties: false
+        required:
+        - money
+        - moment
+        properties:
+          money:
+            description: The option of the Writing an Amount pattern the entry point renders.
+            enum:
+            - code-and-decimals-with-the-column-totals-at-the-foot
+            - code-and-the-currency-s-own-decimals
+            - money-out-in-red-with-a-true-minus
+          moment:
+            description: The option of the Writing a Moment pattern the entry point renders.
+            enum:
+            - one-form-per-table-with-the-zone-stated-once
+            - grouped-by-day-so-the-column-is-the-day
+            - a-time-with-the-zone-on-every-value
+      servedContent:
+        description: The static content a browser entry point serves, such as a terms page or a script, each with the requirement it fulfills.
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - path
+          - contentType
+          - cacheControl
+          - versioning
+          - fulfills
+          properties:
+            path:
+              $ref: '#/$defs/nonEmptyString'
+            contentType:
+              $ref: '#/$defs/nonEmptyString'
+            cacheControl:
+              $ref: '#/$defs/nonEmptyString'
+            versioning:
+              $ref: '#/$defs/nonEmptyString'
+            fulfills:
+              $ref: '#/$defs/requirementIdArray'
+              x-reads-as: fulfills
+              x-read-back-as: is fulfilled by
+      mcp:
+        $ref: '#/$defs/mcpEntryPoint'
+        x-reads-as: is mounted as
+        x-read-back-as: mounts
+      detailLevels:
+        description: The detail levels of the entry point in order, the first being the default level every audience sees.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/entryPointDetailLevel'
+      detailLevelStorage:
+        description: 'Where the entry point keeps the chosen detail level: with the person across devices, or in the browser on one device.'
+        enum:
+        - person
+        - browser
+      navigation:
+        description: The navigation groups of the entry point, at most three groups at the default level and one group added by higher levels for a primary sidebar.
+        type: array
+        minItems: 1
+        maxItems: 4
+        items:
+          $ref: '#/$defs/entryPointNavigation'
+      sections:
+        description: The named sections of the entry point, each with its title and ordered items.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/entryPointSection'
     allOf:
     - if:
         required:
-        - kind
+        - detailLevels
         properties:
-          kind:
-            const: served-content
+          detailLevels:
+            minItems: 2
       then:
         required:
-        - path
-        - contentType
-        - cacheControl
-        - versioning
-        - fulfills
+        - detailLevelStorage
   configurationKey:
     description: 'A configuration path in the host''s spelling: sections and the key joined by colons.'
     type: string
@@ -1816,58 +3842,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       location:
         $ref: '#/$defs/nonEmptyString'
-      failureBehavior:
+      onFailure:
         $ref: '#/$defs/nonEmptyString'
-  settingEntry:
-    type: object
-    additionalProperties: false
-    required:
-    - type
-    - id
-    - title
-    - valueType
-    - setBy
-    properties:
-      type:
-        const: setting
-      id:
-        $ref: '#/$defs/settingId'
-      title:
-        $ref: '#/$defs/nonEmptyString'
-      terms:
-        $ref: '#/$defs/termIdArray'
-      valueType:
-        enum:
-        - integer
-        - duration
-        - money
-        - boolean
-        - text
-        - choice
-      default:
-        $ref: '#/$defs/settingValue'
-      range:
-        $ref: '#/$defs/nonEmptyString'
-      unit:
-        $ref: '#/$defs/nonEmptyString'
-      setBy:
-        enum:
-        - product
-        - operator
-        - tenant
-      key:
-        $ref: '#/$defs/configurationKey'
-      meaning:
-        $ref: '#/$defs/nonEmptyString'
-      atBound:
-        enum:
-        - refuse
-        - truncate
-        - degrade
-      secret:
-        type: boolean
-      fulfills:
-        $ref: '#/$defs/requirementIdArray'
   productPage:
     type: object
     additionalProperties: false
@@ -1877,7 +3853,7 @@ $defs:
     - title
     - summary
     - boundary
-    - addresses
+    - users
     properties:
       type:
         const: product
@@ -1887,15 +3863,27 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       summary:
         $ref: '#/$defs/nonEmptyString'
       boundary:
         $ref: '#/$defs/nonEmptyString'
-      addresses:
+      users:
         $ref: '#/$defs/actorIdArray'
         minItems: 1
+        x-reads-as: is used by
+        x-read-back-as: uses
+      excludes:
+        description: Plain-sentence exclusions. Only an exclusion here overrides a requirement.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
+      brand:
+        description: 'The brand every screen keeps: who reads it, what it answers for, three words it is and is not, and the rules every screen keeps.'
+        $ref: '#/$defs/brandObject'
   goalPage:
     type: object
     additionalProperties: false
@@ -1915,8 +3903,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       summary:
         $ref: '#/$defs/nonEmptyString'
       statement:
@@ -1925,24 +3913,30 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       target:
         $ref: '#/$defs/nonEmptyString'
-  visionPage:
+      observations:
+        description: Measured outcomes of the goal, each dated and sourced. Delivery alone never shows the goal reached.
+        type: array
+        items:
+          $ref: '#/$defs/goalObservation'
+  directionPage:
     type: object
     additionalProperties: false
     required:
     - type
     - id
     - title
-    - summary
     - statement
     properties:
       type:
-        const: vision
+        const: direction
       id:
-        $ref: '#/$defs/visionId'
+        $ref: '#/$defs/directionId'
       title:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       summary:
         $ref: '#/$defs/nonEmptyString'
       statement:
@@ -1960,6 +3954,9 @@ $defs:
     - kind
     - applies
     - appliesBecause
+    - scope
+    - obligations
+    - productEffect
     properties:
       type:
         const: constraint
@@ -1969,8 +3966,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       summary:
         $ref: '#/$defs/nonEmptyString'
       authority:
@@ -1984,6 +3981,8 @@ $defs:
         $ref: '#/$defs/isoDate'
       basedOn:
         $ref: '#/$defs/researchIdArray'
+        x-reads-as: is based on
+        x-read-back-as: is a basis for
       kind:
         enum:
         - technical
@@ -1994,6 +3993,17 @@ $defs:
         type: boolean
       appliesBecause:
         $ref: '#/$defs/nonEmptyString'
+      scope:
+        $ref: '#/$defs/nonEmptyString'
+      obligations:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/sourcedStatement'
+      productEffect:
+        $ref: '#/$defs/nonEmptyString'
+      openQuestions:
+        $ref: '#/$defs/sentenceArray'
   researchPage:
     type: object
     additionalProperties: false
@@ -2004,6 +4014,7 @@ $defs:
     - sources
     - question
     - conclusion
+    - findings
     properties:
       type:
         const: research
@@ -2015,8 +4026,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       sources:
         type: array
         minItems: 1
@@ -2026,6 +4037,13 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       conclusion:
         $ref: '#/$defs/nonEmptyString'
+      findings:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/sourcedStatement'
+      openQuestions:
+        $ref: '#/$defs/sentenceArray'
   decisionPage:
     type: object
     additionalProperties: false
@@ -2037,6 +4055,7 @@ $defs:
     - consequences
     - reopenedWhen
     - choice
+    - context
     properties:
       type:
         const: decision
@@ -2048,8 +4067,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       kind:
         enum:
         - provider
@@ -2058,6 +4077,8 @@ $defs:
         - boundary
         - topology
         - replacement
+      context:
+        $ref: '#/$defs/nonEmptyString'
       options:
         type: array
         minItems: 1
@@ -2069,8 +4090,6 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       reopenedWhen:
         $ref: '#/$defs/nonEmptyString'
-      decides:
-        $ref: '#/$defs/decidesArray'
       admits:
         type: array
         minItems: 1
@@ -2078,6 +4097,12 @@ $defs:
           $ref: '#/$defs/admission'
       basedOn:
         $ref: '#/$defs/decisionBasedOnArray'
+        x-reads-as: is based on
+        x-read-back-as: is a basis for
+      supersedes:
+        $ref: '#/$defs/decisionIdArray'
+        x-reads-as: supersedes
+        x-read-back-as: is superseded by
   problemPage:
     type: object
     additionalProperties: false
@@ -2088,6 +4113,10 @@ $defs:
     - statement
     - summary
     - affects
+    - failureCases
+    - workaround
+    - cost
+    - resolutionCriteria
     properties:
       type:
         const: problem
@@ -2097,14 +4126,16 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       affects:
         type: array
         minItems: 1
         uniqueItems: true
         items:
           $ref: '#/$defs/actorId'
+        x-reads-as: affects
+        x-read-back-as: is affected by
       summary:
         $ref: '#/$defs/nonEmptyString'
       statement:
@@ -2113,6 +4144,14 @@ $defs:
         type: array
         items:
           $ref: '#/$defs/problemEvidence'
+      failureCases:
+        $ref: '#/$defs/sentenceArray'
+      workaround:
+        $ref: '#/$defs/nonEmptyString'
+      cost:
+        $ref: '#/$defs/nonEmptyString'
+      resolutionCriteria:
+        $ref: '#/$defs/sentenceArray'
   featurePage:
     type: object
     additionalProperties: false
@@ -2121,6 +4160,8 @@ $defs:
     - id
     - title
     - offering
+    - successCriteria
+    - excludes
     properties:
       type:
         const: feature
@@ -2132,10 +4173,18 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       offering:
         $ref: '#/$defs/nonEmptyString'
       advances:
         $ref: '#/$defs/goalIdArray'
+        x-reads-as: advances
+        x-read-back-as: is advanced by
+      successCriteria:
+        $ref: '#/$defs/sentenceArray'
+      excludes:
+        $ref: '#/$defs/sentenceArray'
   actorPage:
     type: object
     additionalProperties: false
@@ -2146,6 +4195,8 @@ $defs:
     - kind
     - summary
     - belongsToTeam
+    - responsibilities
+    - knowledge
     properties:
       type:
         const: actor
@@ -2155,20 +4206,27 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       summary:
         $ref: '#/$defs/nonEmptyString'
       kind:
         enum:
         - person
         - organization
+        - system
       belongsToTeam:
         type: boolean
       holds:
         type: array
         items:
           $ref: '#/$defs/roleId'
+        x-reads-as: holds
+        x-read-back-as: is held by
+      responsibilities:
+        $ref: '#/$defs/sentenceArray'
+      knowledge:
+        $ref: '#/$defs/sentenceArray'
   rolePage:
     type: object
     additionalProperties: false
@@ -2178,7 +4236,7 @@ $defs:
     - title
     - summary
     - scope
-    - allows
+    - excludes
     properties:
       type:
         const: role
@@ -2188,17 +4246,70 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       summary:
         $ref: '#/$defs/nonEmptyString'
       scope:
         type: string
         pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
-      allows:
-        $ref: '#/$defs/permissionIdArray'
+      excludes:
+        $ref: '#/$defs/sentenceArray'
+  flowServesArray:
+    description: The goal a flow moves, as a list of exactly one goal identifier. Every link field holds a list, so one name keeps one shape.
+    type: array
+    minItems: 1
+    maxItems: 1
+    items:
+      $ref: '#/$defs/goalId'
+  flowSolvesArray:
+    description: The problems a flow moves toward solving, as a list of problem identifiers.
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      $ref: '#/$defs/problemId'
+  flowBasedOnArray:
+    description: The constraints a flow rests on, as a list of constraint identifiers.
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      $ref: '#/$defs/constraintId'
+  processId:
+    type: string
+    pattern: '^process/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
+  processTriggerEvent:
+    description: The event that starts a process instance, named as one domain-event or module-event identifier.
+    anyOf:
+    - $ref: '#/$defs/domainEventId'
+    - $ref: '#/$defs/moduleEventId'
+  processStepKey:
+    description: The key of one process step, naming the step inside its process.
+    type: string
+    pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+  processStep:
+    description: One ordered command of a process, with the steps it waits for.
+    type: object
+    additionalProperties: false
+    required:
+    - id
+    - runs
+    properties:
+      id:
+        $ref: '#/$defs/processStepKey'
+      runs:
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: runs
+        x-read-back-as: is run by
+      after:
+        description: The keys of the steps that finish before this step runs.
+        type: array
         minItems: 1
-  journeyPage:
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/processStepKey'
+  flowPage:
     type: object
     additionalProperties: false
     required:
@@ -2206,28 +4317,46 @@ $defs:
     - id
     - title
     - actor
-    - serves
     - summary
     - startedWhen
     - finishedWhen
     - steps
+    oneOf:
+    - required:
+      - serves
+    - required:
+      - solves
+    - required:
+      - basedOn
     properties:
       type:
-        const: journey
+        const: flow
       id:
-        $ref: '#/$defs/journeyId'
+        $ref: '#/$defs/flowId'
       title:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       actor:
         $ref: '#/$defs/actorId'
+        x-reads-as: is taken by
+        x-read-back-as: takes
       summary:
         $ref: '#/$defs/nonEmptyString'
       serves:
-        $ref: '#/$defs/journeyServesArray'
+        $ref: '#/$defs/flowServesArray'
+        x-reads-as: serves
+        x-read-back-as: is served by
+      solves:
+        $ref: '#/$defs/flowSolvesArray'
+        x-reads-as: solves
+        x-read-back-as: is solved by
+      basedOn:
+        $ref: '#/$defs/flowBasedOnArray'
+        x-reads-as: is based on
+        x-read-back-as: is a basis for
       startedWhen:
         $ref: '#/$defs/nonEmptyString'
       finishedWhen:
@@ -2236,14 +4365,104 @@ $defs:
         type: array
         minItems: 1
         items:
-          $ref: '#/$defs/journeyStep'
-      branches:
+          $ref: '#/$defs/flowStep'
+  processPage:
+    type: object
+    additionalProperties: false
+    required:
+    - type
+    - id
+    - title
+    - summary
+    - triggeredBy
+    - correlationKey
+    - participants
+    - steps
+    - completesWith
+    oneOf:
+    - required:
+      - serves
+    - required:
+      - solves
+    - required:
+      - basedOn
+    properties:
+      type:
+        const: process
+      id:
+        $ref: '#/$defs/processId'
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      terms:
+        $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
+      summary:
+        $ref: '#/$defs/nonEmptyString'
+      triggeredBy:
+        $ref: '#/$defs/processTriggerEvent'
+        x-reads-as: is triggered by
+        x-read-back-as: triggers
+      correlationKey:
+        description: The field of the trigger event that keys one process instance.
+        $ref: '#/$defs/nonEmptyString'
+      participants:
+        description: The modules the process drives, each running one of its commands.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/moduleId'
+        x-reads-as: coordinates
+        x-read-back-as: is coordinated by
+      steps:
+        description: The ordered commands of the process, each running in its own transaction.
         type: array
         minItems: 1
         items:
-          $ref: '#/$defs/journeyBranch'
-      cites:
-        $ref: '#/$defs/requirementIdArray'
+          $ref: '#/$defs/processStep'
+      completesWith:
+        description: The command that completes the process after every step reports done.
+        type: object
+        additionalProperties: false
+        required:
+        - runs
+        properties:
+          runs:
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: completes with
+            x-read-back-as: completes
+      onHeld:
+        description: The wait before the driver retries a held step. A step whose command answers with a refusal holds the process, and the driver keeps the step pending and retries it after retryAfter.
+        type: object
+        additionalProperties: false
+        required:
+        - retryAfter
+        properties:
+          retryAfter:
+            $ref: '#/$defs/isoDuration'
+      erases:
+        description: The tenant scope the process erases, marking the tenant-erasure process.
+        enum:
+        - tenant
+      serves:
+        $ref: '#/$defs/flowServesArray'
+        x-reads-as: serves
+        x-read-back-as: is served by
+      solves:
+        $ref: '#/$defs/flowSolvesArray'
+        x-reads-as: solves
+        x-read-back-as: is solved by
+      basedOn:
+        $ref: '#/$defs/flowBasedOnArray'
+        x-reads-as: is based on
+        x-read-back-as: is a basis for
+      scenarios:
+        description: The scenarios of the process, each with its given, when and then.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/scenarioEntry'
   modulePage:
     type: object
     additionalProperties: false
@@ -2252,6 +4471,8 @@ $defs:
     - id
     - title
     - dependsOn
+    - covers
+    - excludes
     properties:
       type:
         const: module
@@ -2261,12 +4482,70 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       summary:
         $ref: '#/$defs/nonEmptyString'
       dependsOn:
         $ref: '#/$defs/moduleIdArray'
+        x-reads-as: depends on
+        x-read-back-as: is depended on by
+      covers:
+        $ref: '#/$defs/sentenceArray'
+      excludes:
+        $ref: '#/$defs/sentenceArray'
+      kind:
+        description: "The module kind: domain for behavior it owns, composition for read-only composition, or process for a driver of a spanning process. An absent kind reads as domain."
+        enum:
+        - domain
+        - composition
+        - process
+  rulebookPage:
+    type: object
+    additionalProperties: false
+    required:
+    - type
+    - id
+    - title
+    - meaning
+    properties:
+      type:
+        const: rulebook
+      id:
+        $ref: '#/$defs/rulebookId'
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      terms:
+        $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
+      meaning:
+        $ref: '#/$defs/nonEmptyString'
+      variants:
+        description: The variants the area has variant sets for, each naming the set that carries its rows.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]*$'
+  concurrencyObject:
+    description: "The conflict promise of the aggregate: how it detects a conflicting write, the refusal it answers and the once-only guarantee it keeps."
+    type: object
+    additionalProperties: false
+    required:
+    - mode
+    properties:
+      mode:
+        enum:
+        - optimistic
+        - pessimistic
+      refusal:
+        $ref: '#/$defs/refusalId'
+        x-reads-as: is refused as
+        x-read-back-as: is the refusal for
+      guarantee:
+        $ref: '#/$defs/nonEmptyString'
   aggregatePage:
     type: object
     additionalProperties: false
@@ -2274,7 +4553,7 @@ $defs:
     - type
     - id
     - title
-    - kind
+    - states
     properties:
       type:
         const: aggregate
@@ -2284,21 +4563,22 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       summary:
         $ref: '#/$defs/nonEmptyString'
-      kind:
+      dataScope:
+        description: "The data scope: tenant for data of one tenant erased with the tenant, account for data of a person or caller account across tenants erased on a data-subject request and never with a tenant, or product for data the product holds for every tenant. An absent dataScope reads as tenant."
         enum:
-        - entity
-        - store
+        - tenant
+        - account
+        - product
       parts:
-        description: The kebab-case names of the child entities and value objects inside the aggregate that use cases act on.
+        description: The child entities and value objects inside the aggregate that use cases act on, each with its kebab-case name and whether it carries its own identity.
         type: array
         uniqueItems: true
         items:
-          type: string
-          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          $ref: '#/$defs/aggregatePart'
       states:
         type: array
         minItems: 1
@@ -2317,20 +4597,13 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/dataClassEntry'
+      concurrency:
+        $ref: '#/$defs/concurrencyObject'
+        x-reads-as: promises
+        x-read-back-as: is promised by
+      excludes:
+        $ref: '#/$defs/sentenceArray'
     allOf:
-    - if:
-        required:
-        - kind
-        properties:
-          kind:
-            const: store
-      then:
-        not:
-          required:
-          - states
-      else:
-        required:
-        - states
     - if:
         required:
         - dataClasses
@@ -2349,7 +4622,7 @@ $defs:
     - title
     - kind
     - access
-    - idempotency
+    - steps
     properties:
       type:
         const: use-case
@@ -2359,11 +4632,21 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
+      results:
+        description: The results of the use case, each with its outcome and the message a person reads.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/resultEntry'
+      scenarios:
+        description: The scenarios of the use case, each with its given, when and then.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/scenarioEntry'
       summary:
-        $ref: '#/$defs/nonEmptyString'
-      exposure:
         $ref: '#/$defs/nonEmptyString'
       kind:
         enum:
@@ -2372,33 +4655,49 @@ $defs:
       access:
         $ref: '#/$defs/accessObject'
       serves:
-        $ref: '#/$defs/journeyStepIdArray'
+        $ref: '#/$defs/flowStepIdArray'
+        x-reads-as: serves
+        x-read-back-as: is served by
       fulfills:
         $ref: '#/$defs/requirementIdArray'
+        x-reads-as: fulfills
+        x-read-back-as: is fulfilled by
       computedBy:
         $ref: '#/$defs/ruleIdArray'
-      reachedThrough:
-        $ref: '#/$defs/entryPointIdArray'
+        x-reads-as: is computed by
+        x-read-back-as: computes
+      via:
+        $ref: '#/$defs/useCaseViaArray'
+        x-reads-as: is reached via
+        x-read-back-as: reaches
       raises:
-        $ref: '#/$defs/eventIdArray'
-      input:
+        $ref: '#/$defs/domainEventIdArray'
+        x-reads-as: raises
+        x-read-back-as: is raised by
+      http:
+        $ref: '#/$defs/httpObject'
+      inputs:
         type: array
         items:
           $ref: '#/$defs/useCaseInput'
-      output:
+      outputs:
         anyOf:
         - $ref: '#/$defs/queryOutput'
         - $ref: '#/$defs/commandOutput'
       paging:
         $ref: '#/$defs/pagingValue'
-      builtAsynchronously:
-        type: boolean
-      changes:
+      writes:
         $ref: '#/$defs/aggregateIdArray'
+        x-reads-as: writes
+        x-read-back-as: is written by
       reads:
         $ref: '#/$defs/readsArray'
+        x-reads-as: reads
+        x-read-back-as: is read by
       consistency:
         $ref: '#/$defs/consistencyObject'
+      conflicts:
+        $ref: '#/$defs/conflictsObject'
       effects:
         type: array
         minItems: 1
@@ -2406,10 +4705,23 @@ $defs:
           $ref: '#/$defs/effectEntry'
       idempotency:
         $ref: '#/$defs/idempotencyObject'
+      consentRule:
+        $ref: '#/$defs/ruleId'
+        x-reads-as: needs consent under
+        x-read-back-as: sets consent for
       audit:
         $ref: '#/$defs/auditValue'
-      background:
-        $ref: '#/$defs/nonEmptyString'
+      mcp:
+        $ref: '#/$defs/mcpUseCase'
+        x-reads-as: is exposed as
+        x-read-back-as: exposes
+      steps:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/useCaseStep'
+      edgeCases:
+        $ref: '#/$defs/sentenceArray'
     allOf:
     - if:
         required:
@@ -2419,10 +4731,18 @@ $defs:
             const: query
       then:
         required:
-        - output
+        - outputs
         properties:
-          output:
+          outputs:
             $ref: '#/$defs/queryOutput'
+        not:
+          anyOf:
+          - required:
+            - idempotency
+          - required:
+            - consistency
+          - required:
+            - conflicts
     - if:
         required:
         - kind
@@ -2431,10 +4751,22 @@ $defs:
             const: command
       then:
         required:
-        - audit
+        - idempotency
         properties:
-          output:
+          outputs:
             $ref: '#/$defs/commandOutput'
+    - if:
+        required:
+        - kind
+        - writes
+        properties:
+          kind:
+            const: command
+          writes:
+            minItems: 2
+      then:
+        required:
+        - consistency
   reactionPage:
     type: object
     additionalProperties: false
@@ -2444,6 +4776,9 @@ $defs:
     - title
     - triggeredBy
     - effects
+    - outcomes
+    - onFailure
+    - idempotency
     properties:
       type:
         const: reaction
@@ -2453,31 +4788,51 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
+      scenarios:
+        description: The scenarios of the reaction, each with its given, when and then.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/scenarioEntry'
       summary:
         $ref: '#/$defs/nonEmptyString'
       triggeredBy:
         $ref: '#/$defs/reactionTriggeredBy'
+        x-reads-as: is triggered by
+        x-read-back-as: triggers
       skippedWhen:
         $ref: '#/$defs/nonEmptyString'
+      compensates:
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: compensates
+        x-read-back-as: is compensated by
       effects:
         type: array
         minItems: 1
         items:
           $ref: '#/$defs/triggeredEffectEntry'
+      outcomes:
+        $ref: '#/$defs/outcomesArray'
       fulfills:
         $ref: '#/$defs/requirementIdArray'
+        x-reads-as: fulfills
+        x-read-back-as: is fulfilled by
       serves:
-        $ref: '#/$defs/journeyStepIdArray'
+        $ref: '#/$defs/flowStepIdArray'
+        x-reads-as: serves
+        x-read-back-as: is served by
       onFailure:
         $ref: '#/$defs/onFailureValue'
       idempotency:
         $ref: '#/$defs/idempotencyObject'
       reads:
-        $ref: '#/$defs/aggregateIdArray'
-      changes:
-        $ref: '#/$defs/aggregateIdArray'
+        $ref: '#/$defs/readsArray'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      tracksState:
+        $ref: '#/$defs/tracksStateObject'
   jobPage:
     type: object
     additionalProperties: false
@@ -2487,6 +4842,9 @@ $defs:
     - title
     - kind
     - effects
+    - outcomes
+    - onFailure
+    - idempotency
     properties:
       type:
         const: job
@@ -2496,15 +4854,20 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
+      scenarios:
+        description: The scenarios of the job, each with its given, when and then.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/scenarioEntry'
       summary:
         $ref: '#/$defs/nonEmptyString'
       kind:
         enum:
         - scheduled
         - one-off
-        - manual
       schedule:
         $ref: '#/$defs/scheduleObject'
       selection:
@@ -2517,9 +4880,9 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       runbook:
         $ref: '#/$defs/runbookId'
-      runsWhere:
-        $ref: '#/$defs/nonEmptyString'
-      guard:
+        x-reads-as: is answered by
+        x-read-back-as: answers
+      runsWhen:
         $ref: '#/$defs/nonEmptyString'
       serviceLevel:
         $ref: '#/$defs/nonEmptyString'
@@ -2530,18 +4893,26 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/triggeredEffectEntry'
+      outcomes:
+        $ref: '#/$defs/outcomesArray'
       fulfills:
         $ref: '#/$defs/requirementIdArray'
+        x-reads-as: fulfills
+        x-read-back-as: is fulfilled by
       serves:
-        $ref: '#/$defs/journeyStepIdArray'
+        $ref: '#/$defs/flowStepIdArray'
+        x-reads-as: serves
+        x-read-back-as: is served by
       onFailure:
         $ref: '#/$defs/onFailureValue'
       idempotency:
         $ref: '#/$defs/idempotencyObject'
       reads:
-        $ref: '#/$defs/aggregateIdArray'
-      changes:
-        $ref: '#/$defs/aggregateIdArray'
+        $ref: '#/$defs/readsArray'
+        x-reads-as: reads
+        x-read-back-as: is read by
+      tracksState:
+        $ref: '#/$defs/tracksStateObject'
     allOf:
     - if:
         required:
@@ -2562,18 +4933,20 @@ $defs:
         not:
           required:
           - schedule
-    - if:
-        required:
-        - kind
-        properties:
-          kind:
-            const: manual
-      then:
-        required:
-        - guard
-        not:
-          required:
-          - schedule
+  notificationMessage:
+    description: The template and parameters the notification renders, with the template key naming the template file.
+    type: object
+    additionalProperties: false
+    required:
+    - templateKey
+    properties:
+      templateKey:
+        $ref: '#/$defs/nonEmptyString'
+      parameters:
+        type: array
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
   notificationPage:
     type: object
     additionalProperties: false
@@ -2582,12 +4955,12 @@ $defs:
     - id
     - title
     - template
-    - addresses
-    - channel
-    - consent
+    - audience
+    - channels
+    - via
     - frequency
-    - dedupKey
-    - params
+    - deduplicationKey
+    - parameters
     - locale
     properties:
       type:
@@ -2598,19 +4971,25 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       summary:
         $ref: '#/$defs/nonEmptyString'
       template:
         $ref: '#/$defs/nonEmptyString'
-      addresses:
+      message:
+        $ref: '#/$defs/notificationMessage'
+        x-reads-as: renders
+        x-read-back-as: is rendered by
+      audience:
         type: array
         minItems: 1
         uniqueItems: true
         items:
           $ref: '#/$defs/actorId'
-      channel:
+        x-reads-as: is sent to
+        x-read-back-as: is the audience of
+      channels:
         type: array
         minItems: 1
         uniqueItems: true
@@ -2619,16 +4998,21 @@ $defs:
           - email
           - sms
           - push
-          - webhook
-      consent:
-        $ref: '#/$defs/nonEmptyString'
+      via:
+        $ref: '#/$defs/externalSystemId'
+        x-reads-as: is delivered via
+        x-read-back-as: delivers
+      consentRule:
+        $ref: '#/$defs/ruleId'
+        x-reads-as: needs consent under
+        x-read-back-as: sets consent for
       frequency:
         enum:
         - once
         - per-attempt
-      dedupKey:
+      deduplicationKey:
         $ref: '#/$defs/nonEmptyString'
-      params:
+      parameters:
         type: array
         uniqueItems: true
         items:
@@ -2644,6 +5028,8 @@ $defs:
           $ref: '#/$defs/notificationClaim'
       fulfills:
         $ref: '#/$defs/requirementIdArray'
+        x-reads-as: fulfills
+        x-read-back-as: is fulfilled by
   externalSystemPage:
     type: object
     additionalProperties: false
@@ -2652,6 +5038,8 @@ $defs:
     - id
     - title
     - summary
+    - vendor
+    - represents
     properties:
       type:
         const: external-system
@@ -2663,20 +5051,20 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
-      sends:
-        type: array
-        uniqueItems: true
-        items:
-          $ref: '#/$defs/nonEmptyString'
-      receives:
-        type: array
-        uniqueItems: true
-        items:
-          $ref: '#/$defs/nonEmptyString'
-      failure:
+        x-reads-as: uses
+        x-read-back-as: is used by
+      vendor:
         $ref: '#/$defs/nonEmptyString'
+      represents:
+        $ref: '#/$defs/actorId'
+        x-reads-as: represents
+        x-read-back-as: is represented by
+      processes:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/externalProcess'
       operations:
         type: array
         minItems: 1
@@ -2684,8 +5072,16 @@ $defs:
           $ref: '#/$defs/externalOperation'
       erasure:
         $ref: '#/$defs/erasureValue'
+      optional:
+        description: Whether the external system can remain unconfigured in an environment; when true, production readiness allows disabled capabilities matching this system instead of treating its absence as a failure.
+        type: boolean
+      whenDisabled:
+        description: What the application does when an optional external system is disabled or unconfigured.
+        $ref: '#/$defs/nonEmptyString'
       basedOn:
         $ref: '#/$defs/acceptanceBasedOnArray'
+        x-reads-as: is based on
+        x-read-back-as: is a basis for
     allOf:
     - if:
         required:
@@ -2693,6 +5089,44 @@ $defs:
       then:
         required:
         - basedOn
+  moduleEventPage:
+    description: A fact one module publishes for the other modules of the same product, delivered in process through the transactional outbox.
+    type: object
+    additionalProperties: false
+    required:
+    - type
+    - id
+    - title
+    - translates
+    - fields
+    - compatibility
+    properties:
+      type:
+        const: module-event
+      summary:
+        $ref: '#/$defs/nonEmptyString'
+      id:
+        $ref: '#/$defs/moduleEventId'
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      terms:
+        $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
+      fields:
+        description: The names of the fields of the translated domain event that the module event publishes.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: string
+          pattern: '^[a-z][a-zA-Z0-9]*$'
+      translates:
+        $ref: '#/$defs/domainEventId'
+        x-reads-as: translates
+        x-read-back-as: is translated by
+      compatibility:
+        $ref: '#/$defs/nonEmptyString'
   integrationEventPage:
     type: object
     additionalProperties: false
@@ -2704,7 +5138,9 @@ $defs:
     - eventType
     - source
     - subject
-    - payload
+    - fields
+    - via
+    - compatibility
     properties:
       type:
         const: integration-event
@@ -2716,26 +5152,34 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       direction:
         enum:
-        - out
-        - in
+        - send
+        - receive
       eventType:
         $ref: '#/$defs/nonEmptyString'
       source:
         $ref: '#/$defs/nonEmptyString'
       subject:
         $ref: '#/$defs/nonEmptyString'
-      payload:
+      fields:
         type: array
         items:
-          $ref: '#/$defs/integrationEventPayload'
+          $ref: '#/$defs/integrationEventField'
+      via:
+        anyOf:
+        - $ref: '#/$defs/entryPointId'
+        - $ref: '#/$defs/externalSystemId'
+        x-reads-as: travels via
+        x-read-back-as: carries
       delivery:
         $ref: '#/$defs/nonEmptyString'
-      addresses:
+      requires:
         $ref: '#/$defs/permissionId'
+        x-reads-as: requires
+        x-read-back-as: is required by
       trust:
         enum:
         - trigger-only
@@ -2743,8 +5187,12 @@ $defs:
       correlation:
         $ref: '#/$defs/nonEmptyString'
       translates:
-        $ref: '#/$defs/eventId'
+        $ref: '#/$defs/domainEventId'
+        x-reads-as: translates
+        x-read-back-as: is translated by
       dataschema:
+        $ref: '#/$defs/nonEmptyString'
+      compatibility:
         $ref: '#/$defs/nonEmptyString'
     allOf:
     - if:
@@ -2752,7 +5200,7 @@ $defs:
         - direction
         properties:
           direction:
-            const: out
+            const: send
       then:
         required:
         - translates
@@ -2764,16 +5212,120 @@ $defs:
         - direction
         properties:
           direction:
-            const: in
+            const: receive
       then:
         required:
         - correlation
+        - via
         not:
           anyOf:
           - required:
             - translates
           - required:
-            - addresses
+            - requires
+  readModelPage:
+    type: object
+    additionalProperties: false
+    required:
+    - type
+    - id
+    - title
+    - summary
+    - keyedBy
+    - fields
+    - freshness
+    properties:
+      type:
+        const: read-model
+      id:
+        $ref: '#/$defs/readModelId'
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      summary:
+        $ref: '#/$defs/nonEmptyString'
+      keyedBy:
+        $ref: '#/$defs/aggregateId'
+        x-reads-as: is keyed by
+        x-read-back-as: keys
+      fields:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/readModelField'
+      removedBy:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/readModelSourceEventId'
+        x-reads-as: is removed by
+        x-read-back-as: removes rows of
+      freshness:
+        $ref: '#/$defs/freshnessValue'
+      terms:
+        $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
+  readModelField:
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - meaning
+    - type
+    - from
+    - classification
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      meaning:
+        $ref: '#/$defs/nonEmptyString'
+      type:
+        $ref: '#/$defs/contractValueType'
+      identifies:
+        $ref: '#/$defs/identifiesId'
+        x-reads-as: identifies
+        x-read-back-as: is identified by
+      items:
+        $ref: '#/$defs/contractListItems'
+      fields:
+        $ref: '#/$defs/contractObjectFields'
+      choices:
+        $ref: '#/$defs/contractFieldChoices'
+      from:
+        description: The module event, outbound integration event, or domain event of the read model's own module, and the fields entry of it that the read model takes the value from.
+        type: string
+        pattern: '^(integration-event/[a-z0-9][a-z0-9-]*|module-event/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*|domain-event/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*)#[a-z][a-zA-Z0-9]*$'
+        x-reads-as: is copied from
+        x-read-back-as: is copied into
+      accumulate:
+        enum:
+        - latest
+        - sum
+        - count
+      classification:
+        $ref: '#/$defs/classification'
+      erasedBy:
+        $ref: '#/$defs/readModelSourceEventId'
+        x-reads-as: is erased by
+        x-read-back-as: erases
+    allOf:
+    - $ref: '#/$defs/contractValueRules'
+    - if:
+        required:
+        - classification
+        properties:
+          classification:
+            enum:
+            - personal
+            - sensitive
+      then:
+        required:
+        - erasedBy
+      else:
+        not:
+          required:
+          - erasedBy
   runbookPage:
     type: object
     additionalProperties: false
@@ -2799,8 +5351,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       trigger:
         $ref: '#/$defs/nonEmptyString'
       severity:
@@ -2817,29 +5369,34 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       escalation:
         $ref: '#/$defs/nonEmptyString'
-  departurePage:
+  waiverPage:
     type: object
     additionalProperties: false
     required:
     - type
     - id
     - title
-    - covers
+    - kind
+    - waives
     - reason
     properties:
       type:
-        const: departure
+        const: waiver
       id:
-        $ref: '#/$defs/departureId'
+        $ref: '#/$defs/waiverId'
       title:
         $ref: '#/$defs/nonEmptyString'
       summary:
         $ref: '#/$defs/nonEmptyString'
+      kind:
+        enum:
+        - gap
+        - lasting
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
-      covers:
+        x-reads-as: uses
+        x-read-back-as: is used by
+      waives:
         type: array
         minItems: 1
         uniqueItems: true
@@ -2848,8 +5405,12 @@ $defs:
           - $ref: '#/$defs/standardsProvisionId'
           - $ref: '#/$defs/standardsPageId'
           - $ref: '#/$defs/findingCode'
-      subject:
-        $ref: '#/$defs/departureSubjectArray'
+        x-reads-as: waives
+        x-read-back-as: is waived by
+      appliesTo:
+        $ref: '#/$defs/waiverSubjectArray'
+        x-reads-as: applies to
+        x-read-back-as: is applied to
       paths:
         type: array
         minItems: 1
@@ -2858,32 +5419,60 @@ $defs:
           $ref: '#/$defs/nonEmptyString'
       reason:
         $ref: '#/$defs/nonEmptyString'
-      exit:
+      exitWhen:
         $ref: '#/$defs/nonEmptyString'
       consequences:
         $ref: '#/$defs/nonEmptyString'
       expiresOn:
         $ref: '#/$defs/isoDate'
+      closedBy:
+        $ref: '#/$defs/waiverSubjectArray'
+        x-reads-as: is closed by
+        x-read-back-as: closes
     allOf:
     - anyOf:
       - required:
-        - subject
+        - appliesTo
       - required:
         - paths
     - if:
         required:
-        - expiresOn
+        - kind
+        properties:
+          kind:
+            const: gap
       then:
         required:
-        - exit
-  permissionListPage:
+        - expiresOn
+        - exitWhen
+        - closedBy
+    - if:
+        required:
+        - kind
+        properties:
+          kind:
+            const: lasting
+      then:
+        allOf:
+        - required:
+          - consequences
+        - not:
+            required:
+            - expiresOn
+        - not:
+            required:
+            - exitWhen
+        - not:
+            required:
+            - closedBy
+  permissionSetPage:
     type: object
     additionalProperties: false
     required:
     - type
     properties:
       type:
-        const: permission-list
+        const: permission-set
       id:
         $ref: '#/$defs/nonEmptyString'
       title:
@@ -2892,8 +5481,16 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
+      permissions:
+        description: The permissions of the set, each with the roles it grants.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/permissionEntry'
+      excludes:
+        $ref: '#/$defs/sentenceArray'
   entryPointPage:
     type: object
     additionalProperties: false
@@ -2902,7 +5499,8 @@ $defs:
     - id
     - title
     - kind
-    - auth
+    - authentication
+    - audience
     properties:
       type:
         const: entry-point
@@ -2914,8 +5512,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       kind:
         enum:
         - browser
@@ -2924,41 +5522,159 @@ $defs:
         - device
         - cli
         - mcp
-        - served-content
-      auth:
+      authentication:
         $ref: '#/$defs/authKindArray'
-      path:
+      audience:
+        $ref: '#/$defs/actorIdArray'
+        x-reads-as: is used by
+        x-read-back-as: uses
+      session:
+        $ref: '#/$defs/sessionPolicy'
+      reauthenticateWhen:
+        $ref: '#/$defs/sentenceArray'
+      excludes:
+        $ref: '#/$defs/sentenceArray'
+      density:
+        description: How much the entry point's screens show at once.
+        $ref: '#/$defs/densityValue'
+      voice:
+        description: How the product addresses this entry point's audience.
         $ref: '#/$defs/nonEmptyString'
-      contentType:
-        $ref: '#/$defs/nonEmptyString'
-      cacheControl:
-        $ref: '#/$defs/nonEmptyString'
-      versioning:
-        $ref: '#/$defs/nonEmptyString'
-      fulfills:
-        $ref: '#/$defs/requirementIdArray'
+      languages:
+        description: The BCP 47 language tags the entry point serves, the first being its default.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: string
+          pattern: '^[a-z]{2,3}(-[A-Z]{2})?$'
+      formats:
+        description: The money and moment pattern options the entry point's screens render.
+        type: object
+        additionalProperties: false
+        required:
+        - money
+        - moment
+        properties:
+          money:
+            description: The option of the Writing an Amount pattern the entry point renders.
+            enum:
+            - code-and-decimals-with-the-column-totals-at-the-foot
+            - code-and-the-currency-s-own-decimals
+            - money-out-in-red-with-a-true-minus
+          moment:
+            description: The option of the Writing a Moment pattern the entry point renders.
+            enum:
+            - one-form-per-table-with-the-zone-stated-once
+            - grouped-by-day-so-the-column-is-the-day
+            - a-time-with-the-zone-on-every-value
+      servedContent:
+        description: The static content a browser entry point serves, such as a terms page or a script, each with the requirement it fulfills.
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - path
+          - contentType
+          - cacheControl
+          - versioning
+          - fulfills
+          properties:
+            path:
+              $ref: '#/$defs/nonEmptyString'
+            contentType:
+              $ref: '#/$defs/nonEmptyString'
+            cacheControl:
+              $ref: '#/$defs/nonEmptyString'
+            versioning:
+              $ref: '#/$defs/nonEmptyString'
+            fulfills:
+              $ref: '#/$defs/requirementIdArray'
+              x-reads-as: fulfills
+              x-read-back-as: is fulfilled by
+      mcp:
+        $ref: '#/$defs/mcpEntryPoint'
+        x-reads-as: is mounted as
+        x-read-back-as: mounts
+      detailLevels:
+        description: The detail levels of the entry point in order, the first being the default level every audience sees.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/entryPointDetailLevel'
+      detailLevelStorage:
+        description: 'Where the entry point keeps the chosen detail level: with the person across devices, or in the browser on one device.'
+        enum:
+        - person
+        - browser
+      navigation:
+        description: The navigation groups of the entry point, at most three groups at the default level and one group added by higher levels for a primary sidebar.
+        type: array
+        minItems: 1
+        maxItems: 4
+        items:
+          $ref: '#/$defs/entryPointNavigation'
+      sections:
+        description: The named sections of the entry point, each with its title and ordered items.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/entryPointSection'
+      areas:
+        description: The domain areas the entry point surfaces, each with its hue slot.
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - id
+          - slot
+          properties:
+            id:
+              type: string
+              pattern: '^[a-z][a-z0-9-]*$'
+            slot:
+              anyOf:
+              - type: integer
+                minimum: 1
+                maximum: 8
+              - const: neutral
+            summary:
+              $ref: '#/$defs/nonEmptyString'
+      companion:
+        description: The companion panel the entry point offers beside its screens.
+        type: object
+        additionalProperties: false
+        properties:
+          title:
+            $ref: '#/$defs/nonEmptyString'
+          defaultMode:
+            enum:
+            - collapsed
+            - docked
+          toggleShortcut:
+            $ref: '#/$defs/nonEmptyString'
     allOf:
     - if:
         required:
-        - kind
+        - detailLevels
         properties:
-          kind:
-            const: served-content
+          detailLevels:
+            minItems: 2
       then:
         required:
-        - path
-        - contentType
-        - cacheControl
-        - versioning
-        - fulfills
-  entryPointListPage:
+        - detailLevelStorage
+  entryPointSetPage:
     type: object
     additionalProperties: false
     required:
     - type
     properties:
       type:
-        const: entry-point-list
+        const: entry-point-set
       id:
         $ref: '#/$defs/nonEmptyString'
       title:
@@ -2967,8 +5683,14 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
+      entryPoints:
+        description: The entry points of the set, each with its kind, authentication and audience.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/entryPointEntry'
   screenPage:
     type: object
     additionalProperties: false
@@ -2976,6 +5698,9 @@ $defs:
     - type
     - id
     - title
+    - job
+    - pageType
+    - states
     properties:
       type:
         const: screen
@@ -2985,22 +5710,367 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
       summary:
         $ref: '#/$defs/nonEmptyString'
-      address:
+      route:
         $ref: '#/$defs/nonEmptyString'
       host:
         $ref: '#/$defs/screenId'
+        x-reads-as: opens on
+        x-read-back-as: hosts
       offers:
         $ref: '#/$defs/useCaseIdArray'
+        x-reads-as: offers
+        x-read-back-as: is offered by
       serves:
-        $ref: '#/$defs/journeyStepIdArray'
-      floorplan:
+        $ref: '#/$defs/flowStepIdArray'
+        x-reads-as: serves
+        x-read-back-as: is served by
+      fulfills:
+        description: The requirements about the interface that the screen fulfills, such as what a chart shows.
+        $ref: '#/$defs/requirementIdArray'
+        x-reads-as: fulfills
+        x-read-back-as: is fulfilled by
+      leadsTo:
+        description: The screens a person reaches from this screen in one step.
+        $ref: '#/$defs/screenIdArray'
+        x-reads-as: leads to
+        x-read-back-as: is reached from
+      job:
+        description: The single user job the screen serves, in one plain sentence.
+        $ref: '#/$defs/nonEmptyString'
+      pageType:
+        description: "The page type the screen follows: a LiteSpec page type, custom for a local layout, or a project page type ending in Page."
+        anyOf:
+        - enum:
+          - HomePage
+          - ListPage
+          - WorkPage
+          - RecordPage
+          - SettingsPage
+          - FormPage
+          - AuthPage
+          - OutcomePage
+          - ReportPage
+          - WizardPage
+          - LandingPage
+        - enum:
+          - custom
+        - type: string
+          pattern: '^[A-Z][A-Za-z0-9]*Page$'
+      why:
+        description: Why the screen uses no standard page type, in one or two sentences. Required when the page type is not standard, forbidden otherwise.
+        $ref: '#/$defs/nonEmptyString'
+      custom:
+        description: The local layout the screen composes when pageType is custom.
+        type: object
+        additionalProperties: false
+        required:
+        - width
+        - regions
+        properties:
+          width:
+            description: The content width of the local layout.
+            enum:
+            - form
+            - narrow
+            - medium
+            - wide
+          regions:
+            description: The regions of the local layout, in display order.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotCustomRegion'
+            x-reads-as: reads
+            x-read-back-as: is read by
+      slots:
+        description: The regions of the page type the screen fills, by region name. Further properties hold the regions of a custom page type and are not validated here; the model check reports a key no page type defines.
+        type: object
+        additionalProperties: true
+        properties:
+          aside:
+            description: The side group of a record slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotFieldGroup'
+          body:
+            description: The rows of a report slot.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotOutputColumn'
+          cancelTo:
+            description: The screen a form returns to without saving.
+            $ref: '#/$defs/screenId'
+            x-reads-as: cancels to
+            x-read-back-as: is cancelled to from
+          chart:
+            description: The chart of a report slot.
+            $ref: '#/$defs/slotChart'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          columns:
+            description: The output fields of a list slot.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotOutputColumn'
+          command:
+            description: The command a form or wizard slot runs.
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: runs
+            x-read-back-as: is run by
+          commands:
+            description: The commands a record or authorization slot offers.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/useCaseId'
+            x-reads-as: runs
+            x-read-back-as: is run by
+          context:
+            description: The surrounding facts a decision slot shows.
+            $ref: '#/$defs/slotContext'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          decision:
+            description: The branches a decision slot offers.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/screenMode'
+            x-reads-as: offers
+            x-read-back-as: is offered by
+          details:
+            description: The output fields an authorization slot shows.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotOutputColumn'
+          document:
+            description: The document field of a record slot.
+            $ref: '#/$defs/nonEmptyString'
+          drill:
+            description: The screen a report opens for one row.
+            $ref: '#/$defs/screenId'
+            x-reads-as: drills to
+            x-read-back-as: is drilled to from
+          empty:
+            description: What a list slot says when it holds nothing.
+            $ref: '#/$defs/nonEmptyString'
+          entryPoints:
+            description: The entry points a landing slot opens.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/entryPointId'
+            x-reads-as: opens
+            x-read-back-as: is opened by
+          export:
+            description: The query a list or report slot reads for the reader to save, or the command it runs to produce and record the export.
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: runs
+            x-read-back-as: is run by
+          exports:
+            description: The queries a record slot reads for the reader to save, each returning one file of the record.
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/useCaseId'
+            x-reads-as: offers the file of
+            x-read-back-as: is saved from
+          facet:
+            description: The area of the product a settings slot configures.
+            $ref: '#/$defs/nonEmptyString'
+          filters:
+            description: The inputs a list slot filters by, where a date range counts as one filter.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotFilterRange'
+          groups:
+            description: The titled groups of a settings slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotSettingGroup'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          lines:
+            description: The collection fields a record or form slot shows with their columns.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotLine'
+          load:
+            description: The query a form slot reads before editing.
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          metrics:
+            description: The values a home, record or report slot shows.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotMetric'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          modes:
+            description: The branches of a record slot decision.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/screenMode'
+            x-reads-as: offers
+            x-read-back-as: is offered by
+          moreFilters:
+            description: The further inputs a list slot filters by behind its filter control.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotFilterRange'
+          next:
+            description: The screen an outcome slot moves to.
+            $ref: '#/$defs/screenId'
+            x-reads-as: moves to
+            x-read-back-as: is moved to from
+          onboarding:
+            description: The first-run guidance of a home slot.
+            $ref: '#/$defs/slotOnboarding'
+          period:
+            description: The inputs a report slot bounds its period by.
+            type: array
+            minItems: 1
+            items:
+              anyOf:
+              - $ref: '#/$defs/nonEmptyString'
+              - $ref: '#/$defs/slotFilterRange'
+          primary:
+            description: The command a list slot runs as its primary action.
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: runs as its primary action
+            x-read-back-as: is the primary action of
+          query:
+            description: The query a slot reads.
+            $ref: '#/$defs/useCaseId'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          review:
+            description: What a wizard slot says on its review step.
+            $ref: '#/$defs/nonEmptyString'
+          rowOpens:
+            description: The screen a list row opens.
+            $ref: '#/$defs/screenId'
+            x-reads-as: opens
+            x-read-back-as: is opened by
+          sections:
+            description: The field groups of a record or form slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotFieldGroup'
+          sentence:
+            description: What an outcome slot says.
+            $ref: '#/$defs/nonEmptyString'
+          state:
+            description: The field of a record slot holding the state it shows.
+            $ref: '#/$defs/nonEmptyString'
+          steps:
+            description: The named steps of a wizard slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotStep'
+          summaryChart:
+            description: The chart of a home slot.
+            $ref: '#/$defs/slotChart'
+            x-reads-as: reads
+            x-read-back-as: is read by
+          tabs:
+            description: The named tabs of a record slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotTab'
+          title:
+            description: The field of a record slot holding its title.
+            $ref: '#/$defs/nonEmptyString'
+          variants:
+            description: The named alternatives of a form slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotVariant'
+            x-reads-as: runs
+            x-read-back-as: is run by
+          views:
+            description: The named saved views of a list slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotView'
+          workLists:
+            description: The titled lists of a home slot.
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/$defs/slotWorkList'
+            x-reads-as: reads
+            x-read-back-as: is read by
+      section:
+        description: The sub-nav parent the screen sits under, for a screen inside a sectioned entry point.
+        $ref: '#/$defs/nonEmptyString'
+      states:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/screenState'
+      ruleTable:
+        description: The rule tables the screen reads values from.
+        $ref: '#/$defs/ruleTableIdArray'
+        x-reads-as: reads values from
+        x-read-back-as: provides values to
+      placement:
+        description: 'Where the screen renders: a full page, a tab, a sheet, a modal dialog or one step of a wizard.'
+        enum:
+        - page
+        - tab
+        - sheet
+        - modal
+        - wizard
+      parentScreen:
+        description: The screen that owns this screen, for a screen that renders inside another screen.
+        $ref: '#/$defs/screenId'
+        x-reads-as: belongs to
+        x-read-back-as: owns
+      area:
+        description: The domain area the screen belongs to.
         type: string
-        pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+        pattern: '^[a-z][a-z0-9-]*$'
+      companion:
+        description: True when the screen shows the entry point companion panel.
+        type: boolean
+      fullWidthMain:
+        description: True when the main region of the screen spans the full content width.
+        type: boolean
     oneOf:
     - required:
-      - address
+      - route
       not:
         required:
         - host
@@ -3008,7 +6078,19 @@ $defs:
       - host
       not:
         required:
-        - address
+        - route
+  settingBounds:
+    description: The numeric bounds of a setting value, with whether each end holds.
+    type: object
+    additionalProperties: false
+    minProperties: 1
+    properties:
+      min:
+        type: number
+      max:
+        type: number
+      inclusive:
+        type: boolean
   settingPage:
     type: object
     additionalProperties: false
@@ -3016,7 +6098,7 @@ $defs:
     - type
     - id
     - title
-    - valueType
+    - value
     - setBy
     properties:
       type:
@@ -3029,67 +6111,184 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
-      valueType:
-        enum:
-        - integer
-        - duration
-        - money
-        - boolean
-        - text
-        - choice
-      default:
-        $ref: '#/$defs/settingValue'
-      range:
-        $ref: '#/$defs/nonEmptyString'
-      unit:
-        $ref: '#/$defs/nonEmptyString'
+        x-reads-as: uses
+        x-read-back-as: is used by
+      value:
+        description: "The value definition of the setting: its type and the defaults, bounds and ranges around it."
+        type: object
+        additionalProperties: false
+        required:
+        - type
+        properties:
+          type:
+            enum:
+            - integer
+            - duration
+            - money
+            - boolean
+            - text
+            - choice
+          default:
+            $ref: '#/$defs/settingValue'
+          choices:
+            $ref: '#/$defs/contractFieldChoices'
+          bounds:
+            $ref: '#/$defs/settingBounds'
+          range:
+            $ref: '#/$defs/nonEmptyString'
+          unit:
+            $ref: '#/$defs/nonEmptyString'
+          outOfRange:
+            enum:
+            - refuse
+            - truncate
+            - degrade
+      dated:
+        description: True when each value applies from a date and never changes a posted record.
+        type: boolean
       setBy:
         enum:
         - product
         - operator
         - tenant
-      key:
+      configurationPath:
         $ref: '#/$defs/configurationKey'
       meaning:
         $ref: '#/$defs/nonEmptyString'
-      atBound:
-        enum:
-        - refuse
-        - truncate
-        - degrade
       secret:
         type: boolean
       fulfills:
         $ref: '#/$defs/requirementIdArray'
-  settingSetPage:
+        x-reads-as: fulfills
+        x-read-back-as: is fulfilled by
+    allOf:
+    - $ref: '#/$defs/settingDefaultRules'
+  ruleTableRow:
+    type: object
+    additionalProperties: false
+    required:
+    - value
+    - effectiveFrom
+    - source
+    properties:
+      value:
+        anyOf:
+        - $ref: '#/$defs/nonEmptyString'
+        - type: number
+        - type: boolean
+      key:
+        description: The stable key of the row within its table, which rows of other tables name in `refersTo`.
+        type: string
+        pattern: '^[a-z0-9][a-z0-9-]*$'
+      role:
+        description: The role the row plays from the roles the table requires.
+        type: string
+        pattern: '^[a-z0-9][a-z0-9-]*$'
+      variant:
+        description: The variant the row belongs to, from the variants of the table's rulebook.
+        type: string
+        pattern: '^[a-z0-9][a-z0-9-]*$'
+      refersTo:
+        description: 'The row of another table this row reads, as `rule-table/<home>.<table>#<key>`.'
+        $ref: '#/$defs/ruleTableRowRef'
+        x-reads-as: refers to
+        x-read-back-as: is referred to by
+      effectiveFrom:
+        $ref: '#/$defs/isoDate'
+      effectiveTo:
+        $ref: '#/$defs/isoDate'
+      source:
+        anyOf:
+        - $ref: '#/$defs/constraintId'
+        - $ref: '#/$defs/researchId'
+        - $ref: '#/$defs/decisionId'
+        x-reads-as: rests on
+        x-read-back-as: is the source for
+      citation:
+        description: The statutory, regulatory, or policy reference behind this dated row.
+        $ref: '#/$defs/nonEmptyString'
+      sourceUrl:
+        description: The official authority URL documenting this dated row.
+        type: string
+        pattern: '^https?://'
+      explanations:
+        description: Plain-language explanation of this dated row per BCP 47 language code.
+        type: object
+        additionalProperties: false
+        patternProperties:
+          "^[a-z]{2}$":
+            $ref: '#/$defs/nonEmptyString'
+  ruleTablePage:
     type: object
     additionalProperties: false
     required:
     - type
+    - id
+    - title
+    - rows
     properties:
       type:
-        const: setting-set
-      summary:
-        $ref: '#/$defs/nonEmptyString'
+        const: rule-table
       id:
-        $ref: '#/$defs/nonEmptyString'
+        $ref: '#/$defs/ruleTableId'
       title:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
-  ruleSetPage:
+        x-reads-as: uses
+        x-read-back-as: is used by
+      summary:
+        $ref: '#/$defs/nonEmptyString'
+      unit:
+        $ref: '#/$defs/nonEmptyString'
+      choices:
+        description: The closed set of values the rows may hold; a row value outside it is invalid.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          anyOf:
+          - $ref: '#/$defs/nonEmptyString'
+          - type: number
+          - type: boolean
+      requiredRoles:
+        description: The roles the citing rules read, each played by at least one row in `role`.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]*$'
+      variesBy:
+        description: The dimension the table varies by, such as country; each row names its variant in `variant`.
+        type: string
+        pattern: '^[a-z0-9][a-z0-9-]*$'
+      scope:
+        description: "The reach of the table: a shared table holds jurisdiction-neutral values, a jurisdiction table holds one jurisdiction's values."
+        enum:
+        - shared
+        - jurisdiction
+      dated:
+        description: True when each row holds a dated value with an effective range.
+        type: boolean
+      pack:
+        description: 'The path of an external pack file, relative to the consumer root, whose values this table copies. The file must exist.'
+        $ref: '#/$defs/nonEmptyString'
+      rows:
+        description: 'One entry per dated value. Empty while no variant has stated a value; the summary then states what rows the table will hold.'
+        type: array
+        items:
+          $ref: '#/$defs/ruleTableRow'
+  refusalSetPage:
     type: object
     additionalProperties: false
     required:
     - type
     - summary
+    - refusals
     properties:
       type:
-        const: rule-set
+        const: refusal-set
       summary:
         $ref: '#/$defs/nonEmptyString'
       id:
@@ -3098,31 +6297,14 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
-  retentionSchedulePage:
-    type: object
-    additionalProperties: false
-    required:
-    - type
-    - rows
-    properties:
-      type:
-        const: retention-schedule
-      id:
-        $ref: '#/$defs/nonEmptyString'
-      title:
-        $ref: '#/$defs/nonEmptyString'
-      summary:
-        $ref: '#/$defs/nonEmptyString'
-      terms:
-        $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
-      rows:
+        x-reads-as: uses
+        x-read-back-as: is used by
+      refusals:
+        description: The refusals of the set, each with its status and the message a person reads.
         type: array
+        minItems: 1
         items:
-          $ref: '#/$defs/retentionRow'
+          $ref: '#/$defs/refusalEntry'
   indexPage:
     type: object
     additionalProperties: false
@@ -3139,8 +6321,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
   tutorialPage:
     type: object
     additionalProperties: false
@@ -3157,8 +6339,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
   howToPage:
     type: object
     additionalProperties: false
@@ -3175,8 +6357,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
   referencePage:
     type: object
     additionalProperties: false
@@ -3193,8 +6375,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
   commandPage:
     type: object
     additionalProperties: false
@@ -3211,8 +6393,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
   configurationPage:
     type: object
     additionalProperties: false
@@ -3229,8 +6411,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+        x-reads-as: uses
+        x-read-back-as: is used by
   glossaryPage:
     type: object
     additionalProperties: false
@@ -3247,23 +6429,218 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       terms:
         $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
-  exampleCastPage:
+        x-reads-as: uses
+        x-read-back-as: is used by
+  castPage:
+    description: 'The cast of the project: the parties, people, occasions and figures every example draws from.'
     type: object
     additionalProperties: false
     required:
     - type
+    - id
+    - title
     properties:
       type:
-        const: example-cast
+        const: cast
       id:
-        $ref: '#/$defs/nonEmptyString'
+        $ref: '#/$defs/castId'
       title:
         $ref: '#/$defs/nonEmptyString'
       summary:
         $ref: '#/$defs/nonEmptyString'
-      terms:
-        $ref: '#/$defs/termIdArray'
-      records:
-        $ref: '#/$defs/recordsArray'
+      today:
+        $ref: '#/$defs/isoDate'
+      timeZone:
+        $ref: '#/$defs/timeZoneName'
+      parties:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/partyEntry'
+      people:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/personEntry'
+      occasions:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/occasionEntry'
+      figures:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/figureEntry'
+  partyEntry:
+    type: object
+    additionalProperties: false
+    required:
+    - type
+    - id
+    - name
+    - uses
+    - description
+    properties:
+      type:
+        const: party
+      id:
+        $ref: '#/$defs/partyId'
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      uses:
+        enum:
+        - product
+        - appears-in-data
+      description:
+        $ref: '#/$defs/nonEmptyString'
+      facts:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/partyFact'
+  partyFact:
+    type: object
+    additionalProperties: false
+    required:
+    - term
+    - value
+    properties:
+      term:
+        $ref: '#/$defs/termId'
+        x-reads-as: instantiates
+        x-read-back-as: is instantiated by
+      value:
+        $ref: '#/$defs/nonEmptyString'
+  personEntry:
+    type: object
+    additionalProperties: false
+    required:
+    - type
+    - id
+    - name
+    - actor
+    - does
+    properties:
+      type:
+        const: person
+      id:
+        $ref: '#/$defs/personId'
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      actor:
+        $ref: '#/$defs/actorId'
+        x-reads-as: plays
+        x-read-back-as: is played by
+      party:
+        $ref: '#/$defs/partyId'
+        x-reads-as: belongs to
+        x-read-back-as: has member
+      email:
+        type: string
+        pattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+      does:
+        $ref: '#/$defs/nonEmptyString'
+  occasionEntry:
+    type: object
+    additionalProperties: false
+    required:
+    - type
+    - id
+    - title
+    - scene
+    properties:
+      type:
+        const: occasion
+      id:
+        $ref: '#/$defs/occasionId'
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      occursOn:
+        $ref: '#/$defs/isoDate'
+      place:
+        $ref: '#/$defs/nonEmptyString'
+      involves:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          anyOf:
+          - $ref: '#/$defs/personId'
+          - $ref: '#/$defs/partyId'
+        x-reads-as: involves
+        x-read-back-as: takes part in
+      scene:
+        $ref: '#/$defs/nonEmptyString'
+  figureEntry:
+    type: object
+    additionalProperties: false
+    required:
+    - type
+    - id
+    - title
+    - value
+    properties:
+      type:
+        const: figure
+      id:
+        $ref: '#/$defs/figureId'
+      title:
+        $ref: '#/$defs/nonEmptyString'
+      term:
+        $ref: '#/$defs/termId'
+        x-reads-as: instantiates
+        x-read-back-as: is instantiated by
+      value:
+        $ref: '#/$defs/figureValue'
+  figureValue:
+    description: One typed value; a figure holds exactly one of these keys.
+    type: object
+    additionalProperties: false
+    minProperties: 1
+    maxProperties: 1
+    properties:
+      money:
+        $ref: '#/$defs/castMoney'
+      quantity:
+        $ref: '#/$defs/castQuantity'
+      percentage:
+        $ref: '#/$defs/decimalString'
+      date:
+        $ref: '#/$defs/isoDate'
+      count:
+        type: integer
+        minimum: 0
+      text:
+        $ref: '#/$defs/nonEmptyString'
+  castMoney:
+    type: object
+    additionalProperties: false
+    required:
+    - amount
+    - currency
+    properties:
+      amount:
+        $ref: '#/$defs/decimalString'
+      currency:
+        $ref: '#/$defs/currencyCode'
+  castQuantity:
+    type: object
+    additionalProperties: false
+    required:
+    - amount
+    - unit
+    properties:
+      amount:
+        $ref: '#/$defs/decimalString'
+      unit:
+        $ref: '#/$defs/nonEmptyString'
+  decimalString:
+    type: string
+    pattern: '^-?[0-9]+(\.[0-9]+)?$'
+  currencyCode:
+    type: string
+    pattern: '^[A-Z]{3}$'
+  timeZoneName:
+    type: string
+    pattern: '^(UTC|[A-Za-z]+(/[A-Za-z0-9_+-]+)+)$'

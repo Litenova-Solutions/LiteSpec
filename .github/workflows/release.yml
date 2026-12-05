@@ -3,9 +3,10 @@ name: Release
 # A release is a v<version> tag on main. A release candidate is a v<version>-rc.<n> tag on the
 # release/<version> branch, so a consumer can install and test a release before the branch merges.
 # Both forms run the same checks a pull request runs, attest every package and archive, publish the
-# NuGet packages, and publish the GitHub release with the standalone archives, their SHA256SUMS and
-# the install scripts. A candidate publishes its packages at its suffixed version and marks the
-# GitHub release as a prerelease.
+# NuGet and npm packages, and publish the GitHub release with the standalone archives, their
+# SHA256SUMS and the install scripts. A candidate publishes its packages at its suffixed version
+# and marks the GitHub release as a prerelease. Only this workflow publishes to the npm registry,
+# from the NPM_TOKEN secret with provenance.
 on:
   push:
     tags:
@@ -184,8 +185,55 @@ jobs:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push "packages/LiteSpec.Cli.$PACKAGE_VERSION.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
 
+  # Publishes the two npm packages to the public npm registry under the
+  # @litespec scope, at the release version or at -rc.<n> for a candidate.
+  # Provenance ties each publish to this workflow run. No other workflow
+  # publishes to the npm registry.
+  npm:
+    needs: [version, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The release environment holds the NPM_TOKEN secret beside the nuget.org
+    # trusted publishing the nuget job uses, so both publishes approve together.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node
+
+      - name: Install the workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The tarballs carry the package version, which a release candidate suffixes.
+      - name: Pack both npm packages at the package version
+        env:
+          PACKAGE_VERSION: ${{ needs.version.outputs.package_version }}
+        run: .github/scripts/npm-pack.sh npm-packages "$PACKAGE_VERSION"
+
+      # The token comes from the NPM_TOKEN secret, which the owner holds in the
+      # release environment. Provenance needs the default registry, so no
+      # registry flag overrides it. npm refuses a prerelease version without a
+      # tag, and a candidate must never become latest, so a candidate publishes
+      # under next and a release under latest.
+      - name: Publish both npm packages with provenance
+        env:
+          PACKAGE_VERSION: ${{ needs.version.outputs.package_version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          tag=latest
+          if [ "$PRERELEASE" = "true" ]; then tag=next; fi
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > ~/.npmrc
+          npm publish "./npm-packages/litespec-ui-svelte-$PACKAGE_VERSION.tgz" --provenance --access public --tag "$tag"
+          npm publish "./npm-packages/litespec-eslint-plugin-$PACKAGE_VERSION.tgz" --provenance --access public --tag "$tag"
+
   github-release:
-    needs: [version, nuget]
+    needs: [version, nuget, npm]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -226,6 +274,18 @@ jobs:
               cat notes.md
             } > candidate-notes.md
             mv candidate-notes.md notes.md
+          fi
+          # GitHub refuses a release body over 125,000 characters; a longer section is linked instead of inlined.
+          if [ "$(wc -c < notes.md)" -gt 120000 ]; then
+            {
+              echo "The $VERSION changelog is longer than a GitHub release body allows. Read it in [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md#v$(echo "$VERSION" | tr -d .))."
+              if [ "$PRERELEASE" = "true" ]; then
+                echo
+                echo "Install this candidate with \`dotnet tool install LiteSpec.Cli --version $PACKAGE_VERSION\`, or with the install script and \`--version $PACKAGE_VERSION\`."
+              fi
+            } > notes.md
+          fi
+          if [ "$PRERELEASE" = "true" ]; then
             gh release create "$GITHUB_REF_NAME" release/* --title "$title" --notes-file notes.md --verify-tag --prerelease
           else
             gh release create "$GITHUB_REF_NAME" release/* --title "$title" --notes-file notes.md --verify-tag

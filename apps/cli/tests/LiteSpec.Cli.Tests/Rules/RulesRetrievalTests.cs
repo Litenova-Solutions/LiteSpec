@@ -7,7 +7,10 @@ namespace LiteSpec.Cli.Tests.Rules;
 ///     The retrieval evaluation: each case names a real path or record id with the
 ///     provisions a reviewer agrees apply. Every agreed provision must be returned,
 ///     collapsed into its record line, or left out by its applicability condition,
-///     and at least 0.8 of the returned provisions must be agreed.
+///     and at least 0.8 of the returned provisions must be agreed. The evaluation
+///     queries with --all, so the one-line checked summary hides no agreed provision.
+///     The Decided group holds decisions and waivers, never provisions, so it stays
+///     out of the returned count. The agreed sets live in the rules-eval fixtures.
 /// </summary>
 public sealed class RulesRetrievalTests
 {
@@ -27,12 +30,13 @@ public sealed class RulesRetrievalTests
         var agreed = evaluation.Agreed[name];
         var target = evaluation.Targets[name];
         var root = evaluation.Roots[name];
-        var result = TestCli.Run("rules", "--root", root, target);
+        var result = TestCli.Run("rules", "--root", root, target, "--all");
 
         Assert.Equal(0, result.Status);
 
         var lines = result.Output.Split('\n').Select(line => line.Trim()).ToList();
-        var returned = lines
+        var provisions = WithoutDecided(lines).ToList();
+        var returned = provisions
             .Where(line => line.StartsWith("- ", StringComparison.Ordinal))
             .Select(line => line[2..(line.IndexOf(':') > 2 ? line.IndexOf(':') : line.Length)].Trim())
             .Where(id => id.Length > 0)
@@ -90,7 +94,7 @@ public sealed class RulesRetrievalTests
             }
 
             var type = record[..slash].ToLowerInvariant();
-            string[] candidates = type == "event" ? [type, "domain-event"] : [type];
+            string[] candidates = [type];
 
             if (candidates.Any(candidate => artifacts.Contains(candidate)))
             {
@@ -158,6 +162,27 @@ public sealed class RulesRetrievalTests
         Dictionary<string, string> Targets,
         Dictionary<string, string> Roots);
 
+    /// <summary>Removes the Decided group lines: followed decisions and covering waivers are not provisions.</summary>
+    /// <param name="lines">The trimmed output lines.</param>
+    /// <returns>The lines outside the Decided group.</returns>
+    static IEnumerable<string> WithoutDecided(IEnumerable<string> lines)
+    {
+        var inDecided = false;
+
+        foreach (var line in lines)
+        {
+            if (!line.StartsWith("- ", StringComparison.Ordinal) && line.EndsWith(':'))
+            {
+                inDecided = string.Equals(line, "Decided:", StringComparison.Ordinal);
+            }
+
+            if (!inDecided)
+            {
+                yield return line;
+            }
+        }
+    }
+
     /// <summary>Loads the evaluation sets and cases from the rules-eval fixtures.</summary>
     /// <returns>The loaded evaluation.</returns>
     static Evaluation Cases()
@@ -215,7 +240,6 @@ public sealed class RulesRetrievalTests
             {
                 "claimwick" => Path.Combine(TestCli.Repository, "examples", "claimwick"),
                 "rules-basic" => TestCli.Fixture("rules-basic"),
-                "rules-layered" => TestCli.Fixture("rules-layered"),
                 var other => throw new InvalidOperationException($"Unknown evaluation root '{other}'."),
             };
         }

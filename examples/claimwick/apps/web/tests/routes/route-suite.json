@@ -1,0 +1,13 @@
+{
+  "check": "route-suite",
+  "passed": true,
+  "value": "every route passes the reflow and target-size assertions",
+  "ranOn": "2026-11-29",
+  "routes": [
+    "/expenses",
+    "/expenses/new",
+    "/expenses/{expenseId}",
+    "/expenses/{expenseId}/decision",
+    "/expenses/{expenseId}/erasure"
+  ]
+}

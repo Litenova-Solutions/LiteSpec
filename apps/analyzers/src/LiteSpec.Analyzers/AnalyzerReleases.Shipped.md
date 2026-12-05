@@ -52,3 +52,70 @@ LS5008 | LiteSpec.Traceability | Error | Descriptors
 LS5009 | LiteSpec.Traceability | Error | GeneratorDiagnostics
 LS5011 | LiteSpec.Traceability | Error | Descriptors
 LS5012 | LiteSpec.Traceability | Error | GeneratorDiagnostics
+
+## Release 7.0.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+LS1014 | LiteSpec.Domain | Error | Descriptors
+LS1015 | LiteSpec.Domain | Error | Descriptors
+LS1016 | LiteSpec.Domain | Error | Descriptors
+LS1017 | LiteSpec.Domain | Error | Descriptors
+LS1018 | LiteSpec.Domain | Error | Descriptors
+LS1019 | LiteSpec.Domain | Error | Descriptors
+LS1020 | LiteSpec.Domain | Error | Descriptors
+LS1021 | LiteSpec.Domain | Error | Descriptors
+LS1022 | LiteSpec.Domain | Error | Descriptors
+LS1023 | LiteSpec.Domain | Error | Descriptors
+LS1024 | LiteSpec.Domain | Error | Descriptors
+LS2021 | LiteSpec.Layers | Error | Descriptors
+LS2022 | LiteSpec.Layers | Error | Descriptors
+LS2023 | LiteSpec.Layers | Error | Descriptors
+LS2024 | LiteSpec.Layers | Error | Descriptors
+LS2025 | LiteSpec.Layers | Error | Descriptors
+LS2026 | LiteSpec.Layers | Error | Descriptors
+LS2027 | LiteSpec.Layers | Error | Descriptors
+LS2028 | LiteSpec.Layers | Error | Descriptors
+LS2029 | LiteSpec.Layers | Error | Descriptors
+LS2030 | LiteSpec.Layers | Error | Descriptors
+LS2031 | LiteSpec.Layers | Error | Descriptors
+LS2032 | LiteSpec.Layers | Error | Descriptors
+LS2033 | LiteSpec.Layers | Error | Descriptors
+LS2034 | LiteSpec.Layers | Error | Descriptors
+LS2035 | LiteSpec.Layers | Error | Descriptors
+LS2036 | LiteSpec.Layers | Error | Descriptors
+LS2037 | LiteSpec.Layers | Error | Descriptors
+LS2038 | LiteSpec.Layers | Error | Descriptors
+LS2039 | LiteSpec.Layers | Error | Descriptors
+LS2040 | LiteSpec.Layers | Error | Descriptors
+LS2041 | LiteSpec.Layers | Error | Descriptors
+LS2042 | LiteSpec.Layers | Error | Descriptors
+LS2043 | LiteSpec.Layers | Error | Descriptors
+LS2044 | LiteSpec.Layers | Error | Descriptors
+LS2045 | LiteSpec.Layers | Error | Descriptors
+LS2046 | LiteSpec.Layers | Error | Descriptors
+LS2047 | LiteSpec.Layers | Error | Descriptors
+LS2048 | LiteSpec.Layers | Error | Descriptors
+LS2049 | LiteSpec.Layers | Error | Descriptors
+LS2050 | LiteSpec.Layers | Error | Descriptors
+LS2051 | LiteSpec.Layers | Error | Descriptors
+LS2052 | LiteSpec.Layers | Error | Descriptors
+LS2053 | LiteSpec.Layers | Error | Descriptors
+LS2054 | LiteSpec.Layers | Error | Descriptors
+LS2055 | LiteSpec.Layers | Error | Descriptors
+LS2056 | LiteSpec.Layers | Error | Descriptors
+LS2057 | LiteSpec.Layers | Error | Descriptors
+LS2058 | LiteSpec.Layers | Error | Descriptors
+LS2059 | LiteSpec.Layers | Error | Descriptors
+LS2060 | LiteSpec.Layers | Error | Descriptors
+LS2061 | LiteSpec.Layers | Error | Descriptors
+LS3002 | LiteSpec.Style | Error | Descriptors
+LS3003 | LiteSpec.Style | Error | Descriptors
+LS3005 | LiteSpec.Style | Info | Descriptors
+LS3006 | LiteSpec.Style | Warning | Descriptors
+LS3007 | LiteSpec.Style | Warning | Descriptors
+LS3008 | LiteSpec.Style | Warning | Descriptors
+LS5013 | LiteSpec.Traceability | Error | GeneratorDiagnostics
+LS5014 | LiteSpec.Traceability | Error | Descriptors

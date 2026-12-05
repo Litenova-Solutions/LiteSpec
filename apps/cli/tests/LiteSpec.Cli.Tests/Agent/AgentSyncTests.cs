@@ -1,0 +1,272 @@
+using LiteSpec.Cli.Agent;
+using LiteSpec.Cli.Tests.Model;
+
+namespace LiteSpec.Cli.Tests.Agent;
+
+/// <summary>Proves <c>litespec agent sync</c> writes the thin agent context and the path-scoped rule files.</summary>
+public sealed class AgentSyncTests
+{
+    /// <summary>The console gate: command runs write to the process console, so only one runs at once.</summary>
+    static readonly object ConsoleGate = new();
+
+    /// <summary>The dotnet layer rule files agent sync writes instead of the single dotnet wall.</summary>
+    static readonly string[] DotnetLayers = ["dotnet-domain", "dotnet-application", "dotnet-infrastructure"];
+
+    /// <summary>Sync writes the design skills, the three dotnet layer rule files with their paths and no dotnet wall, the agent context under 100 lines and the hooks.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void SyncWritesLayerRulesSkillsAgentsFileAndHooks()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        var (status, _, _) = RunSync("sync", "--root", temp.Path);
+        Assert.Equal(0, status);
+
+        Assert.True(File.Exists(Path.Combine(temp.Path, "AGENTS.md")), "AGENTS.md");
+        Assert.True(File.Exists(Path.Combine(temp.Path, ".agents", "skills", "litespec-domain-design", "SKILL.md")), "domain design skill");
+        Assert.True(File.Exists(Path.Combine(temp.Path, ".agents", "skills", "litespec-application-design", "SKILL.md")), "application design skill");
+
+        foreach (var layer in DotnetLayers)
+        {
+            foreach (var file in LayerTwins(temp.Path, layer))
+            {
+                Assert.True(File.Exists(file), layer);
+            }
+        }
+
+        Assert.False(File.Exists(Path.Combine(temp.Path, ".claude", "rules", "dotnet.md")), "no dotnet wall");
+        Assert.False(File.Exists(Path.Combine(temp.Path, ".cursor", "rules", "dotnet.mdc")), "no cursor dotnet wall");
+        Assert.False(File.Exists(Path.Combine(temp.Path, ".github", "instructions", "dotnet.instructions.md")), "no github dotnet wall");
+        Assert.True(File.Exists(Path.Combine(temp.Path, ".claude", "rules", "spec-writing.md")), "spec writing rules");
+        Assert.True(File.Exists(Path.Combine(temp.Path, ".claude", "rules", "ui-routes.md")), "route rules");
+        Assert.True(File.Exists(Path.Combine(temp.Path, ".claude", "settings.json")), "claude settings");
+
+        var agents = File.ReadAllText(Path.Combine(temp.Path, "AGENTS.md"));
+        Assert.True(agents.Split('\n').Length < 100, "AGENTS.md stays under 100 lines");
+        Assert.Contains("<!-- generated:agent-sync -->", agents, StringComparison.Ordinal);
+        Assert.Contains(".claude/rules/", agents, StringComparison.Ordinal);
+        Assert.Contains("Before adding, designing, or restructuring a Domain aggregate, value object hierarchy, domain service, or rulebook, read `.agents/skills/litespec-domain-design/SKILL.md`.", agents, StringComparison.Ordinal);
+        Assert.Contains("Before adding, designing, or restructuring an Application use case, handler, reaction, job, read model, endpoint, MCP tool, port, or persistence slice, read `.agents/skills/litespec-application-design/SKILL.md`.", agents, StringComparison.Ordinal);
+
+        Assert.False(File.Exists(Path.Combine(temp.Path, ".claude", "rules", "svelte.md")), "no svelte rules");
+        Assert.False(File.Exists(Path.Combine(temp.Path, ".claude", "rules", "android.md")), "no android rules");
+
+        foreach (var file in RuleFiles(temp.Path))
+        {
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain("litespec/packs/android#", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("litespec/packs/svelte#", text, StringComparison.Ordinal);
+        }
+
+        var domain = File.ReadAllText(Path.Combine(temp.Path, ".claude", "rules", "dotnet-domain.md"));
+        Assert.Contains("**/Domain/**", domain, StringComparison.Ordinal);
+        Assert.Contains("**/Rulebooks/**", domain, StringComparison.Ordinal);
+
+        var application = File.ReadAllText(Path.Combine(temp.Path, ".claude", "rules", "dotnet-application.md"));
+        Assert.Contains("**/Application/**", application, StringComparison.Ordinal);
+        Assert.Contains("**/ReadModels/**", application, StringComparison.Ordinal);
+
+        var infrastructure = File.ReadAllText(Path.Combine(temp.Path, ".claude", "rules", "dotnet-infrastructure.md"));
+        Assert.Contains("**/Infrastructure/**", infrastructure, StringComparison.Ordinal);
+        Assert.Contains("**/Ports/**", infrastructure, StringComparison.Ordinal);
+        Assert.Contains("**/WebApi/**", infrastructure, StringComparison.Ordinal);
+        Assert.Contains("**/Mcp/**", infrastructure, StringComparison.Ordinal);
+        Assert.Contains("**/Contracts/**", infrastructure, StringComparison.Ordinal);
+
+        foreach (var layer in DotnetLayers)
+        {
+            foreach (var file in LayerTwins(temp.Path, layer))
+            {
+                var lines = File.ReadAllLines(file);
+                Assert.True(lines.Length < 40, $"{layer} stays under 40 lines");
+
+                foreach (var line in lines.Where(line => line.StartsWith("- ", StringComparison.Ordinal)))
+                {
+                    Assert.Contains("litespec", line, StringComparison.Ordinal);
+                }
+            }
+        }
+
+        var skill = File.ReadAllText(Path.Combine(temp.Path, ".agents", "skills", "litespec-domain-design", "SKILL.md"));
+        Assert.Contains("litespec-release:", skill, StringComparison.Ordinal);
+
+        var settings = File.ReadAllText(Path.Combine(temp.Path, ".claude", "settings.json"));
+        Assert.Contains("litespec hook post-edit", settings, StringComparison.Ordinal);
+        Assert.Contains("litespec hook pre-stop", settings, StringComparison.Ordinal);
+
+        var (check, _, _) = RunSync("sync", "--root", temp.Path, "--check");
+        Assert.Equal(0, check);
+    }
+
+    /// <summary>Sync --check exits 1 after a skill copy is edited, and a resync clears it.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void SyncCheckFailsAfterSkillCopyEdited()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path).Status);
+
+        var skill = Path.Combine(temp.Path, ".agents", "skills", "litespec-domain-design", "SKILL.md");
+        File.AppendAllText(skill, "\nExtra line.\n");
+
+        var (drifted, driftedOut, _) = RunSync("sync", "--root", temp.Path, "--check");
+        Assert.Equal(1, drifted);
+        Assert.Contains("litespec-domain-design", driftedOut, StringComparison.Ordinal);
+        Assert.Contains("files would change.", driftedOut, StringComparison.Ordinal);
+
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path).Status);
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>Sync writes neither the design skills nor the dotnet layer rule files for a project without the dotnet stack.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void SyncWithoutDotnetWritesNeitherSkillsNorLayerRules()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var project = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.WriteAllText(project, File.ReadAllText(project).Replace("- dotnet", "- svelte", StringComparison.Ordinal));
+
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path).Status);
+
+        Assert.False(File.Exists(Path.Combine(temp.Path, ".agents", "skills", "litespec-domain-design", "SKILL.md")), "no domain design skill");
+        Assert.False(File.Exists(Path.Combine(temp.Path, ".agents", "skills", "litespec-application-design", "SKILL.md")), "no application design skill");
+
+        foreach (var layer in DotnetLayers)
+        {
+            foreach (var file in LayerTwins(temp.Path, layer))
+            {
+                Assert.False(File.Exists(file), $"no {layer} file");
+            }
+        }
+
+        Assert.True(File.Exists(Path.Combine(temp.Path, ".claude", "rules", "svelte.md")), "svelte rules");
+
+        var agents = File.ReadAllText(Path.Combine(temp.Path, "AGENTS.md"));
+        Assert.DoesNotContain("litespec-domain-design", agents, StringComparison.Ordinal);
+        Assert.DoesNotContain("litespec-application-design", agents, StringComparison.Ordinal);
+
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>Sync --check exits 1 listing the drifted files, and a resync clears it.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void SyncCheckReportsDriftAndResyncClearsIt()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        var (drifted, driftedOut, _) = RunSync("sync", "--root", temp.Path, "--check");
+        Assert.Equal(1, drifted);
+        Assert.Contains("AGENTS.md", driftedOut, StringComparison.Ordinal);
+        Assert.Contains("files would change.", driftedOut, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(temp.Path, "AGENTS.md")));
+
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path).Status);
+        Assert.True(File.Exists(Path.Combine(temp.Path, "AGENTS.md")));
+
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>Sync keeps the text outside the marked region and inserts the region after the heading.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void SyncKeepsTextOutsideTheMarkedRegion()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.WriteAllText(Path.Combine(temp.Path, "AGENTS.md"), "# Notes\n\nOur notes.\n");
+
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path).Status);
+
+        var text = File.ReadAllText(Path.Combine(temp.Path, "AGENTS.md"));
+        Assert.Contains("# Notes\n", text, StringComparison.Ordinal);
+        Assert.Contains("Our notes.\n", text, StringComparison.Ordinal);
+        Assert.Contains("<!-- generated:agent-sync -->", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>Sync merges the hooks into existing settings without dropping their entries.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void SyncMergesHooksIntoExistingSettings()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var folder = Path.Combine(temp.Path, ".claude");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "settings.json"),
+            """{"hooks": {"PostToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "echo kept"}]}]}}""");
+
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path).Status);
+
+        var settings = File.ReadAllText(Path.Combine(folder, "settings.json"));
+        Assert.Contains("echo kept", settings, StringComparison.Ordinal);
+        Assert.Contains("litespec hook post-edit", settings, StringComparison.Ordinal);
+        Assert.Contains("litespec hook pre-stop", settings, StringComparison.Ordinal);
+
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>Sync --help prints the usage text, and an unknown subcommand or option is a usage error.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void SyncHelpAndUsageErrors()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        var help = RunSync("sync", "--help");
+        Assert.Equal(0, help.Status);
+        Assert.Contains("litespec agent sync", help.Stdout, StringComparison.Ordinal);
+
+        Assert.Equal(2, RunSync("bogus", "--root", temp.Path).Status);
+        Assert.Equal(2, RunSync("sync", "--root", temp.Path, "--bogus").Status);
+    }
+
+    /// <summary>Every rule file the sync wrote: the area, cursor, instruction and shared rule files.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <returns>The rule file paths.</returns>
+    static IReadOnlyList<string> RuleFiles(string root) =>
+        Directory.GetFiles(Path.Combine(root, ".claude"), "*.md", SearchOption.AllDirectories)
+            .Concat(Directory.Exists(Path.Combine(root, ".cursor")) ? Directory.GetFiles(Path.Combine(root, ".cursor"), "*.mdc", SearchOption.AllDirectories) : [])
+            .Concat(Directory.Exists(Path.Combine(root, ".github")) ? Directory.GetFiles(Path.Combine(root, ".github"), "*.md", SearchOption.AllDirectories) : [])
+            .ToList();
+
+    /// <summary>The three host twins of one dotnet layer rule file.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="layer">The layer rule file name without its extension.</param>
+    /// <returns>The claude, cursor and github paths of the layer.</returns>
+    static IReadOnlyList<string> LayerTwins(string root, string layer) =>
+    [
+        Path.Combine(root, ".claude", "rules", layer + ".md"),
+        Path.Combine(root, ".cursor", "rules", layer + ".mdc"),
+        Path.Combine(root, ".github", "instructions", layer + ".instructions.md"),
+    ];
+
+    /// <summary>Runs agent sync with the process console redirected, so the case reads the exit code and the output together.</summary>
+    /// <param name="args">The command arguments.</param>
+    /// <returns>The exit code and the two output streams of the run.</returns>
+    static (int Status, string Stdout, string Stderr) RunSync(params string[] args)
+    {
+        lock (ConsoleGate)
+        {
+            var stdout = new StringWriter();
+            var stderr = new StringWriter();
+            var previousOut = Console.Out;
+            var previousError = Console.Error;
+            Console.SetOut(stdout);
+            Console.SetError(stderr);
+
+            try
+            {
+                var status = AgentSyncCommand.Run(args);
+                stdout.Flush();
+                stderr.Flush();
+                return (status, stdout.ToString(), stderr.ToString());
+            }
+            finally
+            {
+                Console.SetOut(previousOut);
+                Console.SetError(previousError);
+            }
+        }
+    }
+}

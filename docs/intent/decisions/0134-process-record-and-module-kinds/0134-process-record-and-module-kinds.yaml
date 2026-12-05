@@ -1,0 +1,19 @@
+type: decision
+id: decision/0134-process-record-and-module-kinds
+title: Process Record and Module Kinds
+context: "A reaction answers one event by running one command, and a job runs one command per selected item. Coordination across aggregates is not a record kind, and a reaction undoing a committed step names the step in compensates. A spanning process runs from its most downstream participant, or from a process module depending on every participant, through the participants' public commands, but the process module is not defined and no process record exists. Module dependencies form a directed acyclic graph, and choreography stays allowed only where it creates no cycle. Closing one company account erases that company's data in spending and reporting, and no participant owns the closure: reactions answering each other's facts depend both ways, and the most downstream participant owns reporting data, not the closure."
+options:
+  - name: "Record each spanning process as a process record with module kinds"
+    pros: "One record names the steps and the driver, each module names its kind, and the graph stays acyclic with process and composition modules as leaves."
+    cons: "The process record type, the module kind field, the process module shape, and the checks all change in one change with no compatibility path."
+  - name: "Keep choreography with reactions and compensating reactions"
+    pros: "No new record type and no new module kind."
+    cons: "Each participant answers the others' facts, ten such pairs already depend both ways, and the closure has no record naming its steps."
+  - name: "Run every spanning process from its most downstream participant"
+    pros: "One driver with no new module kind."
+    cons: "The closure lives in a reporting module that owns no spending data, and a closure no participant can own has no driver."
+choice: "A spanning process is a process record run by one driver with one transaction per participant's public command. A module names its kind: domain, composition, or process. A process module is a leaf with no Contracts that depends on every participant. A composition module is a leaf that reads and writes nothing outside itself. A module erases its own tenant data in one idempotent command taking the tenant. Every module that erases tenant data takes part in the tenant-erasure process."
+consequences: "The process record holds the driver and one step per participant's public command, each in its own transaction. The module kind tells what the module owns. A process module stays a leaf with no Contracts and depends on every participant; a composition module stays a leaf. A module erases its own tenant data in one idempotent command taking the tenant, ordering its own aggregates itself. Every erasing module takes part in the tenant-erasure process. The Claimwick account-closure process erases one company's data across spending and reporting from a process module with no Contracts, running each erase-company-data command in its own transaction, raising completion only after both report done."
+reopenedWhen: "A spanning process appears that no driver with one transaction per public command can carry, or a module kind appears outside domain, composition, and process that products need."
+supersedes:
+- decision/0015-automations-and-sagas

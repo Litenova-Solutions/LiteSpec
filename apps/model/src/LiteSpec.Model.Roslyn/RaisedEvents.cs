@@ -12,7 +12,7 @@ namespace LiteSpec.Model.Roslyn;
 ///     reader, the kind reader and the act-event analyzer share this, so all
 ///     three agree on what a method raises.
 /// </summary>
-/// <follows>litespec/backend/domain#raise-the-declared-events-from-the-marked-act</follows>
+/// <follows>litespec/core/backend-domain#raise-the-declared-events-from-the-marked-act</follows>
 public static class RaisedEvents
 {
     /// <summary>The method name that raises a domain event on an aggregate.</summary>
@@ -21,7 +21,8 @@ public static class RaisedEvents
     /// <summary>
     ///     Reads the simple names of the event types the method raises: each
     ///     <c>RaiseDomainEvent(new X(...))</c> in its body, or in a private method
-    ///     of its type it calls. A call through any other name, without a
+    ///     of its type it calls, and the event a static method returns as <c>new X(...)</c>
+    ///     of its domain-event return type for its handler to stage. A call through any other name, without a
     ///     constructed event, or through a second helper raises nothing here.
     /// </summary>
     /// <param name="method">The method to read.</param>
@@ -42,6 +43,7 @@ public static class RaisedEvents
 
         var raised = new List<string>();
         Collect(method, raised);
+        CollectReturned(method, raised);
 
         foreach (var invocation in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
@@ -73,6 +75,37 @@ public static class RaisedEvents
             if (SimpleName(created.Type) is string name && !raised.Contains(name))
             {
                 raised.Add(name);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Adds the event a static method returns for its caller to stage: a static method whose return type is a
+    ///     domain event and that returns <c>new X(...)</c> of that type. An act with no instance to carry its event,
+    ///     such as an erasure that found no records, builds the event this way and its handler stages it.
+    /// </summary>
+    /// <param name="method">The method whose returned event is read.</param>
+    /// <param name="raised">The event simple names collected so far.</param>
+    private static void CollectReturned(MethodDeclarationSyntax method, List<string> raised)
+    {
+        if (!method.Modifiers.Any(SyntaxKind.StaticKeyword)
+            || SimpleName(method.ReturnType) is not string returned
+            || !returned.EndsWith("DomainEvent", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        IEnumerable<ExpressionSyntax?> results = method.ExpressionBody is { } arrow
+            ? [arrow.Expression]
+            : method.DescendantNodes().OfType<ReturnStatementSyntax>().Select(statement => statement.Expression);
+
+        foreach (var result in results)
+        {
+            if (result is ObjectCreationExpressionSyntax created
+                && SimpleName(created.Type) == returned
+                && !raised.Contains(returned))
+            {
+                raised.Add(returned);
             }
         }
     }

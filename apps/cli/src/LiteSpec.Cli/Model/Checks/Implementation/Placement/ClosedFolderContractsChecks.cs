@@ -1,0 +1,721 @@
+using LiteSpec.Cli.Files;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Model;
+using LiteSpec.Standards;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
+
+namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
+
+/// <summary>The closed-folder check for the Contracts projects: each module Contracts folder with one folder per declared aggregate and a Module folder for public module-level use cases, and each use case folder with its Inputs and Outputs.</summary>
+internal static partial class ClosedFolderChecks
+{
+    /// <summary>Reports every folder under the module contracts that names no declared aggregate and no Module folder for public module-level use cases, every file directly beside them, every interface, every fact outside its Events folder, and every command of no public use case.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="contracts">The absolute Contracts project or Contracts folder of one module.</param>
+    /// <param name="owner">The owner module folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
+    /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
+    /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
+    private static void CheckContractsLevel(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(contracts))
+        {
+            var name = Path.GetFileName(child);
+
+            if (aggregates.Any(aggregate => SameName(owner, aggregate.Module) && SameName(name, aggregate.Expected)))
+            {
+                CheckContractsAggregate(config, child, owner, name, aggregates, useCases, publicUseCases, facts, findings);
+                continue;
+            }
+
+            if (string.Equals(name, "Module", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckContractsModule(config, child, owner, publicUseCases, findings);
+                continue;
+            }
+
+            if (publicUseCases.Any(useCase => SameName(owner, useCase.Module) && useCase.Aggregate is null && SameName(name, useCase.Name)))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the module-level use case '{name}', which sits in 'Module/{Naming.Pascal(name)}/'.", child, 1, null));
+                continue;
+            }
+
+            var singular = aggregates.FirstOrDefault(aggregate => SameName(owner, aggregate.Module) && SameAggregate(name, aggregate.Aggregate));
+
+            if (singular.Module is not null)
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no declared aggregate; the aggregate folder is '{singular.Expected}/'.", child, 1, null));
+                continue;
+            }
+
+            var flat = useCases.FirstOrDefault(useCase => SameName(owner, useCase.Module) && SameName(name, useCase.Name));
+
+            if (flat.Module is not null)
+            {
+                if (flat.Aggregate is not null
+                    && publicUseCases.Any(useCase => SameName(owner, useCase.Module) && SameName(name, useCase.Name)))
+                {
+                    var expected = ExpectedOf(aggregates, owner, flat.Aggregate);
+                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the public use case '{flat.Name}', which sits in its aggregate folder '{expected}/'.", child, 1, null));
+                    continue;
+                }
+
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names '{flat.Name}', which is no public use case; only public use cases sit in Contracts.", child, 1, null));
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no declared aggregate and no Module/ folder of module '{owner}'.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(contracts))
+        {
+            // The Contracts project file lives at the project root.
+            if (Path.GetFileName(file).EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Contracts/, which holds only one folder per aggregate with a Module/ folder for module-level use cases.", file, 1, null));
+        }
+
+        CheckContractsTypes(config, contracts, owner, aggregates, publicUseCases, findings);
+    }
+
+    /// <summary>Reports every folder under one Contracts aggregate folder that names no public use case of that aggregate and no Events folder, every fact or message directly beside them, and every declared fact with no event file.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="aggregate">The absolute aggregate folder under Contracts.</param>
+    /// <param name="owner">The owner module folder name as written on disk.</param>
+    /// <param name="name">The aggregate folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
+    /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
+    /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
+    private static void CheckContractsAggregate(ConsumerConfig config, string aggregate, string owner, string name, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings)
+    {
+        var owned = publicUseCases
+            .Where(useCase => SameName(owner, useCase.Module)
+                && useCase.Aggregate is not null
+                && SameName(name, ExpectedOf(aggregates, owner, useCase.Aggregate)))
+            .ToList();
+        var children = ChildFolders(aggregate);
+
+        foreach (var child in children)
+        {
+            var childName = Path.GetFileName(child);
+
+            if (string.Equals(childName, "Events", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckContractsEvents(config, child, owner, name, aggregates, facts, findings);
+                continue;
+            }
+
+            if (childName.StartsWith("On", StringComparison.Ordinal) && childName.Length > 2 && char.IsUpper(childName[2]))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' uses the retired 'On<Event>/' shape; published module events sit in '{name}/Events/'.", child, 1, null));
+                continue;
+            }
+
+            var elsewhere = facts.FirstOrDefault(candidate =>
+                SameName(owner, candidate.Module)
+                && candidate.Aggregate is not null
+                && !SameAggregate(name, candidate.Aggregate)
+                && string.Equals(childName, OnFolderOf(candidate.Name), StringComparison.OrdinalIgnoreCase));
+
+            if (elsewhere.Id is not null)
+            {
+                var home = ExpectedOf(aggregates, owner, elsewhere.Aggregate!);
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' holds the fact '{elsewhere.Id}'; it belongs in '{home}/Events/'.", child, 1, elsewhere.Id));
+                continue;
+            }
+
+            if (owned.Any(useCase => SameName(childName, useCase.Name)))
+            {
+                CheckContractsUseCaseFolder(config, child, findings);
+                continue;
+            }
+
+            var level = publicUseCases.FirstOrDefault(useCase =>
+                SameName(owner, useCase.Module) && useCase.Aggregate is null && SameName(childName, useCase.Name));
+
+            if (level.Id is not null)
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the module-level use case '{level.Name}', which sits in 'Module/{Naming.Pascal(level.Name)}/'.", child, 1, null));
+                continue;
+            }
+
+            var flat = useCases.FirstOrDefault(useCase =>
+                SameName(owner, useCase.Module)
+                && useCase.Aggregate is not null
+                && SameName(name, ExpectedOf(aggregates, owner, useCase.Aggregate))
+                && SameName(childName, useCase.Name));
+
+            if (flat.Module is not null)
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names '{flat.Name}', which is no public use case; only public use cases sit in Contracts.", child, 1, null));
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no public use case and no Events/ folder of aggregate '{name}'.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(aggregate))
+        {
+            var fileName = Path.GetFileName(file);
+            var factSuffix = FactSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
+
+            if (factSuffix is not null)
+            {
+                var factKind = factSuffix.StartsWith("Module", StringComparison.Ordinal) ? "module" : "integration";
+                var factPrefix = fileName[..^factSuffix.Length];
+                var factMatch = facts.FirstOrDefault(fact =>
+                    SameName(owner, fact.Module)
+                    && fact.Kind == factKind
+                    && SameName(factPrefix, fact.Name));
+                var expected = factMatch.Id is not null && factMatch.Aggregate is not null
+                    ? ExpectedOf(aggregates, owner, factMatch.Aggregate)
+                    : name;
+
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a fact outside its Events folder; it belongs in '{expected}/Events/'.", file, 1, null));
+                continue;
+            }
+
+            if (fileName.EndsWith("Id.cs", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var querySuffix = QuerySuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
+            var commandSuffix = querySuffix is null
+                ? CommandSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal))
+                : null;
+
+            if (querySuffix is null && commandSuffix is null)
+            {
+                continue;
+            }
+
+            var kind = querySuffix is not null ? "query" : "command";
+            var prefix = fileName[..^(querySuffix ?? commandSuffix!).Length];
+            var match = owned.FirstOrDefault(useCase => useCase.Kind == kind && SameName(prefix, useCase.Name));
+
+            if (match.Id is null)
+            {
+                var shape = kind == "query" ? "a query message" : "a command message";
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds {shape} outside a use case folder.", file, 1, null));
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds the message of public {kind} '{match.Id}'; it belongs in '{Naming.Pascal(match.Name)}/Inputs/' or '{Naming.Pascal(match.Name)}/Outputs/'.", file, 1, null));
+        }
+
+        CheckContractsMissingEvents(config, aggregate, owner, name, aggregates, facts, findings);
+    }
+
+    /// <summary>The retired On fact folder a declared fact took under its Contracts aggregate folder: On with the PascalCase record name, kept only to name the Events home that replaces it.</summary>
+    /// <param name="name">The fact name segment of its identifier, such as session-ended.</param>
+    /// <returns>The folder name, such as OnSessionEnded.</returns>
+    private static string OnFolderOf(string name) => "On" + Naming.Pascal(name);
+
+    /// <summary>Allowed subfolders of one Contracts use case folder: its message sub-types and its result sub-types.</summary>
+    static readonly HashSet<string> ContractsUseCaseParts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Inputs", "Outputs",
+    };
+
+    /// <summary>Reports every folder under one Contracts Module folder that names no public module-level use case, and every file directly beside them.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="module">The absolute Module folder under Contracts.</param>
+    /// <param name="owner">The owner module folder name as written on disk.</param>
+    /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
+    private static void CheckContractsModule(ConsumerConfig config, string module, string owner, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(module))
+        {
+            var name = Path.GetFileName(child);
+
+            if (publicUseCases.Any(useCase => SameName(owner, useCase.Module) && useCase.Aggregate is null && SameName(name, useCase.Name)))
+            {
+                CheckContractsUseCaseFolder(config, child, findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no public module-level use case of module '{owner}'; module-level contracts sit in 'Module/<UseCase>/' with 'Inputs/' and 'Outputs/'.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(module))
+        {
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in 'Module/', which holds only one folder per module-level use case.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports every event file under one Contracts Events folder that names no declared fact, every subfolder under it, and every message file under it: the Events folder holds flat module and integration event files only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute Events folder under a Contracts aggregate.</param>
+    /// <param name="owner">The owner module folder name as written on disk.</param>
+    /// <param name="aggregate">The aggregate folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
+    private static void CheckContractsEvents(ConsumerConfig config, string folder, string owner, string aggregate, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(folder))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in '{aggregate}/Events/', which holds flat '<Root><Fact>ModuleEvent.cs' files only.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(folder))
+        {
+            var fileName = Path.GetFileName(file);
+            var suffix = FactSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
+
+            if (suffix is null)
+            {
+                if (CommandSuffixes.Any(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal))
+                    || QuerySuffixes.Any(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal)))
+                {
+                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a command of no public use case; only public use cases sit in Contracts.", file, 1, null));
+                    continue;
+                }
+
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{aggregate}/Events/', which holds only '<Root><Fact>ModuleEvent.cs' and '<Root><Fact>IntegrationEvent.cs' files.", file, 1, null));
+                continue;
+            }
+
+            var kind = suffix.StartsWith("Module", StringComparison.Ordinal) ? "module" : "integration";
+            var prefix = fileName[..^suffix.Length];
+            var match = facts.FirstOrDefault(candidate =>
+                SameName(owner, candidate.Module)
+                && candidate.Kind == kind
+                && SameName(prefix, candidate.Name));
+
+            if (match.Id is null)
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a {kind} event naming no declared {kind} event of module '{owner}'.", file, 1, null));
+                continue;
+            }
+
+            if (match.Aggregate is not null && !SameAggregate(aggregate, match.Aggregate))
+            {
+                var home = ExpectedOf(aggregates, owner, match.Aggregate);
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds the fact '{match.Id}'; it belongs in '{home}/Events/'.", file, 1, match.Id));
+            }
+        }
+    }
+
+    /// <summary>Reports every declared fact of one Contracts aggregate with no event file under its Events folder.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="aggregate">The absolute aggregate folder under Contracts.</param>
+    /// <param name="owner">The owner module folder name as written on disk.</param>
+    /// <param name="name">The aggregate folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckContractsMissingEvents(ConsumerConfig config, string aggregate, string owner, string name, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings)
+    {
+        var events = Path.Combine(aggregate, "Events");
+        var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (Directory.Exists(events))
+        {
+            foreach (var file in ChildFiles(events))
+            {
+                var fileName = Path.GetFileName(file);
+                var suffix = FactSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
+
+                if (suffix is not null)
+                {
+                    present.Add(fileName[..^suffix.Length]);
+                }
+            }
+        }
+
+        foreach (var fact in facts
+            .Where(fact => SameName(owner, fact.Module)
+                && fact.Aggregate is not null
+                && SameAggregate(name, fact.Aggregate))
+            .OrderBy(fact => fact.Id, StringComparer.Ordinal))
+        {
+            if (!present.Any(prefix => SameName(prefix, fact.Name)))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, aggregate)}' holds no event file for declared {fact.Kind} event '{fact.Id}' in 'Events/'.", aggregate, 1, fact.Id));
+            }
+        }
+    }
+
+    /// <summary>Reports every subfolder under one Contracts use case folder outside Inputs and Outputs, each message file directly beside them, each handler beside the published messages, and each nested record inside its messages and results. Inputs holds command and query messages, Outputs holds command and query results, and each exists only when it holds a part.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute use case folder under Contracts.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
+    private static void CheckContractsUseCaseFolder(ConsumerConfig config, string folder, List<Finding> findings)
+    {
+        var name = Path.GetFileName(folder);
+
+        foreach (var child in ChildFolders(folder))
+        {
+            var part = Path.GetFileName(child);
+
+            if (!ContractsUseCaseParts.Contains(part))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in use case '{name}', which holds only 'Inputs/' and 'Outputs/'.", child, 1, null));
+                continue;
+            }
+
+            CheckContractsUseCasePart(config, child, name, findings);
+        }
+
+        foreach (var file in ChildFiles(folder))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (fileName.EndsWith("Handler.cs", StringComparison.Ordinal)
+                || fileName.EndsWith("Validator.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in Contracts, which publishes data only.", file, 1, null));
+                continue;
+            }
+
+            if (CommandSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
+                || QuerySuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a message outside 'Inputs/' or 'Outputs/'; it belongs in '{name}/Inputs/' or '{name}/Outputs/'.", file, 1, null));
+                continue;
+            }
+
+            foreach (var nested in ContractsNestedTypesOf(file))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports every file under one Contracts use case part folder outside its message shape: Inputs holds command and query messages, Outputs holds command and query results.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute Inputs or Outputs folder under a Contracts use case.</param>
+    /// <param name="useCase">The use case folder name as written on disk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckContractsUseCasePart(ConsumerConfig config, string folder, string useCase, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(folder))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in use case part '{useCase}/{Path.GetFileName(folder)}/', which holds files only.", child, 1, null));
+        }
+
+        var isInputs = string.Equals(Path.GetFileName(folder), "Inputs", StringComparison.OrdinalIgnoreCase);
+
+        foreach (var file in ChildFiles(folder))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (isInputs)
+            {
+                var opensMessage = fileName.StartsWith(useCase + "Command", StringComparison.Ordinal)
+                    || fileName.StartsWith(useCase + "Query", StringComparison.Ordinal);
+
+                if (!opensMessage || fileName.EndsWith("Result.cs", StringComparison.Ordinal))
+                {
+                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{useCase}/Inputs/', which holds only '<UseCase>Command.cs' and '<UseCase>Query.cs' with their parts.", file, 1, null));
+                }
+            }
+            else if (!fileName.StartsWith(useCase + "CommandResult", StringComparison.Ordinal)
+                && !fileName.StartsWith(useCase + "QueryResult", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{useCase}/Outputs/', which holds only '<UseCase>CommandResult.cs' and '<UseCase>QueryResult.cs' with their parts.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>The nested type names one C# file declares inside another type: each record a Contracts message or event file nests instead of placing in its part folder.</summary>
+    /// <param name="file">The absolute C# file to read.</param>
+    /// <returns>Each nested type name in file order; a file that cannot be read reads as empty.</returns>
+    private static List<string> ContractsNestedTypesOf(string file)
+    {
+        var nested = new List<string>();
+
+        if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
+        {
+            return nested;
+        }
+
+        SyntaxTree tree;
+
+        try
+        {
+            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return nested;
+        }
+
+        foreach (var declared in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declared.Parent is TypeDeclarationSyntax
+                && !declared.Identifier.IsMissing
+                && declared.Identifier.Span.Length > 0)
+            {
+                nested.Add(declared.Identifier.ValueText);
+            }
+        }
+
+        return nested;
+    }
+
+    /// <summary>Reports every interface and every command file under the module contracts that is no public command's message in its use case folder, which publish data only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="contracts">The absolute Contracts project or Contracts folder of one module.</param>
+    /// <param name="owner">The owner module folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
+    private static void CheckContractsTypes(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings)
+    {
+        List<string> files;
+
+        try
+        {
+            if (!Directory.Exists(contracts))
+            {
+                return;
+            }
+
+            files = Directory.EnumerateFiles(contracts, "*.cs", SearchOption.AllDirectories)
+                .Where(file => !PathText.Relative(contracts, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (CommandSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
+                && ContractsCommandFinding(config, contracts, file, fileName, owner, aggregates, publicUseCases) is { } message)
+            {
+                findings.Add(new Finding("code-placement-drift", message, file, 1, null));
+            }
+
+            if (ContractsAssemblyAttributeOf(file) is { } attribute)
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' carries an assembly attribute; it is declared once as '<AssemblyAttribute>' in the Contracts project file.", attribute.File, attribute.Line, null));
+            }
+
+            foreach (var face in InterfacesOf(file))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in Contracts, which publishes data only.", face.File, face.Line, null));
+            }
+        }
+    }
+
+    /// <summary>One assembly attribute a Contracts C# file smuggles: its file and line, when the file states an assembly-level attribute instead of the project file.</summary>
+    /// <param name="File">The file carrying the assembly attribute.</param>
+    /// <param name="Line">The 1-based line of the assembly attribute.</param>
+    sealed record ContractsAssemblyAttribute(string File, int Line);
+
+    /// <summary>The first assembly attribute one C# file states, or null when it states none: Contracts keep no .cs file at their root and no assembly attribute in an identifier or query file.</summary>
+    /// <param name="file">The absolute C# file to read.</param>
+    /// <returns>The assembly attribute location, or null.</returns>
+    private static ContractsAssemblyAttribute? ContractsAssemblyAttributeOf(string file)
+    {
+        SyntaxTree tree;
+
+        try
+        {
+            if (!File.Exists(file))
+            {
+                return null;
+            }
+
+            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        foreach (var attribute in tree.GetRoot().DescendantNodes().OfType<AttributeListSyntax>())
+        {
+            if (attribute.Target?.Identifier.ValueText == "assembly")
+            {
+                var line = tree.GetLineSpan(attribute.Span).StartLinePosition.Line + 1;
+                return new ContractsAssemblyAttribute(file, line);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The finding message for a command file under the module contracts, or null when the file is its public command's message in its use case folder.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="contracts">The absolute Contracts project or Contracts folder of one module.</param>
+    /// <param name="file">The absolute command file under Contracts.</param>
+    /// <param name="fileName">The file name.</param>
+    /// <param name="owner">The owner module folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
+    /// <returns>The finding message, or null when the file is allowed or the folder checks own it.</returns>
+    private static string? ContractsCommandFinding(ConsumerConfig config, string contracts, string file, string fileName, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases)
+    {
+        var segments = PathText.Relative(contracts, file).Split('/');
+        var suffix = CommandSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
+
+        if (suffix is null)
+        {
+            return null;
+        }
+
+        var prefix = fileName[..^suffix.Length];
+        var relative = PathText.Relative(config.Root, file);
+
+        // The folder checks own a file directly in Contracts/, a file directly in an
+        // aggregate folder, a file at a use case root, a file in Events/, and a file
+        // nested past Inputs/ or Outputs/, so those stay silent here.
+        if (segments.Length == 1)
+        {
+            return null;
+        }
+
+        if (segments.Length == 2
+            && (aggregates.Any(aggregate => SameName(owner, aggregate.Module) && SameName(segments[0], aggregate.Expected))
+                || string.Equals(segments[0], "Module", StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        if (segments.Length == 3)
+        {
+            return null;
+        }
+
+        if (segments.Length > 4)
+        {
+            return null;
+        }
+
+        var isModule = string.Equals(segments[0], "Module", StringComparison.OrdinalIgnoreCase);
+        var home = isModule
+            ? PublicCommandHome(publicUseCases, owner, aggregate: null, segments[1])
+            : PublicCommandHome(publicUseCases, owner, segments[0], segments[1], aggregates);
+
+        if (home is not null && SameName(prefix, home.Value.Name))
+        {
+            return null;
+        }
+
+        var named = publicUseCases.FirstOrDefault(useCase =>
+            useCase.Kind == "command"
+            && SameName(owner, useCase.Module)
+            && SameName(prefix, useCase.Name));
+
+        if (named.Id is not null)
+        {
+            var part = suffix.Equals("CommandResult.cs", StringComparison.Ordinal) ? "Outputs" : "Inputs";
+            var expected = named.Aggregate is null
+                ? $"{PathText.Relative(config.Root, contracts)}/Module/{Naming.Pascal(named.Name)}/{part}"
+                : $"{PathText.Relative(config.Root, contracts)}/{ExpectedOf(aggregates, owner, named.Aggregate)}/{Naming.Pascal(named.Name)}/{part}";
+
+            return $"File '{relative}' holds the message of public command '{named.Id}'; it belongs in '{expected}/'.";
+        }
+
+        return $"File '{relative}' holds a command of no public use case; only public use cases sit in Contracts.";
+    }
+
+    /// <summary>The public command whose use case folder the segments name, or null when they name none.</summary>
+    /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
+    /// <param name="owner">The owner module folder name as written on disk.</param>
+    /// <param name="aggregate">The aggregate folder holding the use case folder, or null for a module-level folder.</param>
+    /// <param name="folder">The use case folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder; read only for an aggregate folder.</param>
+    /// <returns>The public command the folders name, or null.</returns>
+    private static (string Module, string? Aggregate, string Name, string Id, string Kind)? PublicCommandHome(
+        IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases,
+        string owner,
+        string? aggregate,
+        string folder,
+        IReadOnlyList<(string Module, string Aggregate, string Expected)>? aggregates = null)
+    {
+        foreach (var useCase in publicUseCases)
+        {
+            if (useCase.Kind != "command"
+                || !SameName(owner, useCase.Module)
+                || !SameName(folder, useCase.Name))
+            {
+                continue;
+            }
+
+            if (aggregate is null && useCase.Aggregate is null)
+            {
+                return useCase;
+            }
+
+            if (aggregate is not null
+                && useCase.Aggregate is not null
+                && aggregates is not null
+                && SameName(aggregate, ExpectedOf(aggregates, owner, useCase.Aggregate)))
+            {
+                return useCase;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>One interface a C# file declares: its name, file and line.</summary>
+    /// <param name="Name">The simple interface name as declared.</param>
+    /// <param name="File">The file declaring the interface.</param>
+    /// <param name="Line">The 1-based line of the interface name.</param>
+    sealed record ContractsInterface(string Name, string File, int Line);
+
+    /// <summary>The interfaces one C# file declares, in file order.</summary>
+    /// <param name="file">The absolute C# file to read.</param>
+    /// <returns>Each declared interface in file order; a file that cannot be read reads as empty.</returns>
+    private static List<ContractsInterface> InterfacesOf(string file)
+    {
+        var faces = new List<ContractsInterface>();
+        SyntaxTree tree;
+
+        try
+        {
+            if (!File.Exists(file))
+            {
+                return faces;
+            }
+
+            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return faces;
+        }
+
+        foreach (var declared in tree.GetRoot().DescendantNodes().OfType<InterfaceDeclarationSyntax>())
+        {
+            // A C# 14 extension block is a type declaration with no name, so it names no type.
+            if (declared.Identifier.IsMissing || declared.Identifier.Span.Length == 0)
+            {
+                continue;
+            }
+
+            var line = tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1;
+            faces.Add(new ContractsInterface(declared.Identifier.ValueText, file, line));
+        }
+
+        return faces;
+    }
+}

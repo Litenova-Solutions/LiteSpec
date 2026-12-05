@@ -1,0 +1,398 @@
+# User Interface Information Architecture
+
+**Stack:** any
+
+**Concern:** frontend-ui
+
+People find work through pages, while modules bound writes.
+This page is for teams that build screens, on browser or device frontends.
+A page that mixes jobs sends each reader to the wrong place, so every route carries one job, one page type, and a reviewed place in navigation.
+The [page types page](ui-page-types.md) states the page types and the slots each route fills.
+The sitemap follows the person's work cadence, not the shape of the stored records.
+The [verification page](ui-verification.md) states how each route is approved and checked.
+
+## Concepts
+
+### One Job per Screen
+
+Each screen serves one user job stated in one plain sentence in its `job` field.
+A screen that serves two jobs splits into two screens.
+The [Edges and Screens page](edges.md) states the screen record with its route or host, its offers, and the flow steps it serves; this page adds the structure that carries those fields.
+
+A sitemap starts from user jobs and work cadences.
+A daily job, a periodic closing job, and a setup facet sit where the person looks for them, not where a backend module happens to own a write.
+An aggregate or module name is no reason for a route.
+
+Claimwick's expense list serves "Find one expense among many and open it." Its expense form serves "Submit one expense with its receipt." The list leaves workspace settings alone, and the form leaves reports alone. A patron's borrow screen serves "Borrow one book with a hold," and the holds screen serves "Find a waiting hold and collect it."
+
+On a phone the same discipline holds with tighter limits.
+Each Android screen serves one job with 2 to 3 actions.
+The desktop left sidebar becomes bottom navigation with 3 to 5 primary destinations, and a settings hub list opens one focused drill-down screen per configuration facet.
+
+### The Sitemap and Jobs Table
+
+The project records one sitemap and jobs table from its flows and use cases before frontend code is written or refactored.
+The owner approves the table, and every route review checks the route against its row.
+The rows come from jobs and work cadences; a backend module or aggregate list is not a second sitemap.
+
+| Column | Meaning |
+|:---|:---|
+| `route` | The address the screen serves, such as `/expenses` or `/settings/policies`. |
+| `navGroup` | The primary navigation group: daily work, periodic work, or settings. |
+| `section` | The optional sub-nav parent for multi-facet areas, such as `settings`. |
+| `pageType` | The page type of the screen, from the [page types page](ui-page-types.md). |
+| `job` | One plain sentence naming the single user job. |
+| `commands` | The offered commands, 4 per screen at most. |
+
+A browser entry point declares its `navigation`: named groups for daily work, periodic work, and settings, with `sections` for multi-facet areas such as settings with its ordered sub-nav items.
+The primary sidebar holds 3 groups and 10 items at the default level at most.
+
+### Detail Levels
+
+One entry point serves everyday readers and specialists from one navigation with ordered `detailLevels`.
+The first level is the default every audience sees.
+Each level carries an `id`, a `label`, and optional `audiences` listing the `actor/` identifiers it serves.
+
+Navigation groups and items name the level that first shows them in `detailLevel`.
+A group or item without one shows at the default level, and shows from that level up.
+A higher level adds navigation and opens detail in place, and never hides default content.
+A screen reached above the default level stays a full screen record with its own route and a direct deep link.
+Turning the higher level off hides the group from the sidebar and does not break a saved link.
+
+The entry point keeps the choice in `detailLevelStorage`: `person` follows the reader across devices, `browser` stays on one device.
+The stored choice changes what the reader sees, never what the product stores.
+
+The model check reads the text the records state: screen titles, jobs, and the shown states at the default level.
+Rendered component copy, tooltips, and dynamic strings sit outside the records, so a person judges them in review against the same plain-label rule.
+
+Claimwick shows employees the everyday level and finance staff the finance level with its posting detail and ledger navigation.
+A library shows patrons the catalogue level and librarians the circulation level with its hold detail.
+
+The schema allows 4 navigation groups in total: 3 groups at the default level and at most 1 group added by higher levels.
+
+### The Decomposition Table
+
+Each job shape maps to exactly one page structure.
+The agent assigns use cases to screens by this table, and a route that uses another structure for the same shape carries an information architecture defect.
+
+| User Job Shape | Structure | Example |
+|:---|:---|:---|
+| Independent setup facets that change on one cadence | `SettingsPage` with one bounded sub-navigation of 5 to 7 grouped facets, not a sub-route for every field | Claimwick groups `Organization`, `Policies`, `Integrations`, `Members`, and `Data and Export` in one settings area; approving an expense stays outside Settings |
+| Workspace or business switching | Global app-shell switcher | One switcher in the sidebar or header; content pages carry no second switcher |
+| Peer read and history views of one single record | `RecordPage` with URL-backed tabs | Expense detail (`/expenses/{id}`) with tabs: Overview, Payments and Reimbursements, History |
+| One high-complexity decision with mutually exclusive branches | Focused `WorkPage` workbench with route-backed mode tabs or isolated mode components | Flagged-expense review keeps a compact pinned summary header plus isolated mode views (`Match`, `Split`, `Reject`), with each mode under 250 lines |
+| Quick 1 to 3 field edit or irreversible confirmation on the current item | Modal dialog or right side sheet | Set or lift a retention hold, invite a member, confirm a destructive action |
+| Complex creation or editing workflow with 4 or more inputs or multi-line items | Dedicated `FormPage` with capped form column width (`max-w-2xl` or `max-w-3xl`) | New expense report, mileage claim, reimbursement |
+
+A `WorkPage` that resolves one high-complexity decision with mutually exclusive branches states each branch in `modes` with `name`, `label`, and `offers`.
+Each mode holds at most the `ui.limits.offers` commands, default 4, and renders in an isolated sub-component under 250 lines, so a cohesive workbench stays on one screen instead of splitting into artificial sub-routes.
+A `RecordPage` whose record offers different commands in different states names each state in `modes` the same way: the record stays one ordinary detail page, and the header shows only the commands its current state allows.
+
+Operational work stays out of Settings.
+A settings area with facets that change on different cadences splits into bounded areas, not a growing flat list of 8 to 15 sub-routes.
+
+A shape the table misses is a gap in this page, with no free choice behind it.
+
+### The Six-Step Page Existence Gate
+
+A job earns the smallest surface that can carry it.
+The team runs these six steps from smallest to largest and stops at the first match.
+A job that fits an earlier step never becomes a later surface.
+
+1. Inline control or row action, or a `RulePopover` (`?`) beside the governed value. One governed figure, threshold, or derived total earns a `?` trigger that opens its rule text where the reader already stands. Claimwick shows the per-diem arithmetic beside the governed total.
+2. Modal (`Dialog`). A command with 1 to 3 inputs, or an irreversible confirmation on the current item, earns a modal. Claimwick invites a member and confirms a destructive retention hold here.
+3. Side sheet (`SideSheet`). A command with 4 to 8 contextual fields that needs the parent list visible earns a side sheet. Claimwick edits one policy facet here while the policy list stays on screen.
+4. URL-backed tab. A peer view or filter of the same entity, on the same work cadence, earns a tab on the owning record page, synced to the breadcrumb. Claimwick shows Payments and Reimbursements beside Overview on the expense detail.
+5. Wizard (`WizardPage`). A sequential high-stakes or irreversible multi-step workflow earns a wizard with a linear numbered stepper and a non-editable review summary. Claimwick files a mileage claim that needs per-leg entries before its review step.
+6. Dedicated page. A job left over after the first five steps earns its own route: an independent recurring work cadence, a deep single-record inspection, or multi-line authoring. Claimwick submits a full expense report with receipt lines here.
+
+### Behavior-to-UI Record Mapping
+
+Each behavior record maps to exactly one surface from the gate above.
+The agent reads the record type first and assigns the surface from this table.
+
+| Behavior Record | UI Surface | Example |
+|:---|:---|:---|
+| `flow` with sequential high-stakes steps | `WizardPage`, or an ordered route sequence when steps sit on different cadences | Claimwick files a mileage claim leg by leg, then shows its non-editable review summary |
+| `use-case` list query | `ListPage` with one unified toolbar-plus-table card | Claimwick finds one expense among many at `/expenses` |
+| `use-case` detail query | `RecordPage` with URL-backed tabs | Claimwick inspects one expense with Overview, Payments and Reimbursements, and History tabs |
+| `use-case` command with 1 to 3 inputs | Modal `Dialog`, or an irreversible confirmation | Claimwick invites a member or confirms a destructive action |
+| `use-case` command with 4 to 8 contextual fields | `SideSheet` with the parent list visible | Claimwick edits one policy facet beside the policy list |
+| `use-case` command with multi-line authoring | `FormPage` on a dedicated route | Claimwick submits one expense report with receipt lines |
+| `rule` | `RulePopover` (`?`) anchored beside the governed heading, field, or metric | Claimwick shows the per-diem arithmetic beside the governed total |
+| `refusal` | Inline refusal notice on the originating surface, naming the violated rule | Claimwick refuses an over-limit expense where it was submitted, citing the policy rule |
+| `setting` | One `SettingsPage` facet in the bounded sub-navigation | Claimwick edits notification preferences under settings |
+
+### Page Types and Their Slots
+
+Each route fills the slots of its page type.
+The [page types page](ui-page-types.md) states the page types, their regions, the screen slots, `why`, and custom page types.
+
+### Breadcrumb Configuration
+
+Breadcrumbs stay configurable under `ui.breadcrumbs`.
+The `mode` takes `rooted-at-home`, `section-only`, `back-link`, or `off`, and `includeActiveTab` takes `true` or `false`.
+URL-backed tabs sync the active tab into the breadcrumb when `includeActiveTab` is `true`.
+Claimwick uses `rooted-at-home` with the active tab included, so the expense detail reads Home, Expenses, then the active tab.
+
+### The Command Palette
+
+An app shell can offer one global command palette opened with `Ctrl+K` or `Cmd+K`.
+It searches screens and records from one input and starts the primary actions the person already has permission to run.
+The palette keeps quick navigation and live record search off the top bar and out of the sidebar, and it adds no command to a screen's `offers`.
+
+## Standards
+
+### Declare Navigation on Each Browser Entry Point
+
+**ID:** `litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point`
+
+**Strength:** required
+
+**Applies to:** artifact: record:entry-point
+
+**Statement:** Each browser entry point MUST declare its `navigation` groups for daily work, periodic work, and settings, with `sections` for multi-facet areas carrying their ordered sub-nav items, at most 3 groups and 10 items shown at the default level, at most 1 group added by higher levels, and, when the entry point has more than one detail level, the levels in order in `detailLevels` with `detailLevelStorage` of `person` or `browser`.
+
+**Rationale:** One reviewed list replaces one invented sidebar per route. Named groups keep daily and periodic work apart, and `sections` give multi-facet areas one ordered sub-nav. The schema allows 4 groups in total, so one specialist group sits beside the 3 default groups without pushing everyday work out of view. A screen reached above the default level stays a full screen record, and its route opens by direct link before the level is on.
+
+**Example:** The Claimwick employee app declares daily work (`Home`, `Expenses`, `Approvals`), periodic work (`Reports`, `Close`), and settings (`Settings`, opening `/settings/organization` with its ordered sub-nav), and adds `Finance audit` at the finance level for the specialist who opens `/reports/audit` by link.
+
+**Checked by:** `litespec model check` reports `record-invalid` for a browser entry point whose `navigation` holds more than 4 groups, more than 3 groups at the default level, more than 10 default items, or more than 1 group above the default level, and `detail-level-unknown` for a group, item or screen state naming a level the entry point does not declare.
+
+### Derive Navigation from User Jobs Not Aggregates
+
+**ID:** `litespec/core/ui-ia#derive-navigation-from-user-jobs-not-aggregates`
+
+**Strength:** required
+
+**Applies to:** artifact: record:entry-point, record:screen
+
+**Statement:** Navigation groups, route paths, and screen titles MUST derive from user jobs and work cadences rather than mirroring backend modules or aggregates one to one.
+
+**Rationale:** A person looks for the job they do, not the stored record a write touches. An employee opens `Expenses` and `Approvals`, not separate routes per backend aggregate such as `Receipts`, `PayoutBatches`, and `AuditLogs`; a patron opens `Borrow` and `Holds`, not `HoldRequests` and `LoanRecords`. The rule holds for a single-user app with no organization and for a client-only app with no hosted sign-in, where the same jobs still drive the routes. Settled by [decision/0129-job-first-ui-ia-disclosure-and-dashboards](../intent/decisions/0129-job-first-ui-ia-disclosure-and-dashboards/0129-job-first-ui-ia-disclosure-and-dashboards.md).
+
+**Example:** Claimwick's expense list serves "Find one expense among many and open it," so its route is `/expenses`; its approval workbench serves "Clear one flagged expense," so its route is `/approvals/{id}` rather than `/receipts/{id}`.
+
+**Reviewed for:** Does every navigation group, route, and screen title name a user job rather than an internal module or aggregate? Compare the entry-point navigation beside the module and aggregate list.
+
+### Keep Required Steps on the Default Level
+
+**ID:** `litespec/core/ui-ia#keep-required-steps-on-the-default-level`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** Every flow step MUST be served by a screen its actor reaches at the actor's default detail level: the first level whose `audiences` lists the actor, or the first level when none lists the actor.
+
+**Rationale:** A step served only above its actor's default level hides everyday work behind specialist detail. Judging each step at its own actor's default level keeps everyday work on the everyday level: an administrator flow behind a higher level does not fail for the employee audience.
+
+**Example:** Claimwick's employee watches each expense in the expense list at the everyday level, and the manager clears each flagged expense from the expense record the list leads to. A patron finds a held book from the catalogue at the patron default, while the librarian's circulation review stays at the librarian level.
+
+**Checked by:** `litespec model check` reports `step-default-screen-missing` for a flow step whose actor cannot reach any serving screen at the actor's default detail level.
+
+### Add Detail Without Removing Default Content
+
+**ID:** `litespec/core/ui-ia#add-detail-without-removing-default-content`
+
+**Strength:** required
+
+**Applies to:** artifact: record:entry-point
+
+**Statement:** A higher detail level MUST only add navigation and open detail in place, leaving default-level content visible and stored data unchanged.
+
+**Rationale:** Detail that removes everyday content punishes the reader for looking closer: the sidebar loses the list the reader came from. A higher level that only adds keeps the default level a safe subset for every audience. Read-only detail at every level keeps the stored record identical whatever the reader turns on.
+
+**Example:** Claimwick's finance level adds the Finance audit group and opens posting detail beneath the expense figures; the everyday list, approvals, and stored expenses stay identical. The library's circulation level adds hold detail beneath the loan summary without moving the catalogue.
+
+**Reviewed for:** Does every higher level only add: default groups and items still shown, stored values identical? Open each level beside the default and compare.
+
+### Use Plain Labels on Default-Level Screens
+
+**ID:** `litespec/core/ui-ia#use-plain-labels-on-default-level-screens`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** At the default level of a non-specialist audience, a glossary term declaring `plainLabels` MUST appear by its plain label, with codes, proper names, and opened disclosures exempt and a term without plain labels used there reported as a glossary gap.
+
+**Rationale:** A specialist term on the default level stops a non-specialist reader at the first unknown word. The plain label keeps one concept with two wordings tied to one glossary term: records, types, and contracts keep the exact term while default screens show the readable one. A term with no plain label used at the default level names a wording nobody wrote, so the check reports the gap against the term instead of the screen.
+
+**Example:** Claimwick shows `Travel claim` on the employee screen while the record keeps the canonical term; the finance audit screen above the default keeps the specialist wording. The library shows `Borrowed books` to patrons while its records keep the catalogue term.
+
+**Checked by:** `litespec model check` reports `term-specialist-shown` for a default-level screen naming a glossary term by its specialist wording when the term declares `plainLabels`, and `term-plain-label-missing` for a glossary term without `plainLabels` used at the default level of a non-specialist audience.
+
+### Declare Each Screen Job and Page Type
+
+**ID:** `litespec/core/ui-ia#declare-each-screen-job-and-page-type`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** Each screen MUST declare its `job` as one plain sentence naming the single user job, its `pageType` from the page types, the regions of that page type it fills in `slots`, and its `states`; a screen reached by address also declares its `route` and its optional sub-nav parent in `section`.
+
+**Rationale:** A screen without a stated job and page type is reviewed by feel. One sentence forces the one-job decision up front, and the page type fixes which slots and guardrails the review checks. `slots`, `states`, and `leadsTo` state what each region holds, what the page shows while busy or empty, and where each path continues. Page types defined as data with screen slots by [decision/0133-page-types-and-screen-slots](../intent/decisions/0133-page-types-and-screen-slots/0133-page-types-and-screen-slots.md).
+
+**Example:** Claimwick's expense list declares `route: /expenses`, `pageType: ListPage`, a `job` naming the scan for one expense, `slots` that fill `query` with the list-expenses use case, `primary` with the submit-expense command, `columns` with the submitted date, amount and state, and `rowOpens` with the expense record screen, and `states` for empty, loading and failed.
+
+**Checked by:** `litespec model check` reports `record-invalid` for a screen without `job`, `pageType`, or `states`, and for a `pageType` outside the page types, and `screen-slot-missing` for a required region of the page type with no value in `slots`.
+
+### Limit Each Non-Hub Screen to Four Offered Commands
+
+**ID:** `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** A screen MUST offer at most 4 commands in `offers`, not counting read-only lookup queries explicitly typed as queries, and a `WorkPage` resolving one high-complexity decision with mutually exclusive branches, or a `RecordPage` whose record offers different commands in different states, MAY declare `modes` holding at most 4 commands per mode.
+
+**Rationale:** Each offered command is a job the page claims. A fifth offer shares the page with a second job, and the decomposition table applies again. A mutually exclusive branch is not a second job: its commands count inside its own mode, against `ui.limits.offers` with default 4, and render in an isolated sub-component under 250 lines. Untyped reads count as offers until proven otherwise.
+
+**Example:** Claimwick's flagged-expense review declares `modes` for `Match`, `Split`, and `Reject`, with 3 commands in each mode. Only the active mode renders, so the workbench stays one screen even though the branches together name more than 4 commands. Claimwick's expense record declares `modes` for `Draft` and `Submitted`: a draft offers submit and delete, a submitted expense offers withdraw, and the record stays one detail page.
+
+**Checked by:** `litespec model check` reports `screen-command-limit` (level G) for a screen whose `offers` or one mode exceeds the limit after typed queries are excluded.
+
+### Keep Route Files Small
+
+**ID:** `litespec/core/ui-ia#keep-route-files-small`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** A route file MUST hold at most 350 lines with an explicit waiver decision covering any file above that limit.
+
+**Rationale:** A route file of 500 to 1,500 lines holds several jobs, modes, or facets in one file. The count is the cheapest proxy for that defect, pushing modes into isolated parts and facets into sub-routes where the page type guardrails check them. Teams treat 250 lines as the practical target, with the 350-line limit as the defect boundary.
+
+**Example:** Claimwick's flagged-expense review keeps each mode view under 250 lines by isolating `Match`, `Split`, and `Reject` behind route-backed mode tabs.
+
+**Checked by:** `litespec model check` reports `route-line-limit` (level S) for a route file over 350 lines.
+
+### Compose Each Screen from Its Owners Queries
+
+**ID:** `litespec/core/ui-ia#compose-each-screen-from-its-owners-queries`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** A screen that shows data owned by several modules MUST join each owner's query, and a query that only shows another module's data belongs to that module.
+
+**Rationale:** A screen that copies another module's data into its own query answers one question twice, and the copies drift apart. Joining each owner's query keeps one owner per fact.
+
+**Example:** Claimwick's expense detail joins the spending query for the expense with the payouts query for its reimbursements.
+
+**Reviewed for:** Does every screen join each owner's query, with no query that only shows another module's data? Check each screen beside the owning modules.
+
+### Read Dashboard Summaries from Module-Owned Queries
+
+**ID:** `litespec/core/ui-ia#read-dashboard-summaries-from-module-owned-queries`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen, route
+
+**Statement:** An overview or dashboard screen MUST read bounded module-owned summary queries rather than paginating collection endpoints in a client loop to compute totals or charts.
+
+**Rationale:** Joining each owning module's bounded summary query preserves single-module ownership without sending dozens of sequential paginated list requests from the browser. A client-side cursor loop also makes the visible total depend on when the loop stops, so two loads can disagree.
+
+**Example:** Claimwick's HomePage joins spending's monthly-summary query with payouts' pending-count query in parallel, never paging through every historical expense list page in the browser.
+
+**Reviewed for:** Does every HomePage and ReportPage read bounded summary queries from its owning modules, with zero client-side pagination loops computing metrics? Check overview screen data loaders beside the queries they call.
+
+### Follow Overview Section List Detail Navigation
+
+**ID:** `litespec/core/ui-ia#follow-overview-section-list-detail-navigation`
+
+**Strength:** required
+
+**Applies to:** artifact: record:entry-point, record:screen
+
+**Statement:** Every entry point MUST follow overview, then section, then list, then detail, with each list row opening its detail page, each detail page carrying no previous, next, or queue navigation and no start-review flow and returning to the list it came from, and each faster flow added only after the standard pages exist as an exception page with its own decision.
+
+**Rationale:** Queue navigation on a detail page turns one record into a work list and hides where the person stands. One address per record with a return to the list keeps the list as the queue and the record as the reading place.
+
+**Example:** Claimwick's expense list at `/expenses` opens `/expenses/{id}` per row, the expense record carries no previous, next, or queue navigation, and leaving it returns to `/expenses`. The expense decision at `/expenses/{id}/decision` is the exception page with its own decision, added after the list and the record.
+
+**Reviewed for:** Does every list row open its detail page, does every detail page return to its list with no queue navigation, and does every faster flow carry its own decision? Check each entry point beside its screens.
+
+### Give Each Record Kind One Detail Page
+
+**ID:** `litespec/core/ui-ia#give-each-record-kind-one-detail-page`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** Each record kind MUST have exactly one canonical detail page at its own address under its section, opened by every list row.
+
+**Rationale:** Two detail pages for one record kind split the commands a state allows across two addresses, and the reader never learns which one to trust. One address per kind keeps the state, the commands, and the history in one place.
+
+**Example:** Claimwick's expenses have one detail page at `/expenses/{id}`: the expense list opens it from every row, and approval, refusal, reimbursement, and erasure all start from what it shows.
+
+**Reviewed for:** Does every record kind have exactly one detail address, and does every list row open it? Check each list beside its detail page.
+
+### Show a Carried Document Beside Its Record
+
+**ID:** `litespec/core/ui-ia#show-a-carried-document-beside-its-record`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** A record that carries a document MUST render as a `RecordPage` showing the document in a column of equal width beside the facts, document first and sticky while the facts scroll, with facts editable until the record's state locks them and state changing the commands rather than the layout, and never as a narrow aside, a separate tab, or a different page type.
+
+**Rationale:** A receipt, a bill, a signed contract, or a scanned form is the proof the facts claim. A narrow aside shrinks the proof below reading size, a separate tab hides it at the moment of decision, and a different page type rebuilds the record around one attachment. Equal columns keep the proof and the facts readable together.
+
+**Example:** Claimwick's expense record shows the receipt in a column of equal width beside the expense facts, receipt first and sticky while the facts scroll; a draft expense edits its facts beside the receipt, and submission changes the commands, not the layout.
+
+**Reviewed for:** Does every record carrying a document show it beside the facts in equal columns, document first and sticky, with the same layout in every state? Open each such record and check the columns.
+
+## Conventions
+
+### Store the Detail Level with the Person
+
+**ID:** `litespec/core/ui-ia#store-the-detail-level-with-the-person`
+
+**Strength:** default
+
+**Applies to:** artifact: record:entry-point
+
+**Default:** Store the detail-level choice with the person (`detailLevelStorage: person`), so the choice follows the reader to every device.
+
+**Replacement:** A product that must keep detail choices on one device stores them in the browser (`detailLevelStorage: browser`) and states the device boundary in its entry-point explanation.
+
+**Rationale:** A reader who turns on finance detail on a desktop and opens the phone expects the same sidebar. Person storage keeps one choice across devices; browser storage restarts the choice on each device, which suits a shared workstation better than a personal phone.
+
+**Example:** Claimwick stores the finance choice with the person, so an auditor who turns on finance detail on a desktop keeps it on a phone.
+
+**Reviewed for:** Does the entry point keep the choice where the audience works: with the person, or in the browser with the device boundary stated? Check the storage beside the audience's devices.
+
+### Offer Detail in Place
+
+**ID:** `litespec/core/ui-ia#offer-detail-in-place`
+
+**Strength:** default
+
+**Applies to:** artifact: record:screen, route
+
+**Default:** Offer the reason behind a figure and the detail beneath it in place on the summary screen at every level, opening that detail by default at higher levels.
+
+**Replacement:** A product that proves in-place detail confuses its readers links the detail to its own route and states the link in the screen's `leadsTo`.
+
+**Rationale:** A figure without its reason sends the reader hunting across routes to trust one number. In-place detail keeps evidence beside the claim; opening it by default at higher levels spends the specialist's attention where it was asked for, while the default level stays calm.
+
+**Example:** Claimwick's expense record carries the per-diem arithmetic beside the governed total at the everyday level, and opens the posting lines beneath it at the finance level. A patron's loan summary shows the due date with the reason beside it, and the librarian level opens the circulation notes beneath.
+
+**Reviewed for:** Does each summary figure carry its reason and detail in place, opened by default above the default level? Open each summary at both levels and compare.
+
+## Reference Example
+
+This informative example demonstrates `litespec/core/ui-ia#declare-each-screen-job-and-page-type`, `litespec/core/ui-ia#follow-overview-section-list-detail-navigation`, `litespec/core/ui-ia#keep-required-steps-on-the-default-level`, `litespec/core/ui-ia#add-detail-without-removing-default-content`, and `litespec/core/ui-ia#use-plain-labels-on-default-level-screens`.
+
+Claimwick serves employees who submit expenses and managers who approve them. Its sitemap holds a `HomePage` at `/` showing the waiting approvals queue, a `ListPage` at `/expenses` for finding one expense among many, a `RecordPage` at `/expenses/{id}` with URL-backed tabs for Overview, Payments and Reimbursements, and History, and a `SettingsPage` at `/settings/*` with one bounded sub-navigation across its grouped facets. Each list row opens its detail page with no previous, next, or queue navigation, and leaving the record returns to `/expenses`.
+
+Claimwick declares the everyday level for employees and the finance level for finance staff, stored with the person. The expense list serves the employee's watch step at the everyday level and shows `Travel claim`; the finance level adds the Finance audit group and opens the posting lines beneath the expense figures without moving the everyday list. A patron finds a held book from the catalogue at the patron default with `Borrowed books`, while the librarian level opens circulation notes beneath the same summary.
