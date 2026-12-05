@@ -6,6 +6,7 @@
   // route passes onboarding only when the workspace holds no operational
   // records, and two or four metrics, so no row holds a single trailing
   // tile. A column with a cell snippet renders its own cell.
+  import type { Snippet } from "svelte";
   import type { Href, Label, LoadState, MoneyValue } from "../types";
   import type { CheckedWorkList } from "./row-tables";
   import ChartCard from "../charts/chart-card.svelte";
@@ -49,14 +50,15 @@
     workLists: CheckedWorkList[];
     summaryChart?: SummaryChart | undefined;
     onboarding?: Onboarding | undefined;
+    notice?: Snippet | undefined;
   };
 
-  let { title, description, metrics, workLists, summaryChart, onboarding }: Props = $props();
+  let { title, description, metrics, workLists, summaryChart, onboarding, notice }: Props = $props();
 
   const labels = uiLabels();
 </script>
 
-<div data-page-type="HomePage" class="ui-page-regions mx-auto grid w-full max-w-7xl">
+<div data-page-type="HomePage" class="ui-page-regions grid w-full">
   <header class="grid gap-4">
     <h1 class="text-2xl font-medium">{title}</h1>
     {#if description !== undefined && description !== ""}
@@ -68,6 +70,9 @@
       <p class="text-sm text-muted-foreground">{onboarding.message}</p>
       <ActionList label={onboarding.stepsLabel} items={onboarding.steps} />
     </Section>
+  {/if}
+  {#if notice}
+    {@render notice()}
   {/if}
   {#if metrics !== undefined && metrics.length > 0}
     <MetricGrid items={metrics} />

@@ -1311,6 +1311,9 @@
 
   const mainEl = document.querySelector('main');
   let mainWidth = null;
+  let mainLeft = 0;
+  let headingLeft = 0;
+  let topbarWidth = 0;
 
   if (mainEl && visible(mainEl)) {
     const mainRect = mainEl.getBoundingClientRect();
@@ -1322,6 +1325,12 @@
     } else {
       mainWidth = Math.round(mainRect.width);
     }
+
+    mainLeft = Math.round(mainRect.left);
+    const geomH1 = mainEl.querySelector('h1');
+    headingLeft = geomH1 && visible(geomH1) ? Math.round(geomH1.getBoundingClientRect().left) : 0;
+    const geomHeader = mainEl.querySelector('header,[role="banner"]') || document.querySelector('header,[role="banner"]');
+    topbarWidth = geomHeader && visible(geomHeader) ? Math.round(geomHeader.getBoundingClientRect().width) : 0;
   }
 
   // Sensor 1: Column edge alignment (top-level sections stacked in a column share left and right edges within 1px).
@@ -3054,6 +3063,140 @@
     }
   }
 
+  // Sensor cardEdgeClearance: a control inside a card keeps at least 10px from the card edge.
+  if (sensorOn('cardEdgeClearance')) {
+    const edgeCards = Array.from(document.querySelectorAll('[data-surface]')).filter(visible);
+
+    for (const card of edgeCards) {
+      if (card.closest('[role="dialog"],[role="alertdialog"],dialog,[role="menu"]')) {
+        continue;
+      }
+
+      const cardRect = card.getBoundingClientRect();
+      const edgeControls = Array.from(card.querySelectorAll('button,input,select,textarea')).filter(visible);
+
+      for (const edgeControl of edgeControls) {
+        if (edgeControl.closest('[role="dialog"],[role="alertdialog"],dialog,[role="menu"]')) {
+          continue;
+        }
+
+        const edgeRect = edgeControl.getBoundingClientRect();
+        const clearance = Math.min(
+          edgeRect.left - cardRect.left,
+          cardRect.right - edgeRect.right,
+          edgeRect.top - cardRect.top,
+          cardRect.bottom - edgeRect.bottom);
+
+        if (clearance < 10) {
+          report(
+            'card-edge-clearance-invalid',
+            selectorOf(edgeControl),
+            'A control sits ' + clearance.toFixed(1) + 'px from the card edge; keep at least 10px.',
+            'cardEdgeClearance');
+        }
+      }
+    }
+  }
+
+  // Sensor inlineGap: a badge keeps at least 3.5px from the text that follows it on the same line.
+  if (sensorOn('inlineGap')) {
+    const inlineBadges = Array.from(
+      document.querySelectorAll('.badge,[data-state-badge],[data-status-badge],[data-area-chip]')).filter(visible);
+
+    for (const badge of inlineBadges) {
+      const next = badge.nextSibling;
+
+      if (!next || next.nodeType !== 3) {
+        continue;
+      }
+
+      if ((next.nodeValue || '').trim().length === 0) {
+        continue;
+      }
+
+      let textRect = null;
+
+      try {
+        const textRange = document.createRange();
+        textRange.selectNodeContents(next);
+        textRect = textRange.getBoundingClientRect();
+      } catch (error) {
+        continue;
+      }
+
+      if (!textRect) {
+        continue;
+      }
+
+      const badgeRect = badge.getBoundingClientRect();
+
+      if (Math.abs(textRect.top - badgeRect.top) >= 20) {
+        continue;
+      }
+
+      const inlineGap = textRect.left - badgeRect.right;
+
+      if (inlineGap < 3.5 && inlineGap >= -2) {
+        report(
+          'inline-gap-invalid',
+          selectorOf(badge),
+          'A badge sits ' + inlineGap.toFixed(1) + 'px from its inline text; keep at least 3.5px.',
+          'inlineGap');
+      }
+    }
+  }
+
+  // Sensor controlUniformity on toolbars: peer controls on one toolbar row share one height.
+  if (sensorOn('controlUniformity')) {
+    const toolbarBars = Array.from(
+      document.querySelectorAll('header,[role="search"],[data-header-actions]')).filter(visible);
+
+    for (const bar of toolbarBars) {
+      const barControls = Array.from(
+        bar.querySelectorAll('button,input:not([type="hidden"]),select')).filter(visible);
+
+      if (barControls.length < 2) {
+        continue;
+      }
+
+      const barRows = [];
+
+      for (const barControl of barControls) {
+        const barRect = barControl.getBoundingClientRect();
+        let barPlaced = false;
+
+        for (const barRow of barRows) {
+          if (Math.abs(barRect.top - barRow[0].rect.top) < 8) {
+            barRow.push({ el: barControl, rect: barRect });
+            barPlaced = true;
+            break;
+          }
+        }
+
+        if (!barPlaced) {
+          barRows.push([{ el: barControl, rect: barRect }]);
+        }
+      }
+
+      for (const barRow of barRows) {
+        if (barRow.length < 2) {
+          continue;
+        }
+
+        const barHeights = barRow.map((item) => item.rect.height);
+
+        if (Math.max.apply(null, barHeights) - Math.min.apply(null, barHeights) > 2) {
+          report(
+            'control-uniformity-invalid',
+            selectorOf(bar),
+            'Controls in one toolbar differ in height by more than 2px.',
+            'controlUniformity');
+          break;
+        }
+      }
+    }
+  }
+
   // Header geometry the cross-route check reads: the header height, the h1 top
   // relative to main, and the header variant of title or lead, plus tabs.
   let headerHeight = null;
@@ -3097,6 +3240,9 @@
     return JSON.stringify({
       findings,
       mainWidth,
+      mainLeft,
+      headingLeft,
+      topbarWidth,
       pageType: detectedPageType,
       headerHeight,
       h1Top,

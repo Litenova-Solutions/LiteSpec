@@ -91,7 +91,7 @@
   const primaryUploadId = `${moreId}-upload`;
 </script>
 
-<div data-page-type="ListPage" class="ui-page-regions mx-auto grid w-full max-w-7xl">
+<div data-page-type="ListPage" class="ui-page-regions grid w-full">
   <header class="grid gap-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h1 class="text-2xl font-medium">{title}</h1>

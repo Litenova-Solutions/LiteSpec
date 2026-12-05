@@ -122,6 +122,7 @@ static class AuditBrowser
         }
 
         raw.AddRange(AuditReport.DetectPageTypeWidthDrift(measurements));
+        raw.AddRange(AuditReport.DetectRouteGeometryDrift(measurements));
         raw.AddRange(DetectHeaderGeometryDrift(headerMeasurements, options.Policy, options.Sensors));
 
         return new Run(raw, shots);
@@ -328,7 +329,7 @@ static class AuditBrowser
                 };
 
                 var json = await EvaluateScriptAsync(cdp, sessionId, script, scriptInput).ConfigureAwait(false);
-                var (findings, mainWidth, detectedPageType) = ReadScriptResult(json, route.Path, scheme, width, stateTag);
+                var (findings, mainWidth, detectedPageType, mainLeft, headingLeft, topbarWidth) = ReadScriptResult(json, route.Path, scheme, width, stateTag);
                 var headerMeasurement = TryReadHeaderMeasurement(json, route.Path, declaredPageType ?? detectedPageType, scheme, width, stateTag);
 
                 var file = AuditReport.FileName(route.Path, scheme, width, stateTag);
@@ -377,7 +378,7 @@ static class AuditBrowser
 
                 var effectivePageType = declaredPageType ?? detectedPageType;
                 var measurement = mainWidth is > 0 && effectivePageType is { Length: > 0 }
-                    ? new AuditMainWidth(route.Path, effectivePageType, scheme, width, stateTag, mainWidth.Value)
+                    ? new AuditMainWidth(route.Path, effectivePageType, scheme, width, stateTag, mainWidth.Value, mainLeft, headingLeft, topbarWidth)
                     : null;
 
                 await CloseTargetAsync(cdp, targetId).ConfigureAwait(false);
@@ -1399,14 +1400,14 @@ static class AuditBrowser
         }
     }
 
-    /// <summary>Reads the script's JSON result (array or metrics-wrapped object) into raw findings, main width, and detected page type.</summary>
+    /// <summary>Reads the script's JSON result (array or metrics-wrapped object) into raw findings, main geometry, and detected page type.</summary>
     /// <param name="json">The script's JSON text.</param>
     /// <param name="route">The route path the findings were read on.</param>
     /// <param name="scheme">The color scheme the findings were read in.</param>
     /// <param name="width">The viewport width the findings were read at.</param>
     /// <param name="state">The session state tag, or null.</param>
-    /// <returns>The raw findings, optional main width, and optional detected page type.</returns>
-    internal static (List<AuditRawFinding> Findings, int? MainWidth, string? PageType) ReadScriptResult(
+    /// <returns>The raw findings, optional main width, optional detected page type, and main geometry in pixels.</returns>
+    internal static (List<AuditRawFinding> Findings, int? MainWidth, string? PageType, int MainLeft, int HeadingLeft, int TopbarWidth) ReadScriptResult(
         string json, string route, string scheme, int width, string? state = null)
     {
         JsonNode? root;
@@ -1422,7 +1423,7 @@ static class AuditBrowser
 
         if (root is JsonArray array)
         {
-            return (ReadFindingEntries(array, route, scheme, width, state), null, null);
+            return (ReadFindingEntries(array, route, scheme, width, state), null, null, 0, 0, 0);
         }
 
         if (root is JsonObject obj && obj["findings"] is JsonArray wrapped)
@@ -1433,7 +1434,16 @@ static class AuditBrowser
             var pageType = obj["pageType"] is JsonValue page && page.TryGetValue<string>(out var pageText) && pageText.Length > 0
                 ? pageText
                 : null;
-            return (ReadFindingEntries(wrapped, route, scheme, width, state), mainWidth, pageType);
+            var mainLeft = obj["mainLeft"] is JsonValue leftValue && leftValue.TryGetValue<int>(out var measuredLeft)
+                ? measuredLeft
+                : 0;
+            var headingLeft = obj["headingLeft"] is JsonValue headingValue && headingValue.TryGetValue<int>(out var measuredHeading)
+                ? measuredHeading
+                : 0;
+            var topbarWidth = obj["topbarWidth"] is JsonValue topbarValue && topbarValue.TryGetValue<int>(out var measuredTopbar)
+                ? measuredTopbar
+                : 0;
+            return (ReadFindingEntries(wrapped, route, scheme, width, state), mainWidth, pageType, mainLeft, headingLeft, topbarWidth);
         }
 
         throw new InvalidOperationException("The audit script returned no findings array.");

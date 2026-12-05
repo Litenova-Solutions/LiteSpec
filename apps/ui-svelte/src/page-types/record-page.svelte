@@ -80,6 +80,7 @@
     sections?: FieldGroup[] | undefined;
     lines?: LineBlock[] | undefined;
     aside?: FieldGroup[] | undefined;
+    fullWidthMain?: boolean | undefined;
     state: LoadState;
     errorText: Label;
     onRetry?: (() => void) | undefined;
@@ -100,6 +101,7 @@
     sections,
     lines,
     aside,
+    fullWidthMain,
     state: loadState,
     errorText,
     onRetry,
@@ -165,7 +167,7 @@
   </dl>
 {/snippet}
 
-<div data-page-type="RecordPage" class="ui-page-regions mx-auto grid w-full max-w-6xl">
+<div data-page-type="RecordPage" class="ui-page-regions grid w-full">
   <header class="grid gap-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
@@ -231,7 +233,7 @@
     {#if metrics !== undefined && metrics.length > 0}
       <MetricGrid items={metrics} />
     {/if}
-    <div class="grid items-start gap-4 {document !== undefined ? "md:grid-cols-2" : ""}">
+    <div class="grid items-start gap-4 {document !== undefined && fullWidthMain !== true ? "md:grid-cols-2" : ""}">
       {#if document !== undefined}
         <div class="grid content-start gap-4 self-start md:sticky md:top-4">
           <Section heading={document.title}>

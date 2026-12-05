@@ -30,4 +30,19 @@ describe("configs.recommended", () => {
     );
     expect(result.messages).toEqual([]);
   });
+
+  it("reports raw colors in components and modules", async () => {
+    const [svelteResult] = await lint(
+      `<script lang="ts">\n  const ink = "#2563eb";\n</script>\n\n<g fill="#2563eb"><circle r="8" /></g>\n`,
+      "src/lib/modules/expenses/expense-total.svelte",
+    );
+    expect(svelteResult.messages.filter((m) => m.fatal)).toEqual([]);
+    expect(svelteResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-raw-color");
+
+    const [moduleResult] = await lint(
+      `export const ink = "#fff";\n`,
+      "src/lib/modules/expenses/ink.ts",
+    );
+    expect(moduleResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-raw-color");
+  });
 });

@@ -1,8 +1,10 @@
 <script lang="ts">
   // The values gallery: the shared value components with Claimwick expense
-  // states, amounts, dates and totals, beside longer stress content. The
+  // states, amounts, dates, totals, and deltas beside longer stress content.
+  // The split-decimals figures draw the fraction smaller and muted, and the
+  // metric deltas show the neutral default beside the caution tone. The
   // imports read the folder source until the package entry joins it.
-  import { DateTime, Figure, Money, StateBadge, ValueChange } from "@litespec/ui-svelte";
+  import { DateTime, Figure, MetricDelta, Money, StateBadge, ValueChange } from "@litespec/ui-svelte";
 </script>
 
 <div class="grid gap-6">
@@ -39,6 +41,20 @@
       <Figure value={9} />
       <Figure value={1240.5} />
       <Figure value="12 of 40 receipts" />
+    </div>
+  </section>
+  <section class="grid gap-2">
+    <h2 class="text-lg font-medium">Figure with split decimals</h2>
+    <div class="flex flex-wrap items-center gap-4">
+      <Figure value={1240.5} splitDecimals={true} />
+      <Figure value={132} currency="USD" splitDecimals={true} />
+    </div>
+  </section>
+  <section class="grid gap-2">
+    <h2 class="text-lg font-medium">Metric delta</h2>
+    <div class="flex flex-wrap items-center gap-4">
+      <MetricDelta value="+$12.40" label="vs October" />
+      <MetricDelta value="+$48.10" label="over target" tone="caution" />
     </div>
   </section>
   <section class="grid gap-2">

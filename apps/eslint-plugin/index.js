@@ -10,6 +10,7 @@ import * as svelteParser from "svelte-eslint-parser";
 import tseslint from "typescript-eslint";
 import noArbitraryValues from "./src/no-arbitrary-values.js";
 import noLayoutUtilities from "./src/no-layout-utilities.js";
+import noRawColor from "./src/no-raw-color.js";
 import noRawStyles from "./src/no-raw-styles.js";
 import routeImports from "./src/route-imports.js";
 import visualFilesOnlyDraw from "./src/visual-files-only-draw.js";
@@ -22,6 +23,7 @@ import visualFilesOnlyDraw from "./src/visual-files-only-draw.js";
 const rules = {
   "no-layout-utilities": noLayoutUtilities,
   "no-arbitrary-values": noArbitraryValues,
+  "no-raw-color": noRawColor,
   "no-raw-styles": noRawStyles,
   "route-imports": routeImports,
   "visual-files-only-draw": visualFilesOnlyDraw,
@@ -37,7 +39,7 @@ const plugin = {
  * The flat config a Svelte frontend spreads into its own config. The first two
  * entries parse TypeScript Svelte components and TypeScript modules, so the
  * spread works on its own; each rule carries the app files it covers, and the
- * visual drawing files keep only the arbitrary value ban.
+ * visual drawing files keep the arbitrary value and raw color bans.
  * @type {FlatConfig[]}
  */
 const recommended = [
@@ -66,6 +68,7 @@ const recommended = [
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/no-arbitrary-values": "error",
+      "@litespec/no-raw-color": "error",
     },
   },
   {

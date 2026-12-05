@@ -24,7 +24,7 @@
   const labels = uiLabels();
 </script>
 
-<div data-page-type="OutcomePage" class="ui-page-regions mx-auto grid w-full max-w-3xl px-4 py-8">
+<div data-page-type="OutcomePage" class="ui-page-regions grid w-full">
   <section aria-label={title} class="grid gap-4 rounded-md border border-border bg-card p-6">
     <h1 class="text-2xl font-medium">{title}</h1>
     {#if loadState === "loading"}

@@ -425,7 +425,7 @@ public sealed class AuditSensorsAndStatesTests
     public void ParsesWrappedAndArrayScriptResults()
     {
         var wrapped = """{"findings":[{"code":"horizontal-overflow","selector":"html","message":"Overflow."}],"mainWidth":1280,"pageType":"ListPage"}""";
-        var (wrappedFindings, mainWidth, pageType) = AuditBrowser.ReadScriptResult(wrapped, "/loans", "light", 1440, "anonymous");
+        var (wrappedFindings, mainWidth, pageType, _, _, _) = AuditBrowser.ReadScriptResult(wrapped, "/loans", "light", 1440, "anonymous");
 
         var item = Assert.Single(wrappedFindings);
         Assert.Equal("horizontal-overflow", item.Code);
@@ -434,7 +434,7 @@ public sealed class AuditSensorsAndStatesTests
         Assert.Equal("ListPage", pageType);
 
         var plain = """[{"code":"heading-missing","selector":"main","message":"No h1."}]""";
-        var (plainFindings, plainWidth, plainPageType) = AuditBrowser.ReadScriptResult(plain, "/loans", "dark", 390);
+        var (plainFindings, plainWidth, plainPageType, _, _, _) = AuditBrowser.ReadScriptResult(plain, "/loans", "dark", 390);
 
         Assert.Single(plainFindings);
         Assert.Null(plainWidth);

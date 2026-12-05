@@ -90,3 +90,67 @@ export type FieldGroup = {
   title: Label;
   fields: Field[];
 };
+
+// One categorical hue slot (1..8) or neutral for domain area marks.
+export type AreaSlot = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | "neutral";
+
+// A domain area reference carried by cards, KPI tiles, charts, and notices.
+export type AreaRef = {
+  key: string;
+  slot: AreaSlot;
+  label?: Label | undefined;
+};
+
+// The source line and optional link shown in a card's divided footer.
+export type CardSource = {
+  label: Label;
+  href?: Href | undefined;
+  linkLabel?: Label | undefined;
+};
+
+// Named visual preset bundling surface, card header/footer, and area mark defaults.
+export type StylePreset = "bordered" | "layered";
+
+// Style options declared in DESIGN.md and applied on AppShell root data-* attributes.
+export type StyleOptions = {
+  preset?: StylePreset | undefined;
+  primary?: "ink" | "brand" | undefined;
+  radius?: "tight" | "standard" | "soft" | undefined;
+  figures?: "split-decimals" | "plain" | undefined;
+  density?: "public-light" | "application-balanced" | "admin-dense" | undefined;
+  surface?: "outlined" | "filled" | undefined;
+  cardHeader?: "divided" | "banded" | undefined;
+  cardFooter?: "divided" | "plain" | undefined;
+  areaMark?: "chip" | "bar" | "none" | undefined;
+};
+
+// One breadcrumb step in the persistent AppShell topbar.
+export type BreadcrumbItem = {
+  label: Label;
+  href?: Href | undefined;
+};
+
+// One action inside a table row overflow menu or section header menu.
+export type RowAction = {
+  label: Label;
+  href?: Href | undefined;
+  onSelect?: (() => void) | undefined;
+  tone?: "default" | "danger" | undefined;
+};
+
+// A business/tenant accent ramp slot (accent-1 through accent-8).
+export type AccentSlot =
+  | "accent-1"
+  | "accent-2"
+  | "accent-3"
+  | "accent-4"
+  | "accent-5"
+  | "accent-6"
+  | "accent-7"
+  | "accent-8";
+
+// A clickable provenance source chip required by Answer and Insight components.
+export type SourceRef = {
+  label: Label;
+  href: Href;
+};

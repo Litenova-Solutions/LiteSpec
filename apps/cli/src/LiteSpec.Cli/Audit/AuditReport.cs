@@ -112,6 +112,106 @@ static class AuditReport
         return findings;
     }
 
+    /// <summary>Detects cross-route <c>route-geometry-drift</c> across in-shell routes sharing one state, scheme and viewport width.</summary>
+    /// <param name="measurements">The rendered main container geometry collected during the browser run.</param>
+    /// <returns>Raw findings for each route whose main width, main left or heading left drifts beyond tolerance from its peers.</returns>
+    internal static List<AuditRawFinding> DetectRouteGeometryDrift(IReadOnlyList<AuditMainWidth> measurements)
+    {
+        var findings = new List<AuditRawFinding>();
+
+        if (measurements.Count < 2)
+        {
+            return findings;
+        }
+
+        var groups = measurements
+            .Where(item => !IsRouteGeometryExempt(item.PageType))
+            .GroupBy(item => (item.State, item.Scheme, item.Width));
+
+        foreach (var group in groups)
+        {
+            var entries = group
+                .GroupBy(item => item.Route, StringComparer.Ordinal)
+                .Select(routeGroup => routeGroup.First())
+                .ToList();
+
+            if (entries.Count < 2)
+            {
+                continue;
+            }
+
+            if (!entries.Any(item => item.MainLeft > 0 || item.HeadingLeft > 0 || item.TopbarWidth > 0))
+            {
+                continue;
+            }
+
+            var referenceWidth = ModalValue(entries.Select(item => item.MainWidth).ToList());
+            var referenceLeft = ModalValue(entries.Select(item => item.MainLeft).ToList());
+            var referenceHeading = ModalValue(entries.Select(item => item.HeadingLeft).ToList());
+
+            foreach (var item in entries.OrderBy(entry => entry.Route, StringComparer.Ordinal))
+            {
+                if (Math.Abs(item.MainWidth - referenceWidth) > PageTypeWidthTolerancePx)
+                {
+                    findings.Add(new AuditRawFinding(
+                        "route-geometry-drift",
+                        "main",
+                        $"Route '{item.Route}' renders main width {item.MainWidth}px, drifting from peer width {referenceWidth}px.",
+                        item.Route,
+                        item.Scheme,
+                        item.Width,
+                        item.State));
+                }
+
+                if (Math.Abs(item.MainLeft - referenceLeft) > PageTypeWidthTolerancePx)
+                {
+                    findings.Add(new AuditRawFinding(
+                        "route-geometry-drift",
+                        "main",
+                        $"Route '{item.Route}' renders main left {item.MainLeft}px, drifting from peer left {referenceLeft}px.",
+                        item.Route,
+                        item.Scheme,
+                        item.Width,
+                        item.State));
+                }
+
+                if (Math.Abs(item.HeadingLeft - referenceHeading) > PageTypeWidthTolerancePx)
+                {
+                    findings.Add(new AuditRawFinding(
+                        "route-geometry-drift",
+                        "main",
+                        $"Route '{item.Route}' renders heading left {item.HeadingLeft}px, drifting from peer heading {referenceHeading}px.",
+                        item.Route,
+                        item.Scheme,
+                        item.Width,
+                        item.State));
+                }
+            }
+        }
+
+        return findings;
+    }
+
+    /// <summary>Whether a page type sits outside the application shell and skips route geometry comparison.</summary>
+    /// <param name="pageType">The declared or detected page type.</param>
+    /// <returns>True for empty, unknown, authentication and landing page types.</returns>
+    static bool IsRouteGeometryExempt(string? pageType) =>
+        string.IsNullOrWhiteSpace(pageType)
+        || string.Equals(pageType.Trim(), "unknown", StringComparison.OrdinalIgnoreCase)
+        || pageType.Contains("Auth", StringComparison.Ordinal)
+        || pageType.Contains("Landing", StringComparison.Ordinal);
+
+    /// <summary>The modal measured value: the most common value, with the smallest value winning ties.</summary>
+    /// <param name="values">The measured values, at least one.</param>
+    /// <returns>The modal value.</returns>
+    static int ModalValue(IReadOnlyList<int> values) =>
+        values
+            .GroupBy(value => value)
+            .OrderByDescending(bucket => bucket.Count())
+            .ThenBy(bucket => bucket.Key)
+            .First()
+            .Key;
+
     /// <summary>One finding's printed line: its route, state when present, scheme, widths, code, message and selector.</summary>
     /// <param name="finding">The finding to print.</param>
     /// <returns>The printed line for the finding.</returns>

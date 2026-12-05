@@ -539,6 +539,42 @@ public sealed class AuditStabilitySensorsTests
         Assert.False(AuditBrowser.SensorEnabled(off, "loadingFrameStability", "consumer"));
     }
 
+    /// <summary>Cross-route geometry drift flags a form page whose main box drifts from its list and home peers.</summary>
+    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    [Fact(DisplayName = "route geometry drift flags a form page drifting from its peers")]
+    public void RouteGeometryDriftFlagsDriftingFormPage()
+    {
+        var measurements = new[]
+        {
+            new AuditMainWidth("/new", "FormPage", "light", 1440, null, 920, 384, 384, 1440),
+            new AuditMainWidth("/expenses", "ListPage", "light", 1440, null, 1200, 280, 280, 1440),
+            new AuditMainWidth("/home", "HomePage", "light", 1440, null, 1200, 280, 280, 1440),
+        };
+
+        var findings = AuditReport.DetectRouteGeometryDrift(measurements);
+
+        Assert.NotEmpty(findings);
+        Assert.All(findings, finding => Assert.Equal("route-geometry-drift", finding.Code));
+        Assert.All(findings, finding => Assert.Equal("main", finding.Selector));
+        var drifting = Assert.Single(findings, finding => finding.Route == "/new" && finding.Message.Contains("920px", StringComparison.Ordinal));
+        Assert.Contains("1200px", drifting.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Cross-route geometry drift stays quiet when in-shell peers share one main box, ignoring shell-free pages.</summary>
+    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    [Fact(DisplayName = "route geometry drift stays quiet for identical peers and shell-free pages")]
+    public void RouteGeometryDriftStaysQuietForIdenticalPeers()
+    {
+        var measurements = new[]
+        {
+            new AuditMainWidth("/expenses", "ListPage", "light", 1440, null, 1200, 280, 280, 1440),
+            new AuditMainWidth("/home", "HomePage", "light", 1440, null, 1200, 280, 280, 1440),
+            new AuditMainWidth("/signin", "AuthPage", "light", 1440, null, 480, 0, 0, 0),
+        };
+
+        Assert.Empty(AuditReport.DetectRouteGeometryDrift(measurements));
+    }
+
     /// <summary>Loads the configuration and policy for a consumer declaration holding the given top-level YAML.</summary>
     /// <param name="tail">The YAML appended after a minimal project head.</param>
     /// <returns>The loaded configuration and the built policy object.</returns>

@@ -81,7 +81,7 @@
 
 </script>
 
-<div data-page-type="ReportPage" class="ui-page-regions mx-auto grid w-full max-w-7xl gap-4">
+<div data-page-type="ReportPage" class="ui-page-regions grid w-full gap-4">
   <header class="grid gap-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h1 class="text-2xl font-medium">{title}</h1>

@@ -205,7 +205,7 @@
   }
 </script>
 
-<div data-page-type="FormPage" class="ui-page-regions mx-auto grid w-full max-w-3xl">
+<div data-page-type="FormPage" class="ui-page-regions grid w-full">
   <header class="grid gap-4">
     <h1 class="text-2xl font-medium">{title}</h1>
     {#if description !== undefined && description !== ""}
