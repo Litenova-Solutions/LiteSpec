@@ -401,7 +401,7 @@ The settings carry the identity the nested command runs as, so its access check 
 
 **Applies to:** artifact: use-case
 
-**Statement:** A use case MUST hold its top-level message with every message and parsed-input sub-type in an `Inputs/` subfolder, its top-level result with every result sub-type in an `Outputs/` subfolder, and every pipeline definition class, including the hold definition, in an optional `Definitions/` subfolder, with one top-level type per file and no nested DTO records, each subfolder created only when it holds a part. The use-case root holds only `*Handler.cs`, `*Validator.cs`, and optional `*Mappings.cs` and `*Parser.cs`.
+**Statement:** A use case MUST keep only `*Handler.cs`, `*Validator.cs`, and optional `*Mappings.cs` and `*Parser.cs` at its root, placing its top-level message and input sub-types in `Inputs/`, its top-level result and output sub-types in `Outputs/`, and its pipeline definitions (including the hold definition) in `Definitions/`, with one top-level type per file, no nested DTO records, and each subfolder created only when it holds a part.
 
 **Rationale:** A nested record hides a type the reviewer never opens: the message file grows while the sub-type answers to no record of its own. One file per type puts each sub-type where the use-case layout says it lives, and the `.Inputs`, `.Outputs`, and `.Definitions` namespaces mirror the folders holding them. The closed set of part subfolders keeps every use-case folder shaped alike, so a reviewer finds the definitions and the sub-types in the same place each time. The top-level message and result live with their parts so each `Inputs/` and `Outputs/` folder shows the complete input and output contract of its use case.
 

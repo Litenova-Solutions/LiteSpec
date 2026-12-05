@@ -27,6 +27,7 @@ Most design rules are already provisions on the page that owns their subject. A 
 | Checks and their levels | `litespec/core/model#keep-shape-rules-in-the-schema`, `litespec/core/model#mark-every-check-with-its-level`, `litespec/core/principles#state-the-strength-of-every-provision` |
 | Explanations | `litespec/core/writing#write-human-docs-for-the-cold-reader` |
 | Tools | `litespec/core/designing#give-every-type-field-and-value-a-reader`, `litespec/core/principles#add-new-machinery-only-for-a-current-requirement`, `litespec/core/model#render-generated-regions-from-the-model` |
+| Future-driven core | `litespec/core/principles#weigh-declared-directions-on-core-changes`, `litespec/core/principles#keep-varying-facts-in-data-not-hardcoded-assumptions`, `litespec/core/intent#build-nothing-from-a-direction`, `litespec/core/intent#cite-the-direction-a-decision-keeps-open` |
 | Consumers and releases | `litespec/core/maintaining#derive-a-general-rule-from-a-consumer-need`, `litespec/core/maintaining#keep-consumers-out-of-litespec`, `litespec/core/authoring#exclude-cross-release-compatibility-work`, `litespec/core/maintaining#record-the-reasoning-behind-each-release` |
 
 ### A Record and an Entry
@@ -182,6 +183,20 @@ A record type is more than its schema definition. It ships with a home in the fo
 **Example:** The `columns` region holds `outputFields` on `ListPage` and on `ReportPage` under `body`, so the shared output field shape serves both pages.
 
 **Checked by:** `litespec-maintain validate` reports `PAGE_TYPE_REGION` when a region name in `schemas/page-types.yaml` has no `slots` property in `schemas/record.schema.yaml`, or when two page types give one region name `holds` values of different meaning.
+
+### Build Extensible Mechanisms and Populate Values on Demand
+
+**ID:** `litespec/core/designing#build-extensible-mechanisms-and-populate-values-on-demand`
+
+**Strength:** required
+
+**Statement:** A LiteSpec mechanism that varies across consumers MUST expose a general closed-option structure that accepts new values additively without breaking existing consumers, ship only the option values exercised by current consumers, and keep structural capabilities on their owning records rather than mixed into visual or formatting options.
+
+**Rationale:** Hardcoding one fixed visual or structural choice forces consumers to fork shared packages or work around checks, while shipping speculative option values before any consumer exercises them leaves unverified branches that rot and violate `litespec/core/designing#give-every-type-field-and-value-a-reader`. Building the general closed-option mechanism once and populating only the values real consumers exercise keeps every shipped option proven while letting future consumers arrive by adding a closed value or extension additively. Separating structural capabilities (such as entry-point regions or extensions) from visual style options keeps combinations orthogonal and bounded. Settled by [decision/0135-future-driven-core](decision/0135-future-driven-core).
+
+**Example:** A closed style block in a design contract defines orthogonal axes applied through root attributes and verified by token floors, shipping only the surface and header values current products render in the gallery and adding further closed values through a decision when another product needs them, while an entry-point region stays declared on the entry-point record.
+
+**Reviewed for:** Does a new LiteSpec mechanism allow future consumers to grow additively by adding closed values or extensions, ship no unexercised speculative values, and keep structural capabilities on their owning records? Inspect the schema, package options, and gallery fixtures.
 
 ## Conventions
 

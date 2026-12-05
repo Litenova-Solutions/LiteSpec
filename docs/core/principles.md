@@ -62,6 +62,12 @@ Each package, project, wrapper, background process, cache, queue, or distributed
 
 Claimwick adds no cache until a use case names the freshness it needs, and a direction toward future scale adds none. Restraint covers machinery only, and blocks no shaping of a record that keeps a later requirement reachable.
 
+### Future-Driven Core
+
+Restraint keeps premature behavior and machinery out of the product, and Future-Driven Core is its other half: shape the core model, stored documents, contracts, and rulebooks now so declared directions in `.litespec/intent/directions/` arrive by adding data, a variant set, a closed value, or a new record rather than by migrating stored history or patching around hardcoded defaults.
+
+Taking no single-variant shortcut is not building from a direction. Storing an expense amount as `Money` with its currency code, resolving per-diem rates by country and date from a rulebook, keeping the applied rate and version on each recorded fact, or identifying a submitter as a `PersonId` rather than an employee number builds no unrequested feature and adds no extra machinery. It costs one typed field or lookup now and keeps `direction/contractor-expenses` or a second country reachable without rewriting stored records. Where a current requirement and a declared direction share a mechanism, prefer the general shape and populate only the values current requirements exercise.
+
 ### Naming Boundary Intent
 
 Boundaries are where components meet, and where future readers orient themselves. Boundary names state the business action they guard, so a newcomer places the interaction without opening either side. Generic names gather unrelated responsibility behind them with each change.
@@ -261,6 +267,38 @@ A Claimwick use case with no endpoint yet stays on its branch until the endpoint
 **Rationale:** Each package, project, wrapper, background process, cache, queue, or distributed pattern adds maintenance, failure modes, and concepts each later reader learns. A current use case, decision, or requirement justifies that cost by naming the activation criterion. Preference and possible future need justify nothing, so speculative machinery stays out. A direction justifies the shape of a record or a model, such as a field that keeps a later way of growing reachable, but it activates no machinery: that cost waits for the requirement that cites the direction. Unwired or unmeasured machinery leaves the repository instead of staying as guidance, by [decision/0029-delete-the-unwired-language-checker](decision/0029-delete-the-unwired-language-checker), [decision/0031-remove-only-the-timing-variable](decision/0031-remove-only-the-timing-variable), and [decision/0034-measure-mutation-before-gating](decision/0034-measure-mutation-before-gating).
 
 **Reviewed for:** Does each added package, project, wrapper, process, cache, queue, or pattern cite a current use case, decision, or requirement? Check the added machinery beside the use cases, decisions, and requirements it cites.
+
+### Check Declared Directions on Core Changes
+
+**ID:** `litespec/core/principles#weigh-declared-directions-on-core-changes`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Before adding or changing a core aggregate, stored document, contract, rulebook, or decision, an author MUST weigh the product's declared directions in `.litespec/intent/directions/` so the chosen shape still holds when each touched direction arrives, or record a decision naming the limit, what reopens it, and that direction in `basedOn`.
+
+**Rationale:** `litespec/core/intent#build-nothing-from-a-direction` and `litespec/core/principles#add-new-machinery-only-for-a-current-requirement` keep unpromised features and speculative infrastructure out of the codebase, while this rule keeps core shapes open for declared growth. Weighing directions before fixing a stored shape or contract avoids costly data migrations later without adding unrequested behavior today. When keeping a direction open is not worth its cost, recording the limit with that direction in `basedOn` (as `litespec/core/intent#cite-the-direction-a-decision-keeps-open` requires) makes the trade-off explicit and revisitable. Settled by [decision/0135-future-driven-core](decision/0135-future-driven-core).
+
+**Example:** Claimwick weighs `direction/contractor-expenses` when modeling expenses and stores `SubmittedBy` as a `PersonId` instead of an employee number, while adding no contractor onboarding flow until a requirement cites that direction.
+
+**Reviewed for:** Does any new or changed core aggregate, stored document, contract, rulebook, or decision introduce an assumption that breaks a declared direction without a decision naming that direction in `basedOn`? Compare the change against the `Directions:` list printed by `litespec rules`.
+
+### Keep Varying Facts in Data, Not Hardcoded Assumptions
+
+**ID:** `litespec/core/principles#keep-varying-facts-in-data-not-hardcoded-assumptions`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A core model, stored record, or contract MUST store and read facts that vary across tenants, locales, jurisdictions, currencies, time zones, or declared directions as explicit data or rulebook lookups, never as implicit single-value constants in code.
+
+**Rationale:** Hardcoding one country, one currency, one time zone, one language, or one actor kind into code, or omitting it from stored records because the first release serves only one value, forces a stored-data migration and code rewrites when a second variant arrives. Carrying the value in a typed field, tenant property, or dated rulebook lookup (under `litespec/core/rulebooks#read-rules-by-role-and-date`) keeps stored history self-contained and lets each later variant arrive as data. Settled by [decision/0135-future-driven-core](decision/0135-future-driven-core).
+
+**Example:** Claimwick stores every expense amount as `Money` (minor units plus currency code) and resolves per-diem rules by country and date from `Claimwick.Travel` even while its first release operates in one country; the library records the branch identifier on each loan even when only one branch is open.
+
+**Reviewed for:** Does the change hardcode a country, currency, language, time zone, tenant, or actor kind that a declared direction or multi-variant requirement varies, or omit it from a stored record? Inspect new constants, value objects, and stored document shapes.
 
 ## Conventions
 

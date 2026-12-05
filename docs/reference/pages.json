@@ -4144,6 +4144,21 @@
       ]
     },
     {
+      "file": "docs/intent/decisions/0135-future-driven-core/0135-future-driven-core.md",
+      "path": "intent/decisions/0135-future-driven-core/0135-future-driven-core",
+      "style": "decision",
+      "area": "intent",
+      "title": "Future-Driven Core for Consumers and the Standard",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
       "file": "docs/intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence.md",
       "path": "intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence",
       "style": "research",

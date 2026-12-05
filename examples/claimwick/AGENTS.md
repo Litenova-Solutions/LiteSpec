@@ -22,6 +22,8 @@ Write new code with `litespec scaffold <use-case-id>` and derived data with `lit
 
 Build only what the specification states, and take anything missing to the owner. (litespec/core/layers#implement-only-declared-behavior, litespec/core/layers#raise-open-needs-as-owner-questions-or-backlog-items) When a check, a record type, or a provision forces a shape the domain does not have, stop, name the missing concept, and raise it as an owner question or a backlog item instead of writing code around it. (litespec/core/agent#raise-a-spec-gap-instead-of-bending-the-code)
 
+Weigh declared directions in `.litespec/intent/directions/` before changing a core model, stored document, contract, rulebook, or decision so future growth arrives as data or new records without building unrequested behavior or machinery; cite a kept-open direction in `basedOn`. (litespec/core/principles#weigh-declared-directions-on-core-changes, litespec/core/principles#keep-varying-facts-in-data-not-hardcoded-assumptions, litespec/core/intent#build-nothing-from-a-direction)
+
 Never delete, skip, or weaken a test that proves a scenario, or change its expected values, unless the scenario changed in the same change; report a test you believe is wrong instead of editing it. (litespec/core/agent#protect-proofs-from-implementation-edits)
 
 Declare every edge between use cases, reactions, jobs, notifications, module events, integration events, and external systems. An undeclared edge is the defect. (litespec/core/system#declare-every-edge-between-records)

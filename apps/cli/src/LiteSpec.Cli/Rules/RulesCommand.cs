@@ -312,6 +312,8 @@ static class RulesCommand
             RulesDecided.Print(decided, results);
         }
 
+        RulesDirections.Print(config, context);
+
         var collapsed = context.IsCodePath
             ? results.Where(result => result.MatchesOnlyThroughMarkedRecord).ToList()
             : [];

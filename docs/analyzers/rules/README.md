@@ -1,10 +1,10 @@
 # Overview
 
-When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 95 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
+When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 100 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
 
 ## Domain Rules
 
-Rules `LS1001` to `LS1021` check Domain modeling. `LS1014` runs in every production layer, `LS1020` runs in Domain and Application, and the rest run in Domain only.
+Rules `LS1001` to `LS1024` check Domain modeling. `LS1014` runs in every production layer, `LS1020` runs in Domain and Application, and the rest run in Domain only.
 
 - [LS1001: Domain References an Outer-Layer Concern](ls1001.md): reports a Domain use of an outer-layer namespace.
 - [LS1002: Domain Declares an Enum](ls1002.md): reports any enum declared in Domain.
@@ -27,10 +27,13 @@ Rules `LS1001` to `LS1021` check Domain modeling. `LS1014` runs in every product
 - [LS1019: Asynchronous Method in Domain](ls1019.md): reports a Domain method returning a task, outside a repository interface.
 - [LS1020: Stateless Class Instantiated to Call a Procedure](ls1020.md): reports a `new` expression creating a stateless class only to call a procedure on it.
 - [LS1021: Static Pass-Through Method on an Aggregate Root](ls1021.md): reports a public static method on an aggregate root that returns or throws a Domain exception or uses a Domain service.
+- [LS1022: Domain Aggregate Type Lacks Its Root Prefix](ls1022.md): reports a type under `Domain/{Plural}/` whose name does not start with its aggregate root name.
+- [LS1023: Domain Service Name or Placement Is Wrong](ls1023.md): reports a Domain service class missing its `DomainService` suffix or placed outside `Domain/Services/`.
+- [LS1024: Domain Exception Lacks DomainException Suffix](ls1024.md): reports an exception under `Domain/{Plural}/Exceptions/` that does not end in `DomainException`.
 
 ## Outer-Layer Rules
 
-Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2059` run across layers, as each page states.
+Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2061` run across layers, as each page states.
 
 - [LS2001: Implementation Type Is Not Internal Sealed](ls2001.md): reports an implementation type visible outside its assembly or open to extension.
 - [LS2003: WebApi Uses an MVC Controller](ls2003.md): reports a class derived from `ControllerBase` or carrying `ApiController`.
@@ -88,6 +91,8 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2059` run across layers
 - [LS2057: Endpoint Binds a Raw Guid Identifier](ls2057.md): reports an endpoint handler method binding a route or query identifier as a raw `Guid`.
 - [LS2058: Endpoint Reads the Session by Hand](ls2058.md): reports an endpoint reading the session or claims by hand.
 - [LS2059: Endpoint Returns an Untyped Result](ls2059.md): reports an endpoint handler returning an untyped result.
+- [LS2060: WebApi Binding Mixes Route and Query Sources](ls2060.md): reports a `*Route` binding with `[FromQuery]` or a `*QueryString` binding with `[FromRoute]`, or a GET query string named `*Request` or `*Filter`.
+- [LS2061: Port Interface or Adapter Lacks Its Suffix](ls2061.md): reports a driven port interface not named `I{Port}Port` or an adapter class not ending in `Adapter`.
 
 ## Naming and Style Rules
 

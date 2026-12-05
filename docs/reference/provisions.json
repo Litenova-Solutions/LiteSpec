@@ -416,9 +416,9 @@
     },
     {
       "id": "litespec/core/agent#extend-closed-sets-only-by-justified-declaration",
-      "heading": "Extend Closed Sets Only by Justified Declaration",
+      "heading": "Declare Closed-Set Extensions Explicitly",
       "page": "docs/core/agent.md",
-      "anchor": "extend-closed-sets-only-by-justified-declaration",
+      "anchor": "declare-closed-set-extensions-explicitly",
       "kind": "rule",
       "mark": "checkable",
       "evidence": "\u0060litespec model check\u0060 reports \u0060code-placement-drift\u0060 for a folder or file suffix outside the closed set that no declared extension covers.",
@@ -428,7 +428,7 @@
       "layer": "any",
       "trace": false,
       "strength": "required",
-      "statement": "An agent MUST NOT add a folder or file suffix outside the closed set its page allows; a project that needs an extra folder MUST declare it in \u0060.litespec/project.yaml\u0060 under \u0060structure.extensions\u0060 with an explicit path pattern, a non-empty \u0060reason\u0060, and explicit file suffix patterns.",
+      "statement": "Every folder or file suffix outside the closed set its page allows MUST be declared in \u0060.litespec/project.yaml\u0060 under \u0060structure.extensions\u0060 with an explicit path pattern, a non-empty \u0060reason\u0060, and explicit file suffix patterns.",
       "rationale": "A closed set of folders and suffixes lets the model check report every unlisted placement as a blocking error at the author\u0027s own file. An undeclared extra folder passes one review and spreads by copy, so the declaration forces the reason into the open where the project can judge it. Extensions are additive only: they never disable or weaken a built-in folder or suffix rule, and they reject wildcards and vague bucket names.",
       "example": "Claimwick declares its rulebook sets under \u0060structure.extensions\u0060 with the path pattern, the reason they sit outside modules, and the file suffixes they hold, instead of adding an unlisted folder beside the modules."
     },
@@ -3965,6 +3965,24 @@
       "statement": "An idempotent operation MUST store its fingerprint, state, response status, response body, and expiry with its business change in one provider transaction.",
       "rationale": "The fingerprint, state, response, and expiry describe the accepted change, so they commit with it in one provider transaction. One transaction leaves neither a completed record without its change nor a change without its replay record.",
       "example": ""
+    },
+    {
+      "id": "litespec/core/designing#build-extensible-mechanisms-and-populate-values-on-demand",
+      "heading": "Build Extensible Mechanisms and Populate Values on Demand",
+      "page": "docs/core/designing.md",
+      "anchor": "build-extensible-mechanisms-and-populate-values-on-demand",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does a new LiteSpec mechanism allow future consumers to grow additively by adding closed values or extensions, ship no unexercised speculative values, and keep structural capabilities on their owning records? Inspect the schema, package options, and gallery fixtures.",
+      "stack": "any",
+      "concern": "workspace",
+      "artifact": "",
+      "layer": "any",
+      "trace": false,
+      "strength": "required",
+      "statement": "A LiteSpec mechanism that varies across consumers MUST expose a general closed-option structure that accepts new values additively without breaking existing consumers, ship only the option values exercised by current consumers, and keep structural capabilities on their owning records rather than mixed into visual or formatting options.",
+      "rationale": "Hardcoding one fixed visual or structural choice forces consumers to fork shared packages or work around checks, while shipping speculative option values before any consumer exercises them leaves unverified branches that rot and violate \u0060litespec/core/designing#give-every-type-field-and-value-a-reader\u0060. Building the general closed-option mechanism once and populating only the values real consumers exercise keeps every shipped option proven while letting future consumers arrive by adding a closed value or extension additively. Separating structural capabilities (such as entry-point regions or extensions) from visual style options keeps combinations orthogonal and bounded. Settled by [decision/0135-future-driven-core](decision/0135-future-driven-core).",
+      "example": "A closed style block in a design contract defines orthogonal axes applied through root attributes and verified by token floors, shipping only the surface and header values current products render in the gallery and adding further closed values through a decision when another product needs them, while an entry-point region stays declared on the entry-point record."
     },
     {
       "id": "litespec/core/designing#change-every-instance-of-a-shape-in-one-change",
@@ -8251,6 +8269,24 @@
       "example": ""
     },
     {
+      "id": "litespec/core/principles#keep-varying-facts-in-data-not-hardcoded-assumptions",
+      "heading": "Keep Varying Facts in Data, Not Hardcoded Assumptions",
+      "page": "docs/core/principles.md",
+      "anchor": "keep-varying-facts-in-data-not-hardcoded-assumptions",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does the change hardcode a country, currency, language, time zone, tenant, or actor kind that a declared direction or multi-variant requirement varies, or omit it from a stored record? Inspect new constants, value objects, and stored document shapes.",
+      "stack": "any",
+      "concern": "records",
+      "artifact": "any",
+      "layer": "any",
+      "trace": false,
+      "strength": "required",
+      "statement": "A core model, stored record, or contract MUST store and read facts that vary across tenants, locales, jurisdictions, currencies, time zones, or declared directions as explicit data or rulebook lookups, never as implicit single-value constants in code.",
+      "rationale": "Hardcoding one country, one currency, one time zone, one language, or one actor kind into code, or omitting it from stored records because the first release serves only one value, forces a stored-data migration and code rewrites when a second variant arrives. Carrying the value in a typed field, tenant property, or dated rulebook lookup (under \u0060litespec/core/rulebooks#read-rules-by-role-and-date\u0060) keeps stored history self-contained and lets each later variant arrive as data. Settled by [decision/0135-future-driven-core](decision/0135-future-driven-core).",
+      "example": "Claimwick stores every expense amount as \u0060Money\u0060 (minor units plus currency code) and resolves per-diem rules by country and date from \u0060Claimwick.Travel\u0060 even while its first release operates in one country; the library records the branch identifier on each loan even when only one branch is open."
+    },
+    {
       "id": "litespec/core/principles#locate-package-versions-in-the-manifest",
       "heading": "Locate Package Versions in the Manifest",
       "page": "docs/core/principles.md",
@@ -8321,6 +8357,24 @@
       "statement": "Every layer below a record MUST carry the name that record gives an act, a name chosen for what the act does in the business.",
       "rationale": "A name states what happens, so the right name comes from asking what the act really does, including how it ends. The record that states the act decides the name, and the use case, the aggregate method, the event, the permission, the route, and the screen label repeat it. A check that reports two names for one act reports drift, not the answer: the fix brings each layer to the name the intent states, and the intent changes first when its own word is wrong. A rename that only clears the check finding leaves one act with two names, as does a name kept in one layer while the others move. Settled by [decision/0026-one-name-for-each-concept](decision/0026-one-name-for-each-concept).",
       "example": "In Claimwick, finance staff send an approved expense\u0027s payout to the bank, and the bank refuses it when the company account falls short. The act is a submission, not a payment, so the use case is \u0060submit-payout\u0060, the method \u0060SubmitPayout\u0060, the event \u0060PayoutSubmitted\u0060, the permission \u0060submit-payout\u0060, and the screen button reads \u0022Submit payout\u0022. A later command records whether the bank paid or refused."
+    },
+    {
+      "id": "litespec/core/principles#weigh-declared-directions-on-core-changes",
+      "heading": "Check Declared Directions on Core Changes",
+      "page": "docs/core/principles.md",
+      "anchor": "check-declared-directions-on-core-changes",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does any new or changed core aggregate, stored document, contract, rulebook, or decision introduce an assumption that breaks a declared direction without a decision naming that direction in \u0060basedOn\u0060? Compare the change against the \u0060Directions:\u0060 list printed by \u0060litespec rules\u0060.",
+      "stack": "any",
+      "concern": "records",
+      "artifact": "any",
+      "layer": "any",
+      "trace": false,
+      "strength": "required",
+      "statement": "Before adding or changing a core aggregate, stored document, contract, rulebook, or decision, an author MUST weigh the product\u0027s declared directions in \u0060.litespec/intent/directions/\u0060 so the chosen shape still holds when each touched direction arrives, or record a decision naming the limit, what reopens it, and that direction in \u0060basedOn\u0060.",
+      "rationale": "\u0060litespec/core/intent#build-nothing-from-a-direction\u0060 and \u0060litespec/core/principles#add-new-machinery-only-for-a-current-requirement\u0060 keep unpromised features and speculative infrastructure out of the codebase, while this rule keeps core shapes open for declared growth. Weighing directions before fixing a stored shape or contract avoids costly data migrations later without adding unrequested behavior today. When keeping a direction open is not worth its cost, recording the limit with that direction in \u0060basedOn\u0060 (as \u0060litespec/core/intent#cite-the-direction-a-decision-keeps-open\u0060 requires) makes the trade-off explicit and revisitable. Settled by [decision/0135-future-driven-core](decision/0135-future-driven-core).",
+      "example": "Claimwick weighs \u0060direction/contractor-expenses\u0060 when modeling expenses and stores \u0060SubmittedBy\u0060 as a \u0060PersonId\u0060 instead of an employee number, while adding no contractor onboarding flow until a requirement cites that direction."
     },
     {
       "id": "litespec/core/privacy#classify-every-aggregate-data-field",
@@ -12274,7 +12328,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "Each \u0060WebApi/{Aggregates}/{UseCase}/\u0060 and \u0060WebApi/Module/{UseCase}/\u0060 folder MUST hold only \u0060{UseCase}Endpoint.cs\u0060 at its root, keeping every transport model in the \u0060Requests/\u0060 and \u0060Responses/\u0060 subfolders with one top-level type per file in a namespace ending in \u0060Requests\u0060 or \u0060Responses\u0060, each subfolder created only when it holds a part. \u0060Requests/\u0060 holds \u0060{UseCase}Route.cs\u0060 with \u0060[FromRoute]\u0060 properties only, \u0060{UseCase}QueryString.cs\u0060 with \u0060[FromQuery(Name = \u0022camelCase\u0022)]\u0060 properties only, \u0060{UseCase}Request.cs\u0060, and \u0060{UseCase}Request\u003CPart\u003E.cs\u0060; never \u0060*Filter\u0060 and never \u0060*Request\u0060 for GET query strings. \u0060Responses/\u0060 holds the top-level \u0060{UseCase}Response.cs\u0060 with all \u0060{UseCase}Response\u003CPart\u003E.cs\u0060.",
+      "statement": "Each \u0060WebApi/{Aggregates}/{UseCase}/\u0060 and \u0060WebApi/Module/{UseCase}/\u0060 folder MUST hold only \u0060{UseCase}Endpoint.cs\u0060 at its root, keeping every \u0060{UseCase}Route.cs\u0060 (with \u0060[FromRoute]\u0060 properties only), \u0060{UseCase}QueryString.cs\u0060 (with \u0060[FromQuery(Name = \u0022camelCase\u0022)]\u0060 properties only, never \u0060*Filter\u0060 or GET \u0060*Request\u0060), \u0060{UseCase}Request.cs\u0060, and \u0060{UseCase}Request\u003CPart\u003E.cs\u0060 in \u0060Requests/\u0060 and every \u0060{UseCase}Response.cs\u0060 and \u0060{UseCase}Response\u003CPart\u003E.cs\u0060 in \u0060Responses/\u0060, with one top-level type per file and each subfolder created only when it holds a part.",
       "rationale": "A loose model beside the endpoint hides its owner, so two use cases grow same-named files that collide in review. A \u0060Requests/\u0060 and \u0060Responses/\u0060 pair shows what the endpoint carries, so each file holds one type and the namespace tracks its folder. The route and query-string shapes separate routing from filtering at the file level, so a mixed binding reads as a defect before the request reaches the handler.",
       "example": "The Claimwick submit folder holds only its endpoint at its root, its route, query string, request, and request parts in \u0060Requests/\u0060 under the submit use case \u0060Requests\u0060 namespace, and its response with its response parts in \u0060Responses/\u0060. Each file holds one top-level type."
     },
@@ -12527,7 +12581,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A use case MUST hold its top-level message with every message and parsed-input sub-type in an \u0060Inputs/\u0060 subfolder, its top-level result with every result sub-type in an \u0060Outputs/\u0060 subfolder, and every pipeline definition class, including the hold definition, in an optional \u0060Definitions/\u0060 subfolder, with one top-level type per file and no nested DTO records, each subfolder created only when it holds a part. The use-case root holds only \u0060*Handler.cs\u0060, \u0060*Validator.cs\u0060, and optional \u0060*Mappings.cs\u0060 and \u0060*Parser.cs\u0060.",
+      "statement": "A use case MUST keep only \u0060*Handler.cs\u0060, \u0060*Validator.cs\u0060, and optional \u0060*Mappings.cs\u0060 and \u0060*Parser.cs\u0060 at its root, placing its top-level message and input sub-types in \u0060Inputs/\u0060, its top-level result and output sub-types in \u0060Outputs/\u0060, and its pipeline definitions (including the hold definition) in \u0060Definitions/\u0060, with one top-level type per file, no nested DTO records, and each subfolder created only when it holds a part.",
       "rationale": "A nested record hides a type the reviewer never opens: the message file grows while the sub-type answers to no record of its own. One file per type puts each sub-type where the use-case layout says it lives, and the \u0060.Inputs\u0060, \u0060.Outputs\u0060, and \u0060.Definitions\u0060 namespaces mirror the folders holding them. The closed set of part subfolders keeps every use-case folder shaped alike, so a reviewer finds the definitions and the sub-types in the same place each time. The top-level message and result live with their parts so each \u0060Inputs/\u0060 and \u0060Outputs/\u0060 folder shows the complete input and output contract of its use case.",
       "example": "Claimwick list-expenses keeps its result item as one file in its \u0060Outputs/\u0060 subfolder, and reimburse-expense keeps its four pipeline definitions as one file each in its \u0060Definitions/\u0060 subfolder:\n\n\u0060\u0060\u0060text\nApplication/UseCases/Expenses/ListExpenses/Outputs/ListExpensesQueryResultItem.cs\nApplication/UseCases/Expenses/ReimburseExpense/Definitions/ReimburseExpenseCommandIdempotencyDefinition.cs\n\u0060\u0060\u0060\n\nThe result item declares namespace \u0060Claimwick.Spending.Application.UseCases.Expenses.ListExpenses.Outputs\u0060, and each definition declares the matching \u0060.Definitions\u0060 namespace."
     },
@@ -13355,7 +13409,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A domain event MUST be a public immutable record named \u0060{Root}{Fact}DomainEvent\u0060 implementing \u0060IDomainEvent\u0060, carrying business data only and one mark naming its domain-event record. The \u0060Events/\u0060 folder is flat: complex payload types owned exclusively by one event are nested sealed records inside the event, matching how \u0060States/\u0060 nests state subtypes.",
+      "statement": "A domain event MUST be a public immutable record named \u0060{Root}{Fact}DomainEvent\u0060 implementing \u0060IDomainEvent\u0060, carrying business data only and one mark naming its domain-event record inside a flat \u0060Events/\u0060 folder where event-owned payload types are nested sealed records inside the event.",
       "rationale": "The \u0060{Root}{Fact}DomainEvent\u0060 name tells a reader which aggregate raised the fact without opening the file. The event carries business data: the typed identifiers and the values its reactions need. It carries no aggregate, session, service, mutable collection, or exception, because a mutable payload lets a reaction observe state that changed after the fact. Envelope identity, such as message and causation identity, lives on the published integration event that carries the fact outside the process. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.",
       "example": "In Claimwick, \u0060ExpenseApprovedDomainEvent\u0060 carries the expense identifier, the approver, the amount, and the decided time. Only the expense root raises it, through \u0060RaiseDomainEvent\u0060 on the shared base."
     },
@@ -14381,7 +14435,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A use-case slice under \u0060modules/{module}/{aggregate}/{use-case}/\u0060 MUST hold \u0060command.ts\u0060 for a command or \u0060query.ts\u0060 for a query with \u0060types.ts\u0060 and \u0060litespec.ts\u0060, and a screen slice under \u0060modules/{module}/screens/{screen}/\u0060 MUST hold \u0060{screen}-commands.ts\u0060, \u0060{screen}-queries.ts\u0060, \u0060{screen}-view.ts\u0060, and \u0060{screen}-{part}-cell.svelte\u0060 with \u0060{screen}-*.svelte\u0060 for further parts. The legacy \u0060action.ts\u0060, \u0060queries.ts\u0060, singular \u0060*-command.ts\u0060, singular \u0060*-query.ts\u0060, and legacy \u0060{aggregate}/*-screen/\u0060 folders under aggregates are not allowed.",
+      "statement": "A use-case slice under \u0060modules/{module}/{aggregate}/{use-case}/\u0060 MUST hold \u0060command.ts\u0060 or \u0060query.ts\u0060 with \u0060types.ts\u0060 and \u0060litespec.ts\u0060, while a screen slice under \u0060modules/{module}/screens/{screen}/\u0060 holds \u0060{screen}-commands.ts\u0060, \u0060{screen}-queries.ts\u0060, \u0060{screen}-view.ts\u0060, \u0060{screen}-{part}-cell.svelte\u0060, and \u0060{screen}-*.svelte\u0060, with no legacy \u0060action.ts\u0060, \u0060queries.ts\u0060, singular \u0060*-command.ts\u0060 or \u0060*-query.ts\u0060, or \u0060{aggregate}/*-screen/\u0060 folders.",
       "rationale": "Two spellings for one role force every reader and every check to handle both, so the retired spelling spreads by copy. One fixed name per role lets the check decide placement from the path alone, and the plural command and query slices read as the collections they hold. Screens gather their slices in one folder so a reader finds every call a screen makes without opening aggregate internals.",
       "example": "The Claimwick \u0060spending/expenses/submit-expense/\u0060 slice holds \u0060command.ts\u0060, \u0060types.ts\u0060, and \u0060litespec.ts\u0060, and the \u0060spending/screens/expense-list/\u0060 slice holds \u0060expense-list-commands.ts\u0060, \u0060expense-list-queries.ts\u0060, \u0060expense-list-view.ts\u0060, and \u0060expense-list-row-cell.svelte\u0060, with no \u0060*-screen/\u0060 folder under \u0060spending/expenses/\u0060."
     },

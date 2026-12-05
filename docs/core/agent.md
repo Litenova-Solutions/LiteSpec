@@ -29,7 +29,7 @@ Guidance overlaps by design: a project waiver narrows a shared provision, an ext
 
 A deeper page is one sitting further down the documentation tree, such as a stack page under its area page. The most local decision wins, and the broader baseline fills the gaps it leaves.
 
-### Predictability Over Brevity
+### Predictability over Brevity
 
 Codebases steered by humans and written by parallel AI agents favor globally unambiguous owner-prefixed names, single-responsibility files, and one fixed folder and suffix per architectural role over short local names. Two coexisting patterns for the same role is a defect: it forces every reader to check both places and every agent to guess which one applies. The stricter, more explicit shape wins wherever two shapes serve the same role. The [dotnet architecture page](../packs/dotnet/architecture.md) applies this to backend folders, the [.NET naming page](../packs/dotnet/naming.md) applies it to type names, and the [web structure page](../packs/svelte/structure.md) applies it to frontend modules.
 
@@ -419,7 +419,7 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Reviewed for:** Does each new name carry its owner prefix, does each file hold one responsibility, and does any role use two patterns where one would do? Check the change beside the records it serves.
 
-### Extend Closed Sets Only by Justified Declaration
+### Declare Closed-Set Extensions Explicitly
 
 **ID:** `litespec/core/agent#extend-closed-sets-only-by-justified-declaration`
 
@@ -427,7 +427,7 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Applies to:** artifact: any
 
-**Statement:** An agent MUST NOT add a folder or file suffix outside the closed set its page allows; a project that needs an extra folder MUST declare it in `.litespec/project.yaml` under `structure.extensions` with an explicit path pattern, a non-empty `reason`, and explicit file suffix patterns.
+**Statement:** Every folder or file suffix outside the closed set its page allows MUST be declared in `.litespec/project.yaml` under `structure.extensions` with an explicit path pattern, a non-empty `reason`, and explicit file suffix patterns.
 
 **Rationale:** A closed set of folders and suffixes lets the model check report every unlisted placement as a blocking error at the author's own file. An undeclared extra folder passes one review and spreads by copy, so the declaration forces the reason into the open where the project can judge it. Extensions are additive only: they never disable or weaken a built-in folder or suffix rule, and they reject wildcards and vague bucket names.
 

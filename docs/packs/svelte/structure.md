@@ -263,7 +263,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Applies to:** artifact: any
 
-**Statement:** A use-case slice under `modules/{module}/{aggregate}/{use-case}/` MUST hold `command.ts` for a command or `query.ts` for a query with `types.ts` and `litespec.ts`, and a screen slice under `modules/{module}/screens/{screen}/` MUST hold `{screen}-commands.ts`, `{screen}-queries.ts`, `{screen}-view.ts`, and `{screen}-{part}-cell.svelte` with `{screen}-*.svelte` for further parts. The legacy `action.ts`, `queries.ts`, singular `*-command.ts`, singular `*-query.ts`, and legacy `{aggregate}/*-screen/` folders under aggregates are not allowed.
+**Statement:** A use-case slice under `modules/{module}/{aggregate}/{use-case}/` MUST hold `command.ts` or `query.ts` with `types.ts` and `litespec.ts`, while a screen slice under `modules/{module}/screens/{screen}/` holds `{screen}-commands.ts`, `{screen}-queries.ts`, `{screen}-view.ts`, `{screen}-{part}-cell.svelte`, and `{screen}-*.svelte`, with no legacy `action.ts`, `queries.ts`, singular `*-command.ts` or `*-query.ts`, or `{aggregate}/*-screen/` folders.
 
 **Rationale:** Two spellings for one role force every reader and every check to handle both, so the retired spelling spreads by copy. One fixed name per role lets the check decide placement from the path alone, and the plural command and query slices read as the collections they hold. Screens gather their slices in one folder so a reader finds every call a screen makes without opening aggregate internals.
 
