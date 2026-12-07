@@ -3,6 +3,7 @@
   // with the access asked for and the allow and deny commands. The route
   // passes one auth region per prop; it never passes layout. A field with a
   // value outside its kind draws as plain text.
+  import type { Snippet } from "svelte";
   import type { Command, Field, Label, LoadState, MoneyValue } from "../types";
   import { stateValueOf } from "../values/state-value";
   import ActionBar from "../layout/action-bar.svelte";
@@ -21,6 +22,7 @@
     state: LoadState;
     errorText: Label;
     onRetry?: (() => void) | undefined;
+    children?: Snippet | undefined;
   };
 
   let {
@@ -31,6 +33,7 @@
     state: loadState,
     errorText,
     onRetry,
+    children,
   }: Props = $props();
 
   // The load prop keeps the contract name `state`; the local alias leaves the
@@ -78,7 +81,7 @@
   </dl>
 {/snippet}
 
-<div data-page-type="AuthPage" class="ui-page-regions mx-auto grid w-full max-w-3xl px-4 py-8">
+<div data-page-type="AuthPage" class="ui-page-regions mx-auto grid w-full max-w-3xl gap-6 px-4 py-8">
   <section aria-label={title} class="grid gap-4 rounded-md border border-border bg-card p-6">
     <h1 class="text-2xl font-medium">{title}</h1>
     {#if description !== undefined && description !== ""}
@@ -112,4 +115,9 @@
       {/if}
     {/if}
   </section>
+  {#if children}
+    <div class="grid gap-6">
+      {@render children()}
+    </div>
+  {/if}
 </div>

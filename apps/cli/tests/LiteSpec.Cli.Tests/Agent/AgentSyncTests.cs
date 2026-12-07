@@ -4,6 +4,7 @@ using LiteSpec.Cli.Tests.Model;
 namespace LiteSpec.Cli.Tests.Agent;
 
 /// <summary>Proves <c>litespec agent sync</c> writes the thin agent context and the path-scoped rule files.</summary>
+[Collection("ConsoleCapture")]
 public sealed class AgentSyncTests
 {
     /// <summary>The console gate: command runs write to the process console, so only one runs at once.</summary>

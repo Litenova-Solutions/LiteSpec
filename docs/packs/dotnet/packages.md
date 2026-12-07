@@ -20,7 +20,7 @@ The .NET 11 backend targets `net11.0`. PostgreSQL through Marten uses the manife
 
 ### Outbox and Test Modules
 
-The outbox, auditing, and problem details provisions use LiteBus at the `8.0.0-preview.9` pin. Module events and domain-event reactions travel through the LiteBus outbox in process: a Marten project stores outbox rows in its own session through `LiteBus.Outbox.Storage.Marten`, an EF Core project uses `LiteBus.Outbox.Storage.EntityFrameworkCore`, and a SQLite project can use `LiteBus.Outbox.Storage.Sqlite`, with outbound integration events leaving through `LiteBus.Outbox.Dispatch.Amqp` or `LiteBus.Outbox.Dispatch.Kafka`.
+The outbox, auditing, and problem details provisions use LiteBus at the `8.0.0-preview.19` pin. Module events and domain-event reactions travel through the LiteBus outbox in process: a Marten project stores outbox rows in its own session through `LiteBus.Outbox.Storage.Marten`, an EF Core project uses `LiteBus.Outbox.Storage.EntityFrameworkCore`, and a SQLite project can use `LiteBus.Outbox.Storage.Sqlite`, with outbound integration events leaving through `LiteBus.Outbox.Dispatch.Amqp` or `LiteBus.Outbox.Dispatch.Kafka`.
 
 The audit chain runs through `LiteBus.Auditing`, `LiteBus.Auditing.Abstractions`, `LiteBus.Auditing.Storage.Marten`, or `LiteBus.Auditing.Storage.Sqlite`, matching the selected store. An ASP.NET Core host maps refusals to problem responses through `LiteBus.Extensions.AspNetCore`. Acceptance tests drain the outbox through `LiteBus.Testing.DurableMessaging`, as the [testing page](testing.md) describes, and outbox telemetry arrives through `LiteBus.Outbox.Extensions.OpenTelemetry`. Each resolves at its manifest pin.
 

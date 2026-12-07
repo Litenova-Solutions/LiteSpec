@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Audit;
 
@@ -10,7 +12,13 @@ static class AuditPolicy
     /// <summary>Builds the policy object from the consumer configuration: sensor levels, copy, breadcrumbs, the control gap and the route shift limit.</summary>
     /// <param name="config">The consumer configuration holding the UI settings.</param>
     /// <returns>The policy object the audit script reads.</returns>
-    internal static JsonObject Build(ConsumerConfig config)
+    internal static JsonObject Build(ConsumerConfig config) => Build(config, []);
+
+    /// <summary>Builds the policy object from the consumer configuration and loaded records, merging cast party and person names into proper nouns.</summary>
+    /// <param name="config">The consumer configuration holding the UI settings.</param>
+    /// <param name="records">The loaded project records whose cast party and person names become proper nouns.</param>
+    /// <returns>The policy object the audit script reads.</returns>
+    internal static JsonObject Build(ConsumerConfig config, IReadOnlyList<Record> records)
     {
         var levels = new JsonObject();
 
@@ -27,10 +35,30 @@ static class AuditPolicy
         }
 
         var properNouns = new JsonArray();
+        var seenProperNouns = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var noun in config.UiCopy.ProperNouns)
         {
-            properNouns.Add((JsonNode)JsonValue.Create(noun));
+            if (seenProperNouns.Add(noun))
+            {
+                properNouns.Add((JsonNode)JsonValue.Create(noun));
+            }
+        }
+
+        var castNames = records
+            .Where(record => !record.Derived && record.Type is RecordTypes.Party or RecordTypes.Person)
+            .Select(record => record.Field(RecordFields.Name)?.Trim())
+            .Where(name => name is { Length: > 0 })
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(name => name, StringComparer.Ordinal);
+
+        foreach (var name in castNames)
+        {
+            if (seenProperNouns.Add(name))
+            {
+                properNouns.Add((JsonNode)JsonValue.Create(name));
+            }
         }
 
         var locales = new JsonObject();

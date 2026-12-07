@@ -1259,9 +1259,11 @@ internal static class ScreenSlotLookup
         }
 
         var parameters = ScreenRouteRenderers.RouteParameters(route);
-        var key = parameters.Count > 0
-            ? MappedRowFieldOf(parameters[0], uniques, names, rowInputs)
-            : uniques.Count > 0 ? uniques[0] : names.Count > 0 ? names[0] : "id";
+        var key = parameters.Count > 1
+            ? "`" + string.Join("/", parameters.Select(parameter => $"${{{item}.{MappedRowFieldOf(parameter, uniques, names, rowInputs)}}}")) + "`"
+            : parameters.Count == 1
+                ? MappedRowFieldOf(parameters[0], uniques, names, rowInputs)
+                : uniques.Count > 0 ? uniques[0] : names.Count > 0 ? names[0] : "id";
         var built = new System.Text.StringBuilder();
         var rest = route;
 
@@ -1294,6 +1296,13 @@ internal static class ScreenSlotLookup
 
         return ("`" + built.ToString() + "`", key);
     }
+
+    /// <summary>Formats a resolved row key into its arrow-body expression against the row item variable.</summary>
+    /// <param name="rowKey">The field name or template literal returned for the row key.</param>
+    /// <param name="item">The arrow parameter name.</param>
+    /// <returns>A TypeScript expression reading the unique row key.</returns>
+    internal static string RowKeyAccessor(string rowKey, string item = "row") =>
+        rowKey.StartsWith('`') ? rowKey : $"{item}.{rowKey}";
 
     /// <summary>The stable row key field of one group query: the first unique output field, the first named field, or id.</summary>
     /// <param name="query">The query use case record, or null when the slot names none.</param>

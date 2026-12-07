@@ -160,7 +160,14 @@
   const plotHeight = 200;
   const topPad = 12;
   const bottomPad = 44;
-  const gutter = 64;
+  const fractions = [0, 0.25, 0.5, 0.75, 1];
+  const gutter = $derived.by(() => {
+    const widest = fractions.reduce(
+      (max, fraction) => Math.max(max, formatValue(ceiling * fraction).length),
+      0,
+    );
+    return Math.max(64, Math.ceil(widest * 7.5) + 16);
+  });
   const edgePad = 8;
   const barWidth = 14;
   const seriesGap = 6;
@@ -181,8 +188,6 @@
   );
 
   const chartHeight = topPad + plotHeight + bottomPad;
-
-  const fractions = [0, 0.25, 0.5, 0.75, 1];
 
   function barHeight(value: number): number {
     if (!(ceiling > 0) || !(value > 0)) return 0;

@@ -1,7 +1,12 @@
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Audit;
+using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Tests.Model;
+using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
+using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Audit;
 
@@ -65,6 +70,69 @@ public sealed class AuditPolicyTests
         {
             Assert.False(policy.ContainsKey(drawing), drawing);
         }
+    }
+
+    /// <summary>Cast party and person names merge into properNouns intact and audit.js matches multi-word phrases without leaking standalone words.</summary>
+    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
+    [Fact(DisplayName = "cast names merge intact into properNouns and phrase-aware casing keeps standalone words strict")]
+    public void CastProperNounsMatchPhrasesWithoutSplittingWords()
+    {
+        using var temp = TestCli.Temp("audit-policy-cast");
+        Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec"));
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            "schemaVersion: 1\nproject:\n  name: Claimwick\nsize: small\nshape: server\nui:\n  copy:\n    casing: sentence-case\n    properNouns: [Claimwick]\n");
+        var config = ConsumerConfig.Load(temp.Path);
+        var records = new[]
+        {
+            TestModel.Record("party", "party/claimwick-finance", "/project/.litespec/cast.yaml", """{"name":"Claimwick Finance","uses":"product","description":"Finance."}"""),
+            TestModel.Record("person", "person/ava-patel", "/project/.litespec/cast.yaml", """{"name":"Ava Patel","actor":"actor/employee","does":"Submits."}"""),
+        };
+
+        var policy = AuditPolicy.Build(config, records);
+        var nouns = policy["copy"]!["properNouns"]!.AsArray().Select(node => node!.GetValue<string>()).ToList();
+
+        Assert.Equal(["Claimwick", "Ava Patel", "Claimwick Finance"], nouns);
+
+        // Execute the embedded audit.js casing check logic against the serialized policy in Node.
+        using var stream = typeof(AuditCommand).Assembly.GetManifestResourceStream("LiteSpec.Audit.audit.js")!;
+        using var reader = new StreamReader(stream);
+        var auditScript = reader.ReadToEnd();
+
+        var startMarker = "// Sensor casingConsistency:";
+        var endMarker = "const casingTargets = [];";
+        var start = auditScript.IndexOf(startMarker, StringComparison.Ordinal);
+        var end = auditScript.IndexOf(endMarker, start, StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start, "casingConsistency block found in audit.js");
+        var snippet = auditScript[start..end];
+
+        var runner = $$"""
+            const policy = {{policy.ToJsonString()}};
+            const copy = policy.copy || {};
+            const copyAcronyms = Array.isArray(copy.acronyms) ? copy.acronyms : [];
+            const copyProperNouns = Array.isArray(copy.properNouns) ? copy.properNouns : [];
+            const copyLocales = copy.locales && typeof copy.locales === 'object' ? copy.locales : {};
+            const sensorOn = () => true;
+            const document = { documentElement: { getAttribute: () => 'en' } };
+            {{snippet}}
+            const results = {
+              claimwickFinance: sentenceCaseInvalid('Invoice from Claimwick Finance'),
+              avaPatel: sentenceCaseInvalid('Assigned to Ava Patel'),
+              openFinanceSettings: sentenceCaseInvalid('Open Finance Settings'),
+            };
+            process.stdout.write(JSON.stringify(results));
+            }
+            """;
+
+        var scriptFile = Path.Combine(temp.Path, "check-casing.js");
+        File.WriteAllText(scriptFile, runner);
+        var run = ProcessRunner.Capture("node", [scriptFile], temp.Path, TimeSpan.FromSeconds(15));
+
+        Assert.Equal(0, run.Status);
+        var parsed = JsonNode.Parse(run.Stdout)!.AsObject();
+        Assert.False(parsed["claimwickFinance"]!.GetValue<bool>());
+        Assert.False(parsed["avaPatel"]!.GetValue<bool>());
+        Assert.True(parsed["openFinanceSettings"]!.GetValue<bool>());
     }
 
     /// <summary>Builds the policy for a consumer declaration holding the given top-level YAML.</summary>

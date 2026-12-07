@@ -48,9 +48,9 @@ public static class MarkParser
         return found;
     }
 
-    /// <summary>The TypeScript seeds comment: a line comment naming a cast entry.</summary>
+    /// <summary>The TypeScript or Svelte seeds comment: a line or markup comment naming a cast entry.</summary>
     private static readonly Regex SeedComment = new(
-        @"//\s*litespec:\s*seeds\s+(?<id>[^\s]+)",
+        @"//\s*litespec:\s*seeds\s+(?<id>[^\s]+)|<!--\s*litespec:\s*seeds\s+(?<id>[^\s]+?)\s*-->",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>Reads the documentation tag marks of one verb group: the seeds tags, or every other tag.</summary>

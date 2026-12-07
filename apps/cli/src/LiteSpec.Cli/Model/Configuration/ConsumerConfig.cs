@@ -84,6 +84,9 @@ sealed class ConsumerConfig
     /// <summary>Gets where tests live.</summary>
     public IReadOnlyList<string> TestRoots { get; private set; } = [];
 
+    /// <summary>Gets additional source roots outside the application layers that hold development seeds or fixtures, from <c>paths.seeds</c>.</summary>
+    public IReadOnlyList<string> SeedRoots { get; private set; } = [];
+
     /// <summary>Gets the alert rule files or folders, from <c>paths.alerts</c>.</summary>
     public IReadOnlyList<string> Alerts { get; private set; } = [];
 
@@ -373,6 +376,7 @@ sealed class ConsumerConfig
         }
 
         config.TestRoots = ReadRoots(config.Root, paths, "testRoots", []);
+        config.SeedRoots = ReadRoots(config.Root, paths, "seeds", []);
         config.Frontends = ReadFrontends(config.Root, document);
         config.Sync = ReadSyncTargets(document);
         config.StructureExtensions = ReadStructureExtensions(document, file, problems);

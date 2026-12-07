@@ -391,7 +391,7 @@ static class ReportPageStartingRoute
         lines.AddRange(ColumnLines(screen));
         lines.Add("  ]}");
         lines.Add($"  rows={{{screen.Result}.data?.{Camel(screen.Items)} ?? []}}");
-        lines.Add($"  rowKey={{(row) => row.{screen.RowKey}}}");
+        lines.Add($"  rowKey={{(row) => {ScreenSlotLookup.RowKeyAccessor(screen.RowKey)}}}");
 
         if (screen.DrillHref is { Length: > 0 } drill)
         {

@@ -105,26 +105,7 @@
             disabled={exportCommand.disabled ?? false}
           />
         {/if}
-        {#if primaryUpload}
-          <FileField
-            id={primaryUploadId}
-            label={primaryUpload.label}
-            dropPrompt={primaryUpload.dropPrompt}
-            chosenLabel={primaryUpload.chosenLabel}
-            onFiles={primaryUpload.onFiles}
-            accept={primaryUpload.accept}
-            multiple={primaryUpload.multiple ?? false}
-            error={primaryUpload.error}
-            disabled={primaryUpload.disabled ?? false}
-          />
-          <Button
-            label={primaryUpload.label}
-            onSelect={primaryUpload.onSend}
-            tone="primary"
-            disabled={primaryUpload.disabled ?? false}
-            pending={primaryUpload.pending ?? false}
-          />
-        {:else if primary}
+        {#if primary && !primaryUpload}
           <Button
             label={primary.label}
             href={primary.href}
@@ -137,6 +118,33 @@
     </div>
     {#if description !== undefined && description !== ""}
       <p class="text-sm text-muted-foreground">{description}</p>
+    {/if}
+    {#if primaryUpload}
+      <div
+        data-surface="card"
+        class="ui-card flex flex-wrap items-end justify-between gap-4 rounded-lg border border-border bg-card p-4 text-card-foreground"
+      >
+        <div class="min-w-0 flex-1">
+          <FileField
+            id={primaryUploadId}
+            label={primaryUpload.label}
+            dropPrompt={primaryUpload.dropPrompt}
+            chosenLabel={primaryUpload.chosenLabel}
+            onFiles={primaryUpload.onFiles}
+            accept={primaryUpload.accept}
+            multiple={primaryUpload.multiple ?? false}
+            error={primaryUpload.error}
+            disabled={primaryUpload.disabled ?? false}
+          />
+        </div>
+        <Button
+          label={primaryUpload.label}
+          onSelect={primaryUpload.onSend}
+          tone="primary"
+          disabled={primaryUpload.disabled ?? false}
+          pending={primaryUpload.pending ?? false}
+        />
+      </div>
     {/if}
   </header>
   {#if views !== undefined && views.length > 0}
@@ -186,7 +194,7 @@
       {/if}
     </div>
   {:else if rows.length === 0}
-    <EmptyState title={empty} action={primary} />
+    <EmptyState title={empty} />
   {:else}
     <DataTable caption={title} {columns} {rows} {rowKey} {rowHref} />
   {/if}

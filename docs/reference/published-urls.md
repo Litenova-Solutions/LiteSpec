@@ -4,7 +4,7 @@ An agent reaches LiteSpec through URLs on `https://litespec.dev`, not through a 
 
 ## Reference
 
-The site is generated from the standard in this repository, so the site and the release it is built from state the same contract. That release is `7.0.0`, taken from the `version` field of `litespec.manifest.yaml`, and every release path below starts with it. A release candidate, such as `6.0.0-rc.1`, serves no site: its tool writes links naming the release version, and the site serves those links once that release ships. [Work with agents](../learn/working-with-agents.md) shows how an agent uses these URLs on a task.
+The site is generated from the standard in this repository, so the site and the release it is built from state the same contract. That release is `7.0.0`, taken from the `version` field of `litespec.manifest.yaml`, and every release path below starts with it. A release candidate, such as `7.0.0-rc.1`, serves no site: its tool writes links naming the release version, and the site serves those links once that release ships. [Work with agents](../learn/working-with-agents.md) shows how an agent uses these URLs on a task.
 
 ### Page URLs
 

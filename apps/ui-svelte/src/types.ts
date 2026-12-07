@@ -69,6 +69,7 @@ export type Column<Row> = ColumnCommon<Row> &
 export type Filter =
   | { key: string; label: Label; kind: "search" }
   | { key: string; label: Label; kind: "select"; options: { value: string; label: Label }[] }
+  | { key: string; label: Label; kind: "checkbox" }
   | { key: string; label: Label; kind: "date" }
   | { key: string; label: Label; kind: "dateRange"; toKey: string; toLabel: Label };
 

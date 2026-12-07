@@ -9231,7 +9231,7 @@
       "anchor": "point-every-technical-class-up-to-its-record-or-choice",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060mark-missing\u0060 and \u0060mark-unknown\u0060 (check level S), and \u0060dotnet build\u0060 reports \u0060LS5001\u0060 and \u0060LS5002\u0060, for a technical class with no mark, an \u0060implements\u0060 mark naming no Behavior record, or a \u0060follows\u0060 mark naming no provision of the carried release, no decision, waiver, or project convention, or a provision on a page the project\u0027s stacks do not apply.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060mark-missing\u0060 and \u0060mark-unknown\u0060 (check level S) for a technical class with no mark, an \u0060implements\u0060 mark naming no Behavior record, or a \u0060follows\u0060 mark naming no provision of the carried release, no decision, waiver, or project convention, or a provision on a page the project\u0027s stacks do not apply.",
       "stack": "any",
       "concern": "records",
       "artifact": "any",
@@ -11034,7 +11034,7 @@
       "strength": "required",
       "statement": "A project MUST record a waiver for every analyzer rule it lowers or switches off in an \u0060.editorconfig\u0060 that applies beyond one file.",
       "rationale": "A project-wide lowering in \u0060.editorconfig\u0060 sets the standard aside. Recording it as a waiver names the provision, the reason, and the expiry date, so the lowering stays dated and ends on its date instead of staying without notice.",
-      "example": "A project lowering LS5001 to a suggestion in its root \u0060.editorconfig\u0060 records a waiver whose \u0060waives\u0060 names \u0060litespec/core/system#point-code-and-tests-up-to-records\u0060, the provision the rule enforces."
+      "example": "A project lowering LS5003 to a suggestion in its root \u0060.editorconfig\u0060 records a waiver whose \u0060waives\u0060 names \u0060litespec/core/system#point-code-and-tests-up-to-records\u0060, the provision the rule enforces."
     },
     {
       "id": "litespec/core/waivers#record-accepted-gaps-as-waivers",
@@ -11097,14 +11097,14 @@
       "anchor": "write-human-docs-for-the-cold-reader",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does every human documentation page open with reader and purpose, hold one idea per paragraph, and show one Claimwick example? Check the opening lines and paragraphs of each page the change adds.",
+      "evidence": "Does every human documentation page open with reader and purpose, hold one idea per paragraph, and show one concrete example from the project cast? Check the opening lines and paragraphs of each page the change adds.",
       "stack": "any",
       "concern": "workspace",
       "artifact": "any",
       "layer": "any",
       "trace": false,
       "strength": "required",
-      "statement": "Every human documentation page MUST open with its reader and purpose, hold one idea per paragraph, and show one concrete Claimwick example.",
+      "statement": "Every human documentation page MUST open with its reader and purpose, hold one idea per paragraph, and show one concrete example from the project cast.",
       "rationale": "Most readers land from a search result with no page read before it, so the opening decides in two sentences whether the page answers their question. Short paragraphs put each fact where a scanning reader finds it, and a concrete example shows the rule in use. Shared wording rules live once in this standard by [decision/0054-write-each-shared-record-rule-once](../intent/decisions/0054-write-each-shared-record-rule-once/0054-write-each-shared-record-rule-once.md), and each explanation describes only what its record states. Examples take each detail from the cast or a cited record, with the cast held as data by [decision/0112-cast-as-a-record](../intent/decisions/0112-cast-as-a-record/0112-cast-as-a-record.md).",
       "example": "A Claimwick how-to opens with \u0022Remind an approver who has held an expense past three business days.\u0022 The reader and the one problem solved stand before the first step."
     },
@@ -13312,7 +13312,7 @@
       "anchor": "mark-each-state-changing-root-method-with-its-use-case",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060dotnet build\u0060 reports \u0060LS5003\u0060 for a root method carrying other than one use-case mark, and \u0060LS5002\u0060 for a mark on a reading or private method.",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS5003\u0060 for a root method carrying other than one mark, and \u0060litespec model check\u0060 reports \u0060mark-unknown\u0060 for a mark naming no use case.",
       "stack": "dotnet",
       "concern": "domain",
       "artifact": "aggregate",

@@ -15,7 +15,7 @@ A development shortcut is code that exists only to make local work or demonstrat
 
 Seed data and personas come from the cast record, whose identifier is `cast/<product-name>` and whose home is `.litespec/cast.yaml` beside `product.yaml` and `glossary.yaml`. A person in the cast carries an actor, so a development sign-in becomes that actor through the product own sign-in use case. A party, occasion or figure gives a seed command the value to write through a public use case.
 
-The cast `today` is the date each example shares as now, so the development clock reads it and the stack runs on the cast day. Each occasion the seed brings about is a named scenario that skips when it ran before, with a baseline scenario setting up the parties. Code that uses a cast entry carries the entry id, so you see which code uses which entry.
+The cast `today` is the date each example shares as now, so the development clock reads it and the stack runs on the cast day. Each occasion the seed brings about is a named scenario that skips when it ran before, with a baseline scenario setting up the parties. Code that uses a cast entry carries the entry id, so you see which code uses which entry; development projects outside the application layers can be added under `paths.seeds` in `.litespec/project.yaml` so seeds marks in C#, TypeScript, and Svelte files are scanned alongside `.ts` and `.svelte` frontend sources, while `litespec sync` with `kind: cast` generates typed cast data files (`CastData.cs` under `#if DEBUG` for `.NET`, and `cast.ts` for Svelte) without emitting seeds marks.
 
 ### Seed Shape and Review
 

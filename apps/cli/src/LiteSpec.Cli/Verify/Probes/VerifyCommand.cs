@@ -154,7 +154,7 @@ internal static class VerifyCommand
         return findings.Count > 0 ? 1 : 0;
     }
 
-    /// <summary>Runs every probe, signing each cast person in once and reusing the session.</summary>
+    /// <summary>Runs every probe with an isolated session per probe, and runs any configured cleanup hook afterward.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="probes">The probes in run order.</param>
     /// <param name="baseUrl">The API host address.</param>
@@ -162,101 +162,109 @@ internal static class VerifyCommand
     private static List<Finding> RunProbes(ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string baseUrl)
     {
         var findings = new List<Finding>();
-        var sessions = new Dictionary<string, ProbeSession>(StringComparer.Ordinal);
         var unreachable = new HashSet<string>(StringComparer.Ordinal);
 
-        ProbeSession SessionFor(string? person)
+        try
         {
-            var key = person ?? string.Empty;
-
-            if (sessions.TryGetValue(key, out var known))
+            foreach (var probe in probes)
             {
-                return known;
-            }
+                var key = probe.As ?? string.Empty;
 
-            try
-            {
-                var session = ProbeSession.SignIn(person, baseUrl, config.Verify.SignIn, VerifyValues.Of(config, baseUrl), config.Verify.Headers);
-                sessions[key] = session;
-                return session;
-            }
-            catch (ProbeUnreachableException exception)
-            {
-                unreachable.Add(key);
-
-                foreach (var probe in probes.Where(candidate => (candidate.As ?? string.Empty) == key))
+                if (unreachable.Contains(key))
                 {
-                    findings.Add(new Finding(
-                        "probe-unreachable",
-                        $"Probe '{probe.ScenarioId}' could not sign '{person ?? "anonymous"}' in: {ShortReason(exception.Message)}",
-                        probe.File,
-                        probe.Line,
-                        probe.ScenarioId));
+                    continue;
                 }
 
-                throw;
+                // A sign-in failure reports every probe of that person once, so a
+                // probe whose session already failed stays silent here.
+                if (findings.Any(finding => string.Equals(finding.Subject, probe.ScenarioId, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                ProbeSession session;
+
+                try
+                {
+                    session = ProbeSession.SignIn(
+                        probe.As,
+                        baseUrl,
+                        config.Verify.SignIn,
+                        VerifyValues.Of(config, baseUrl),
+                        config.Verify.Headers);
+                }
+                catch (ProbeUnreachableException exception)
+                {
+                    unreachable.Add(key);
+
+                    foreach (var affected in probes.Where(candidate => (candidate.As ?? string.Empty) == key))
+                    {
+                        findings.Add(new Finding(
+                            "probe-unreachable",
+                            $"Probe '{affected.ScenarioId}' could not sign '{probe.As ?? "anonymous"}' in: {ShortReason(exception.Message)}",
+                            affected.File,
+                            affected.Line,
+                            affected.ScenarioId));
+                    }
+
+                    continue;
+                }
+
+                using (session)
+                {
+                    var shortName = probe.As is { Length: > 0 } person
+                        ? (person.StartsWith("person/", StringComparison.Ordinal) ? person["person/".Length..] : person)
+                        : null;
+                    var request = ResolvedProbeRequest.From(probe, VerifyValues.Of(config, baseUrl), shortName);
+
+                    int status;
+                    string body;
+
+                    try
+                    {
+                        (status, body) = session.Send(request);
+                    }
+                    catch (ProbeUnreachableException exception)
+                    {
+                        findings.Add(new Finding(
+                            "probe-unreachable",
+                            $"Probe '{probe.ScenarioId}' could not reach the host: {ShortReason(exception.Message)}",
+                            probe.File,
+                            probe.Line,
+                            probe.ScenarioId));
+                        continue;
+                    }
+
+                    foreach (var failure in ProbeEvaluation.Evaluate(probe, status, body))
+                    {
+                        findings.Add(new Finding("probe-failed", failure, probe.File, probe.Line, probe.ScenarioId));
+                    }
+                }
             }
         }
-
-        foreach (var probe in probes)
+        finally
         {
-            var key = probe.As ?? string.Empty;
-
-            if (unreachable.Contains(key))
+            if (config.Verify.Cleanup is { Length: > 0 } cleanup)
             {
-                continue;
+                var cleanupRun = ShellCommand.Run(
+                    cleanup,
+                    config.Root,
+                    TimeSpan.FromMinutes(2),
+                    new Dictionary<string, string> { [VerifyValues.BaseUrlVariable] = baseUrl });
+
+                if (cleanupRun.Status != 0)
+                {
+                    var detail = string.IsNullOrWhiteSpace(cleanupRun.Error)
+                        ? $"exited with {cleanupRun.Status}."
+                        : $"exited with {cleanupRun.Status}: {cleanupRun.Error.Trim()}";
+                    findings.Add(new Finding(
+                        "probe-cleanup-failed",
+                        $"The verify.cleanup command {detail}",
+                        ConsumerRoot.ProjectFile(config.Root),
+                        1,
+                        null));
+                }
             }
-
-            // A sign-in failure reports every probe of that person once, so a
-            // probe whose session already failed stays silent here.
-            if (findings.Any(finding => string.Equals(finding.Subject, probe.ScenarioId, StringComparison.Ordinal)))
-            {
-                continue;
-            }
-
-            ProbeSession session;
-
-            try
-            {
-                session = SessionFor(probe.As);
-            }
-            catch (ProbeUnreachableException)
-            {
-                continue;
-            }
-
-            var shortName = probe.As is { Length: > 0 } person
-                ? (person.StartsWith("person/", StringComparison.Ordinal) ? person["person/".Length..] : person)
-                : null;
-            var request = ResolvedProbeRequest.From(probe, VerifyValues.Of(config, baseUrl), shortName);
-
-            int status;
-            string body;
-
-            try
-            {
-                (status, body) = session.Send(request);
-            }
-            catch (ProbeUnreachableException exception)
-            {
-                findings.Add(new Finding(
-                    "probe-unreachable",
-                    $"Probe '{probe.ScenarioId}' could not reach the host: {ShortReason(exception.Message)}",
-                    probe.File,
-                    probe.Line,
-                    probe.ScenarioId));
-                continue;
-            }
-
-            foreach (var failure in ProbeEvaluation.Evaluate(probe, status, body))
-            {
-                findings.Add(new Finding("probe-failed", failure, probe.File, probe.Line, probe.ScenarioId));
-            }
-        }
-
-        foreach (var session in sessions.Values)
-        {
-            session.Dispose();
         }
 
         return findings;

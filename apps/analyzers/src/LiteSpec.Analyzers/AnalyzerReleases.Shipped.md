@@ -119,3 +119,13 @@ LS3007 | LiteSpec.Style | Warning | Descriptors
 LS3008 | LiteSpec.Style | Warning | Descriptors
 LS5013 | LiteSpec.Traceability | Error | GeneratorDiagnostics
 LS5014 | LiteSpec.Traceability | Error | Descriptors
+
+### Removed Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+LS2017 | LiteSpec.Layers | Error | Descriptors
+LS5001 | LiteSpec.Traceability | Error | Descriptors
+LS5002 | LiteSpec.Traceability | Error | Descriptors
+LS5007 | LiteSpec.Traceability | Error | Descriptors
+LS5008 | LiteSpec.Traceability | Error | Descriptors

@@ -319,6 +319,35 @@ public sealed class NodeFrontendReaderTests
         Assert.Empty(read.Screens);
     }
 
+    /// <summary>Reader Writes Outputs Larger Than Kernel Pipe Buffer Without Failing Stdout.</summary>
+    /// <proves>litespec/packs/svelte/structure#mark-each-web-route-entry-with-its-screen</proves>
+    [Fact]
+    public void ReaderWritesOutputsLargerThanKernelPipeBuffer()
+    {
+        if (NodeFrontendReader.FindNode() is not { } node || NodeFrontendReader.LocateBundle() is not { } bundle)
+        {
+            return;
+        }
+
+        using var temp = TestCli.Temp("node-reader-large");
+        WriteProject(temp.Path);
+        for (var i = 0; i < 650; i++)
+        {
+            var routeDir = Path.Combine(temp.Path, "apps", "web", "src", "routes", $"route-{i:D3}-long-segment-name");
+            Directory.CreateDirectory(routeDir);
+            File.WriteAllText(
+                Path.Combine(routeDir, "+page.svelte"),
+                $"<script module>export const screen = 'screen/app.route-{i:D3}-long-segment-name';</script>\n");
+        }
+
+        var facts = NodeFrontendReader.Read(ConsumerConfig.Load(temp.Path), bundle, node);
+        var web = Assert.Single(facts);
+
+        Assert.True(web.Qualified, web.Failure);
+        Assert.Null(web.Failure);
+        Assert.Equal(650, web.Routes.Count);
+    }
+
     const string CannedResponse = """
         let input = '';
         process.stdin.on('data', chunk => { input += chunk; });

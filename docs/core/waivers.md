@@ -115,7 +115,7 @@ Until 2027-06-01 the `use-case-unimplemented` finding is covered and the run pas
 
 **Rationale:** A project-wide lowering in `.editorconfig` sets the standard aside. Recording it as a waiver names the provision, the reason, and the expiry date, so the lowering stays dated and ends on its date instead of staying without notice.
 
-**Example:** A project lowering LS5001 to a suggestion in its root `.editorconfig` records a waiver whose `waives` names `litespec/core/system#point-code-and-tests-up-to-records`, the provision the rule enforces.
+**Example:** A project lowering LS5003 to a suggestion in its root `.editorconfig` records a waiver whose `waives` names `litespec/core/system#point-code-and-tests-up-to-records`, the provision the rule enforces.
 
 **Checked by:** `litespec model check` reports `analyzer-lowering-unrecorded` (level S) for a project-wide lowering in `.editorconfig`, `.globalconfig`, `<NoWarn>`, `#pragma warning disable`, or `[SuppressMessage]` that no live waiver covers.
 

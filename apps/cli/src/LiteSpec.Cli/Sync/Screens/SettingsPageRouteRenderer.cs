@@ -203,7 +203,7 @@ internal sealed class SettingsPageRouteRenderer : IScreenRouteRenderer
                 }
 
                 lines.Add($"      rows: {RowsVar(group)},");
-                lines.Add($"      rowKey: (row) => row.{group.RowKey},");
+                lines.Add($"      rowKey: (row) => {ScreenSlotLookup.RowKeyAccessor(group.RowKey)},");
                 if (group.RowHref is not null)
                 {
                     lines.Add($"      rowHref: (row) => {group.RowHref},");

@@ -52,7 +52,7 @@
 >
   <div class="ui-card-head flex min-h-17 items-center gap-3 px-5 py-3">
     {#if area !== undefined}
-      <div aria-hidden="true" class="ui-area-chip h-8 w-8 shrink-0 rounded-md"></div>
+      <span aria-hidden="true" class="ui-area-indicator h-5 w-1.5 shrink-0 rounded-full"></span>
     {/if}
     <div class="min-w-0 flex-1">
       <h2 class="text-base font-semibold leading-snug">{heading}</h2>

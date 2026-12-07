@@ -202,7 +202,7 @@ public void Approve(ApproverId approverId, DateTimeOffset decidedAt)
 }
 ```
 
-**Checked by:** `dotnet build` reports `LS5003` for a root method carrying other than one use-case mark, and `LS5002` for a mark on a reading or private method.
+**Checked by:** `dotnet build` reports `LS5003` for a root method carrying other than one mark, and `litespec model check` reports `mark-unknown` for a mark naming no use case.
 
 ### Model Child Entities as Sealed Classes
 

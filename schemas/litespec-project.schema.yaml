@@ -181,7 +181,7 @@ properties:
       - path
       properties:
         kind:
-          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, or closed value sets.'
+          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, or cast values.'
           type: string
           enum:
           - refusal-codes
@@ -189,8 +189,9 @@ properties:
           - event-decisions
           - closed-sets
           - module-wiring
+          - cast
         stack:
-          description: 'The stack the target writes for: dotnet or android write C#, svelte writes TypeScript. Event decisions and closed sets need a .NET stack.'
+          description: 'The stack the target writes for: dotnet or android write C#, svelte writes TypeScript. Cast targets support dotnet and svelte; event decisions and closed sets need a .NET stack.'
           type: string
           enum:
           - dotnet
@@ -822,7 +823,7 @@ properties:
     type: string
     pattern: '^https?://.+/$'
   reviewedLiteSpecVersion:
-    description: The LiteSpec release whose complete contract this project last reviewed. A release candidate names its prerelease suffix, such as 6.0.0-rc.1; a dev-feed build names its timestamp suffix, such as 7.0.0-dev.20261125215523.
+    description: The LiteSpec release whose complete contract this project last reviewed. A release candidate names its prerelease suffix, such as 7.0.0-rc.1; a dev-feed build names its timestamp suffix, such as 7.0.0-dev.20261125215523.
     type: string
     pattern: '^\d+\.\d+\.\d+(-(rc|dev)\.\d+)?$'
   paths:
@@ -876,6 +877,12 @@ properties:
       apiClient:
         description: The generated API client the frontends import, so route calls resolve to the use cases they reach.
         $ref: '#/$defs/projectPath'
+      seeds:
+        description: Additional source folders outside the application layers that hold development seeds or fixtures carrying seeds marks.
+        type: array
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/projectPath'
   tenancy:
     description: 'How the product keeps customers apart when one deployment serves many: the reason it does, and the glossary term naming one tenant. Commands and queries carry that tenant identity without declaring it as an input. A product serving one customer omits the block.'
     type: object
@@ -919,6 +926,10 @@ properties:
           type: string
       valuesFrom:
         description: A command run from the consumer root whose output is one JSON object of values, such as the identities a fresh seed created. Its values overlay the fixed values. The command reads the base address the probes run against in LITESPEC_BASE_URL.
+        type: string
+        minLength: 1
+      cleanup:
+        description: Optional shell command run after all scenario probes complete (whether they pass or fail), with LITESPEC_BASE_URL set in the environment, to remove or reset probe-created state.
         type: string
         minLength: 1
       persistence:

@@ -4,7 +4,7 @@
 // the run but yield diagnostics in the response.
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { exit } from "node:process";
+import { exit, stdout } from "node:process";
 import { collectOperations } from "./calls";
 import { absolute, canonical, ensureDir, joinPath, relativeTo, toPosix } from "./files";
 import { readTests } from "./tests";
@@ -54,7 +54,16 @@ function readFrontend(request: FrontendRequest, cacheDir: string | null): Fronte
   return { name: request.name, modules: scan.modules, routes, tests, diagnostics };
 }
 
-function main(): void {
+async function writeStdout(payload: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    stdout.write(payload, "utf8", (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+}
+
+async function main(): Promise<void> {
   let text: string;
   try {
     text = readStdin();
@@ -84,14 +93,12 @@ function main(): void {
     frontends,
   };
   try {
-    writeFileSync(1, `${JSON.stringify(response)}\n`, "utf8");
+    await writeStdout(`${JSON.stringify(response)}\n`);
   } catch {
     fail("reader error: cannot write standard output");
   }
 }
 
-try {
-  main();
-} catch (error) {
+void main().catch((error: unknown) => {
   fail(error instanceof Error ? error.message : "reader error");
-}
+});

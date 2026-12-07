@@ -16,10 +16,10 @@ static class SeedMarkReader
     /// <summary>The C# extension, which carries the documentation tags.</summary>
     private const string CSharp = ".cs";
 
-    /// <summary>The TypeScript extensions, which carry the line comments.</summary>
-    private static readonly string[] TypeScript = [".ts", ".tsx"];
+    /// <summary>The TypeScript and Svelte extensions, which carry line or markup comments.</summary>
+    private static readonly string[] FrontendExtensions = [".ts", ".tsx", ".svelte"];
 
-    /// <summary>Reads every seeds mark under the configured backend, test and frontend roots.</summary>
+    /// <summary>Reads every seeds mark under the configured backend, test, seed and frontend roots.</summary>
     /// <param name="config">The consumer configuration that locates the source roots.</param>
     /// <returns>Every seeds mark, in file then line order.</returns>
     public static List<CodeMark> Read(ConsumerConfig config)
@@ -28,7 +28,7 @@ static class SeedMarkReader
 
         foreach (var root in Roots(config))
         {
-            foreach (var file in SourceTree.Files(root, [CSharp, .. TypeScript]))
+            foreach (var file in SourceTree.Files(root, [CSharp, .. FrontendExtensions]))
             {
                 var text = SourceTree.Read(file);
 
@@ -59,7 +59,7 @@ static class SeedMarkReader
         return marks;
     }
 
-    /// <summary>The source roots a seeds mark may sit under: the backend hosts, the kernel and platform, the tests and each frontend.</summary>
+    /// <summary>The source roots a seeds mark may sit under: the backend hosts, the kernel and platform, the tests, configured seed roots and each frontend.</summary>
     /// <param name="config">The consumer configuration that locates the roots.</param>
     /// <returns>The distinct roots, in a stable order.</returns>
     private static List<string> Roots(ConsumerConfig config)
@@ -70,6 +70,7 @@ static class SeedMarkReader
         roots.AddRange(config.WebApiRoots);
         roots.AddRange(config.WorkerRoots);
         roots.AddRange(config.TestRoots);
+        roots.AddRange(config.SeedRoots);
 
         if (config.KernelRoot.Length > 0)
         {

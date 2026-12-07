@@ -210,7 +210,7 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
         }
 
         lines.Add("  rows={rows}");
-        lines.Add($"  rowKey={{(row) => row.{screen.RowKey}}}");
+        lines.Add($"  rowKey={{(row) => {ScreenSlotLookup.RowKeyAccessor(screen.RowKey)}}}");
 
         if (screen.RowHref is { Length: > 0 } rowHref)
         {
@@ -556,6 +556,11 @@ internal sealed class ListPageRouteRenderer : IScreenRouteRenderer
                 else if (string.Equals(InputOf(screen, filter.Key)?.Type, "date", StringComparison.Ordinal))
                 {
                     lines.Add("      kind: \"date\",");
+                }
+                else if (string.Equals(InputOf(screen, filter.Key)?.Type, "boolean", StringComparison.Ordinal)
+                    || string.Equals(InputOf(screen, filter.Key)?.Type, "bool", StringComparison.Ordinal))
+                {
+                    lines.Add("      kind: \"checkbox\",");
                 }
                 else
                 {

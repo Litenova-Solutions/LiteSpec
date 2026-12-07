@@ -252,6 +252,11 @@ internal static partial class ClosedFolderChecks
             return;
         }
 
+        var castSyncFolders = config.Sync
+            .Where(target => target.Kind == "cast" && target.Stack == "svelte")
+            .Select(target => Path.GetFullPath(Path.Combine(config.Root, target.Path.Replace('/', Path.DirectorySeparatorChar))))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         foreach (var child in ChildFolders(app))
         {
             var name = Path.GetFileName(child);
@@ -262,7 +267,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (AppGroups.Contains(name))
+            if (AppGroups.Contains(name) || castSyncFolders.Contains(Path.GetFullPath(child)))
             {
                 CheckUseCaseFilesOnly(config, child, "grouping", findings);
                 continue;
@@ -273,7 +278,10 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(app))
         {
-            if (GeneratedFrameFiles.Contains(Path.GetFileName(file)))
+            var fileName = Path.GetFileName(file);
+
+            if (GeneratedFrameFiles.Contains(fileName)
+                || (string.Equals(fileName, "cast.ts", StringComparison.OrdinalIgnoreCase) && castSyncFolders.Contains(Path.GetFullPath(app))))
             {
                 continue;
             }

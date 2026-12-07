@@ -98,7 +98,7 @@ The named target is the reason for the shape the class carries, so review judges
 
 **Example:** The Claimwick submit-expense validator carries `/// <implements>use-case/spending.submit-expense</implements>`. The receipt PDF renderer carries `/// <follows>decision/0005-render-receipts-as-pdf</follows>`, and the command pipeline's commit step carries `/// <follows>litespec/core/backend-persistence#commit-each-command-pipeline-once</follows>`. The payout bank port carries `/// <follows>claimwick/conventions#confirm-large-payouts</follows>`.
 
-**Checked by:** `litespec model check` reports `mark-missing` and `mark-unknown` (check level S), and `dotnet build` reports `LS5001` and `LS5002`, for a technical class with no mark, an `implements` mark naming no Behavior record, or a `follows` mark naming no provision of the carried release, no decision, waiver, or project convention, or a provision on a page the project's stacks do not apply.
+**Checked by:** `litespec model check` reports `mark-missing` and `mark-unknown` (check level S) for a technical class with no mark, an `implements` mark naming no Behavior record, or a `follows` mark naming no provision of the carried release, no decision, waiver, or project convention, or a provision on a page the project's stacks do not apply.
 
 ### Declare Every Edge Between Records
 

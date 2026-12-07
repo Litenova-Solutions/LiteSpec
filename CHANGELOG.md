@@ -118,6 +118,11 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - A generated `SettingsPage` route reads its facets from the entry point section holding the screen, in `sections` where a multi-facet area keeps its sub-navigation, and then in the `navigation` groups. `@litespec/ui-svelte` ships `CustomPage`, the frame a custom screen composes its regions in, with the page heading, lead sentence, actions and declared width, and `data-page-type="custom"` on its root; `route-page-type-drift` accepts a custom route whose root is `CustomPage` or a component its custom regions name, and its message names that remedy.
 - The `@litespec/eslint-plugin` layout and arbitrary value rules read a template string only in a class position, so a route id passed to `resolve()` or written in a template string is no class list.
 - `LS2019` lets a reaction or job name the `Inputs/` rows of the command or query it sends, since a message cannot be sent without them; the handler, validator and `Outputs/` rows of that use case stay private to it.
+- Closed folders, suffix/prefix enforcement, and `structure.extensions` keep module, contracts, and aggregate files strictly placed while permitting declared project-specific folders (`8cf4b856d`, `1f42345ba`).
+- Future-Driven Core (`decision/0135-future-driven-core`), `RulesDirections`, and `LS1022`--`LS1024` guide core models, stored documents, and contracts to weigh declared directions without building unrequested behavior (`5b9448b7d`).
+- Wave A1 adds `design-contract.schema.yaml`, OKLab token limits, theme axes, and `TokensCssRenderer` (`ead107b99`).
+- Wave A2+B1 updates bordered presets, uniform 1200px shell, `Answer`, `Insight`, `MetricDelta`, `@litespec/no-raw-color`, and anti-touching plus `route-geometry-drift` audit sensors (`0cd724ab0`).
+- `paths.seeds` and `.svelte` scanning in `SeedMarkReader` let development projects and Svelte sources carry seeds marks; `litespec sync` adds `kind: cast` (`CastData.cs` under `#if DEBUG` for `.NET` and `cast.ts` for `svelte`); `AuditPolicy` merges cast party and person names into phrase-aware `properNouns` in `audit.js` without splitting multi-word names; `litespec verify` isolates sessions per probe and adds an optional `verify.cleanup` hook (`probe-cleanup-failed`); and `write-human-docs-for-the-cold-reader` uses consumer-neutral wording.
 - Placement checks read a declared aggregate or part named like a message (`*Request`) as a Domain type, count the cases of a closed set a port returns as port types, and read the use case below an aggregate folder in `Application/UseCases/` as the home of a shared Domain service consumer.
 - The model reads a module `Mcp/` folder as the Mcp layer, so an MCP tool adapter there is a technical class that carries the `implements` mark of the use case it serves, as an endpoint in `WebApi/` does.
 - `shared-type-placement-wide` leaves a Domain service that names the types of two or more aggregates in `Domain/Services/`, the one Domain folder that may build each aggregate's values and refusals, and counts the use cases a service reaches through another service that names it. Its remedy names the aggregate's Domain `UseCases/` folder for a service that holds a Domain rule.
@@ -153,7 +158,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (575):
+Added (582):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -166,8 +171,10 @@ Added (575):
 - `litespec/core/access#name-the-caller-identity-of-a-self-scope`
 - `litespec/core/agent#check-your-own-change-before-handing-it-back`
 - `litespec/core/agent#exercise-changed-use-cases-through-the-running-stack`
+- `litespec/core/agent#extend-closed-sets-only-by-justified-declaration`
 - `litespec/core/agent#follow-the-record-not-the-neighbour`
 - `litespec/core/agent#inspect-rendered-screens-before-a-sweep`
+- `litespec/core/agent#prefer-globally-unambiguous-names`
 - `litespec/core/agent#raise-a-spec-gap-instead-of-bending-the-code`
 - `litespec/core/agent#review-changed-use-cases-from-an-independent-packet`
 - `litespec/core/agent#scope-every-convention-to-files-it-governs`
@@ -200,6 +207,7 @@ Added (575):
 - `litespec/core/automation#name-the-step-a-compensating-reaction-undoes`
 - `litespec/core/automation#publish-every-module-event-from-the-event-it-translates`
 - `litespec/core/automation#raise-completion-only-when-every-module-is-done`
+- `litespec/core/automation#retry-a-refused-step-after-its-held-wait`
 - `litespec/core/automation#run-at-most-one-use-case-from-a-reaction-or-job`
 - `litespec/core/automation#run-each-effect-on-its-own`
 - `litespec/core/automation#settle-every-async-outcome-in-visible-states`
@@ -303,6 +311,7 @@ Added (575):
 - `litespec/core/concurrency#reject-silent-overwrites`
 - `litespec/core/concurrency#replay-completed-results`
 - `litespec/core/concurrency#store-idempotency-state-atomically`
+- `litespec/core/designing#build-extensible-mechanisms-and-populate-values-on-demand`
 - `litespec/core/designing#change-every-instance-of-a-shape-in-one-change`
 - `litespec/core/designing#define-every-page-type-in-the-page-type-definitions`
 - `litespec/core/designing#deliver-each-record-type-complete`
@@ -410,7 +419,9 @@ Added (575):
 - `litespec/core/outbox#wait-for-target-acceptance-before-completing`
 - `litespec/core/principles#add-new-machinery-only-for-a-current-requirement`
 - `litespec/core/principles#confine-atomic-consistency-to-one-use-case`
+- `litespec/core/principles#keep-varying-facts-in-data-not-hardcoded-assumptions`
 - `litespec/core/principles#share-no-transaction-across-an-edge`
+- `litespec/core/principles#weigh-declared-directions-on-core-changes`
 - `litespec/core/privacy#enforce-a-data-class-through-its-aggregate`
 - `litespec/core/privacy#erase-tenant-data-inside-each-module`
 - `litespec/core/privacy#name-every-erasing-module-in-the-tenant-erasure-process`
@@ -686,6 +697,7 @@ Added (575):
 - `litespec/packs/svelte/structure#expose-one-public-entry-point-per-module`
 - `litespec/packs/svelte/structure#generate-the-records-file-into-the-frame`
 - `litespec/packs/svelte/structure#group-the-web-frame-by-capability`
+- `litespec/packs/svelte/structure#keep-one-fixed-file-name-per-module-role`
 - `litespec/packs/svelte/structure#keep-routes-thin`
 - `litespec/packs/svelte/structure#keep-visual-files-to-svg-or-canvas-drawings`
 - `litespec/packs/svelte/structure#keep-web-layouts-error-surfaces-and-route-groups-unmarked`

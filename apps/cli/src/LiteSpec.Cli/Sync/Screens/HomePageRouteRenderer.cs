@@ -176,7 +176,7 @@ internal sealed class HomePageRouteRenderer : IScreenRouteRenderer
             }
 
             lines.Add($"      rows: {RowsVar(list.Key)},");
-            lines.Add($"      rowKey: (row) => row.{list.RowKey},");
+            lines.Add($"      rowKey: (row) => {ScreenSlotLookup.RowKeyAccessor(list.RowKey)},");
             lines.Add($"      rowHref: (row) => {list.RowHref},");
             lines.Add($"      state: {StateOf(result)},");
             lines.Add($"      empty: screen.workLists.{ScreenSlotLookup.ToCamel(list.Key)}.empty,");

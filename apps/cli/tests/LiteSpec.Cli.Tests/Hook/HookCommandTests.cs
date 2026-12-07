@@ -5,6 +5,7 @@ using LiteSpec.Cli.Tests.Model;
 namespace LiteSpec.Cli.Tests.Hook;
 
 /// <summary>Proves <c>litespec hook post-edit</c> prints the judgment provisions and the open findings for the edited file.</summary>
+[Collection("ConsoleCapture")]
 public sealed class HookCommandTests
 {
     /// <summary>The console gate: command runs write to the process console, so only one runs at once.</summary>

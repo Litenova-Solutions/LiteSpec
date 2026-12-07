@@ -64,7 +64,7 @@
 /* Neutral light fallbacks with zero specificity, so a consumer generated
    tokens file always wins regardless of import order. */
 :where(:root) {
-  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Geist", "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --background: #f4f4f5;
   --foreground: #18181b;
   --card: #ffffff;
@@ -423,6 +423,13 @@
     color: var(--area-text);
     border: 1px solid var(--area-edge);
     border-radius: var(--radius);
+  }
+  /* Subtle area indicator bar/dot on section headings and metric tiles. */
+  .ui-area-indicator {
+    background-color: var(--area-mark);
+  }
+  [data-area-mark="none"] .ui-area-indicator {
+    display: none;
   }
   /* One empty value: muted words on no surface, drawn from variables only. */
   .ui-nil {

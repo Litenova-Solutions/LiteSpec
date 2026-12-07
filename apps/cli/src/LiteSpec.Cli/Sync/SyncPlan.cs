@@ -54,7 +54,8 @@ static class SyncPlan
 
         foreach (var target in model.Config.Sync)
         {
-            if (target.Stack is not ("dotnet" or "android"))
+            if (target.Stack is not ("dotnet" or "android")
+                && !(target.Kind == "cast" && target.Stack == "svelte"))
             {
                 continue;
             }
@@ -82,10 +83,27 @@ static class SyncPlan
     {
         error = null;
 
-        if (target.Kind is not ("refusal-codes" or "permissions" or "event-decisions" or "closed-sets" or "module-wiring"))
+        if (target.Kind is not ("refusal-codes" or "permissions" or "event-decisions" or "closed-sets" or "module-wiring" or "cast"))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets or module-wiring.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring or cast.";
             return false;
+        }
+
+        if (target.Kind == "cast")
+        {
+            if (target.Stack is not ("dotnet" or "svelte"))
+            {
+                error = $"Sync target 'cast' does not support stack '{target.Stack}'; use dotnet or svelte.";
+                return false;
+            }
+
+            if (target.Stack == "dotnet" && target.Namespace.Length == 0)
+            {
+                error = $"Sync target '{target.Kind}' for stack '{target.Stack}' names no namespace.";
+                return false;
+            }
+
+            return true;
         }
 
         if (target.Stack is not ("dotnet" or "android"))
@@ -103,10 +121,10 @@ static class SyncPlan
         return true;
     }
 
-    /// <summary>Renders one validated .NET target.</summary>
+    /// <summary>Renders one validated sync target.</summary>
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="target">The validated target.</param>
-    /// <returns>The rendered files in module order.</returns>
+    /// <returns>The rendered files in module or target order.</returns>
     private static List<SyncedFile> RenderTarget(ProjectModel model, SyncTarget target) =>
         target.Kind switch
         {
@@ -114,6 +132,7 @@ static class SyncPlan
             "permissions" => RenderPermissionsDotnet(model, target),
             "event-decisions" => RenderEventDecisions(model, target),
             "module-wiring" => RenderModuleWiring(model, target),
+            "cast" => RenderCast(model, target),
             _ => RenderClosedSets(model, target),
         };
 
@@ -761,6 +780,29 @@ static class SyncPlan
         }
 
         return files;
+    }
+
+    /// <summary>Renders the cast record as C# or TypeScript into the target folder when the project declares a cast.</summary>
+    /// <param name="model">The built project model holding the cast record and its entries.</param>
+    /// <param name="target">The validated cast target.</param>
+    /// <returns>The rendered file, or empty when the project declares no cast.</returns>
+    private static List<SyncedFile> RenderCast(ProjectModel model, SyncTarget target)
+    {
+        var cast = model.Records.FirstOrDefault(record => record.Type == RecordTypes.Cast && !record.Derived);
+
+        if (cast is null)
+        {
+            return [];
+        }
+
+        var folder = Combine(model.Config.Root, target.Path);
+
+        if (target.Stack == "svelte")
+        {
+            return [new SyncedFile(Path.Combine(folder, "cast.ts"), CastRenderer.RenderTypeScript(cast, model))];
+        }
+
+        return [new SyncedFile(Path.Combine(folder, "CastData.cs"), CastRenderer.RenderDotnet(cast, model, target.Namespace))];
     }
 
     /// <summary>Groups entries by module in module order, skipping empty groups.</summary>

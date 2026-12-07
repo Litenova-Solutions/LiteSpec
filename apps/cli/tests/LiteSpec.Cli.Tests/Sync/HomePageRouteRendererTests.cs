@@ -312,6 +312,37 @@ public sealed class HomePageRouteRendererTests
             ],
             null);
 
+    /// <summary>A home work list linking to a multi-parameter route keys rows by the full composite expression rather than only the first parameter.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HomeWithCompositeRouteWorkListEmitsCompositeRowKey()
+    {
+        var screen = Slots(
+            metrics: [],
+            workLists:
+            [
+                new ScreenSlotLookup.SlotWorkList(
+                    "waiting-items",
+                    "library",
+                    "listShelfItemsQueryOptions",
+                    "ListShelfItemsRow",
+                    "toListShelfItemsRows",
+                    "Items",
+                    [
+                        new ScreenSlotLookup.SlotColumn("label", "text", null),
+                    ],
+                    "`/shelves/${row.aisleId}/${row.binNumber}`",
+                    "`${row.aisleId}/${row.binNumber}`"),
+            ],
+            chart: null,
+            steps: []);
+
+        var rendered = HomePageRouteRenderer.Render(screen, HomePageType(), Frontend());
+
+        Assert.Contains("rowKey: (row) => `${row.aisleId}/${row.binNumber}`,", rendered.Svelte, StringComparison.Ordinal);
+        Assert.Contains("rowHref: (row) => `/shelves/${row.aisleId}/${row.binNumber}`,", rendered.Svelte, StringComparison.Ordinal);
+    }
+
     /// <summary>One frontend the renderer reads, rooted at the working directory.</summary>
     /// <returns>The frontend paths.</returns>
     static FrontendInfo Frontend() =>

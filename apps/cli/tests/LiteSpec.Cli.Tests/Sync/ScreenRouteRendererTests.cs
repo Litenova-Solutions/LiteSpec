@@ -597,6 +597,26 @@ public sealed class ScreenRouteRendererTests
         Assert.DoesNotContain("const columns: Column<ListExpensesRow>[] = [", rendered.Svelte, StringComparison.Ordinal);
     }
 
+    /// <summary>A boolean caller input filter renders as kind: checkbox rather than a text search box.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void BooleanFilterRendersAsCheckbox()
+    {
+        var screen = Slots(
+            queryModule: "spending",
+            filters: [new ScreenSlotLookup.SlotFilter("onlyOpen", null)],
+            columns: [new ScreenSlotLookup.SlotColumn("amount", "money", null)],
+            inputs:
+            [
+                new ScreenSlotLookup.SlotQueryInput("onlyOpen", "boolean", null),
+            ]);
+
+        var rendered = ListPageRouteRenderer.Render(screen, ListPageType(), Frontend());
+
+        Assert.Contains("kind: \"checkbox\",", rendered.Svelte, StringComparison.Ordinal);
+        Assert.DoesNotContain("key: \"onlyOpen\",\n      label: screen.filters.onlyOpen.label,\n      kind: \"search\",", rendered.Svelte, StringComparison.Ordinal);
+    }
+
     /// <summary>The value helper names one filter reads: the module import names of the rendered page, in read order.</summary>
     /// <param name="svelte">The rendered page file.</param>
     /// <returns>The imported value names.</returns>

@@ -21,6 +21,7 @@ export type UiLabels = {
   commandEmpty: Label;
   showRule: Label;
   moreFilters: Label;
+  all: Label;
   tableView: Label;
   chartView: Label;
 };
@@ -40,6 +41,7 @@ export const englishLabels: UiLabels = {
   commandEmpty: "No matching commands.",
   showRule: "Show rule",
   moreFilters: "More filters",
+  all: "All",
   tableView: "Table view",
   chartView: "Chart view",
 };

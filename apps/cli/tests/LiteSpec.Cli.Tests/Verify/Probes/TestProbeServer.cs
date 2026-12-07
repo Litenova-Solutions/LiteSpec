@@ -45,6 +45,9 @@ sealed class TestProbeServer : IDisposable
 
     /// <summary>Gets or sets the Set-Cookie header every sign-in answer under /auth/ carries, or null for none.</summary>
     public string? SignInCookie { get; set; }
+
+    /// <summary>Gets or sets a callback returning an extra Set-Cookie header for a request, or null for none.</summary>
+    public Func<HttpListenerRequest, string?>? ResponseCookie { get; set; }
     volatile bool stopped;
 
     /// <summary>Stops the server and waits for its loop to end.</summary>
@@ -108,6 +111,11 @@ sealed class TestProbeServer : IDisposable
             if (SignInCookie is not null && context.Request.Url!.AbsolutePath.StartsWith("/auth/", StringComparison.Ordinal))
             {
                 context.Response.AppendHeader("Set-Cookie", SignInCookie);
+            }
+
+            if (ResponseCookie?.Invoke(context.Request) is { Length: > 0 } extraCookie)
+            {
+                context.Response.AppendHeader("Set-Cookie", extraCookie);
             }
 
             // A redirect answer carries its target in the body, which becomes the Location header.

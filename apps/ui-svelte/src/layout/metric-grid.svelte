@@ -32,15 +32,15 @@
 
   let { items, columns }: Props = $props();
 
-  // An explicit column count wins; otherwise two tiles share a small row,
-  // three tiles share a wide row, and anything else fills four wide columns.
+  // An explicit column count wins; otherwise container queries prevent
+  // cramping in narrow columns while keeping balanced wide rows.
   const resolved = $derived(columns ?? (items.length === 2 ? 2 : items.length === 3 ? 3 : 4));
   const gridClass = $derived(
     resolved === 2
-      ? "grid gap-4 sm:grid-cols-2"
+      ? "grid gap-4 grid-cols-1 @[420px]:grid-cols-2"
       : resolved === 3
-        ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-        : "grid gap-4 sm:grid-cols-2 lg:grid-cols-4",
+        ? "grid gap-4 grid-cols-1 @[420px]:grid-cols-2 @[640px]:grid-cols-3"
+        : "grid gap-4 grid-cols-1 @[420px]:grid-cols-2 @[760px]:grid-cols-4",
   );
 
   function deltaClass(tone: DeltaTone | undefined): string {
@@ -59,6 +59,7 @@
   }
 </script>
 
+<div class="@container">
 <div class={gridClass}>
   {#each items as item (item.key)}
     <section
@@ -68,14 +69,14 @@
       aria-label={item.label}
       class="ui-card flex flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground"
     >
-      <div class="flex flex-1 flex-col gap-1.5 p-5">
+      <div class="flex min-w-0 flex-1 flex-col gap-1.5 p-5">
         <div class="flex items-center gap-2">
           {#if item.area !== undefined}
-            <div aria-hidden="true" class="ui-area-chip h-6 w-6 shrink-0 rounded-md"></div>
+            <span aria-hidden="true" class="ui-area-indicator h-2.5 w-2.5 shrink-0 rounded-full"></span>
           {/if}
           <p class="truncate text-sm text-muted-foreground">{item.label}</p>
         </div>
-        <p class="text-2xl font-medium tabular-nums">
+        <p class="text-xl font-medium tabular-nums @[220px]:text-2xl">
           {#if typeof item.value === "string"}
             <Figure value={item.value} />
           {:else}
@@ -116,4 +117,5 @@
       {/if}
     </section>
   {/each}
+</div>
 </div>

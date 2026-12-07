@@ -12,6 +12,7 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <param name="Values">The fixed values a probe path or body names as {name}.</param>
 /// <param name="Headers">The headers sent on every sign-in and probe request, such as a marker header cookie writes need.</param>
 /// <param name="ValuesFrom">The command whose JSON object output overlays the fixed values, or null for none.</param>
+/// <param name="Cleanup">The optional shell command run after all scenario probes complete, or null for none.</param>
 /// <param name="Persistence">The persistence harness, or null when the declaration names none.</param>
 /// <param name="Production">The production smoke settings, or null when the declaration names none.</param>
 sealed record VerifyConfig(
@@ -20,11 +21,12 @@ sealed record VerifyConfig(
     IReadOnlyDictionary<string, string> Values,
     IReadOnlyDictionary<string, string> Headers,
     string? ValuesFrom,
+    string? Cleanup,
     VerifyPersistence? Persistence,
     VerifyProduction? Production)
 {
     /// <summary>Gets the settings of a declaration with no <c>verify</c> block.</summary>
-    public static VerifyConfig Empty { get; } = new(null, [], new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), null, null, null);
+    public static VerifyConfig Empty { get; } = new(null, [], new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), null, null, null, null);
 
     /// <summary>Reads the <c>verify</c> block, or returns <see cref="Empty"/> when the block is absent.</summary>
     /// <param name="block">The <c>verify</c> object of the declaration, or null.</param>
@@ -93,7 +95,7 @@ sealed record VerifyConfig(
             production = new VerifyProduction(compose, envFile, smokeUrl, Text(smoke, "migrate"), health, paths);
         }
 
-        return new VerifyConfig(Text(block, "baseUrl"), signIn, values, headers, Text(block, "valuesFrom"), persistence, production);
+        return new VerifyConfig(Text(block, "baseUrl"), signIn, values, headers, Text(block, "valuesFrom"), Text(block, "cleanup"), persistence, production);
     }
 
     /// <summary>The non-empty string a property holds, or null.</summary>

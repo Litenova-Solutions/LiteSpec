@@ -201,6 +201,120 @@ public sealed class CastCheckTests
         Assert.Contains("Code seeds 'cast/shop', which matches no party, person, occasion or figure in the cast.", Messages(model));
     }
 
+    /// <summary>A C# seed file under paths.seeds satisfies cast-entry-unused and triggers mark-unknown when referencing a nonexistent cast ID.</summary>
+    /// <proves>litespec/quality/development#add-a-missing-example-fact-to-the-cast-not-to-the-seed</proves>
+    [Fact(DisplayName = "paths.seeds C# files satisfy cast usage and flag unknown marks")]
+    public void PathsSeedsSatisfiesCastUsageAndFlagsUnknown()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var projectPath = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        var projectYaml = File.ReadAllText(projectPath).Replace(
+            "  testRoots:\n  - apps/api/tests",
+            "  testRoots:\n  - apps/api/tests\n  seeds:\n  - deploy/Fixture.AppHost",
+            StringComparison.Ordinal);
+        File.WriteAllText(projectPath, projectYaml);
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "cast.yaml"),
+            """
+            type: cast
+            id: cast/fixture-library
+            title: Fixture Library Cast
+            summary: A test library.
+            parties:
+            - type: party
+              id: party/fixture-library
+              name: Fixture Library
+              uses: product
+              description: A test library.
+            - type: party
+              id: party/harbor-press
+              name: Harbor Press
+              uses: appears-in-data
+              description: A book publisher.
+            """);
+
+        var seedDir = Path.Combine(temp.Path, "deploy", "Fixture.AppHost");
+        Directory.CreateDirectory(seedDir);
+        File.WriteAllText(
+            Path.Combine(seedDir, "SeedData.cs"),
+            """
+            /// <seeds>party/fixture-library</seeds>
+            /// <seeds>party/harbor-press</seeds>
+            /// <seeds>party/nonexistent</seeds>
+            internal static class SeedData { }
+            """);
+
+        var config = LiteSpec.Cli.Model.Configuration.ConsumerConfig.Load(temp.Path);
+        var model = ModelBuilder.Build(config);
+        var messages = Messages(model);
+
+        Assert.DoesNotContain("Cast entry 'party/fixture-library'", string.Join("\n", messages));
+        Assert.DoesNotContain("Cast entry 'party/harbor-press'", string.Join("\n", messages));
+        Assert.Contains("Code seeds 'party/nonexistent', which matches no party, person, occasion or figure in the cast.", messages);
+    }
+
+    /// <summary>A Svelte file in a frontend root satisfies cast-entry-unused via seeds comments and flags broken marks.</summary>
+    /// <proves>litespec/quality/development#add-a-missing-example-fact-to-the-cast-not-to-the-seed</proves>
+    [Fact(DisplayName = "Svelte files in frontend roots scan seeds comments")]
+    public void SvelteFilesScanSeedComments()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var webDir = Path.Combine(temp.Path, "apps", "web", "src", "lib");
+        Directory.CreateDirectory(webDir);
+        var projectPath = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        var projectYaml = File.ReadAllText(projectPath).Replace(
+            "frontends: []",
+            """
+            frontends:
+            - name: web
+              path: apps/web
+              platform: svelte
+              ui:
+                profile: application-balanced
+            """,
+            StringComparison.Ordinal);
+        File.WriteAllText(projectPath, projectYaml);
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "cast.yaml"),
+            """
+            type: cast
+            id: cast/fixture-library
+            title: Fixture Library Cast
+            summary: A test library.
+            people:
+            - type: person
+              id: person/ava
+              name: Ava
+              actor: actor/reader
+              email: ava@fixture-library.example
+              does: Borrows books.
+            - type: person
+              id: person/ben
+              name: Ben
+              actor: actor/reader
+              email: ben@fixture-library.example
+              does: Returns books.
+            """);
+
+        File.WriteAllText(
+            Path.Combine(webDir, "Dock.svelte"),
+            """
+            <script lang="ts">
+              // litespec: seeds person/ava
+            </script>
+            <!-- litespec: seeds person/ben -->
+            <!-- litespec: seeds person/missing-cast -->
+            """);
+
+        var config = LiteSpec.Cli.Model.Configuration.ConsumerConfig.Load(temp.Path);
+        var model = ModelBuilder.Build(config);
+        var messages = Messages(model);
+
+        Assert.DoesNotContain("Cast entry 'person/ava'", string.Join("\n", messages));
+        Assert.DoesNotContain("Cast entry 'person/ben'", string.Join("\n", messages));
+        Assert.Contains("Code seeds 'person/missing-cast', which matches no party, person, occasion or figure in the cast.", messages);
+    }
+
     /// <summary>The cast page record of the fixture.</summary>
     /// <returns>The cast record.</returns>
     static Record Cast() =>

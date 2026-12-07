@@ -329,9 +329,9 @@ public sealed class VerifyCommandTests
         Assert.All(server.Headers, headers => Assert.Null(headers["X-Library-Request"]));
     }
 
-    /// <summary>Two probes of one person sign that person in once.</summary>
+    /// <summary>Two probes for the same person receive independent sessions so cookies mutated by probe 1 do not bleed into probe 2.</summary>
     [Fact]
-    public void ProbeSignsPersonInOnce()
+    public void TwoProbesForSamePersonReceiveIndependentSessions()
     {
         using var temp = ModelFixture.Prepare("small");
         AddCast(temp.Path);
@@ -339,6 +339,8 @@ public sealed class VerifyCommandTests
         AddNamedProbe(temp.Path, "borrow-copy", "scenario/borrow-copy.first-borrow", "person/ava", 200);
         AddNamedProbe(temp.Path, "extend-loan", "scenario/extend-loan.first-extend", "person/ava", 200);
 
+        var signInNumber = 0;
+        var probeNumber = 0;
         using var server = TestProbeServer.Start((request, body) =>
         {
             if (request.Url!.AbsolutePath.StartsWith("/auth/", StringComparison.Ordinal))
@@ -348,11 +350,69 @@ public sealed class VerifyCommandTests
 
             return (200, """{"state":"lent"}""");
         });
+        server.ResponseCookie = request =>
+        {
+            if (request.Url!.AbsolutePath.StartsWith("/auth/", StringComparison.Ordinal))
+            {
+                signInNumber++;
+                return $"session=s{signInNumber}; path=/";
+            }
+
+            probeNumber++;
+            return probeNumber == 1 ? "workspace=closed; path=/" : null;
+        };
+
         var result = RunVerify(temp.Path, server.BaseUrl);
 
         Assert.Equal(0, result.Status);
         var signIns = server.Paths.Count(path => path.StartsWith("/auth/", StringComparison.Ordinal));
-        Assert.Equal(1, signIns);
+        Assert.Equal(2, signIns);
+
+        var probeHeaders = server.Headers
+            .Where((_, index) => !server.Paths.ElementAt(index).StartsWith("/auth/", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(2, probeHeaders.Count);
+        Assert.Contains("session=s1", probeHeaders[0]["Cookie"] ?? string.Empty, StringComparison.Ordinal);
+        Assert.Contains("session=s2", probeHeaders[1]["Cookie"] ?? string.Empty, StringComparison.Ordinal);
+        Assert.DoesNotContain("workspace=closed", probeHeaders[1]["Cookie"] ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    /// <summary>The verify.cleanup hook executes even when a probe fails and receives LITESPEC_BASE_URL.</summary>
+    [Fact]
+    public void CleanupRunsEvenWhenProbeFailsAndReceivesBaseUrl()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AddAnonymousProbe(temp.Path, "borrow-copy", "scenario/borrow-copy.failing", 200, "/state", "lent");
+        var marker = Path.Combine(temp.Path, "cleanup-ran.txt");
+        var cleanupScript = ValuesCommand(
+            $"require('fs').writeFileSync('{marker.Replace("\\", "\\\\", StringComparison.Ordinal)}', process.env.LITESPEC_BASE_URL || '')");
+        var project = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.AppendAllText(project, $"{Environment.NewLine}verify:{Environment.NewLine}  cleanup: '{cleanupScript.Replace("'", "''", StringComparison.Ordinal)}'{Environment.NewLine}");
+
+        using var server = TestProbeServer.Start((request, body) => (500, """{"error":"boom"}"""));
+        var result = RunVerify(temp.Path, server.BaseUrl);
+
+        Assert.Equal(1, result.Status);
+        Assert.Contains("[probe-failed]", result.Stdout, StringComparison.Ordinal);
+        Assert.True(File.Exists(marker), "cleanup marker file");
+        Assert.Equal(server.BaseUrl, File.ReadAllText(marker));
+    }
+
+    /// <summary>A non-zero verify.cleanup exit fails the run without hiding probe findings.</summary>
+    [Fact]
+    public void NonZeroCleanupFailsRun()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AddAnonymousProbe(temp.Path, "borrow-copy", "scenario/borrow-copy.passing", 200, "/state", "lent");
+        var cleanupScript = ValuesCommand("process.stderr.write('cleanup failed'); process.exit(4)");
+        var project = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.AppendAllText(project, $"{Environment.NewLine}verify:{Environment.NewLine}  cleanup: '{cleanupScript.Replace("'", "''", StringComparison.Ordinal)}'{Environment.NewLine}");
+
+        using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent"}"""));
+        var result = RunVerify(temp.Path, server.BaseUrl);
+
+        Assert.Equal(1, result.Status);
+        Assert.Contains("[probe-cleanup-failed]", result.Stdout, StringComparison.Ordinal);
     }
 
     /// <summary>Runs the verify command and captures its output without the command dispatch.</summary>

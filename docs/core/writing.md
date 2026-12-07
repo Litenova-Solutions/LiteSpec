@@ -59,13 +59,13 @@ Claimwick states `reimbursement voucher` in a finance audit record and shows `Tr
 
 **Applies to:** artifact: any
 
-**Statement:** Every human documentation page MUST open with its reader and purpose, hold one idea per paragraph, and show one concrete Claimwick example.
+**Statement:** Every human documentation page MUST open with its reader and purpose, hold one idea per paragraph, and show one concrete example from the project cast.
 
 **Rationale:** Most readers land from a search result with no page read before it, so the opening decides in two sentences whether the page answers their question. Short paragraphs put each fact where a scanning reader finds it, and a concrete example shows the rule in use. Shared wording rules live once in this standard by [decision/0054-write-each-shared-record-rule-once](../intent/decisions/0054-write-each-shared-record-rule-once/0054-write-each-shared-record-rule-once.md), and each explanation describes only what its record states. Examples take each detail from the cast or a cited record, with the cast held as data by [decision/0112-cast-as-a-record](../intent/decisions/0112-cast-as-a-record/0112-cast-as-a-record.md).
 
 **Example:** A Claimwick how-to opens with "Remind an approver who has held an expense past three business days." The reader and the one problem solved stand before the first step.
 
-**Reviewed for:** Does every human documentation page open with reader and purpose, hold one idea per paragraph, and show one Claimwick example? Check the opening lines and paragraphs of each page the change adds.
+**Reviewed for:** Does every human documentation page open with reader and purpose, hold one idea per paragraph, and show one concrete example from the project cast? Check the opening lines and paragraphs of each page the change adds.
 
 ### Keep Raw Refusal Codes Out of Product Copy
 

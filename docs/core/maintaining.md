@@ -38,7 +38,7 @@ A LiteSpec release is a tagged snapshot of the repository, and the highest git t
 
 Between releases, five places name the release being prepared: the version in `litespec.manifest.yaml`, the topmost `CHANGELOG.md` entry, the consumer template's `reviewedLiteSpecVersion`, and the package versions in `apps/cli/src/LiteSpec.Cli/LiteSpec.Cli.csproj` and `apps/analyzers/src/LiteSpec.Analyzers/LiteSpec.Analyzers.csproj`. Tagging that version number makes it current.
 
-Releases use two tag forms. A tag `v<version>` on `main` publishes the release, while a tag `v<version>-rc.<n>` on `release/<version>` publishes a release candidate, such as `6.0.0-rc.1`, so a consumer installs and tests the packages before the release branch merges. The workflow stamps the suffix into the packages at build time, so the committed files keep the plain version.
+Releases use two tag forms. A tag `v<version>` on `main` publishes the release, while a tag `v<version>-rc.<n>` on `release/<version>` publishes a release candidate, such as `7.0.0-rc.1`, so a consumer installs and tests the packages before the release branch merges. The workflow stamps the suffix into the packages at build time, so the committed files keep the plain version.
 
 A candidate publishes the `LiteSpec.Cli` tool packages, the standalone archives with their checksums and install scripts, and the `LiteSpec.Analyzers` package at the suffixed version, and it marks the GitHub release as a prerelease. The site stays unpublished, so a candidate's links name the release version and resolve once that release ships.
 

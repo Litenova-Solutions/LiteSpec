@@ -2611,7 +2611,68 @@
         : primaryLang === 'fr'
           ? ['le', 'la', 'les', 'un', 'une', 'et', 'ou', 'de', 'du', 'des', 'en', 'a', 'au', 'aux', 'pour', 'par', 'sur']
           : ['a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'per', 'the', 'to', 'with', 'via'];
-    const keptWords = copyAcronyms.concat(copyProperNouns).map((word) => String(word).toLowerCase());
+    const rawProperNouns = copyProperNouns
+      .map((entry) => String(entry).trim())
+      .filter((entry) => entry.length > 0);
+    const singleProperNouns = [];
+    const phraseProperNouns = [];
+
+    for (const entry of rawProperNouns) {
+      if (/\s/.test(entry)) {
+        const tokens = entry
+          .split(/\s+/)
+          .map((token) => token.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '').toLowerCase())
+          .filter((token) => token.length > 0);
+
+        if (tokens.length > 1) {
+          phraseProperNouns.push(tokens);
+        } else if (tokens.length === 1) {
+          singleProperNouns.push(tokens[0]);
+        }
+      } else {
+        singleProperNouns.push(entry.toLowerCase());
+      }
+    }
+
+    phraseProperNouns.sort((a, b) => b.length - a.length || b.join(' ').length - a.join(' ').length);
+
+    const keptWords = copyAcronyms.map((word) => String(word).toLowerCase()).concat(singleProperNouns);
+    const phraseSkippedIndexes = (words) => {
+      const skipped = new Array(words.length).fill(false);
+
+      for (let i = 0; i < words.length; i++) {
+        if (skipped[i]) {
+          continue;
+        }
+
+        for (const phrase of phraseProperNouns) {
+          if (i + phrase.length > words.length) {
+            continue;
+          }
+
+          let matched = true;
+
+          for (let k = 0; k < phrase.length; k++) {
+            const tokenCore = words[i + k].replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '').toLowerCase();
+
+            if (tokenCore !== phrase[k]) {
+              matched = false;
+              break;
+            }
+          }
+
+          if (matched) {
+            for (let k = 0; k < phrase.length; k++) {
+              skipped[i + k] = true;
+            }
+
+            break;
+          }
+        }
+      }
+
+      return skipped;
+    };
     const tokenSkipped = (token) => {
       if (!/[A-Za-z]/.test(token) || /[^\x00-\x7F]/.test(token) || /[0-9]/.test(token)) {
         return true;
@@ -2625,13 +2686,14 @@
     };
     const titleCaseInvalid = (label) => {
       const words = label.split(/\s+/).filter((word) => word.length > 0);
+      const phraseSkipped = phraseSkippedIndexes(words);
 
       for (let i = 0; i < words.length; i++) {
         const core = words[i].replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
 
         // A word opening with a hyphen finishes a compound shared with the word before it,
         // such as the second half of "Ein- und Ausgaben", and keeps that compound's case.
-        if (!core || tokenSkipped(core) || words[i].startsWith('-')) {
+        if (!core || phraseSkipped[i] || tokenSkipped(core) || words[i].startsWith('-')) {
           continue;
         }
 
@@ -2659,9 +2721,10 @@
         return false;
       }
 
+      const phraseSkipped = phraseSkippedIndexes(words);
       const firstCore = words[0].replace(/^[^A-Za-z]+/, '');
 
-      if (firstCore && !tokenSkipped(firstCore) && !/^[A-Z]/.test(firstCore)) {
+      if (firstCore && !phraseSkipped[0] && !tokenSkipped(firstCore) && !/^[A-Z]/.test(firstCore)) {
         return true;
       }
 
@@ -2672,7 +2735,7 @@
       for (let i = 1; i < words.length; i++) {
         const core = words[i].replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
 
-        if (!core || tokenSkipped(core)) {
+        if (!core || phraseSkipped[i] || tokenSkipped(core)) {
           continue;
         }
 

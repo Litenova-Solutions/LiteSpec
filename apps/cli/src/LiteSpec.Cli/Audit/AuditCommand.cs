@@ -226,7 +226,7 @@ static class AuditCommand
                 DefaultLanguage = defaultLang,
                 PageTypesByRoute = routePageTypes,
                 LanguagesByRoute = langsByRoute,
-                Policy = AuditPolicy.Build(config),
+                Policy = AuditPolicy.Build(config, templateRecords),
             };
 
             return (fromFile, enriched);
@@ -251,7 +251,7 @@ static class AuditCommand
             DefaultLanguage = recordDefaultLang,
             PageTypesByRoute = pageTypes,
             LanguagesByRoute = recordLangsByRoute,
-            Policy = AuditPolicy.Build(config),
+            Policy = AuditPolicy.Build(config, read.Records),
         });
     }
 

@@ -70,50 +70,50 @@ packages:
     EFCore.NamingConventions: 10.x
     FsCheck: 3.x
     LightBDD.XUnit3: 3.x
-    LiteBus.Analyzers: 8.0.0-preview.9
-    LiteBus.Auditing: 8.0.0-preview.9
-    LiteBus.Auditing.Abstractions: 8.0.0-preview.9
-    LiteBus.Auditing.Storage.Marten: 8.0.0-preview.9
-    LiteBus.Auditing.Storage.Sqlite: 8.0.0-preview.9
-    LiteBus.Commands: 8.0.0-preview.9
-    LiteBus.Commands.Abstractions: 8.0.0-preview.9
-    LiteBus.Commands.Recurring: 8.0.0-preview.9
-    LiteBus.Commands.Recurring.Storage.EntityFrameworkCore: 8.0.0-preview.9
-    LiteBus.Commands.Recurring.Storage.Sqlite: 8.0.0-preview.9
-    LiteBus.Commands.Storage.EntityFrameworkCore: 8.0.0-preview.9
-    LiteBus.Commands.Storage.Sqlite: 8.0.0-preview.9
-    LiteBus.Events: 8.0.0-preview.9
-    LiteBus.Events.Abstractions: 8.0.0-preview.9
-    LiteBus.Extensions.AspNetCore: 8.0.0-preview.9
-    LiteBus.Extensions.Microsoft.DependencyInjection: 8.0.0-preview.9
-    LiteBus.Inbox: 8.0.0-preview.9
-    LiteBus.Inbox.Abstractions: 8.0.0-preview.9
-    LiteBus.Inbox.Dispatch.InProcess: 8.0.0-preview.9
-    LiteBus.Inbox.Storage.Sqlite: 8.0.0-preview.9
-    LiteBus.Messaging: 8.0.0-preview.9
-    LiteBus.Messaging.Abstractions: 8.0.0-preview.9
-    # The pinned pipeline binding needs the LiteBus 8.0.0-preview.9 APIs, including the auditing, dispatch, storage, extensions, ASP.NET Core problem details, and durable-messaging test pins.
-    LiteBus.Outbox: 8.0.0-preview.9
-    LiteBus.Outbox.Abstractions: 8.0.0-preview.9
-    LiteBus.Outbox.Dispatch.Amqp: 8.0.0-preview.9
-    LiteBus.Outbox.Dispatch.InProcess: 8.0.0-preview.9
-    LiteBus.Outbox.Dispatch.Kafka: 8.0.0-preview.9
-    LiteBus.Outbox.Extensions.OpenTelemetry: 8.0.0-preview.9
-    LiteBus.Outbox.Storage.EntityFrameworkCore: 8.0.0-preview.9
-    LiteBus.Outbox.Storage.Marten: 8.0.0-preview.9
-    LiteBus.Outbox.Storage.PostgreSql: 8.0.0-preview.9
-    LiteBus.Outbox.Storage.Sqlite: 8.0.0-preview.9
-    LiteBus.Queries: 8.0.0-preview.9
-    LiteBus.Queries.Abstractions: 8.0.0-preview.9
-    LiteBus.Saga: 8.0.0-preview.9
-    LiteBus.Saga.Abstractions: 8.0.0-preview.9
-    LiteBus.Saga.Storage.EntityFrameworkCore: 8.0.0-preview.9
-    LiteBus.Saga.Storage.Sqlite: 8.0.0-preview.9
-    LiteBus.Storage.EntityFrameworkCore: 8.0.0-preview.9
-    LiteBus.Storage.PostgreSql: 8.0.0-preview.9
-    LiteBus.Storage.Sqlite: 8.0.0-preview.9
-    LiteBus.Testing.DurableMessaging: 8.0.0-preview.9
-    LiteBus.Testing.Mediation: 8.0.0-preview.9
+    LiteBus.Analyzers: 8.0.0-preview.19
+    LiteBus.Auditing: 8.0.0-preview.19
+    LiteBus.Auditing.Abstractions: 8.0.0-preview.19
+    LiteBus.Auditing.Storage.Marten: 8.0.0-preview.19
+    LiteBus.Auditing.Storage.Sqlite: 8.0.0-preview.19
+    LiteBus.Commands: 8.0.0-preview.19
+    LiteBus.Commands.Abstractions: 8.0.0-preview.19
+    LiteBus.Commands.Recurring: 8.0.0-preview.19
+    LiteBus.Commands.Recurring.Storage.EntityFrameworkCore: 8.0.0-preview.19
+    LiteBus.Commands.Recurring.Storage.Sqlite: 8.0.0-preview.19
+    LiteBus.Commands.Storage.EntityFrameworkCore: 8.0.0-preview.19
+    LiteBus.Commands.Storage.Sqlite: 8.0.0-preview.19
+    LiteBus.Events: 8.0.0-preview.19
+    LiteBus.Events.Abstractions: 8.0.0-preview.19
+    LiteBus.Extensions.AspNetCore: 8.0.0-preview.19
+    LiteBus.Extensions.Microsoft.DependencyInjection: 8.0.0-preview.19
+    LiteBus.Inbox: 8.0.0-preview.19
+    LiteBus.Inbox.Abstractions: 8.0.0-preview.19
+    LiteBus.Inbox.Dispatch.InProcess: 8.0.0-preview.19
+    LiteBus.Inbox.Storage.Sqlite: 8.0.0-preview.19
+    LiteBus.Messaging: 8.0.0-preview.19
+    LiteBus.Messaging.Abstractions: 8.0.0-preview.19
+    # The pinned pipeline binding needs the LiteBus 8.0.0-preview.19 APIs, including the auditing, dispatch, storage, extensions, ASP.NET Core problem details, and durable-messaging test pins.
+    LiteBus.Outbox: 8.0.0-preview.19
+    LiteBus.Outbox.Abstractions: 8.0.0-preview.19
+    LiteBus.Outbox.Dispatch.Amqp: 8.0.0-preview.19
+    LiteBus.Outbox.Dispatch.InProcess: 8.0.0-preview.19
+    LiteBus.Outbox.Dispatch.Kafka: 8.0.0-preview.19
+    LiteBus.Outbox.Extensions.OpenTelemetry: 8.0.0-preview.19
+    LiteBus.Outbox.Storage.EntityFrameworkCore: 8.0.0-preview.19
+    LiteBus.Outbox.Storage.Marten: 8.0.0-preview.19
+    LiteBus.Outbox.Storage.PostgreSql: 8.0.0-preview.19
+    LiteBus.Outbox.Storage.Sqlite: 8.0.0-preview.19
+    LiteBus.Queries: 8.0.0-preview.19
+    LiteBus.Queries.Abstractions: 8.0.0-preview.19
+    LiteBus.Saga: 8.0.0-preview.19
+    LiteBus.Saga.Abstractions: 8.0.0-preview.19
+    LiteBus.Saga.Storage.EntityFrameworkCore: 8.0.0-preview.19
+    LiteBus.Saga.Storage.Sqlite: 8.0.0-preview.19
+    LiteBus.Storage.EntityFrameworkCore: 8.0.0-preview.19
+    LiteBus.Storage.PostgreSql: 8.0.0-preview.19
+    LiteBus.Storage.Sqlite: 8.0.0-preview.19
+    LiteBus.Testing.DurableMessaging: 8.0.0-preview.19
+    LiteBus.Testing.Mediation: 8.0.0-preview.19
     LiteSpec.Analyzers: 7.0.0
     Marten: 9.x
     Microsoft.AspNetCore.Authentication.JwtBearer: 11.x

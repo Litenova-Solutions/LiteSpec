@@ -218,7 +218,7 @@
   <div class="mx-auto flex w-full max-w-7xl items-start gap-6 px-4 py-6">
     <aside
       aria-label={appName}
-      class="grid w-full shrink-0 gap-4 border-r border-border bg-card pr-4 lg:sticky lg:top-6 lg:w-60 {menuOpen
+      class="grid w-full shrink-0 gap-4 rounded-lg border border-border bg-card p-4 lg:sticky lg:top-6 lg:w-60 {menuOpen
         ? 'grid'
         : 'hidden'} lg:grid"
     >
@@ -253,7 +253,7 @@
         <label class="grid gap-1 text-sm">
           <span class="font-medium">{detailLevelLabel}</span>
           <select
-            class="h-9 rounded-md border border-input bg-background px-4 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="h-9 rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             value={activeLevel ?? ""}
             onchange={(event) => onDetailLevel(event.currentTarget.value)}
           >
