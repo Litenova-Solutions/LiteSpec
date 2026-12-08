@@ -11,7 +11,7 @@
   import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
   import Inbox from '@lucide/svelte/icons/inbox';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
-  import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
+  import MoreHorizontal from '@lucide/svelte/icons/ellipsis';
   import { cn } from '#lib/utils.js';
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Checkbox from '#lib/components/ui/checkbox/index.js';

@@ -1,5 +1,6 @@
 packages:
   - apps/site
+  - apps/registry
   - apps/cli/book
   - apps/cli/fe-reader
   - apps/eslint-plugin

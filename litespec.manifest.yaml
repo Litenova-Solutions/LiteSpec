@@ -182,8 +182,8 @@ packages:
     "@tanstack/svelte-form": 1.x
     "@tanstack/svelte-query": 6.x
     "@tanstack/svelte-query-devtools": 6.x
-    "@tanstack/svelte-table": 9.x
-    "@tanstack/table-core": 9.x
+    "@tanstack/svelte-table": 8.x
+    "@tanstack/table-core": 8.x
     "@testing-library/svelte": 5.x
     "@types/node": 26.x
     bits-ui: 2.x

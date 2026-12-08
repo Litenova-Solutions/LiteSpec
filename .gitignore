@@ -21,8 +21,8 @@ node_modules/
 .agents/
 .fuse/
 
-# The npm packages build into dist and svelte-package keeps its work folder; neither is committed.
-apps/ui-svelte/dist/
-apps/ui-svelte/.svelte-kit/
-apps/ui-svelte/gallery/.svelte-kit/
-apps/ui-svelte/gallery/build/
+# Generated frontend build and test output; neither is committed.
+apps/registry/.svelte-kit/
+apps/registry/build/
+apps/registry/playwright-report/
+apps/registry/test-results/
