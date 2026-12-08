@@ -199,7 +199,13 @@
   {#if selectable && bulkBar !== undefined && selectedIds.length > 0}
     {@render bulkBar(selectedIds, clearSelection)}
   {/if}
-  <div class="rounded-lg border bg-card overflow-x-auto">
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -- keyboard-scrollable region required by WCAG scrollable-region-focusable -->
+  <div
+    class="relative rounded-lg border bg-card overflow-x-auto"
+    role="region"
+    aria-label={caption ?? 'Data table'}
+    tabindex="0"
+  >
     <table data-slot="table" class="w-full caption-bottom text-sm">
       {#if caption !== undefined}
         <Table.Caption class="sr-only">{caption}</Table.Caption>
