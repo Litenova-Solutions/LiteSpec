@@ -20,7 +20,7 @@ The command merges the preset over `consumer/project.yaml`, stamps the release v
 
 ### Consumer Templates
 
-The `consumer/` folder holds one starting point per record type and page style, plus the project file, the language file, the design contract, and the UI catalog. The [consumer template index](consumer/README.md) maps each file to the consumer path it targets, from `.litespec/product.yaml` to `packages/ui/DESIGN.md`.
+The `consumer/` folder holds one starting point per record type and page style, plus the project file and the language file. The [consumer template index](consumer/README.md) maps each file to the consumer path it targets, starting from `.litespec/product.yaml`.
 
 Each record template is a YAML record file shaped like [record.schema.yaml](../schemas/record.schema.yaml) with every field carrying a `<placeholder>` value. An article type's template also ships its explanation file, and a document style's template is a Markdown document.
 

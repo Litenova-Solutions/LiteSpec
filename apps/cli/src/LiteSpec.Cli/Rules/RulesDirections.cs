@@ -59,9 +59,7 @@ internal static class RulesDirections
         return path.Contains("/Domain/", StringComparison.OrdinalIgnoreCase)
             || path.Contains(".Contracts/", StringComparison.OrdinalIgnoreCase)
             || path.Contains("/Rulebooks/", StringComparison.OrdinalIgnoreCase)
-            || path.Contains(".Kernel/", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith("/DESIGN.md", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(path, "DESIGN.md", StringComparison.OrdinalIgnoreCase);
+            || path.Contains(".Kernel/", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Loads every declared direction record from the consumer's record roots, sorted by identifier.</summary>

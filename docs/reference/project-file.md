@@ -129,14 +129,6 @@ frontends:
 - name: web
   path: apps/web
   platform: svelte
-ui:
-  package:
-    name: '@shop/ui'
-    path: packages/ui
-    tokens: packages/ui/src/styles/tokens.css
-    designContract: packages/ui/DESIGN.md
-    publicExports:
-    - '@shop/ui/tokens.css'
 selectedExtensions: []
 ```
 

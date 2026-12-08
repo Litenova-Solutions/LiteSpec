@@ -17,9 +17,6 @@ Every schema lives in `schemas/` at the repository root, written as YAML in JSON
 | `.litespec/project.yaml` | a person, first by `litespec init` | YAML | `schemaVersion: 1` | `litespec-project.schema.yaml` |
 | Record files under `.litespec/` | a person | YAML | `type` | `record.schema.yaml` |
 | `.litespec/glossary.yaml` | a person | YAML | `schemaVersion: 2` | `glossary.schema.yaml` |
-| `schemas/page-types.yaml` in the LiteSpec repository | a LiteSpec maintainer | YAML | `pageTypes` | `page-types.schema.yaml` |
-| The `DESIGN.md` metadata block of the shared UI package | a person | YAML | `schemaVersion: 2` | `design-contract.schema.yaml` |
-| `apps/ui-svelte/ui-source-lock.yaml` | a LiteSpec maintainer records each vendored registry component when updating the vendored source | YAML | `schemaVersion: 2` | `ui-source-lock.schema.yaml` |
 | `litespec.manifest.yaml` in the LiteSpec repository | a LiteSpec maintainer | YAML | `schemaVersion: 6` | `litespec-manifest.schema.yaml` |
 | `.litespec/proof/checks/*.json` | a drill or harness | JSON | one check result | `check-result.schema.yaml` |
 | `--format json` output, the book data, `docs/reference/provisions.json` and `docs/reference/pages.json` | the tools | JSON | the command's own shape | none |

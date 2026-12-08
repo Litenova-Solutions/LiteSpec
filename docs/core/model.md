@@ -509,6 +509,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `host` | screen | screen | opens on | hosts |
 | `offers` | screen | use case | offers | is offered by |
 | `leadsTo` | screen | screen | leads to | is reached from |
+| `modes.offers` | screen | use case | offers in mode | is offered in mode by |
 | `ruleTable` | screen | rule table | reads values from | provides values to |
 | `parentScreen` | screen | screen | belongs to | owns |
 | `governs` | rule | aggregate, use case | governs | is governed by |
