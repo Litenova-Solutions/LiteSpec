@@ -1,5 +1,10 @@
 // The Dutch dictionary of the Claimwick web frontend.
 export const words = {
+  shell: {
+    appName: "Claimwick",
+    skipToContent: "Direct naar hoofdinhoud",
+    toggleTheme: "Thema wisselen",
+  },
   expenses: {
     listTitle: "Declaraties",
     listCaption: "Uw declaraties, nieuwste eerst",
@@ -36,6 +41,7 @@ export const words = {
       filters: {
         state: {
           label: "Status",
+          all: "Alle",
           options: {
             Submitted: "Ingediend",
             Approved: "Goedgekeurd",
@@ -52,15 +58,19 @@ export const words = {
       title: "Declaratie",
       missing: "Deze declaratie bestaat niet.",
       failed: "De declaratie kon niet worden geladen. Probeer het zo opnieuw.",
+      backToList: "Terug naar declaraties",
       commands: {
         approveExpense: "Goedkeuren",
         refuseExpense: "Afwijzen",
+        attachReceipt: "Bon toevoegen",
         reimburseExpense: "Uitbetalen",
       },
       sections: {
         expense: {
           title: "Declaratie",
           expenseId: "Declaratie",
+          submittedAt: "Ingediend",
+          amount: "Bedrag",
           state: "Status",
         },
       },
@@ -83,6 +93,14 @@ export const words = {
       title: "Persoonsgegevens wissen",
       command: "Persoonsgegevens wissen",
       cancelTo: "Terug naar de declaratie",
+      details:
+        "Wissen verwijdert de persoonsgegevens van deze declaratie zodra de bewaartermijn eindigt. De declaratiegegevens blijven bewaard voor de controle.",
+      dialog: {
+        title: "Persoonsgegevens wissen",
+        description: "Dit wist de persoonsgegevens nu. Dit kan niet ongedaan worden gemaakt.",
+        confirm: "Persoonsgegevens wissen",
+        cancel: "Annuleren",
+      },
       sections: {
         expense: {
           title: "Declaratie",
@@ -112,4 +130,4 @@ export const words = {
       },
     },
   },
-} as const;
+};

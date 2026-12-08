@@ -4,9 +4,9 @@
 // values and errors without syncing blocks in the component.
 import { z } from "zod";
 
-export type FieldErrors = Record<string, string | undefined>;
+type FieldErrors = Record<string, string | undefined>;
 
-export type SharedForm<T extends z.ZodTypeAny> = {
+type SharedForm<T extends z.ZodTypeAny> = {
   values: z.infer<T>;
   errors: FieldErrors;
   set: <K extends keyof z.infer<T>>(field: K, value: z.infer<T>[K]) => void;

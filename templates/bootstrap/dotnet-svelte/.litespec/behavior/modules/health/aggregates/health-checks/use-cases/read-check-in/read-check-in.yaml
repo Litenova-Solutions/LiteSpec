@@ -74,6 +74,8 @@ results:
   outcome: refusal
   refusal: refusal/health.check-in-unknown
   message: The check-in is unknown.
+  translations:
+    nl: De check-in is onbekend.
 scenarios:
 - id: scenario/read-check-in.reading-a-recorded-check-in-succeeds
   title: Reading a Recorded Check-in Succeeds

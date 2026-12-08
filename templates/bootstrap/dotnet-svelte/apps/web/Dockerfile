@@ -13,14 +13,11 @@ WORKDIR /repo
 COPY package.json pnpm-workspace.yaml .npmrc ./
 COPY apps/web/package.json ./apps/web/package.json
 COPY packages/api/package.json ./packages/api/package.json
-COPY packages/ui/package.json ./packages/ui/package.json
 # The template carries no lockfile, so a fresh checkout resolves within the
 # ranges package.json states.
 RUN pnpm install --no-frozen-lockfile
 COPY apps/web ./apps/web
 COPY packages/api ./packages/api
-COPY packages/ui ./packages/ui
-RUN pnpm --filter @__SCOPE__/ui build
 RUN pnpm --filter web build
 
 FROM node:24-slim AS runtime

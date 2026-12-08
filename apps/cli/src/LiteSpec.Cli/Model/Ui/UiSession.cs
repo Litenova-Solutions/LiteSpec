@@ -11,8 +11,8 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Model.Ui;
 
 /// <summary>One in-process validation run: the errors it collects.</summary>
-/// <follows>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</follows>
-/// <follows>litespec/packs/svelte/ui-package#keep-spacing-on-the-4px-and-8px-scale</follows>
+/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</follows>
+/// <follows>litespec/packs/svelte/ui-package#define-the-theme-once-in-the-application-stylesheet</follows>
 sealed class UiSession
 {
     /// <summary>
@@ -128,7 +128,7 @@ sealed class UiSession
 
         // A controlled frontend composes the shared package, so the workspace declares
         // it once. A frontend that composes no shared component carries no UI block.
-        // (litespec/packs/svelte/ui-package#build-pages-from-locked-primitives)
+        // (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks)
         var pkgValue = JsonRead.Chain(project, "ui", "package");
         var pkg = pkgValue.Found ? pkgValue.Node : null;
         var hasPkg = pkg is not null && JsonValues.IsTruthy(pkg);

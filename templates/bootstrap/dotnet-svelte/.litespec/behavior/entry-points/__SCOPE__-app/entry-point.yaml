@@ -7,10 +7,10 @@ authentication:
 - session
 audience:
 - actor/health-visitor
-density: application-balanced
 voice: The __PROJECT__ sample addresses the visitor plainly and names the next step on every screen.
 languages:
 - en
+- nl
 navigation:
 - name: Health
   items:

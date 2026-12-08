@@ -192,7 +192,7 @@ Intent records say what the product promises; Behavior records say how the produ
       empty: The list is empty. Start a new expense to submit your first receipt.
     ```
 
-    A standard page type carries no `why`; a screen on a non-standard page type states in `why` why no standard page type fits, and a one-screen custom layout carries its `width` and `regions` in `custom`. [The Claimwick Screen](../example/the-screen.md) shows both shapes. This satisfies `litespec/core/ui-page-types#fill-only-regions-the-page-type-defines` and `litespec/core/ui-page-types#state-why-for-each-non-standard-page-type`.
+    Each screen record names an advisory `archetype` (`home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`) that matches its `job`, without layout or rendering fields. [The Claimwick Screen](../example/the-screen.md) shows the shape. This satisfies `litespec/core/ui-page-types#select-one-screen-archetype` and `litespec/core/ui-page-types#keep-screen-archetype-non-rendering`.
 
     Declare every operation on an outside system with its timeout, retries, and response, and route erasure through an operation. The payout bank declares the data it holds, the expense ledger of each expense, in `processes`. This satisfies `litespec/core/edges#describe-every-external-system-operation` and `litespec/core/access#declare-erasure-for-every-external-system`.
 

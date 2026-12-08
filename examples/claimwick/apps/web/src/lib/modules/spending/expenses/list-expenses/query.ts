@@ -6,8 +6,8 @@ import { listExpenses } from "@claimwick/api";
 
 export const listExpensesQueryKey = ["spending", "list-expenses"] as const;
 
-export type ListExpensesQueryInput = {
-  state?: string;
+type ListExpensesQueryInput = {
+  state?: string | undefined;
   expenseId?: string;
 };
 
@@ -18,12 +18,9 @@ export function listExpensesQueryOptions(input?: ListExpensesQueryInput) {
   };
 }
 
-export async function loadExpenses(input?: ListExpensesQueryInput) {
+async function loadExpenses(input?: ListExpensesQueryInput) {
   const result = await listExpenses({ throwOnError: true });
-  if (result.data === undefined) {
-    throw result.error ?? new Error("The expenses could not be read.");
-  }
-  const expenses = result.data.expenses;
+  const expenses = result.expenses;
   if (input?.expenseId !== undefined && input.expenseId !== "") {
     return { expenses: expenses.filter((expense) => expense.expenseId === input.expenseId) };
   }

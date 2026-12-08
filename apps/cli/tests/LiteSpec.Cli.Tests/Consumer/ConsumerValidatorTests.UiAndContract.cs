@@ -6,7 +6,7 @@ namespace LiteSpec.Cli.Tests.Consumer;
 public sealed partial class ConsumerValidatorTests
 {
     /// <summary>Controlled frontend without its shared package.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact(DisplayName = "controlled frontend without its shared package")]
     public void ControlledFrontendWithoutItsSharedPackage()
     {
@@ -21,7 +21,7 @@ public sealed partial class ConsumerValidatorTests
     }
 
     /// <summary>Frontend outside the controlled contract stays quiet.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact(DisplayName = "frontend outside the controlled contract stays quiet")]
     public void FrontendOutsideTheControlledContractStaysQuiet()
     {
@@ -36,7 +36,7 @@ public sealed partial class ConsumerValidatorTests
     }
 
     /// <summary>Child validator findings merge with their prefix.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact(DisplayName = "child validator findings merge with their prefix")]
     public void ChildValidatorFindingsMergeWithTheirPrefix()
     {

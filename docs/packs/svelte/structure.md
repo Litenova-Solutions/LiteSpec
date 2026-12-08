@@ -297,11 +297,11 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Statement:** A `+page.svelte` route entry MUST compose its screen and read back query state, with decision, filter, and mapping logic in pure `.ts` modules beside the route or under its use-case slice.
 
-**Rationale:** A route that computes its own rules hides them where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition the reader checks at a glance. The line limit for a route file lives in `litespec/core/ui-ia#keep-route-files-small`, so this rule states the composition and that rule states the count.
+**Rationale:** A route that computes its own rules hides them where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition the reader checks at a glance.
 
-**Example:** The Claimwick expense list page holds its query readback in under 250 lines, with status filtering in a pure module beside the route.
+**Example:** The Claimwick expense list page keeps its query readback concise, with status filtering in a pure module beside the route.
 
-**Reviewed for:** Does any route entry hold decision, filter, or mapping logic outside pure modules, and does every route file meet the line limit the information architecture page states? Check the route sources beside their `.ts` modules.
+**Reviewed for:** Does any route entry hold decision, filter, or mapping logic outside pure modules? Check the route sources beside their `.ts` modules.
 
 ### Refuse Generic Utility Folder Names
 

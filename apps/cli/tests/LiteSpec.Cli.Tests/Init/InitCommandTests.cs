@@ -31,11 +31,11 @@ public sealed class InitCommandTests
     /// </summary>
     static readonly Lazy<JsonNode?> ProjectSchema = new(LoadProjectSchema);
 
-    /// <summary>Init keeps the shared UI package only for a controlled web frontend.</summary>
+    /// <summary>Init writes the frontend UI block only for a controlled web frontend.</summary>
     /// <param name="preset">The preset name that selects the stack combination.</param>
-    /// <param name="expected">Whether the preset keeps the shared UI package.</param>
+    /// <param name="expected">Whether the preset writes a controlled frontend UI block.</param>
     /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
-    [Theory(DisplayName = "init keeps the shared UI package only for a controlled web frontend")]
+    [Theory(DisplayName = "init writes the frontend UI block only for a controlled web frontend")]
     [InlineData("dotnet-svelte", true)]
     [InlineData("android-client", false)]
     [InlineData("records", false)]
@@ -47,7 +47,10 @@ public sealed class InitCommandTests
 
         Assert.Equal(0, result.Status);
         var project = RecordText.Read(Path.Combine(consumer.Path, ".litespec/project.yaml"))!.AsObject();
-        Assert.Equal(expected, project.ContainsKey("ui"));
+        var hasFrontendUi = project["frontends"] is JsonArray frontends
+            && frontends.Any(node => node is JsonObject frontend && frontend.ContainsKey("ui"));
+        Assert.Equal(expected, hasFrontendUi);
+        Assert.False(project.ContainsKey("ui"));
     }
 
     /// <summary>Init with the Android preset writes no requirement naming the route suite.</summary>
@@ -149,7 +152,6 @@ public sealed class InitCommandTests
         Assert.DoesNotContain("Fill these placeholders before validating", result.Stdout, StringComparison.Ordinal);
         var text = File.ReadAllText(Path.Combine(consumer.Path, ".litespec/project.yaml"));
         Assert.Contains("apps/api/src/shop.Kernel", text, StringComparison.Ordinal);
-        Assert.Contains("\"@shop/ui\"", text, StringComparison.Ordinal);
         Assert.DoesNotContain("__PROJECT__", text, StringComparison.Ordinal);
         Assert.DoesNotContain("fixture", text, StringComparison.Ordinal);
     }
@@ -185,12 +187,12 @@ public sealed class InitCommandTests
     {
         using var consumer = TestCli.Temp("init-scope");
 
-        var result = TestCli.Run("init", "--preset", "dotnet-svelte", "--size", "small", "--root", consumer.Path, "--name", "Team Expenses");
+        var result = TestCli.Run("init", "--preset", "dotnet-svelte", "--bootstrap", "--size", "small", "--root", consumer.Path, "--name", "Team Expenses");
 
         Assert.Equal(0, result.Status);
         var text = File.ReadAllText(Path.Combine(consumer.Path, ".litespec/project.yaml"));
-        Assert.Contains("\"@team-expenses/ui\"", text, StringComparison.Ordinal);
-        Assert.Contains("apps/api/src/Team Expenses.Kernel", text, StringComparison.Ordinal);
+        Assert.Contains("entry-point/team-expenses-app", text, StringComparison.Ordinal);
+        Assert.Contains("apps/api/src/TeamExpenses.Kernel", text, StringComparison.Ordinal);
     }
 
     /// <summary>Init copies the agent context, glossary, and cast beside the project file.</summary>

@@ -82,12 +82,12 @@ litespec upgrade --check --root ../consumer
 
 ## Review Docs and Routes
 
-`litespec docs review --since <ref> [--root <folder>]` lints the changed prose and writes a review packet. `litespec docs render --changed [--root <folder>]` re-renders only the pages whose record hash changed. `litespec ui review --since <ref> [--root <folder>]` lists the changed routes with their golden baselines and writes a review packet.
+`litespec docs review --since <ref> [--root <folder>]` lints the changed prose and writes a review packet. `litespec docs render --changed [--root <folder>]` re-renders only the pages whose record hash changed. `litespec ui audit --base-url <url>` checks rendered routes in headless Chromium for CDP errors, axe-core critical/serious violations, and the six DOM invariants.
 
 ```bash
 litespec docs review --since HEAD~1
 litespec docs render --changed
-litespec ui review --since HEAD~1
+litespec ui audit --base-url http://127.0.0.1:5173
 ```
 
 ## Check the Change Set

@@ -18,10 +18,7 @@ export function readExpenseQueryOptions(input: ReadExpenseQueryInput) {
   };
 }
 
-export async function loadExpense(expenseId: string): Promise<ExpenseRow | null> {
+async function loadExpense(expenseId: string): Promise<ExpenseRow | null> {
   const result = await listExpenses({ throwOnError: true });
-  if (result.data === undefined) {
-    throw result.error ?? new Error("The expense could not be read.");
-  }
-  return result.data.expenses.find((expense) => expense.expenseId === expenseId) ?? null;
+  return result.expenses.find((expense) => expense.expenseId === expenseId) ?? null;
 }

@@ -1,16 +1,16 @@
 <script lang="ts">
   // The receipt mark of the Claimwick expense list: the receipt state of one
-  // list row, read from the screen dictionary.
-  import { words } from "#lib/app/i18n/en.ts";
+  // list row. The route passes the words of its screen, so the mark stays in
+  // the language the reader reads.
   import type { ListExpensesRow } from "../../expenses/list-expenses/types.ts";
 
   type Props = {
     row: ListExpensesRow;
+    present: string;
+    missing: string;
   };
 
-  let { row }: Props = $props();
-
-  const screen = words.screens["expense-list"];
+  let { row, present, missing }: Props = $props();
 </script>
 
-<span>{row.hasReceipt ? screen.cells.receipt.present : screen.cells.receipt.missing}</span>
+<span>{row.hasReceipt ? present : missing}</span>

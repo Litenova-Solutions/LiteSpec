@@ -4,7 +4,7 @@ The expense record is the page where one expense is read and decided: its facts,
 
 ## Task
 
-The reader checks the expense against its receipt, then acts depending on who they are and what the state permits. The RecordPage fills its query region with use-case/spending.read-expense, titles the page with the expense identifier, badges the state, and offers approval, attach, refusal and reimbursement as commands. The sections region groups the expense identifier with its state.
+The reader checks the expense against its receipt, then acts depending on who they are and what the state permits. The page frames one heading with the expense facts, badges the state, and offers approval, attach, refusal and reimbursement as commands.
 
 ## States
 

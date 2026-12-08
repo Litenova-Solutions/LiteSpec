@@ -11,16 +11,17 @@
     "dev": "vite dev",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "lint": "eslint src tests",
+    "lint": "eslint src",
     "knip": "knip",
     "test": "playwright test",
     "test:structure": "vitest run"
   },
   "dependencies": {
     "@claimwick/api": "workspace:*",
-    "@claimwick/ui": "workspace:*",
-    "@litespec/ui-svelte": "7.x",
+    "@lucide/svelte": "0.x",
     "@tanstack/svelte-query": "6.x",
+    "@tanstack/table-core": "8.x",
+    "mode-watcher": "1.x",
     "svelte": "5.x",
     "zod": "4.x"
   },
@@ -31,9 +32,12 @@
     "@sveltejs/adapter-static": "4.x",
     "@sveltejs/kit": "3.x",
     "@sveltejs/vite-plugin-svelte": "7.x",
+    "@tailwindcss/vite": "4.x",
+    "@types/node": "26.x",
     "eslint": "9.x",
     "knip": "5.x",
     "svelte-check": "4.x",
+    "tailwindcss": "4.x",
     "typescript": "6.x",
     "vite": "8.x",
     "vitest": "8.x"

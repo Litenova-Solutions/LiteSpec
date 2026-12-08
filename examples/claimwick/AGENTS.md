@@ -1,5 +1,31 @@
 # Claimwick Agent Context
 
+<!-- generated:agent-sync -->
+This project follows LiteSpec 7.0.0: size large, shape server, stacks dotnet, svelte, extensions none.
+Layers: intent and behavior: litespec, implementation and proof: litespec.
+
+Run these commands from the consumer root:
+- `litespec rules <path>` before editing a file, and answer each judgment provision it returns.
+- `litespec model check --only-paths <paths>` for the files you changed.
+- `litespec agent sync --check` after changing the stacks or the extensions.
+
+The path-scoped rules live in `.claude/rules/`, `.cursor/rules/` and `.github/instructions/`: open the file whose frontmatter paths cover the file you edit.
+Record field rules for `.litespec/**/*.yaml` live in `.claude/rules/spec-writing.md`.
+Route rules for the frontends live in `.claude/rules/ui-routes.md`.
+
+Before adding, designing, or restructuring a Domain aggregate, value object hierarchy, domain service, or rulebook, read `.agents/skills/litespec-domain-design/SKILL.md`.
+Before adding, designing, or restructuring an Application use case, handler, reaction, job, read model, endpoint, MCP tool, port, or persistence slice, read `.agents/skills/litespec-application-design/SKILL.md`.
+
+Before adding, designing, or restructuring a Svelte route, screen composition, contract binding, query mutation, refusal mapping, or i18n dictionary, read `.agents/skills/litespec-svelte-design/SKILL.md`.
+For Svelte 5 runes, snippets, Tailwind v4 theme tokens, the `shadcn-svelte` CLI, and `bits-ui` mechanics, install the official Tier A skills with `npx skills add sveltejs/ai-tools --skill svelte-code-writer` and `pnpm dlx skills add huntabyte/shadcn-svelte`.
+
+Golden slices that show the intended shape:
+- `docs/packs/dotnet/golden-slice.md`
+- `docs/packs/svelte/golden-slice.md`
+
+Between a record and its explanation file, the record wins.
+<!-- /generated:agent-sync -->
+
 <!-- generated:agent-protocol -->
 When this file disagrees with `litespec rules`, `litespec model query` or a record, the tool output and the record win; this file only points to them. Between a record and its explanation file, the record wins; a disagreement is a defect in the explanation.
 
@@ -18,7 +44,7 @@ Prefer the warm model service: `litespec_task_packet` before an edit, `litespec_
 
 Run `litespec rules <path>` before editing a file. (litespec/core/agent#load-applicable-provisions-before-editing)
 
-Write new code with `litespec scaffold <use-case-id>` and derived data with `litespec sync`; never hand-write what either command owns. List parallel slices with `litespec plan-waves`, pending release changes with `litespec upgrade --check`, changed docs with `litespec docs review --since <base>`, and changed routes with `litespec ui review --since <base>`.
+Write new code with `litespec scaffold <use-case-id>` and derived data with `litespec sync`; never hand-write what either command owns. List parallel slices with `litespec plan-waves`, pending release changes with `litespec upgrade --check`, changed docs with `litespec docs review --since <base>`, and verify rendered routes with `litespec ui audit`.
 
 Build only what the specification states, and take anything missing to the owner. (litespec/core/layers#implement-only-declared-behavior, litespec/core/layers#raise-open-needs-as-owner-questions-or-backlog-items) When a check, a record type, or a provision forces a shape the domain does not have, stop, name the missing concept, and raise it as an owner question or a backlog item instead of writing code around it. (litespec/core/agent#raise-a-spec-gap-instead-of-bending-the-code)
 
@@ -41,12 +67,12 @@ This example holds no solution file, C# project file or package manifest, so its
 
 Run metadata and model checks for each changed record, source, or test. Run `dotnet litespec model check` and query the model again after the change, and report what stays red. (litespec/core/system#update-records-with-behavior, litespec/core/model#hold-every-record-file-and-frontmatter-block-to-the-schema)
 
-Compose each route from one page type in the frontend `packages/ui/DESIGN.md`, or name the decision behind a freestyle route. (litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type, litespec/core/ui-ia#declare-each-screen-job-and-page-type)
+Compose each route from the PageFrame frame with inline upstream primitives and copied registry blocks, navigating through typed SvelteKit route ids. (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks, litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary)
 
 Reach each declared refusal in an evidence specification and assert it by its result's code. (litespec/frontend/testing#assert-each-declared-refusal-by-its-code)
 
-Run `dotnet litespec model check` after changing UI configuration, the design contract, source locks, CSS, or primitives. Run the route suite after changing a route. (litespec/core/ui-verification#review-changed-routes-with-an-independent-visual-critic, litespec/core/ui-verification#run-geometry-sensors-on-every-route)
+Run `dotnet litespec model check` after changing UI configuration, the application stylesheet, or primitives. Run the route health suite after changing a route. (litespec/core/ui-verification#run-instant-static-gates, litespec/core/ui-verification#run-route-health-on-every-route)
 
-Record a waiver before selecting another visual system or component base. (litespec/packs/svelte/ui-package#build-pages-from-locked-primitives)
+Record a waiver before selecting another visual system or component base. (litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry)
 
 Report every skipped check with its reason, and name the provisions `rules` returned and how each was judged. (litespec/core/release#report-verification-exactly)

@@ -41,23 +41,25 @@ as `http://api:8080` through `__NAMESPACE___BACKEND_URL`.
 ```bash
 dotnet build apps/api/__NAMESPACE__.slnx --configuration Release
 pnpm --filter web check
+pnpm --filter web lint
 dotnet litespec model check --root .
 dotnet litespec sync --root . --check
+dotnet litespec agent sync --root . --check
 ```
 
-`dotnet build` compiles the backend, `pnpm --filter web check` type-checks
-the web app, and `dotnet litespec model check` reports findings on the records
-and the code. With the stack running, `dotnet litespec verify --root .` runs
-the recorded probe against the API.
+`dotnet build` compiles the backend, `pnpm --filter web check` type-checks the web app, and `dotnet litespec model check` reports findings on the records and the code. `dotnet litespec agent sync --check` reports drift between the synced Svelte design skill and its source. With the stack running, `dotnet litespec verify --root .` runs the recorded probe against the API, and `pnpm --filter web test:routes` runs the route health sweep against the web app.
+
+## Web App
+
+The web app composes handcrafted Svelte 5 routes from inline `shadcn-svelte` primitives under `src/lib/components/ui/`, the copied LiteSpec registry blocks under `src/lib/components/blocks/` (`AppShell`, `PageFrame`, `DataTable`, `StatusBadge`), and the Health module pieces under `src/lib/modules/health/`. Add primitives with `npx shadcn-svelte@latest add` and copy further blocks from the LiteSpec registry. Every route binds its screen through `src/lib/app/screen-contracts.generated.ts`, renders through `PageFrame` with one `h1` per state, reads words from `src/lib/app/i18n/` with full `en`/`nl` parity, and carries the theme in `src/app.css` beside `mode-watcher`. Before designing a route, read `.agents/skills/litespec-svelte-design/SKILL.md` (installed by `litespec agent sync`) with the official `svelte-code-writer` and `shadcn-svelte` Tier A skills beside it.
 
 ## Layout
 
 - `apps/api/` - the .NET backend: the solution, the shared kernel, the Health
   module, and the WebApi host.
-- `apps/web/` - the SvelteKit web app: the home page, the generated
-  check-ins list, and the generated check-in record page.
-- `packages/ui/` - the shared UI package: the brand tokens. Page types come
-  from `@litespec/ui-svelte`.
+- `apps/web/` - the SvelteKit web app: the home page, the check-ins list,
+  and the check-in record page, all handcrafted from inline primitives and
+  registry blocks against the generated screen contracts.
 - `packages/api/` - the typed API client, generated from the OpenAPI document.
 - `deploy/` - how the applications run together: the AppHost for local work
   and the container stack for production.

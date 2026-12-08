@@ -145,6 +145,19 @@ export interface LayoutScope {
   aliases: Record<string, string>;
 }
 
+// The shared source root a route reaches besides its own folder: the parent
+// holding the use-case modules, the frame, and the inline component and
+// domain folders a standard SvelteKit app keeps beside them
+// (components/ui, components/blocks, domain). A route reaches the frame
+// helpers and blocks it renders and the use-case modules those read, so every
+// project-local import below this root is followed. Shared packages stay out:
+// only relative and alias imports resolve to project files, so a bare
+// specifier never reaches this root.
+export function sharedRootOf(modulesAbs: string, frameAbs: string): string {
+  if (canonical(parentDir(modulesAbs)) === canonical(parentDir(frameAbs))) return parentDir(modulesAbs);
+  return parentDir(frameAbs);
+}
+
 interface VisitedFile {
   absPath: string;
   dirAbs: string;
@@ -152,14 +165,15 @@ interface VisitedFile {
 }
 
 // Every file reached from the route entries, following imports within the
-// route folder, the frame and the modules root: a route reaches its modules
-// and the frame helpers it uses, and a module may compose another use case's
-// module, which the screen then offers too. Shared packages are never
-// followed. Files are visited once.
+// route folder and the shared source root: a route reaches its modules, the
+// frame helpers and inline blocks it renders, and the domain pieces those
+// read, and a module may compose another use case's module, which the screen
+// then offers too. Shared packages are never followed. Files are visited once.
 function walkRouteFiles(entries: RouteEntry[], scope: CallScope, context: ReaderContext): VisitedFile[] {
   const found: VisitedFile[] = [];
+  const sharedAbs = sharedRootOf(scope.modulesAbs, scope.frameAbs);
   const inScope = (absPath: string): boolean =>
-    isWithin(scope.routeDirAbs, absPath) || isWithin(scope.modulesAbs, absPath) || isWithin(scope.frameAbs, absPath);
+    isWithin(scope.routeDirAbs, absPath) || isWithin(sharedAbs, absPath);
 
   const visited = new Set<string>();
   const queue: VisitedFile[] = [];
@@ -210,14 +224,14 @@ function readsOnlyConstants(names: string[], facts: FileFacts): boolean {
 }
 
 // Every file reached from the layout entries: the layout files themselves and
-// every file reached through the frame and the modules root, as far as calls
-// are followed for routes: a layout reaches the frame helpers it uses and the
-// use-case modules those helpers read. Route folders and shared packages are
-// never followed from a layout. Files are visited once.
+// every file reached through the shared source root, as far as calls are
+// followed for routes: a layout reaches the frame helpers and shell blocks it
+// renders and the use-case modules those read. Route folders and shared
+// packages are never followed from a layout. Files are visited once.
 function walkLayoutFiles(entries: RouteEntry[], scope: LayoutScope, context: ReaderContext): VisitedFile[] {
   const found: VisitedFile[] = [];
-  const inScope = (absPath: string): boolean =>
-    isWithin(scope.frameAbs, absPath) || isWithin(scope.modulesAbs, absPath);
+  const sharedAbs = sharedRootOf(scope.modulesAbs, scope.frameAbs);
+  const inScope = (absPath: string): boolean => isWithin(sharedAbs, absPath);
   const visited = new Set<string>();
   const queue: VisitedFile[] = [];
   for (const entry of entries) {

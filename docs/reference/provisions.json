@@ -1386,7 +1386,7 @@
       "strength": "required",
       "statement": "Every provision heading MUST be followed by an ID line holding the provision\u0027s identity.",
       "rationale": "A reader who cites a provision copies its ID from where the provision stands, instead of deriving a slug by hand or looking it up elsewhere. The ID line is the identity: a heading changes without changing it, so an ID line that reads differently from its heading still holds.",
-      "example": "\u0060### Compose Each Route from Its Screen Page Type\u0060 on \u0060docs/core/ui-page-types.md\u0060 is followed by the ID line \u0060litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type\u0060."
+      "example": "\u0060### Select One Screen Archetype\u0060 on \u0060docs/core/ui-page-types.md\u0060 is followed by the ID line \u0060litespec/core/ui-page-types#select-one-screen-archetype\u0060."
     },
     {
       "id": "litespec/core/authoring#prefer-direct-action-headings",
@@ -1620,7 +1620,7 @@
       "strength": "required",
       "statement": "A provision ID MUST be \u0060litespec/\u003Cpage\u003E#\u003Cslug\u003E\u0060 as its ID line states it.",
       "rationale": "The page segment names the file and the ID line states the slug, so a citation resolves with no lookup table. One grammar keeps each identifier writable by hand and checkable by tool. The ID line is the identity: a reworded heading leaves it unchanged, and no two provisions share one.",
-      "example": "\u0060litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type\u0060 is the ID line under its heading on the user interface page types page."
+      "example": "\u0060litespec/core/ui-page-types#select-one-screen-archetype\u0060 is the ID line under its heading on the user interface screen archetypes page."
     },
     {
       "id": "litespec/core/authoring#use-the-declared-page-contract",
@@ -4055,24 +4055,6 @@
       "statement": "A record type whose records carry reasoning of their own, such as a rationale, sources, an example or limits, MUST give each record its own folder holding its record file and its explanation file, and only a closed list whose entries carry no reasoning of their own MAY hold its records as entries in a set or in their parent\u0027s file.",
       "rationale": "An entry has no explanation file, so its reasons end up in the parent\u0027s explanation, mixed with each other entry, or get lost. A shared file also grows with each entry, and a change to one entry rewrites the whole file and its history. Settled by [decision/0115-give-reasoned-records-their-own-folder](decision/0115-give-reasoned-records-their-own-folder), following [decision/0045-keep-each-requirement-in-its-own-folder](decision/0045-keep-each-requirement-in-its-own-folder).",
       "example": "A Claimwick rule sits at \u0060aggregates/expenses/rules/reimbursed-once/reimbursed-once.yaml\u0060 with its explanation beside it, while the refusal codes the spending module raises stay as entries in its \u0060refusals.yaml\u0060."
-    },
-    {
-      "id": "litespec/core/designing#give-each-region-name-one-meaning",
-      "heading": "Give Each Region Name One Meaning",
-      "page": "docs/core/designing.md",
-      "anchor": "give-each-region-name-one-meaning",
-      "kind": "rule",
-      "mark": "checkable",
-      "evidence": "\u0060litespec-maintain validate\u0060 reports \u0060PAGE_TYPE_REGION\u0060 when a region name in \u0060schemas/page-types.yaml\u0060 has no \u0060slots\u0060 property in \u0060schemas/record.schema.yaml\u0060, or when two page types give one region name \u0060holds\u0060 values of different meaning.",
-      "stack": "any",
-      "concern": "workspace",
-      "artifact": "",
-      "layer": "any",
-      "trace": false,
-      "strength": "required",
-      "statement": "The page type definitions MUST give each region name one \u0060holds\u0060 meaning everywhere it appears, with \u0060listQuery\u0060, \u0060detailQuery\u0060, and \u0060query\u0060 counting as one query meaning, and one matching \u0060slots\u0060 property.",
-      "rationale": "A region name holding a query on one page type and a sentence on another breaks every shared reader: the check, the book, and the package props each guess differently. One meaning per name keeps the slot entry shapes shared.",
-      "example": "The \u0060columns\u0060 region holds \u0060outputFields\u0060 on \u0060ListPage\u0060 and on \u0060ReportPage\u0060 under \u0060body\u0060, so the shared output field shape serves both pages."
     },
     {
       "id": "litespec/core/designing#give-every-type-field-and-value-a-reader",
@@ -7284,8 +7266,8 @@
       "page": "docs/core/model.md",
       "anchor": "keep-one-records-own-reason-on-that-record",
       "kind": "rule",
-      "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060screen-reason-missing\u0060 for a non-standard page type with no \u0060why\u0060, and \u0060screen-reason-written\u0060 for a \u0060why\u0060 on a standard page type.",
+      "mark": "guidance",
+      "evidence": "Inspect each decision record to confirm it settles more than one record or rejects a real alternative rather than duplicating one record\u0027s own fields.",
       "stack": "any",
       "concern": "records",
       "artifact": "record:decision",
@@ -7293,8 +7275,8 @@
       "trace": false,
       "strength": "required",
       "statement": "A reason that concerns one record\u0027s own shape MUST live as a field on that record, and a product decision records only a choice that settles more than one record or rejects a real alternative the product could have taken.",
-      "rationale": "A decision that states one record\u0027s own shape governs nothing beyond it: the record already states the choice, and the decision adds a second home with its own options and revisit date. The settled records name the decision in \u0060basedOn\u0060, so a decision no settled record needs governs nothing. Where one screen\u0027s own shape is at stake, the screen states it in its own field: the Claimwick expense decision screen states why it uses \u0060WorkPage\u0060 in \u0060why\u0060, while the choice to keep approval and refusal as one workbench across the record and the decision screens stays a decision only while both screens settle it.",
-      "example": "The Claimwick expense decision screen carries \u0060why\u0060 stating that approval and refusal are mutually exclusive branches with their own commands, so no decision record states the page type choice. The workbench choice stays a decision only while the record screen and the decision screen both name it in \u0060basedOn\u0060."
+      "rationale": "A decision that states one record\u0027s own shape governs nothing beyond it: the record already states the choice, and the decision adds a second home with its own options and revisit date. The settled records name the decision in \u0060basedOn\u0060, so a decision no settled record needs governs nothing. Where one screen\u0027s own shape is at stake, the screen states its intent in \u0060job\u0060 and \u0060archetype\u0060, while the choice to keep approval and refusal as one workbench across the record and the decision screens stays a decision only while both screens settle it.",
+      "example": "The Claimwick expense decision screen carries \u0060archetype: workbench\u0060 and its \u0060job\u0060, so no decision record states the single screen shape. The workbench choice stays a decision only while the record screen and the decision screen both name it in \u0060basedOn\u0060."
     },
     {
       "id": "litespec/core/model#keep-rules-and-targets-out-of-technical-decisions",
@@ -9793,7 +9775,7 @@
       "evidence": "Inspect screen records and route code, checking that no archetype name is read as a generated component, region map, layout, width, style, token, or rendering contract.",
       "stack": "any",
       "concern": "frontend-ui",
-      "artifact": "",
+      "artifact": "record:screen",
       "layer": "any",
       "trace": false,
       "strength": "required",
@@ -9811,7 +9793,7 @@
       "evidence": "Compare \u0060job\u0060, \u0060offers\u0060, \u0060states\u0060, \u0060leadsTo\u0060, and \u0060archetype\u0060, checking that \u0060custom\u0060 appears only when no listed archetype fits better.",
       "stack": "any",
       "concern": "frontend-ui",
-      "artifact": "",
+      "artifact": "record:screen",
       "layer": "any",
       "trace": false,
       "strength": "advisory",
@@ -9829,12 +9811,12 @@
       "evidence": "Read each screen record beside its \u0060job\u0060, \u0060offers\u0060, \u0060states\u0060, and \u0060leadsTo\u0060, checking that \u0060archetype\u0060 holds one listed value and that no rendering field is added.",
       "stack": "any",
       "concern": "frontend-ui",
-      "artifact": "",
+      "artifact": "record:screen",
       "layer": "any",
       "trace": false,
       "strength": "required",
       "statement": "Each screen MUST name one \u0060archetype\u0060, using \u0060home\u0060, \u0060list\u0060, \u0060detail\u0060, \u0060form\u0060, \u0060workbench\u0060, \u0060wizard\u0060, \u0060report\u0060, \u0060settings\u0060, \u0060auth\u0060, \u0060outcome\u0060, \u0060landing\u0060, or \u0060custom\u0060.",
-      "rationale": "One closed intent value lets agents, reviewers, and frontend implementers find comparable screens and check the record consistently without turning intent into a component contract.",
+      "rationale": "One closed intent value lets agents, reviewers, and frontend implementers find comparable screens and check the record consistently without turning intent into a component contract. Settled by [decision/0133-page-types-and-screen-slots](../intent/decisions/0133-page-types-and-screen-slots/0133-page-types-and-screen-slots.md).",
       "example": "The Claimwick expense list names \u0060list\u0060, the expense record names \u0060detail\u0060, the expense form names \u0060form\u0060, organization settings names \u0060settings\u0060, and a library catalogue names \u0060list\u0060."
     },
     {
@@ -14304,7 +14286,7 @@
       "anchor": "keep-routes-thin",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does any route entry hold decision, filter, or mapping logic outside pure modules, and does every route file meet the line limit the information architecture page states? Check the route sources beside their \u0060.ts\u0060 modules.",
+      "evidence": "Does any route entry hold decision, filter, or mapping logic outside pure modules? Check the route sources beside their \u0060.ts\u0060 modules.",
       "stack": "svelte",
       "concern": "frontend-ui",
       "artifact": "route",
@@ -14312,8 +14294,8 @@
       "trace": false,
       "strength": "required",
       "statement": "A \u0060\u002Bpage.svelte\u0060 route entry MUST compose its screen and read back query state, with decision, filter, and mapping logic in pure \u0060.ts\u0060 modules beside the route or under its use-case slice.",
-      "rationale": "A route that computes its own rules hides them where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition the reader checks at a glance. The line limit for a route file lives in \u0060litespec/core/ui-ia#keep-route-files-small\u0060, so this rule states the composition and that rule states the count.",
-      "example": "The Claimwick expense list page holds its query readback in under 250 lines, with status filtering in a pure module beside the route."
+      "rationale": "A route that computes its own rules hides them where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition the reader checks at a glance.",
+      "example": "The Claimwick expense list page keeps its query readback concise, with status filtering in a pure module beside the route."
     },
     {
       "id": "litespec/packs/svelte/structure#keep-web-layouts-error-surfaces-and-route-groups-unmarked",

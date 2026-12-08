@@ -7,7 +7,7 @@
 import { words as dutchWords } from "./nl.ts";
 import { words as englishWords } from "./en.ts";
 
-export type ReaderWords = typeof englishWords;
+type ReaderWords = typeof englishWords;
 
 type Locale = "en" | "nl";
 

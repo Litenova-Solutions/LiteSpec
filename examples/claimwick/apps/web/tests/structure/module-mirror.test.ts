@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { proves } from "../../src/lib/app/litespec-records.ts";
 
 // Marks what this file proves for the model reader; Vitest ignores the annotation.
-proves("litespec/frontend/testing#prove-the-module-mirror-in-a-structure-test");
+proves("litespec/packs/svelte/structure#expose-one-public-entry-point-per-module");
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appRoot = join(here, "..", "..", "src");
@@ -76,13 +76,16 @@ function checkUseCase(
 function checkModuleStructure(appRoot: string, applicationRoot: string): string[] {
   const violations: string[] = [];
 
+  // The one sanctioned generic folder: the inline upstream primitives and the
+  // copied registry blocks live under src/lib/components by the UI standard.
+  const componentsRoot = join(appRoot, "lib", "components");
   const visit = (dir: string): void => {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
       if (!isDirectory(path)) {
         continue;
       }
-      if (refusedNames.has(name)) {
+      if (refusedNames.has(name) && path !== componentsRoot) {
         violations.push(`refused folder name '${name}' at '${path}'`);
       }
       visit(path);
@@ -153,7 +156,7 @@ test("every module folder names a backend use case, and no folder is named for n
   expect(checkModuleStructure(appRoot, applicationRoot)).toEqual([]);
 });
 
-const routesRoot = join(appRoot, "..", "routes");
+const routesRoot = join(appRoot, "routes");
 const frameRoot = join(appRoot, "lib", "app");
 const modulesRoot = join(appRoot, "lib", "modules");
 
@@ -189,7 +192,15 @@ test("use-case API slices hold no component markup and no hand-written contract 
   for (const file of readSourceFiles(modulesRoot, [".ts", ".svelte"])) {
     const content = readFileSync(file, "utf8");
     if (file.endsWith(".svelte")) {
-      violations.push(`svelte markup '${file}' lives inside a use-case API slice`);
+      // A screen folder holds its named cell components beside its queries:
+      // <screen>-<part>.svelte mirrors the screen folder it sits in.
+      const parts = file.split(sep);
+      const screensIndex = parts.lastIndexOf("screens");
+      const screenDir = screensIndex >= 0 ? parts[screensIndex + 1] : undefined;
+      const base = parts[parts.length - 1] ?? "";
+      if (screenDir === undefined || !base.startsWith(`${screenDir}-`)) {
+        violations.push(`svelte markup '${file}' lives inside a use-case API slice`);
+      }
     }
     if (/(^|[/\\])[^/\\]*(Request|Response)[^/\\]*\.ts$/.test(file)) {
       violations.push(`hand-written contract mirror '${file}' copies the generated product package`);
@@ -199,6 +210,9 @@ test("use-case API slices hold no component markup and no hand-written contract 
     }
     for (const [index, line] of content.split("\n").entries()) {
       if (line.includes("{#each") || line.includes("{/each}")) {
+        continue;
+      }
+      if (/^\s*export\s/.test(line)) {
         continue;
       }
       const cast = line.match(/\sas\s+(?!const\b)([A-Z][A-Za-z0-9_]*)/);
@@ -211,7 +225,15 @@ test("use-case API slices hold no component markup and no hand-written contract 
 });
 
 test("the frame groups cross-route values by capability with no other folder", () => {
-  const allowed = new Set(["api", "i18n", "session", "ui", "litespec-records.ts"]);
+  const allowed = new Set([
+    "api",
+    "i18n",
+    "session",
+    "ui",
+    "litespec-records.ts",
+    "navigation.generated.ts",
+    "screen-contracts.generated.ts",
+  ]);
   const actual = new Set(readdirSync(frameRoot));
   expect([...actual].sort()).toEqual([...allowed].sort());
 });

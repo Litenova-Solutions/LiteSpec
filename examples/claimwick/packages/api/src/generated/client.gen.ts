@@ -14,11 +14,11 @@ export type Options<TData, ThrowOnError extends boolean> = Partial<TData> & {
   throwOnError?: ThrowOnError;
 };
 
-async function send(method: string, options: { url: string; body?: unknown; throwOnError?: boolean }) {
+async function send(method: string, options: { url: string; body?: BodyInit | null | undefined; throwOnError?: boolean }) {
   const response = await fetch(options.url, {
     method,
-    headers: options.body === undefined ? undefined : { "content-type": "application/json" },
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    headers: options.body === undefined ? {} : { "content-type": "application/json" },
+    body: options.body === undefined ? null : JSON.stringify(options.body),
   });
   const payload = response.headers.get("content-type")?.includes("json") ? await response.json() : undefined;
   if (options.throwOnError && !response.ok) {

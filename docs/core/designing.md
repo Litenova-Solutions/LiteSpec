@@ -170,20 +170,6 @@ A record type is more than its schema definition. It ships with a home in the fo
 
 **Checked by:** `litespec-maintain validate` reports `SCHEMA_INVALID` when `schemas/page-types.yaml` fails `schemas/page-types.schema.yaml`, and `GENERATED_STALE` when the package page type file generated from it or the page type tables on the page types page differ from it.
 
-### Give Each Region Name One Meaning
-
-**ID:** `litespec/core/designing#give-each-region-name-one-meaning`
-
-**Strength:** required
-
-**Statement:** The page type definitions MUST give each region name one `holds` meaning everywhere it appears, with `listQuery`, `detailQuery`, and `query` counting as one query meaning, and one matching `slots` property.
-
-**Rationale:** A region name holding a query on one page type and a sentence on another breaks every shared reader: the check, the book, and the package props each guess differently. One meaning per name keeps the slot entry shapes shared.
-
-**Example:** The `columns` region holds `outputFields` on `ListPage` and on `ReportPage` under `body`, so the shared output field shape serves both pages.
-
-**Checked by:** `litespec-maintain validate` reports `PAGE_TYPE_REGION` when a region name in `schemas/page-types.yaml` has no `slots` property in `schemas/record.schema.yaml`, or when two page types give one region name `holds` values of different meaning.
-
 ### Build Extensible Mechanisms and Populate Values on Demand
 
 **ID:** `litespec/core/designing#build-extensible-mechanisms-and-populate-values-on-demand`

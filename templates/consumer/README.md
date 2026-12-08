@@ -149,10 +149,4 @@ An explanation file lives in the record's folder beside its record file, sharing
 
 `litespec new` writes the explanation file from the template for its type, with the title filled in, only for an article type (research, decision). Explanation files are optional and for people: each one restates its record beside the record file.
 
-## Interface
-
-| Template | Target | Purpose |
-|:---|:---|:---|
-| `design-contract.md` | `packages/ui/DESIGN.md` | Binds each page type to its page type component, and names the token file, baseline, motion, and browser target. |
-
 The model builder reads each record and computes its state in memory. The book renders that state.

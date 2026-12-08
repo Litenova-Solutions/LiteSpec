@@ -4,6 +4,11 @@
 import { z } from "zod";
 
 export const words = {
+  shell: {
+    appName: "Claimwick",
+    skipToContent: "Skip to main content",
+    toggleTheme: "Toggle theme",
+  },
   expenses: {
     listTitle: "Expenses",
     listCaption: "Your expenses, newest first",
@@ -40,6 +45,7 @@ export const words = {
       filters: {
         state: {
           label: "State",
+          all: "All",
           options: {
             Submitted: "Submitted",
             Approved: "Approved",
@@ -56,15 +62,19 @@ export const words = {
       title: "Expense",
       missing: "This expense does not exist.",
       failed: "The expense could not be loaded. Try again in a moment.",
+      backToList: "Back to expenses",
       commands: {
         approveExpense: "Approve",
         refuseExpense: "Refuse",
+        attachReceipt: "Attach receipt",
         reimburseExpense: "Reimburse",
       },
       sections: {
         expense: {
           title: "Expense",
           expenseId: "Expense",
+          submittedAt: "Submitted",
+          amount: "Amount",
           state: "State",
         },
       },
@@ -87,6 +97,14 @@ export const words = {
       title: "Erase personal data",
       command: "Erase personal data",
       cancelTo: "Back to the expense",
+      details:
+        "Erasure removes the personal data of this expense once its retention ends. The expense facts stay for the audit trail.",
+      dialog: {
+        title: "Erase personal data",
+        description: "This removes the personal data now. This cannot be undone.",
+        confirm: "Erase personal data",
+        cancel: "Cancel",
+      },
       sections: {
         expense: {
           title: "Expense",
@@ -116,7 +134,7 @@ export const words = {
       },
     },
   },
-} as const;
+};
 
 // The refusal sentence for each recorded refusal code, keyed first by the
 // command that failed and then by the problem code the API reported.

@@ -6,7 +6,7 @@ namespace LiteSpec.Cli.Tests.Ui;
 public sealed partial class UiValidatorTests
 {
     /// <summary>Tracked Templates Validate As Shipped.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void TrackedTemplatesValidateAsShipped()
     {

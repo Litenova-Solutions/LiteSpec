@@ -1,10 +1,11 @@
 <script lang="ts">
   import { QueryClientProvider } from "@tanstack/svelte-query";
-  import { AppShell, TextLink } from "@litespec/ui-svelte";
+  import { ModeWatcher } from "mode-watcher";
+  import AppShell from "#lib/components/blocks/AppShell.svelte";
   import { page } from "$app/state";
   import { navigation as generated } from "#lib/app/navigation.generated.ts";
   import { words } from "#lib/app/i18n/en.ts";
-  import "../styles.css";
+  import "../app.css";
   import type { LayoutProps } from "./$types";
 
   let { data, children }: LayoutProps = $props();
@@ -26,18 +27,23 @@
   });
 </script>
 
+<ModeWatcher />
+
 <QueryClientProvider client={data.queryClient}>
   <AppShell
-    appName={shell.appName}
-    homeHref="/"
+    brandName={shell.appName}
+    brandHref="/"
     {navigation}
-    {routeKey}
-    skipLink={shell.skipLink}
-    navigationLabel={shell.navigationLabel}
-    menuLabel={shell.menuLabel}
+    skipToContentLabel={shell.skipLink}
+    toggleThemeLabel={shell.themeToggle}
   >
-    {#snippet workspace()}
-      <TextLink label={shell.signIn} href="/auth/development/ava" />
+    {#snippet headerActions()}
+      <a
+        href="/auth/development/ava"
+        class="inline-flex h-8 items-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+      >
+        {shell.signIn}
+      </a>
     {/snippet}
     {@render children()}
   </AppShell>

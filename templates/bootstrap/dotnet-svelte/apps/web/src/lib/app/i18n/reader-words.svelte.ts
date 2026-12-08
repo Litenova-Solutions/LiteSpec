@@ -2,18 +2,18 @@
 // the reader reads. A route calls readerWords once during its
 // initialization and derives its screen from current, so a language change
 // updates the route. The language comes from the document language the root
-// layout sets; the single English dictionary answers every tag until the app
-// ships a second locale beside it.
+// layout sets; English and Dutch carry the same keys.
 import { words as englishWords } from "./en.ts";
+import { words as dutchWords } from "./nl.ts";
 
 export type ReaderWords = typeof englishWords;
 
-const dictionaries = { en: englishWords };
+const dictionaries = { en: englishWords, nl: dutchWords } satisfies Record<string, ReaderWords>;
 
 type Locale = keyof typeof dictionaries;
 
-function localeOf(_tag: string): Locale {
-  return "en";
+function localeOf(tag: string): Locale {
+  return tag.toLowerCase().startsWith("nl") ? "nl" : "en";
 }
 
 export function readerWords(): { readonly current: ReaderWords } {

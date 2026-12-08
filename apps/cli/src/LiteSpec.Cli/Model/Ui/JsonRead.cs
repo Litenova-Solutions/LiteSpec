@@ -13,8 +13,8 @@ namespace LiteSpec.Cli.Model.Ui;
 ///     not carry: a missing key is not a present null, and a missing key prints
 ///     as <c>undefined</c>.
 /// </summary>
-/// <follows>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</follows>
-/// <follows>litespec/packs/svelte/ui-package#keep-shadcn-svelte-close-to-upstream</follows>
+/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</follows>
+/// <follows>litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry</follows>
 static class JsonRead
 {
     /// <summary>The compact JSON options a baseline value prints with.</summary>

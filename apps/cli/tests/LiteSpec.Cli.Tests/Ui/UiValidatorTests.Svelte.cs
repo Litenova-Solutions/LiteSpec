@@ -8,7 +8,7 @@ namespace LiteSpec.Cli.Tests.Ui;
 public sealed partial class UiValidatorTests
 {
     /// <summary>Second Svelte Visual System In The Workspace Root.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void SecondSvelteVisualSystemInTheWorkspaceRoot()
     {
@@ -20,7 +20,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>A Svelte Package Validates Cleanly.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void ASveltePackageValidatesCleanly()
     {
@@ -30,7 +30,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>A Svelte Application Importing The Primitive Library.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void ASvelteApplicationImportingThePrimitiveLibrary()
     {
@@ -40,11 +40,11 @@ public sealed partial class UiValidatorTests
             fixture.PathCase(
                 "apps/web/src/routes/bits.svelte",
                 "<script>\nimport { Dialog } from \"bits-ui\";\n</script>\n<Dialog />\n"),
-            "[litespec/packs/svelte/ui-package#build-pages-from-locked-primitives] imports the primitive library directly");
+            "[litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks] imports the primitive library directly");
     }
 
     /// <summary>A Svelte Application Importing The React Primitive Library Is Outside Its Boundary.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void ASvelteApplicationImportingTheReactPrimitiveLibraryIsOutsideItsBoundary()
     {
@@ -56,7 +56,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>A Svelte Application Importing A Table Library.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void ASvelteApplicationImportingATableLibrary()
     {
@@ -70,15 +70,15 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>A Svelte UI Exception With An Expired Date.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void ASvelteUIExceptionWithAnExpiredDate()
     {
         using var fixture = UiFixture.Create();
         fixture.AsSvelte();
-        fixture.WriteWaiver("ui-authority", "litespec/packs/svelte/ui-package#build-pages-from-locked-primitives", "2020-01-01");
+        fixture.WriteWaiver("ui-authority", "litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks", "2020-01-01");
         UiFixture.AssertProblem(
             fixture.Run(),
-            "[litespec/packs/svelte/ui-package#build-pages-from-locked-primitives] expiresOn 2020-01-01 has passed; renew the waiver or close the gap");
+            "[litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks] expiresOn 2020-01-01 has passed; renew the waiver or close the gap");
     }
 }

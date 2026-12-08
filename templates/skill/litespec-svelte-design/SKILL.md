@@ -12,7 +12,7 @@ This skill designs Svelte routes in a LiteSpec frontend, using the spending modu
 
 It is version-locked to the LiteSpec release that synced it into `.agents/skills/`. When the copy drifts, `litespec agent sync --check` reports it.
 
-## Use Tier A Skills For Framework Mechanics
+## Use Tier A Skills for Framework Mechanics
 
 This skill never restates framework mechanics. Tier A owns generic Svelte 5 runes, snippets, stores, motion, forms, Tailwind v4 theme tokens, the `shadcn-svelte` CLI, and `bits-ui` behavior.
 
@@ -25,7 +25,7 @@ pnpm dlx skills add huntabyte/shadcn-svelte
 
 When Tier A and this skill disagree about LiteSpec wiring, such as contract names, route guards, or refusal mapping, this skill wins. When they disagree about framework syntax, Tier A wins.
 
-## Bind Every Route To Its Screen Contract
+## Bind Every Route to Its Screen Contract
 
 Every route imports its typed contract from `screen-contracts.generated.ts` and uses nothing else for identity, parameters, permissions, and navigation.
 
@@ -56,7 +56,7 @@ The Claimwick expense detail passes one title, one subtitle, at most four traili
 
 A route keeps one `h1` per state, keeps empty states free of repeated header actions, and closes every dialog and sheet on `Escape` with scroll unlock and focus restore.
 
-## Load And Save Through Query And Refusals
+## Load and Save Through Query and Refusals
 
 Reads run through TanStack Query against the typed endpoint client, writes run through a mutation, structural input runs through a Zod schema, and Domain refusals map onto fields.
 
@@ -71,7 +71,7 @@ A query key names the module, the screen, and the filter values, and invalidatio
 
 Test every optional API field with `== null` so both `null` and `undefined` take the absent branch, and read the clock only through the shared development-date helper in tests and previews.
 
-## Read Words From One Typed Dictionary
+## Read Words from One Typed Dictionary
 
 Every visible string comes from the typed context under `lib/app/i18n/`, which holds frame keys, shared control keys for tables, pagination, dialogs, and filters, and one dictionary per screen.
 
@@ -84,7 +84,7 @@ const words = screenWords("expenses-list");
 
 A route never concatenates translated fragments, never formats money or dates through ad hoc helpers, and never leaks a raw key, a raw UUID, `undefined`, `NaN`, or `[object Object]` into visible text.
 
-## Hold Module Boundaries And Zero Orphaned Exports
+## Hold Module Boundaries and Zero Orphaned Exports
 
 A route file stays thin: it resolves the contract, reads words, wires queries and mutations, and composes `ui/*`, `blocks/*`, and `domain/*` pieces. Domain behavior lives under `lib/modules/<module>/screens/<screen>/`.
 
@@ -102,7 +102,7 @@ Never wrap a primitive in a prop-bag alias that adds no state and no cross-scree
 
 Keep zero nested cards: `document.querySelectorAll('[data-slot="card"] [data-slot="card"]')` must stay empty. Keep zero extra stylesheets and zero raw color literals outside `app.css`, which holds the one light and dark OKLCH palette beside `mode-watcher`.
 
-## Format Money Neutrally With Kebab Row Menus
+## Format Money Neutrally with Kebab Row Menus
 
 Money renders right-aligned with `tabular-nums` in the neutral body color on every screen, with the currency code beside the figure. Color never carries the figure meaning; an icon plus a `StatusBadge` label carries state.
 
@@ -115,7 +115,7 @@ The Claimwick reimbursement report aligns every amount right, keeps figures neut
 
 Row actions live in a trailing kebab `DropdownMenu` once a row holds two or more commands, destructive commands confirm through `ConfirmDialog` with pending state and the structured refusal banner, and bulk selection uses the `DataTable` bulk bar.
 
-## Follow The Golden Blueprint Before New Routes
+## Follow the Golden Blueprint Before New Routes
 
 Never start a route from a blank file. Clone the closest Golden Blueprint archetype and keep its state branches, guard order, and component choices: home with anonymous landing, list with detail and form, workbench, multi-tab hub, report with chart, and settings with auth and error.
 

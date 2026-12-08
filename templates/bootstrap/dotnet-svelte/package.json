@@ -2,7 +2,7 @@
   "name": "__SCOPE__",
   "version": "0.1.0",
   "private": true,
-  "description": "__PROJECT__ starter: SvelteKit web app, shared UI package, generated API client.",
+  "description": "__PROJECT__ starter: SvelteKit web app with inline UI primitives and registry blocks, generated API client.",
   "engines": {
     "node": ">=24"
   },

@@ -24,21 +24,7 @@ leadsTo:
 - screen/claimwick-app.expense-erasure
 - screen/claimwick-app.expense-list
 job: The reader checks the expense, then acts depending on who they are and what the state permits.
-pageType: RecordPage
-slots:
-  query: use-case/spending.read-expense
-  title: expenseId
-  state: state
-  commands:
-  - use-case/spending.approve-expense
-  - use-case/spending.attach-receipt
-  - use-case/spending.refuse-expense
-  - use-case/spending.reimburse-expense
-  sections:
-  - title: Expense
-    fields:
-    - field: expenseId
-    - field: state
+archetype: detail
 states:
 - name: Loading
   shows: The expense facts show as placeholders while the expense loads.

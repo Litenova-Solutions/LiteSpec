@@ -1,14 +1,20 @@
 // The rows of the Claimwick expense list: one display row per stored
-// expense, newest first. Each column field holds the package shape its table
-// kind names, so the route passes rows and columns without formatting.
+// expense, newest first. Each state carries the badge tone the record page
+// renders beside the label, so the list and the record name each state once.
 import type { ExpenseRow, ListExpensesResponse } from "@claimwick/api";
-import type { MoneyValue, StateValue } from "@litespec/ui-svelte";
+
+export type ExpenseStateTone = "info" | "positive" | "destructive" | "caution";
+
+export type ExpenseState = {
+  label: string;
+  tone: ExpenseStateTone;
+};
 
 export type ListExpensesRow = {
   expenseId: string;
   submittedAt: string;
-  amount: MoneyValue;
-  state: StateValue;
+  amount: { amount: string; currency: string };
+  state: ExpenseState;
   hasReceipt: boolean;
 };
 
@@ -22,7 +28,7 @@ export function toListExpensesRows(expenses: ExpenseRow[]): ListExpensesRow[] {
   }));
 }
 
-export function toExpenseState(state: string): StateValue {
+export function toExpenseState(state: string): ExpenseState {
   if (state === "Submitted") {
     return { label: "Submitted", tone: "info" };
   }
@@ -50,8 +56,8 @@ export function toExpenseState(state: string): StateValue {
 export type ListExpensesRecord = {
   expenseId: string;
   submittedAt: string;
-  amount: MoneyValue;
-  state: StateValue;
+  amount: { amount: string; currency: string };
+  state: ExpenseState;
 };
 
 export function toListExpensesRecord(response: ListExpensesResponse): ListExpensesRecord | null {

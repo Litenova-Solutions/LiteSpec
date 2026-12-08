@@ -8,7 +8,7 @@ namespace LiteSpec.Cli.Model.Ui;
 ///     source with uniform line endings and no trailing spaces. The lock check recomputes
 ///     it to compare, and <c>litespec model render</c> writes it, so both read one function.
 /// </summary>
-/// <follows>litespec/packs/svelte/ui-package#keep-shadcn-svelte-close-to-upstream</follows>
+/// <follows>litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry</follows>
 static class SourceDigest
 {
     /// <summary>A line ending.</summary>

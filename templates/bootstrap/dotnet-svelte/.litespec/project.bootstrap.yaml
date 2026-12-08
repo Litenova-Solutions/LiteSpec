@@ -10,12 +10,13 @@ frontends:
   path: apps/web
   platform: svelte
   entryPoint: entry-point/__SCOPE__-app
+  routeSuite: apps/web/tests/routes/route-health.spec.ts
   client:
     contract: packages/api/openapi/openapi.json
     generated: packages/api/src/generated
   ui:
     profile: application-balanced
-    globalCss: apps/web/src/styles.css
+    globalCss: apps/web/src/app.css
 verify:
   baseUrl: http://localhost:5005
   signIn:

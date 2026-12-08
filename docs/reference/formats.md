@@ -68,39 +68,6 @@ The schema carries one page variant per record type and page style, with the ide
 
 The schema states every field, and the table above names the file, the target, the checker, and the URL. Read the full shape at [glossary.schema.yaml](../../schemas/glossary.schema.yaml).
 
-### Design Contract Schema
-
-| Item | Value |
-|:---|:---|
-| File | `schemas/design-contract.schema.yaml` |
-| Validates | The YAML metadata block that opens the `DESIGN.md` a shared UI package ships |
-| Checked by | `litespec model check` (`litespec/packs/svelte/ui-package#declare-one-visual-reference`) |
-| Published URL | `https://litespec.dev/<version>/schemas/design-contract.schema.yaml` |
-
-The schema states every field, and the table above names the file, the target, the checker, and the URL. Read the full shape at [design-contract.schema.yaml](../../schemas/design-contract.schema.yaml).
-
-### Page Types Schema
-
-| Item | Value |
-|:---|:---|
-| File | `schemas/page-types.schema.yaml` |
-| Validates | The page type definitions, `schemas/page-types.yaml`, which every screen record names a page type from |
-| Checked by | `litespec-maintain validate` (`litespec/core/designing#define-every-page-type-in-the-page-type-definitions`) |
-| Published URL | `https://litespec.dev/<version>/schemas/page-types.schema.yaml` |
-
-The schema states every field, and the table above names the file, the target, the checker, and the URL. Read the full shape at [page-types.schema.yaml](../../schemas/page-types.schema.yaml).
-
-### UI Source Lock Schema
-
-| Item | Value |
-|:---|:---|
-| File | `schemas/ui-source-lock.schema.yaml` |
-| Validates | The provenance record beside the vendored registry output in the shared package, `apps/ui-svelte/ui-source-lock.yaml` |
-| Read by | The LiteSpec maintainer, when updating the vendored source; no consumer check reads it (`litespec/packs/svelte/ui-package#keep-shadcn-svelte-close-to-upstream`) |
-| Published URL | `https://litespec.dev/<version>/schemas/ui-source-lock.schema.yaml` |
-
-The schema states every field, and the table above names the file, the target, the reader, and the URL. Read the full shape at [ui-source-lock.schema.yaml](../../schemas/ui-source-lock.schema.yaml). The lock records what registry output the shared package vendors and from where, so the next update merges cleanly against upstream.
-
 ### Check Result Schema
 
 | Item | Value |

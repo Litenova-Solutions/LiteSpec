@@ -16,7 +16,7 @@ namespace LiteSpec.Cli.Model.Ui;
 ///     discovers is visited by its route suite, and <c>route-suite.json</c> covers
 ///     every non-waived screen record for the frontend.
 /// </summary>
-/// <follows>litespec/core/ui-verification#run-geometry-sensors-on-every-route</follows>
+/// <follows>litespec/core/ui-verification#run-route-health-on-every-route</follows>
 sealed class RouteCoverageChecks
 {
     /// <summary>The state of the run.</summary>
@@ -32,7 +32,7 @@ sealed class RouteCoverageChecks
     static readonly HashSet<string> RouteSuiteWaiverCovers = new(StringComparer.Ordinal)
     {
         "ui-route-suite-missing",
-        "litespec/core/ui-verification#run-geometry-sensors-on-every-route",
+        "litespec/core/ui-verification#run-route-health-on-every-route",
         "litespec/core/ui-verification",
     };
 
@@ -120,7 +120,7 @@ sealed class RouteCoverageChecks
     // The route suite is one specification per frontend that visits every
     // route the route tree discovers, and writes route-suite.json covering
     // every non-waived screen record for the frontend.
-    // (litespec/core/ui-verification#run-geometry-sensors-on-every-route)
+    // (litespec/core/ui-verification#run-route-health-on-every-route)
     /// <summary>
     ///     Requires the route suite specification and verifies <c>route-suite.json</c> covers every non-waived screen record for one frontend.
     /// </summary>
@@ -141,15 +141,17 @@ sealed class RouteCoverageChecks
 
         if (files.Count > 0)
         {
-            var suite = Path.Combine(frontendRoot, "tests", "routes", "every-route.spec.ts");
+            var suite = routeSuitePath is { Length: > 0 }
+                ? Path.GetFullPath(Path.Combine(session.Root, routeSuitePath))
+                : Path.Combine(frontendRoot, "tests", "routes", "every-route.spec.ts");
 
-            if (!File.Exists(suite))
+            if (!File.Exists(suite) && !Directory.Exists(suite))
             {
                 var expected = PathText.Relative(session.Root, suite);
 
                 foreach (var file in files)
                 {
-                    session.Add("ui-route-suite-missing", $"[litespec/core/ui-verification#run-geometry-sensors-on-every-route] {label}: route '{PathText.Relative(session.Root, file)}' has no route suite at '{expected}'", file);
+                    session.Add("ui-route-suite-missing", $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: route '{PathText.Relative(session.Root, file)}' has no route suite at '{expected}'", file);
                 }
             }
         }
@@ -193,7 +195,7 @@ sealed class RouteCoverageChecks
                 var route = screen.Field(RecordFields.Route) ?? "(missing route)";
                 session.Add(
                     "ui-route-suite-missing",
-                    $"[litespec/core/ui-verification#run-geometry-sensors-on-every-route] {label}: screen '{screen.Id}' has no route-suite.json covering route '{route}'",
+                    $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: screen '{screen.Id}' has no route-suite.json covering route '{route}'",
                     screen.File,
                     screen.Line,
                     screen.Id);
@@ -212,7 +214,7 @@ sealed class RouteCoverageChecks
         {
             session.Add(
                 "ui-route-suite-missing",
-                $"[litespec/core/ui-verification#run-geometry-sensors-on-every-route] {label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' could not be parsed ({exception.Message})",
+                $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' could not be parsed ({exception.Message})",
                 suiteJson);
             return;
         }
@@ -221,7 +223,7 @@ sealed class RouteCoverageChecks
         {
             session.Add(
                 "ui-route-suite-missing",
-                $"[litespec/core/ui-verification#run-geometry-sensors-on-every-route] {label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' must hold a JSON object",
+                $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' must hold a JSON object",
                 suiteJson);
             return;
         }
@@ -230,7 +232,7 @@ sealed class RouteCoverageChecks
         {
             session.Add(
                 "ui-route-suite-missing",
-                $"[litespec/core/ui-verification#run-geometry-sensors-on-every-route] {label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' recorded a failing run",
+                $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' recorded a failing run",
                 suiteJson);
         }
 
@@ -253,7 +255,7 @@ sealed class RouteCoverageChecks
             var shownRoute = route is { Length: > 0 } ? route : "(missing route)";
             session.Add(
                 "ui-route-suite-missing",
-                $"[litespec/core/ui-verification#run-geometry-sensors-on-every-route] {label}: route-suite.json does not cover screen '{screen.Id}' ({shownRoute})",
+                $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: route-suite.json does not cover screen '{screen.Id}' ({shownRoute})",
                 screen.File,
                 screen.Line,
                 screen.Id);

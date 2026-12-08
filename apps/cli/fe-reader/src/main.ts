@@ -5,8 +5,8 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { exit, stdout } from "node:process";
-import { collectOperations } from "./calls";
-import { absolute, canonical, ensureDir, joinPath, relativeTo, toPosix } from "./files";
+import { collectOperations, sharedRootOf } from "./calls";
+import { absolute, canonical, ensureDir, isDirectory, joinPath, relativeTo, toPosix } from "./files";
 import { readTests } from "./tests";
 import { parseRequest, Diagnostic, FrontendFacts, FrontendRequest, PROTOCOL_VERSION, READER_VERSION, ReaderContext, ReaderResponse } from "./protocol";
 import * as ts from "typescript";
@@ -43,6 +43,16 @@ function readFrontend(request: FrontendRequest, cacheDir: string | null): Fronte
   const scan = readModules(modulesAbs, context);
   const operations = collectOperations(at(request.apiClient), context);
   const aliases = { ...request.aliases };
+  // Standard SvelteKit sources import shared code as $lib/... while the CLI
+  // sends the #lib mapping its package manifest declares. When the request
+  // names no $lib mapping, point it at the shared source root holding the
+  // modules, the frame, and the inline component and domain folders, so those
+  // imports resolve to project files instead of reading as bare specifiers.
+  // An explicit request mapping always wins.
+  if (aliases["$lib"] === undefined) {
+    const sharedAbs = sharedRootOf(modulesAbs, at(request.frame));
+    if (isDirectory(sharedAbs)) aliases["$lib"] = sharedAbs;
+  }
   const routesAbs = at(request.routes);
   const frameAbs = at(request.frame);
   const routes =

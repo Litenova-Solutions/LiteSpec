@@ -70,13 +70,13 @@ An `archetype` is one closed intent value on a screen record. The allowed values
 
 **ID:** `litespec/core/ui-page-types#select-one-screen-archetype`
 
-**Artifact:** `record:screen`
-
 **Strength:** required
+
+**Applies to:** artifact: record:screen
 
 **Statement:** Each screen MUST name one `archetype`, using `home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`.
 
-**Rationale:** One closed intent value lets agents, reviewers, and frontend implementers find comparable screens and check the record consistently without turning intent into a component contract.
+**Rationale:** One closed intent value lets agents, reviewers, and frontend implementers find comparable screens and check the record consistently without turning intent into a component contract. Settled by [decision/0133-page-types-and-screen-slots](../intent/decisions/0133-page-types-and-screen-slots/0133-page-types-and-screen-slots.md).
 
 **Example:** The Claimwick expense list names `list`, the expense record names `detail`, the expense form names `form`, organization settings names `settings`, and a library catalogue names `list`.
 
@@ -86,9 +86,9 @@ An `archetype` is one closed intent value on a screen record. The allowed values
 
 **ID:** `litespec/core/ui-page-types#match-archetype-to-behavioral-job`
 
-**Artifact:** `record:screen`
-
 **Strength:** advisory
+
+**Applies to:** artifact: record:screen
 
 **Statement:** A screen SHOULD choose the archetype whose behavioral shape best matches its `job`, naming `custom` when no other archetype fits.
 
@@ -104,9 +104,9 @@ An `archetype` is one closed intent value on a screen record. The allowed values
 
 **ID:** `litespec/core/ui-page-types#keep-screen-archetype-non-rendering`
 
-**Artifact:** `record:screen`
-
 **Strength:** required
+
+**Applies to:** artifact: record:screen
 
 **Statement:** The `archetype` field MUST NOT select a generated component, page region, layout, width, style, token, or rendering contract.
 

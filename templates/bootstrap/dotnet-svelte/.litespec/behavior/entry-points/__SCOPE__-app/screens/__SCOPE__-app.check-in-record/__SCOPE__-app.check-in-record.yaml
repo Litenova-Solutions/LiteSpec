@@ -13,11 +13,7 @@ fulfills:
 leadsTo:
 - screen/__SCOPE__-app.check-in-list
 job: Ava reads the recorded state of the check-in she opened from the list.
-pageType: RecordPage
-slots:
-  query: use-case/health.read-check-in
-  title: checkInId
-  state: state
+archetype: detail
 states:
 - name: Loading
   shows: The record shows as placeholders while the check-in loads.

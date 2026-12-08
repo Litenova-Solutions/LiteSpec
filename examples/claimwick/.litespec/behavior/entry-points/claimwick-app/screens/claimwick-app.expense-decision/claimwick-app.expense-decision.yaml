@@ -13,19 +13,7 @@ serves:
 leadsTo:
 - screen/claimwick-app.expense-record
 job: The manager clears one submitted expense by choosing one decision branch.
-pageType: WorkPage
-why: Deciding one submitted expense needs the expense facts beside a single choice between approving and refusing it, and no standard page type decides one item between branches.
-slots:
-  query: use-case/spending.read-expense
-  decision:
-  - name: Approve
-    label: Approve
-    offers:
-    - use-case/spending.approve-expense
-  - name: Refuse
-    label: Refuse
-    offers:
-    - use-case/spending.refuse-expense
+archetype: workbench
 states:
 - name: Loading
   shows: The expense facts show as placeholders while the expense loads.

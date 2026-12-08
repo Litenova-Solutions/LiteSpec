@@ -511,7 +511,7 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Rationale:** The page segment names the file and the ID line states the slug, so a citation resolves with no lookup table. One grammar keeps each identifier writable by hand and checkable by tool. The ID line is the identity: a reworded heading leaves it unchanged, and no two provisions share one.
 
-**Example:** `litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type` is the ID line under its heading on the user interface page types page.
+**Example:** `litespec/core/ui-page-types#select-one-screen-archetype` is the ID line under its heading on the user interface screen archetypes page.
 
 **Checked by:** `litespec-maintain validate` emits no `ID_UNKNOWN_REFERENCE` or `ID_DUPLICATE` diagnostic.
 
@@ -557,7 +557,7 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Rationale:** A reader who cites a provision copies its ID from where the provision stands, instead of deriving a slug by hand or looking it up elsewhere. The ID line is the identity: a heading changes without changing it, so an ID line that reads differently from its heading still holds.
 
-**Example:** `### Compose Each Route from Its Screen Page Type` on `docs/core/ui-page-types.md` is followed by the ID line `litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type`.
+**Example:** `### Select One Screen Archetype` on `docs/core/ui-page-types.md` is followed by the ID line `litespec/core/ui-page-types#select-one-screen-archetype`.
 
 **Checked by:** `litespec-maintain validate` emits no `ID_LINE_MISSING` or `ID_LINE_MISMATCH` diagnostic.
 

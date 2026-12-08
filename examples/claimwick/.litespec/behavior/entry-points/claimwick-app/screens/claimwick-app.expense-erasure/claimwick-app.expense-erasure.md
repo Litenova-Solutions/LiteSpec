@@ -4,7 +4,7 @@ The expense erasure form is the page where finance erases the personal data of o
 
 ## Task
 
-Finance confirms the expense, then erases its personal data. The FormPage fills its command region with use-case/spending.erase-personal-data and returns to the expense record when finance cancels. The section names the expense the address supplies, so the form shows no inputs.
+Finance confirms the expense, then erases its personal data. The page frames one heading with the expense address and the retention note, confirms the erase through a dialog, and returns to the expense record when finance cancels.
 
 ## States
 

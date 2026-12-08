@@ -12,6 +12,6 @@ The app signs each person in with a session. The records do not say how a sessio
 
 ## Navigation
 
-The sidebar opens on the everyday level with one group, Expenses, which opens the expense list and the new expense form. One expense and its decision screen open from the list, so they hold no navigation item.
+The topbar opens on the everyday level with one group, Expenses, which opens the expense list and the new expense form. One expense and its decision screen open from the list, so they hold no navigation item.
 
 Finance audit is the second group and shows at the finance level, which finance staff keep with their person. It opens the personal data erasure screen, a job only finance does. Turning the finance level off hides the link and leaves a saved erasure address working.

@@ -4,7 +4,7 @@ The expense list is the page where an employee watches their own expenses, newes
 
 ## Task
 
-The employee scans the list for one expense, opens it to read or act on it, or starts a new one. The ListPage fills its query region with use-case/spending.list-expenses and its primary region with use-case/spending.submit-expense. The filters region holds the state filter, the columns region holds the filed date, the amount, the state and the receipt mark, the row opens the expense record, and the empty sentence shows when the employee holds no expenses yet.
+The employee scans the list for one expense, opens it to read or act on it, or starts a new one. The page frames one heading with the expense table, filters rows through the state tabs, opens the expense record from the first column, and points to the new expense form when the employee holds no expenses yet.
 
 ## States
 

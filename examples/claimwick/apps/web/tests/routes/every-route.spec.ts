@@ -23,36 +23,55 @@ function discover(folder: string): string[] {
 
 for (const address of discover(routesRoot)) {
   test.describe(`route ${address}`, () => {
-    test("renders one page type from a named registry item", proves("litespec/core/ui-verification#run-geometry-sensors-on-every-route"), async ({ page }) => {
-      await page.goto(address);
-      await expect(page.locator("[data-page-type]")).toHaveCount(1);
-      await expect(page.locator("[data-registry-item]")).toHaveCount(1);
-    });
+    test(
+      "renders one heading and one main landmark",
+      proves("litespec/core/ui-verification#run-route-health-on-every-route"),
+      async ({ page }) => {
+        await page.goto(address);
+        await expect(page.locator("h1")).toHaveCount(1);
+        await expect(page.locator("main")).toHaveCount(1);
+      },
+    );
 
-    test("has one heading and one main landmark", proves("litespec/core/ui-verification#run-geometry-sensors-on-every-route"), async ({ page }) => {
-      await page.goto(address);
-      await expect(page.locator("h1")).toHaveCount(1);
-      await expect(page.locator("main")).toHaveCount(1);
-    });
+    test(
+      "nests no card inside another card",
+      proves("litespec/core/ui-verification#run-route-health-on-every-route"),
+      async ({ page }) => {
+        await page.goto(address);
+        await expect(page.locator('[data-slot="card"] [data-slot="card"]')).toHaveCount(0);
+      },
+    );
 
-    test("reports zero WCAG 2.2 AA violations", proves("litespec/core/ui-verification#run-geometry-sensors-on-every-route"), async ({ page }) => {
-      await page.goto(address);
-      const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
-      expect(results.violations).toEqual([]);
-    });
+    test(
+      "reports zero WCAG 2.2 AA violations",
+      proves("litespec/core/ui-verification#audit-each-route-in-its-application-states"),
+      async ({ page }) => {
+        await page.goto(address);
+        const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+        expect(results.violations).toEqual([]);
+      },
+    );
 
-    test("reflows at 320 CSS pixels without horizontal scrolling", proves("litespec/core/ui-verification#run-geometry-sensors-on-every-route"), async ({ page }) => {
-      await page.setViewportSize({ width: 320, height: 640 });
-      await page.goto(address);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-      expect(overflow).toBe(false);
-    });
+    test(
+      "reflows at 320 CSS pixels without horizontal scrolling",
+      proves("litespec/core/ui-verification#run-route-health-on-every-route"),
+      async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 640 });
+        await page.goto(address);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+        expect(overflow).toBe(false);
+      },
+    );
 
-    test("shows a visible focus on the first interactive element", proves("litespec/core/ui-verification#run-geometry-sensors-on-every-route"), async ({ page }) => {
-      await page.goto(address);
-      await page.keyboard.press("Tab");
-      const focused = page.locator(":focus-visible");
-      await expect(focused).toHaveCount(1);
-    });
+    test(
+      "shows a visible focus on the first interactive element",
+      proves("litespec/core/ui-verification#run-route-health-on-every-route"),
+      async ({ page }) => {
+        await page.goto(address);
+        await page.keyboard.press("Tab");
+        const focused = page.locator(":focus-visible");
+        await expect(focused).toHaveCount(1);
+      },
+    );
   });
 }

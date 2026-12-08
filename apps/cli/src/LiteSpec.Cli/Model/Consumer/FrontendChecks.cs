@@ -12,7 +12,7 @@ namespace LiteSpec.Cli.Model.Consumer;
 ///     the project names.
 /// </summary>
 /// <follows>litespec/core/scope#select-a-size-a-shape-and-stacks</follows>
-/// <follows>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</follows>
+/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</follows>
 static class FrontendChecks
 {
     /// <summary>The platforms whose frontends compose the shared UI package.</summary>

@@ -1252,11 +1252,11 @@ The field states `held: opaque` to record the carrying, and it still states how 
 
 **Statement:** A reason that concerns one record's own shape MUST live as a field on that record, and a product decision records only a choice that settles more than one record or rejects a real alternative the product could have taken.
 
-**Rationale:** A decision that states one record's own shape governs nothing beyond it: the record already states the choice, and the decision adds a second home with its own options and revisit date. The settled records name the decision in `basedOn`, so a decision no settled record needs governs nothing. Where one screen's own shape is at stake, the screen states it in its own field: the Claimwick expense decision screen states why it uses `WorkPage` in `why`, while the choice to keep approval and refusal as one workbench across the record and the decision screens stays a decision only while both screens settle it.
+**Rationale:** A decision that states one record's own shape governs nothing beyond it: the record already states the choice, and the decision adds a second home with its own options and revisit date. The settled records name the decision in `basedOn`, so a decision no settled record needs governs nothing. Where one screen's own shape is at stake, the screen states its intent in `job` and `archetype`, while the choice to keep approval and refusal as one workbench across the record and the decision screens stays a decision only while both screens settle it.
 
-**Example:** The Claimwick expense decision screen carries `why` stating that approval and refusal are mutually exclusive branches with their own commands, so no decision record states the page type choice. The workbench choice stays a decision only while the record screen and the decision screen both name it in `basedOn`.
+**Example:** The Claimwick expense decision screen carries `archetype: workbench` and its `job`, so no decision record states the single screen shape. The workbench choice stays a decision only while the record screen and the decision screen both name it in `basedOn`.
 
-**Checked by:** `litespec model check` reports `screen-reason-missing` for a non-standard page type with no `why`, and `screen-reason-written` for a `why` on a standard page type.
+**Reviewed for:** Inspect each decision record to confirm it settles more than one record or rejects a real alternative rather than duplicating one record's own fields.
 
 ### Record Each Technical Choice as a Decision
 

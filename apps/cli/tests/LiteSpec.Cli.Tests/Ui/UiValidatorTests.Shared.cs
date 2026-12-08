@@ -7,10 +7,10 @@ namespace LiteSpec.Cli.Tests.Ui;
 /// </summary>
 public sealed partial class UiValidatorTests
 {
-    // Source boundary (litespec/packs/svelte/ui-package#build-pages-from-locked-primitives).
+    // Source boundary (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks).
 
     /// <summary>Second Visual System In The Workspace Root.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void SecondVisualSystemInTheWorkspaceRoot()
     {
@@ -22,7 +22,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>Second Visual System In OptionalDependencies.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void SecondVisualSystemInOptionalDependencies()
     {
@@ -34,7 +34,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>Second Visual System Pinned Through Pnpm Overrides.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void SecondVisualSystemPinnedThroughPnpmOverrides()
     {
@@ -49,7 +49,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>Second Visual System Pinned Through Resolutions.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void SecondVisualSystemPinnedThroughResolutions()
     {
@@ -61,7 +61,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>UI Exception With An Expired Date.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void UIExceptionWithAnExpiredDate()
     {
@@ -73,7 +73,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>UI Exception With A Live Date.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void UIExceptionWithALiveDate()
     {
@@ -83,7 +83,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>Exception Against Another Area Stays Unread By The UI Validator.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void ExceptionAgainstAnotherAreaStaysUnreadByTheUIValidator()
     {
@@ -99,20 +99,20 @@ public sealed partial class UiValidatorTests
             problem => problem.Contains("[litespec/core/agent#select-task-context]", StringComparison.Ordinal));
     }
 
-    // Shared package (litespec/packs/svelte/ui-package#build-pages-from-locked-primitives).
+    // Shared package (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks).
 
     /// <summary>A Controlled Frontend With No Shared Package.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry</proves>
     [Fact]
     public void AControlledFrontendWithNoSharedPackage()
     {
         using var fixture = UiFixture.Create();
         fixture.MutateProject(project => project.Remove("ui"));
-        Assert.Contains("[project-invalid] missing required property 'ui'", fixture.Run().Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("missing required property 'ui'", fixture.Run().Output, StringComparison.Ordinal);
     }
 
     /// <summary>A Shared Package Declaring The Same Export Twice.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void ASharedPackageDeclaringTheSameExportTwice()
     {
@@ -126,7 +126,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>Findings Carry Their Code And Level.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]
     public void FindingsCarryTheirCodeAndLevel()
     {

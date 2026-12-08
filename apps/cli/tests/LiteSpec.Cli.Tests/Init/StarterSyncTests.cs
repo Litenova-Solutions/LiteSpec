@@ -43,9 +43,9 @@ public sealed class StarterSyncTests
         Assert.True(check.Status == 0, check.Output);
     }
 
-    /// <summary>A starter whose generated route was edited by hand fails the sync check, so the passing case above proves the starter rather than an empty check.</summary>
+    /// <summary>A starter whose generated screen contract was edited by hand fails the sync check, so the passing case above proves the starter rather than an empty check.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "an edited starter route fails the sync check")]
+    [Fact(DisplayName = "an edited starter contract fails the sync check")]
     public void EditedStarterRouteFailsTheSyncCheck()
     {
         using var consumer = TestCli.Temp("starter-sync-edited");
@@ -55,8 +55,8 @@ public sealed class StarterSyncTests
             environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = TestCli.Repository });
         Assert.True(init.Status == 0, init.Output);
 
-        var route = Path.Combine(consumer.Path, "apps", "web", "src", "routes", "check-ins", "+page.svelte");
-        File.AppendAllText(route, "<p>Edited by hand.</p>\n");
+        var contracts = Path.Combine(consumer.Path, "apps", "web", "src", "lib", "app", "screen-contracts.generated.ts");
+        File.AppendAllText(contracts, "// Edited by hand.\n");
 
         var check = TestCli.Run("sync", "--root", consumer.Path, "--check");
 

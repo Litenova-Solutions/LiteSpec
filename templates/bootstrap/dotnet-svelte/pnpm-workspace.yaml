@@ -1,6 +1,6 @@
 packages:
   - apps/*
-  - packages/*
+  - packages/api
 # esbuild ships Vite's platform binary through an install script.
 allowBuilds:
   esbuild: true

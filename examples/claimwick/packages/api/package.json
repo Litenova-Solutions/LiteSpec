@@ -1,0 +1,10 @@
+{
+  "name": "@claimwick/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Claimwick typed API client, generated from the published OpenAPI document.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

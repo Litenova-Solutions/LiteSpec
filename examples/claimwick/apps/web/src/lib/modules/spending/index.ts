@@ -18,3 +18,7 @@ export { refuseExpenseCommand } from "./expenses/refuse-expense/command.ts";
 export { reimburseExpenseCommand } from "./expenses/reimburse-expense/command.ts";
 export { attachReceiptCommand } from "./attach-receipt/command.ts";
 export { submitExpenseCommand } from "./expenses/submit-expense/command.ts";
+export { runExpenseCommand, sentenceFor } from "./refusals.ts";
+export type { ExpenseCommand } from "./refusals.ts";
+export { submitExpenseSchema } from "./expenses/submit-expense/types.ts";
+export type { SubmitExpenseInput } from "./expenses/submit-expense/types.ts";

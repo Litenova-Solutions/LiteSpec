@@ -1,6 +1,6 @@
 // The shared query client of the Claimwick web frontend: the root layout
 // builds one client per request and passes it to its routes.
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import { QueryClient } from "@tanstack/svelte-query";
 
 export function createAppQueryClient(): QueryClient {
