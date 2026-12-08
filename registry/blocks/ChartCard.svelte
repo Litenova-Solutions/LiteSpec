@@ -3,6 +3,7 @@
   import ChartColumn from '@lucide/svelte/icons/chart-column';
   import Inbox from '@lucide/svelte/icons/inbox';
   import Table2 from '@lucide/svelte/icons/table-2';
+  import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import * as Chart from '#lib/components/ui/chart/index.js';
@@ -10,6 +11,7 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { formatCellText, type ChartSeries } from './table-helpers.js';
+  import { cn } from '#lib/utils.js';
   import type { ChartConfig } from '#lib/components/ui/chart/index.js';
 
   let {
@@ -19,9 +21,14 @@
     data,
     xKey,
     xLabel = undefined,
-    formatValue = (value: number) => value.toLocaleString('en-US'),
+    formatValue = undefined,
+    locale = undefined,
     chartType = 'bar',
     loading = false,
+    loadingLabel = 'Loading chart data',
+    error = null,
+    retryLabel = 'Retry',
+    onRetry = undefined,
     emptyText = 'No data yet',
     chartViewLabel = 'Chart view',
     tableViewLabel = 'Table view',
@@ -34,8 +41,13 @@
     xKey: string;
     xLabel?: string | undefined;
     formatValue?: ((value: number) => string) | undefined;
+    locale?: string | undefined;
     chartType?: 'bar' | 'line' | undefined;
     loading?: boolean | undefined;
+    loadingLabel?: string | undefined;
+    error?: string | null | undefined;
+    retryLabel?: string | undefined;
+    onRetry?: (() => void) | undefined;
     emptyText?: string | undefined;
     chartViewLabel?: string | undefined;
     tableViewLabel?: string | undefined;
@@ -49,13 +61,22 @@
     return `var(--chart-${(index % paletteSize) + 1})`;
   }
 
-  function toChartNumber(value: string | number | undefined): number {
-    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  function toChartNumber(value: string | number | undefined): number | null {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
     if (typeof value === 'string') {
       const parsed = Number(value);
-      return Number.isFinite(parsed) ? parsed : 0;
+      return Number.isFinite(parsed) ? parsed : null;
     }
-    return 0;
+    return null;
+  }
+
+  const formatNumber = $derived(
+    formatValue ?? ((value: number) => value.toLocaleString(locale)),
+  );
+
+  function formatTableValue(row: Record<string, string | number>, key: string): string {
+    const parsed = toChartNumber(row[key]);
+    return parsed === null ? '-' : formatNumber(parsed);
   }
 
   let view = $state<'chart' | 'table'>('chart');
@@ -85,18 +106,19 @@
   const yKey = $derived(series.length > 0 && series[0] !== undefined ? series[0].key : xKey);
   const xHeader = $derived(xLabel ?? xKey);
   const isEmpty = $derived(data.length === 0);
+  const hasError = $derived(error != null && error !== '');
 </script>
 
-<Card.Root class={className}>
+<Card.Root class={cn('@container', className)}>
   <Card.Header>
     <div class="flex items-start justify-between gap-2">
-      <div class="flex flex-col gap-1">
+      <div class="flex min-w-0 flex-col gap-1">
         <Card.Title>{title}</Card.Title>
         {#if description !== undefined}
           <Card.Description>{description}</Card.Description>
         {/if}
       </div>
-      {#if !loading && !isEmpty}
+      {#if !loading && !isEmpty && !hasError}
         <Button.Root
           variant="ghost"
           size="sm"
@@ -115,9 +137,28 @@
       {/if}
     </div>
   </Card.Header>
-  <Card.Content>
+  <Card.Content aria-busy={loading}>
     {#if loading}
-      <Skeleton class="h-64 w-full" aria-hidden="true" />
+      <div role="status">
+        <span class="sr-only">{loadingLabel}</span>
+        <Skeleton class="h-64 w-full" aria-hidden="true" />
+      </div>
+    {:else if hasError}
+      <Empty.Root>
+        <Empty.Header>
+          <Empty.Media variant="icon">
+            <TriangleAlertIcon class="size-4" aria-hidden="true" />
+          </Empty.Media>
+          <Empty.Title>{error}</Empty.Title>
+        </Empty.Header>
+        {#if onRetry !== undefined}
+          <Empty.Content>
+            <Button.Root variant="outline" size="sm" onclick={onRetry}>
+              {retryLabel}
+            </Button.Root>
+          </Empty.Content>
+        {/if}
+      </Empty.Root>
     {:else if isEmpty}
       <Empty.Root>
         <Empty.Header>
@@ -143,7 +184,7 @@
               <Table.Cell>{formatCellText(row[xKey])}</Table.Cell>
               {#each series as entry (entry.key)}
                 <Table.Cell class="text-right tabular-nums">
-                  {formatValue(toChartNumber(row[entry.key]))}
+                  {formatTableValue(row, entry.key)}
                 </Table.Cell>
               {/each}
             </Table.Row>
@@ -167,7 +208,7 @@
       {/if}
       <Chart.Container
         config={chartConfig}
-        class="h-64 w-full [&_.lc-axis-tick:nth-of-type(even)]:hidden sm:[&_.lc-axis-tick:nth-of-type(even)]:block"
+        class="h-64 w-full [&_.lc-axis-tick:nth-of-type(even)]:hidden @md:[&_.lc-axis-tick:nth-of-type(even)]:block"
       >
         {#if chartType === 'line'}
           <LineChart

@@ -1,9 +1,9 @@
-import { defineConfig } from '@playwright/test';
+import type { PlaywrightTestConfig } from '@playwright/test';
 import fs from 'node:fs';
 
 const systemChrome = '/usr/bin/google-chrome';
 
-export default defineConfig({
+const config: PlaywrightTestConfig = {
 	testDir: './tests',
 	timeout: 30_000,
 	retries: 0,
@@ -20,4 +20,6 @@ export default defineConfig({
 				reuseExistingServer: true,
 				timeout: 30_000
 			}
-});
+};
+
+export default config;

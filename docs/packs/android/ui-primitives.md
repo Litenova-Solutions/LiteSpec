@@ -3,21 +3,21 @@
 **Stack:** android
 **Concern:** frontend-ui
 
-An Android screen composes from the same page types as a browser page, with the same jobs, regions, and widths. A later Compose package draws each page type as one composable; until it ships, a screen draws with native views and fills the same regions by hand. This page is for developers who build phone screens in the Android platform project, and it states that contract and the visual rules that keep every screen reading as one product.
+An Android screen names the same advisory archetype as a browser screen, and its `job`, `offers`, and `states` carry the same behavioral facts on both platforms. The archetype chooses no composable, layout, width, or style, so a phone screen draws with native views today and a later Compose package draws it with composables from those same facts. This page is for developers who build phone screens in the Android platform project, and it states that contract and the visual rules that keep every screen reading as one product.
 
 ## Concepts
 
 ### One Focused Screen per Job
 
-Each Android screen under `Screens/` serves one job, stated in one sentence in the screen's `job` field and matched to one page type by its `pageType`. The phone screen shows less than a desktop page, so a screen that tries two jobs shows neither well. A job that needs more actions splits into two screens with one step each.
+Each Android screen under `Screens/` serves one job, stated in one sentence in the screen's `job` field and matched to one archetype by its `archetype`. The phone screen shows less than a desktop page, so a screen that tries two jobs shows neither well. A job that needs more actions splits into two screens with one step each.
 
 The Claimwick expense list screen shows waiting expenses with search and open actions only. Filing a new expense is a second screen with its own focused form. The Claimwick approval screen shows one approval with approve, refuse, and history actions.
 
-### The Page Type Contract
+### The Screen Archetype Contract
 
-An Android screen composes exactly one of the eleven page types the [page types page](../../core/ui-page-types.md) defines, filling only that type's regions. Five standard page types answer the recurring jobs; the other six are special, and a screen using one states its reason in `why`. Each page type's job, width and regions come from `schemas/page-types.yaml` and are the same on every platform; the page types page lists them.
+An Android screen names exactly one archetype from the closed list the [screen archetypes page](../../core/ui-page-types.md) states: `home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`. The archetype records the kind of job the screen serves and is the same vocabulary on every platform; it defines no regions, width, component, or layout. A screen whose intent no listed archetype describes names `custom`, which adds no rendering definition, and its `job`, `offers`, `states`, and `leadsTo` state what it shows and offers.
 
-A later Compose package draws each page type as one composable, carrying the same regions and the same width. Until that package ships, a screen draws with native views and fills the same regions by hand, so the contract stays one while the drawing moves from views to composables. A custom page type and its promotion work the same as on the browser, as the page types page states.
+Android views are drawn by hand from the screen's `job`, `offers`, and `states`, so the behavioral contract stays one while the drawing moves from views to a later Compose package. The archetype selects none of that drawing: two screens naming the same archetype can render differently because their jobs and offers differ, on the phone and in the browser alike.
 
 ### Bottom Navigation and the Settings Hub
 
@@ -49,21 +49,21 @@ The Claimwick team previews the expense list on the emulator in both themes befo
 
 ## Standards
 
-### Compose Each Android Screen from One Page Type
+### Name One Screen Archetype on Each Android Screen
 
-**ID:** `litespec/packs/android/ui-primitives#compose-each-android-screen-from-one-page-type`
+**ID:** `litespec/packs/android/ui-primitives#name-one-screen-archetype-on-each-android-screen`
 
 **Strength:** required
 
 **Applies to:** artifact: record:screen
 
-**Statement:** An Android screen MUST compose exactly one of the page types and fill only that type's declared regions.
+**Statement:** An Android screen MUST name one `archetype` from the closed list on the [screen archetypes page](../../core/ui-page-types.md), chosen to match its `job`.
 
-**Rationale:** One page type per screen gives each screen one job and one shape, and the declared regions keep each job in its approved layout. A screen that mixes two page types serves two jobs on a surface too small for one of them, and a region filled outside its page type rebuilds layout the platform contract owns.
+**Rationale:** One advisory archetype per screen gives each screen one named job kind on every platform, so a phone screen and its browser counterpart can be compared and reviewed together. The value selects no composable, layout, width, or region, so the Android drawing still follows the screen's own `job`, `offers`, and `states`.
 
-**Example:** The Claimwick expense list screen composes `ListPage` and fills its `query`, `columns`, `rowOpens`, and `empty` regions. The Claimwick expense decision screen composes `WorkPage` and fills its `context` and `decision` regions, stating its reason in `why`.
+**Example:** The Claimwick expense list screen names `list`, and its phone drawing shows waiting expenses with search and open actions. The Claimwick approval screen names `workbench`, and its phone drawing shows one approval with approve, refuse, and history actions.
 
-**Reviewed for:** Does every Android screen compose exactly one page type and fill only its declared regions? Check each screen record beside its page type row in `schemas/page-types.yaml`.
+**Reviewed for:** Does every Android screen name one listed `archetype` that matches its `job`, with `custom` only when no listed archetype fits? Check each screen record beside its `job`, `offers`, and `states`.
 
 ### Refuse Inline Sizing in Screens
 

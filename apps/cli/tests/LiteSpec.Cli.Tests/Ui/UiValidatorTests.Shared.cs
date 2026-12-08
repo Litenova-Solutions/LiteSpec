@@ -111,20 +111,6 @@ public sealed partial class UiValidatorTests
         Assert.DoesNotContain("missing required property 'ui'", fixture.Run().Output, StringComparison.Ordinal);
     }
 
-    /// <summary>A Shared Package Declaring The Same Export Twice.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
-    [Fact]
-    public void ASharedPackageDeclaringTheSameExportTwice()
-    {
-        using var fixture = UiFixture.Create();
-        fixture.MutateProject(project =>
-        {
-            ((JsonObject)((JsonObject)project["ui"]!)["package"]!)["publicExports"] =
-                new JsonArray("@fixture/ui/tokens.css", "@fixture/ui/tokens.css");
-        });
-        UiFixture.AssertProblem(fixture.Run(), "duplicate '@fixture/ui/tokens.css'");
-    }
-
     /// <summary>Findings Carry Their Code And Level.</summary>
     /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact]

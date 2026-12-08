@@ -3,7 +3,19 @@
   import { getAlertDialogState } from "./context.js";
   import type { Snippet } from "svelte";
 
-  let { class: className = "", children }: { class?: string; children?: Snippet } = $props();
+  let {
+    class: className = "",
+    children,
+    escapeKeydownBehavior = "close",
+    interactOutsideBehavior = "close",
+    onEscapeKeydown,
+  }: {
+    class?: string;
+    children?: Snippet;
+    escapeKeydownBehavior?: "close" | "ignore";
+    interactOutsideBehavior?: "close" | "ignore";
+    onEscapeKeydown?: (event: KeyboardEvent) => void;
+  } = $props();
 
   const dialog = getAlertDialogState();
   let panel: HTMLDivElement | null = $state(null);
@@ -19,12 +31,24 @@
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         event.stopPropagation();
+        onEscapeKeydown?.(event);
+        if (escapeKeydownBehavior !== "ignore" && !event.defaultPrevented) {
+          dialog.requestClose();
+        }
+      }
+    };
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (target instanceof Node && panel?.contains(target) === true) return;
+      if (interactOutsideBehavior !== "ignore") {
         dialog.requestClose();
       }
     };
     document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
       document.body.style.overflow = previousOverflow;
       if (previousFocus instanceof HTMLElement) previousFocus.focus();
     };

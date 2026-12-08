@@ -20,7 +20,7 @@
     type?: "button" | "submit" | "reset";
     disabled?: boolean | null | undefined;
     onclick?: ((event: MouseEvent) => void) | undefined;
-    class?: string;
+    class?: string | undefined;
     children?: Snippet;
     "aria-label"?: string | null | undefined;
   } = $props();

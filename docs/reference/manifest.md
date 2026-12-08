@@ -225,8 +225,8 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | npm | `@tanstack/svelte-form` | `1.x` |
 | npm | `@tanstack/svelte-query` | `6.x` |
 | npm | `@tanstack/svelte-query-devtools` | `6.x` |
-| npm | `@tanstack/svelte-table` | `9.x` |
-| npm | `@tanstack/table-core` | `9.x` |
+| npm | `@tanstack/svelte-table` | `8.x` |
+| npm | `@tanstack/table-core` | `8.x` |
 | npm | `@testing-library/svelte` | `5.x` |
 | npm | `@types/node` | `26.x` |
 | npm | `bits-ui` | `2.x` |
@@ -238,6 +238,8 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | npm | `globals` | `17.x` |
 | npm | `jsdom` | `30.x` |
 | npm | `jsqr` | `1.x` |
+| npm | `layerchart` | `2.x` |
+| npm | `mode-watcher` | `1.x` |
 | npm | `msw` | `3.x` |
 | npm | `shadcn-svelte` | `1.7.0` |
 | npm | `svelte` | `5.x` |

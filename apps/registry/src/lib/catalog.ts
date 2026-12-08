@@ -1,0 +1,429 @@
+import registryJson from '../../../../registry/registry.json';
+
+export interface RegistryItemFile {
+	path: string;
+	type: string;
+	target: string;
+}
+
+export interface RegistryItem {
+	name: string;
+	type: string;
+	title: string;
+	description: string;
+	dependencies?: string[];
+	registryDependencies?: string[];
+	files: RegistryItemFile[];
+}
+
+export interface RegistryManifest {
+	$schema?: string;
+	name: string;
+	homepage?: string;
+	items: RegistryItem[];
+}
+
+export const registryManifest = registryJson as unknown as RegistryManifest;
+export const registryItems: readonly RegistryItem[] = registryManifest.items;
+
+export type RegistryCategoryId = 'shells' | 'data' | 'controls' | 'feedback' | 'library';
+
+export interface RegistryCategory {
+	id: RegistryCategoryId;
+	label: string;
+}
+
+export const registryCategories: readonly RegistryCategory[] = [
+	{ id: 'shells', label: 'App Shells' },
+	{ id: 'data', label: 'Data Display' },
+	{ id: 'controls', label: 'Controls' },
+	{ id: 'feedback', label: 'Feedback' },
+	{ id: 'library', label: 'Library' }
+];
+
+const categoryByItem: Record<string, RegistryCategoryId> = {
+	'litespec-shell-sidebar': 'shells',
+	'litespec-shell-topbar': 'shells',
+	'litespec-shell-auth': 'shells',
+	'litespec-page-frame': 'shells',
+	'litespec-data-table': 'data',
+	'litespec-chart-card': 'data',
+	'litespec-metric-strip': 'data',
+	'litespec-breakdown-list': 'data',
+	'litespec-queue-list': 'data',
+	'litespec-filter-bar': 'controls',
+	'litespec-table-toolbar': 'controls',
+	'litespec-combobox': 'controls',
+	'litespec-date-picker': 'controls',
+	'litespec-confirm-dialog': 'controls',
+	'litespec-status-badge': 'feedback',
+	'litespec-attention-chips': 'feedback',
+	'litespec-readiness-checklist': 'feedback',
+	'litespec-wizard-stepper': 'feedback',
+	'litespec-companion-sheet': 'feedback',
+	'litespec-table-helpers': 'library'
+};
+
+export function categoryOf(item: RegistryItem): RegistryCategoryId {
+	return categoryByItem[item.name] ?? 'library';
+}
+
+export function categoryLabel(id: RegistryCategoryId): string {
+	return registryCategories.find((category) => category.id === id)?.label ?? id;
+}
+
+export const PREVIEW_SLUGS: readonly string[] = registryItems.map((item) => item.name);
+
+export function isPreviewSlug(slug: string): boolean {
+	return PREVIEW_SLUGS.includes(slug);
+}
+
+export function itemOfSlug(slug: string): RegistryItem | undefined {
+	return registryItems.find((item) => item.name === slug);
+}
+
+export function searchItems(query: string, category: RegistryCategoryId | 'all'): RegistryItem[] {
+	const needle = query.trim().toLowerCase();
+	return registryItems.filter((item) => {
+		if (category !== 'all' && categoryOf(item) !== category) return false;
+		if (needle === '') return true;
+		const haystack = [
+			item.name,
+			item.title,
+			item.description,
+			categoryLabel(categoryOf(item)),
+			...(item.dependencies ?? []),
+			...(item.registryDependencies ?? []),
+			propsFor(item.name).map((prop) => prop.name).join(' ')
+		]
+			.join(' ')
+			.toLowerCase();
+		return needle.split(/\s+/).every((token) => haystack.includes(token));
+	});
+}
+
+function siteBaseUrl(): string {
+	const homepage = (registryManifest.homepage ?? 'https://litespec.dev').replace(/\/+$/, '');
+	const rawBase = import.meta.env.PUBLIC_REGISTRY_BASE ?? '';
+	const match = /^\/([^/]+)\/registry\/?$/.exec(rawBase);
+	const version = match?.[1] ?? '7.0.0';
+	return `${homepage}/${version}`;
+}
+
+export function shadcnAddCommand(item: RegistryItem): string {
+	return `npx shadcn-svelte@latest add ${siteBaseUrl()}/r/${item.name}.json`;
+}
+
+export function litespecAddCommand(item: RegistryItem): string {
+	return `litespec ui blocks add ${item.name}`;
+}
+
+export function formatCountText(locale: string, value: number): string {
+	return new Intl.NumberFormat(locale).format(value);
+}
+
+export function formatAmountText(locale: string, value: number): string {
+	return new Intl.NumberFormat(locale, {
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2
+	}).format(value);
+}
+
+export type PreviewViewport = 'full' | 'tablet' | 'phone';
+export type PreviewTheme = 'light' | 'dark';
+
+export function previewPath(slug: string, theme: PreviewTheme, stress: boolean): string {
+	const params = new URLSearchParams({ theme, stress: stress ? '1' : '0', locale: 'en' });
+	return `/preview/${slug}/?${params.toString()}`;
+}
+
+export interface PropSummary {
+	name: string;
+	type: string;
+	required: boolean;
+	description: string;
+}
+
+function prop(name: string, type: string, required: boolean, description: string): PropSummary {
+	return { name, type, required, description };
+}
+
+const propSummaries: Record<string, readonly PropSummary[]> = {
+	'litespec-shell-sidebar': [
+		prop('navigation', 'AppNavigation', true, 'Grouped navigation items with optional icon names and badge counts.'),
+		prop('children', 'Snippet', true, 'Page content rendered inside the main landmark.'),
+		prop('brandName', 'string', false, 'Brand text shown in the sidebar header. Defaults to App.'),
+		prop('brandHref', 'string', false, 'Link target of the brand text.'),
+		prop('breadcrumbs', 'ShellCrumb[]', false, 'Breadcrumb trail; middle crumbs collapse on narrow containers.'),
+		prop('sidebarHeader', 'Snippet', false, 'Extra content under the brand in the sidebar.'),
+		prop('sidebarFooter', 'Snippet', false, 'Extra content at the foot of the sidebar.'),
+		prop('headerActions', 'Snippet', false, 'Actions rendered at the end of the top header.'),
+		prop('devBanner', 'Snippet', false, 'Optional banner above the header.'),
+		prop('onOpenPalette', '() => void', false, 'Called when the palette button is activated.'),
+		prop('showThemeToggle', 'boolean', false, 'Shows the light and dark theme toggle.'),
+		prop('skipToContentLabel', 'string', false, 'Label of the skip link.'),
+		prop('openPaletteLabel', 'string', false, 'Label of the palette button.'),
+		prop('openPaletteHint', 'string', false, 'Hint shown beside the palette label.'),
+		prop('iconResolver', '(name: string) => Component | undefined', false, 'Custom resolver for navigation icon names.')
+	],
+	'litespec-shell-topbar': [
+		prop('children', 'Snippet', true, 'Page content rendered inside the main landmark.'),
+		prop('brandName', 'string', false, 'Brand text shown at the start of the topbar. Defaults to App.'),
+		prop('brandHref', 'string', false, 'Link target of the brand text.'),
+		prop('items', 'TopbarNavItem[]', false, 'Horizontal navigation items with an optional active state.'),
+		prop('actions', 'Snippet', false, 'Actions rendered at the end of the topbar.'),
+		prop('showThemeToggle', 'boolean', false, 'Shows the light and dark theme toggle.'),
+		prop('toggleThemeLabel', 'string', false, 'Accessible label of the theme toggle.'),
+		prop('skipToContentLabel', 'string', false, 'Label of the skip link.')
+	],
+	'litespec-shell-auth': [
+		prop('title', 'string', true, 'Single heading of the centered card.'),
+		prop('children', 'Snippet', true, 'Form fields rendered in the card body.'),
+		prop('description', 'string', false, 'Supporting text under the title.'),
+		prop('footer', 'Snippet', false, 'Footer content such as a sign-up link.')
+	],
+	'litespec-page-frame': [
+		prop('title', 'string', true, 'The single h1 heading of the page.'),
+		prop('state', "PageFrameState", false, 'ready, loading, empty, error, signedOut, noBusiness, or forbidden.'),
+		prop('children', 'Snippet', false, 'Page body rendered in the ready state.'),
+		prop('description', 'string', false, 'Supporting text under the title.'),
+		prop('width', "'default' | 'narrow' | 'wide'", false, 'Content width of the frame.'),
+		prop('backHref', 'string', false, 'Link target of the back link.'),
+		prop('backLabel', 'string', false, 'Label of the back link.'),
+		prop('actions', 'Snippet', false, 'Header actions beside the title.'),
+		prop('badge', 'Snippet', false, 'Badge rendered beside the title.'),
+		prop('tabs', 'Snippet', false, 'Tab strip rendered under the header.'),
+		prop('emptyTitle', 'string', false, 'Title of the empty state.'),
+		prop('emptyDescription', 'string', false, 'Description of the empty state.'),
+		prop('emptyAction', 'Snippet', false, 'Action offered in the empty state.'),
+		prop('errorTitle', 'string', false, 'Title of the error state.'),
+		prop('errorMessage', 'string | null', false, 'Refusal message shown in the error state.'),
+		prop('errorTraceId', 'string | null', false, 'Trace identifier shown in the error state.'),
+		prop('onRetry', '() => void', false, 'Called by the retry button of the error state.'),
+		prop('retryLabel', 'string', false, 'Label of the retry button.'),
+		prop('guardTitle', 'string', false, 'Title of the guard states.'),
+		prop('guardDescription', 'string', false, 'Description of the guard states.'),
+		prop('guardActionHref', 'string', false, 'Link target of the guard action.'),
+		prop('guardActionLabel', 'string', false, 'Label of the guard action.')
+	],
+	'litespec-data-table': [
+		prop('rows', 'readonly T[]', true, 'Rows to render.'),
+		prop('columns', 'DataTableColumn<T>[]', true, 'Column definitions with accessors, alignment, priority, and summaries.'),
+		prop('getRowId', '(row, index) => string', false, 'Stable row identifier used as the each key.'),
+		prop('rowHref', '(row) => string | null', false, 'Makes the first cell a row link when it returns a target.'),
+		prop('rowActions', '(row) => DataTableRowAction[]', false, 'Renders the trailing row action menu on every row.'),
+		prop('selectable', 'boolean', false, 'Shows row selection checkboxes.'),
+		prop('selectedIds', 'string[] (bindable)', false, 'Selected row identifiers.'),
+		prop('bulkBar', 'Snippet<[string[], () => void]>', false, 'Bar shown while rows are selected.'),
+		prop('surface', "'ledger' | 'framed'", false, 'Ledger rows sit on the page; framed rows sit in a bordered panel.'),
+		prop('density', "'compact' | 'default'", false, 'Row padding density.'),
+		prop('sorting', 'DataTableSortState[]', false, 'Controlled sort state; also the initial state when uncontrolled.'),
+		prop('onSortChange', '(next) => void', false, 'Makes sorting controlled when provided.'),
+		prop('groups', 'DataTableGroup<T>[]', false, 'Grouped display rows with optional subtotal text.'),
+		prop('summaryCells', 'DataTableSummaryCell[]', false, 'Footer summary cells computed by the caller.'),
+		prop('summaryLabel', 'string', false, 'Label of the summary row.'),
+		prop('expandableRow', 'Snippet<[T]>', false, 'Detail content shown under an expanded row.'),
+		prop('toolbar', 'Snippet', false, 'Content rendered above the table.'),
+		prop('footer', 'Snippet', false, 'Content rendered below the table, outside the scroll container.'),
+		prop('loading', 'boolean', false, 'Shows skeleton rows in an aria-busy region.'),
+		prop('skeletonRows', 'number', false, 'Number of skeleton rows while loading.'),
+		prop('hasMore', 'boolean', false, 'Shows the load more button.'),
+		prop('loadingMore', 'boolean', false, 'Pending state of the load more button.'),
+		prop('onLoadMore', '() => void', false, 'Called by the load more button.'),
+		prop('loadMoreLabel', 'string', false, 'Label of the load more button.'),
+		prop('caption', 'string', false, 'Table caption.'),
+		prop('emptyTitle', 'string', false, 'Title of the empty state.'),
+		prop('emptyDescription', 'string', false, 'Description of the empty state.'),
+		prop('emptyAction', 'Snippet', false, 'Action offered in the empty state.'),
+		prop('actionsLabel', 'string', false, 'Accessible label of the row action menu.'),
+		prop('selectAllLabel', 'string', false, 'Accessible label of the select all checkbox.'),
+		prop('selectRowLabel', 'string', false, 'Accessible label of each row checkbox.')
+	],
+	'litespec-filter-bar': [
+		prop('search', 'string (bindable)', false, 'Search text.'),
+		prop('searchPlaceholder', 'string', false, 'Placeholder of the search box.'),
+		prop('showSearch', 'boolean', false, 'Shows the search box.'),
+		prop('tabs', 'FilterTab[]', false, 'View toggle buttons rendered as a pressed-state group.'),
+		prop('activeTab', 'string (bindable)', false, 'Value of the active tab.'),
+		prop('onTabChange', '(value) => void', false, 'Called when a tab is activated.'),
+		prop('filters', 'Snippet', false, 'Inline filter controls beside the search box.'),
+		prop('secondaryFilters', 'Snippet', false, 'Extra filters behind the more filters button.'),
+		prop('trailing', 'Snippet', false, 'Trailing content such as an export action.'),
+		prop('hasActiveFilters', 'boolean', false, 'Shows the reset button.'),
+		prop('onReset', '() => void', false, 'Called by the reset button.'),
+		prop('resetLabel', 'string', false, 'Label of the reset button.'),
+		prop('moreFiltersLabel', 'string', false, 'Label of the secondary filter toggle.'),
+		prop('clearSearchLabel', 'string', false, 'Accessible label of the clear search button.'),
+		prop('searchAriaLabel', 'string', false, 'Accessible label of the search box.'),
+		prop('tabsAriaLabel', 'string', false, 'Accessible label of the tab group.'),
+		prop('resultCountText', 'string', false, 'Pre-formatted result count shown at the end of the bar.')
+	],
+	'litespec-confirm-dialog': [
+		prop('open', 'boolean (bindable)', false, 'Visibility of the dialog.'),
+		prop('title', 'string', true, 'Dialog heading.'),
+		prop('description', 'string', true, 'Explanation of the action being confirmed.'),
+		prop('confirmLabel', 'string', true, 'Label of the confirm button.'),
+		prop('onConfirm', '() => void | Promise<void>', true, 'Called on confirm; the dialog closes when it resolves.'),
+		prop('cancelLabel', 'string', false, 'Label of the cancel button.'),
+		prop('variant', "'default' | 'destructive'", false, 'Destructive styling for irreversible actions.'),
+		prop('pending', 'boolean', false, 'Pending state with a spinner; blocks dismissal.'),
+		prop('error', 'string | null', false, 'Structured refusal message shown inside the dialog.'),
+		prop('children', 'Snippet', false, 'Extra content rendered in the dialog body.')
+	],
+	'litespec-status-badge': [
+		prop('label', 'string', true, 'Badge text.'),
+		prop('tone', 'StatusTone', false, 'neutral, positive, caution, destructive, or info.'),
+		prop('truncateLabel', 'boolean', false, 'Truncates long labels with a title tooltip.'),
+		prop('showIcon', 'boolean', false, 'Shows the tone icon.'),
+		prop('class', 'string', false, 'Additional classes on the badge.')
+	],
+	'litespec-combobox': [
+		prop('options', 'ComboboxOption[]', true, 'Selectable options, optionally grouped with codes.'),
+		prop('value', 'string (bindable)', false, 'Selected option value.'),
+		prop('placeholder', 'string', false, 'Placeholder shown when nothing is selected.'),
+		prop('searchPlaceholder', 'string', false, 'Placeholder of the search field in the popover.'),
+		prop('emptyText', 'string', false, 'Text shown when no option matches.'),
+		prop('clearable', 'boolean', false, 'Shows a clear button when a value is selected.'),
+		prop('clearLabel', 'string', false, 'Accessible label of the clear button.'),
+		prop('loading', 'boolean', false, 'Loading state of the trigger.'),
+		prop('loadingLabel', 'string', false, 'Label shown while loading.'),
+		prop('disabled', 'boolean', false, 'Disables the combobox.'),
+		prop('onValueChange', '(value) => void', false, 'Called when the selection changes.')
+	],
+	'litespec-date-picker': [
+		prop('value', 'string (bindable)', false, 'Selected date as an ISO YYYY-MM-DD string.'),
+		prop('locale', 'string', false, 'Locale used to format the selected date.'),
+		prop('placeholder', 'string', false, 'Placeholder shown when no date is selected.'),
+		prop('minValue', 'string', false, 'Earliest selectable date as an ISO string.'),
+		prop('maxValue', 'string', false, 'Latest selectable date as an ISO string.'),
+		prop('clearable', 'boolean', false, 'Shows a clear button when a date is selected.'),
+		prop('clearLabel', 'string', false, 'Accessible label of the clear button.'),
+		prop('disabled', 'boolean', false, 'Disables the picker.'),
+		prop('defaultMonthIso', 'string', false, 'Month shown first when no date is selected.'),
+		prop('onValueChange', '(iso) => void', false, 'Called when the selected date changes.')
+	],
+	'litespec-chart-card': [
+		prop('title', 'string', true, 'Card heading.'),
+		prop('series', 'ChartSeries[]', true, 'Named data series with an optional color variable.'),
+		prop('data', 'Record<string, string | number>[]', true, 'Chart rows keyed by the series keys and xKey.'),
+		prop('xKey', 'string', true, 'Field of each row used as the category axis.'),
+		prop('description', 'string', false, 'Supporting text under the title.'),
+		prop('xLabel', 'string', false, 'Accessible label of the category axis.'),
+		prop('chartType', "'bar' | 'line'", false, 'Chart rendering type.'),
+		prop('formatValue', '(value) => string', false, 'Formats axis and tooltip values.'),
+		prop('locale', 'string', false, 'Locale used by the built-in number formatting.'),
+		prop('loading', 'boolean', false, 'Shows skeleton content while data loads.'),
+		prop('loadingLabel', 'string', false, 'Accessible label of the loading state.'),
+		prop('error', 'string | null', false, 'Error message shown with a retry action.'),
+		prop('onRetry', '() => void', false, 'Called by the retry button.'),
+		prop('retryLabel', 'string', false, 'Label of the retry button.'),
+		prop('emptyText', 'string', false, 'Text shown when there is no data.'),
+		prop('chartViewLabel', 'string', false, 'Accessible label of the chart view toggle.'),
+		prop('tableViewLabel', 'string', false, 'Accessible label of the table view toggle.')
+	],
+	'litespec-table-helpers': [
+		prop('DataTableColumn', 'interface', true, 'Column definition consumed by the data table.'),
+		prop('DataTableSortState', 'interface', true, 'One active sort key in priority order.'),
+		prop('DataTableGroup', 'interface', true, 'One contiguous group of rows sharing a group key.'),
+		prop('DataTableSummaryCell', 'interface', true, 'One rendered summary cell of a table footer.'),
+		prop('ChartSeries', 'interface', true, 'One named data series of a chart card.'),
+		prop('FilterTab', 'interface', true, 'One tab of a filter bar.'),
+		prop('FacetOption', 'interface', true, 'One selectable option of a facet filter.'),
+		prop('formatCellText', '(value) => string', false, 'Formats a cell value for display.'),
+		prop('numericCellClass', '(numeric, align) => string', false, 'Returns the numeric alignment classes of a cell.'),
+		prop('columnPriorityClass', '(priority) => string', false, 'Returns container visibility classes for a priority tier.'),
+		prop('compareTableValues', '(a, b) => number', false, 'Compares two cell values for sorting.'),
+		prop('sortTableRows', '(rows, columns, sorting) => T[]', false, 'Sorts rows by the active sort keys.'),
+		prop('groupTableRows', '(rows, getKey, getLabel, order, subtotal) => groups', false, 'Groups rows with optional subtotals.'),
+		prop('computeSummaryCells', '(rows, columns) => cells', false, 'Computes footer summary cells for a row set.'),
+		prop('escapeCsvCell', '(raw) => string', false, 'Escapes one CSV cell and neutralizes spreadsheet formulas.'),
+		prop('serializeCsv', '(rows, columns) => string', false, 'Serializes rows to CSV text.'),
+		prop('downloadCsv', '(filename, content) => void', false, 'Downloads CSV text as a UTF-8 file with a BOM.'),
+		prop('createClientTableQuery', '(options) => query', false, 'Rune-backed client query for bounded in-memory datasets.')
+	],
+	'litespec-table-toolbar': [
+		prop('FacetPopover.title', 'string', true, 'Trigger label of the facet popover.'),
+		prop('FacetPopover.options', 'FacetOption[]', true, 'Selectable facet options with counts.'),
+		prop('FacetPopover.selected', 'string[] (bindable)', false, 'Selected facet values.'),
+		prop('FacetPopover.onChange', '(selected) => void', false, 'Called when the selection changes.'),
+		prop('RangePopover.title', 'string', true, 'Trigger label of the range popover.'),
+		prop('RangePopover.min', 'string (bindable)', false, 'Minimum bound as text.'),
+		prop('RangePopover.max', 'string (bindable)', false, 'Maximum bound as text.'),
+		prop('RangePopover.presets', 'RangePreset[]', false, 'One-click range presets.'),
+		prop('RangePopover.onApply', '(min, max) => void', false, 'Called when the range is applied.'),
+		prop('ActiveFilterChips.chips', 'ActiveFilterChip[]', true, 'Active filters with remove callbacks.'),
+		prop('ActiveFilterChips.onResetAll', '() => void', false, 'Shows the reset all button when provided.'),
+		prop('PaginationBar.pageIndex', 'number', true, 'Zero-based current page.'),
+		prop('PaginationBar.pageSize', 'number', true, 'Rows shown per page.'),
+		prop('PaginationBar.totalCount', 'number', true, 'Total matching rows.'),
+		prop('PaginationBar.onPageChange', '(pageIndex) => void', true, 'Called when the page changes.'),
+		prop('PaginationBar.onPageSizeChange', '(pageSize) => void', false, 'Called when the page size changes.')
+	],
+	'litespec-metric-strip': [
+		prop('items', 'MetricStripItem[]', true, 'Labeled metrics with pre-formatted values and optional badges.'),
+		prop('density', "'kpi' | 'meta'", false, 'Value size of the strip.'),
+		prop('explainLabel', '(label) => string', false, 'Accessible label of each help button.')
+	],
+	'litespec-wizard-stepper': [
+		prop('steps', 'WizardStep[]', true, 'Steps with explicit statuses and optional markers.'),
+		prop('currentStep', 'number', false, 'Zero-based index of the current step when statuses are derived.'),
+		prop('finished', 'boolean', false, 'Explicit finished state; never inferred from the last step.'),
+		prop('onStepClick', '(index) => void', false, 'Called for completed, skipped, or failed steps.'),
+		prop('ariaLabel', 'string', false, 'Accessible label of the progress list.'),
+		prop('stepOfLabel', '(current, total) => string', false, 'Called to read the current position.'),
+		prop('goToStepLabel', '(title) => string', false, 'Accessible label of clickable steps.')
+	],
+	'litespec-readiness-checklist': [
+		prop('title', 'string', true, 'Card heading.'),
+		prop('progressLabel', 'string', true, 'Text stating how many steps are complete.'),
+		prop('completedCount', 'number', true, 'Number of completed steps.'),
+		prop('totalCount', 'number', true, 'Total number of steps.'),
+		prop('steps', 'ReadinessStep[]', true, 'Checklist steps with done, todo, or blocked states.'),
+		prop('onDismiss', '() => void', false, 'Shows the dismiss button when provided.'),
+		prop('dismissLabel', 'string', false, 'Accessible label of the dismiss button.'),
+		prop('loading', 'boolean', false, 'Loading state of the card.')
+	],
+	'litespec-attention-chips': [
+		prop('items', 'AttentionChipItem[]', true, 'Clickable chips with pre-formatted count text and tones.'),
+		prop('action', 'AttentionChipAction', false, 'Optional trailing action link or button.'),
+		prop('ariaLabel', 'string', false, 'Accessible label of the chip group.')
+	],
+	'litespec-breakdown-list': [
+		prop('items', 'BreakdownListItem[]', true, 'Entries with pre-formatted amounts, shares, and optional deltas.'),
+		prop('title', 'string', false, 'Heading shown above the list.'),
+		prop('subtitle', 'string', false, 'Supporting text under the heading.'),
+		prop('variant', "'bars' | 'stacked' | 'variance'", false, 'Bars, stacked share, or variance presentation.'),
+		prop('headingLevel', '2 | 3 | 4', false, 'Heading level of the title.'),
+		prop('emptyText', 'string', false, 'Text shown when there are no items.'),
+		prop('loading', 'boolean', false, 'Loading state of the list.')
+	],
+	'litespec-queue-list': [
+		prop('sections', 'QueueListSection[]', true, 'Sections with items, counts, and per-section states.'),
+		prop('layout', "'tabbed' | 'sections'", false, 'Tabbed single section or stacked sections.'),
+		prop('activeSectionId', 'string (bindable)', false, 'Active section in the tabbed layout.'),
+		prop('onSectionChange', '(id) => void', false, 'Called when the active section changes.'),
+		prop('title', 'string', false, 'Heading shown above the queue.'),
+		prop('headingLevel', '2 | 3 | 4', false, 'Heading level of the title.'),
+		prop('actionsLabel', 'string', false, 'Accessible label of each row action menu.')
+	],
+	'litespec-companion-sheet': [
+		prop('title', 'string', true, 'Panel heading.'),
+		prop('messages', 'CompanionMessage[]', true, 'Conversation messages with statuses, details, and sources.'),
+		prop('open', 'boolean (bindable)', false, 'Visibility of the sheet.'),
+		prop('subtitle', 'string', false, 'Supporting text under the title.'),
+		prop('scopeId', 'string', false, 'Conversation boundary; a change aborts and clears the draft.'),
+		prop('shortcutHint', 'string', false, 'Keyboard shortcut hint such as Mod+J.'),
+		prop('starterPrompts', 'CompanionStarterPrompt[]', false, 'Suggested questions shown before the first exchange.'),
+		prop('pending', 'boolean', false, 'Pending state while an answer is expected.'),
+		prop('allowFreeText', 'boolean', false, 'Shows the free-text composer.'),
+		prop('onAsk', '(question, options) => void | Promise<void>', false, 'Called to ask a question with an abort signal.'),
+		prop('onSelectPrompt', '(prompt) => void', false, 'Called when a starter prompt is chosen.'),
+		prop('onStop', '() => void', false, 'Called to stop the pending answer.'),
+		prop('onReset', '() => void', false, 'Called to reset the conversation.'),
+		prop('labels', 'Partial<CompanionSheetLabels>', false, 'Localized chrome text overrides.')
+	]
+};
+
+export function propsFor(slug: string): readonly PropSummary[] {
+	return propSummaries[slug] ?? [];
+}

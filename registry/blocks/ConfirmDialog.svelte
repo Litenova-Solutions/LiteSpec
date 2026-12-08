@@ -30,45 +30,77 @@
 		children?: Snippet;
 	} = $props();
 
-	async function handleConfirm(): Promise<void> {
-		if (pending) return;
-		await onConfirm();
+	let internalPending = $state(false);
+	const isPending = $derived(pending || internalPending);
+
+	let staleError = $state<string | null>(null);
+	let wasOpen = $state(false);
+
+	$effect(() => {
+		if (open && !wasOpen) {
+			staleError = error;
+		}
+		wasOpen = open;
+	});
+
+	const shownError = $derived(
+		error != null && error !== '' && error !== staleError ? error : null
+	);
+
+	async function handleConfirm(event: MouseEvent): Promise<void> {
+		event.preventDefault();
+		if (isPending) return;
+		internalPending = true;
+		try {
+			await onConfirm();
+			open = false;
+		} catch {
+			// Keep the dialog open. The caller surfaces the refusal through the error prop.
+		} finally {
+			internalPending = false;
+		}
 	}
 </script>
 
 <AlertDialog.Root bind:open>
-	<AlertDialog.Content>
+	<AlertDialog.Content
+		escapeKeydownBehavior={isPending ? 'ignore' : 'close'}
+		interactOutsideBehavior={isPending ? 'ignore' : 'close'}
+		onEscapeKeydown={(event) => {
+			if (isPending) event.preventDefault();
+		}}
+	>
 		<AlertDialog.Header>
 			<AlertDialog.Title>{title}</AlertDialog.Title>
 			<AlertDialog.Description>{description}</AlertDialog.Description>
 		</AlertDialog.Header>
 		{@render children?.()}
-		{#if error != null && error !== ''}
+		{#if shownError != null}
 			<Alert.Root variant="destructive">
 				<TriangleAlertIcon class="size-4" aria-hidden="true" />
-				<Alert.Description>{error}</Alert.Description>
+				<Alert.Description>{shownError}</Alert.Description>
 			</Alert.Root>
 		{/if}
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel disabled={pending}>
+			<AlertDialog.Cancel disabled={isPending}>
 				{#snippet child({ props })}
-					<Button {...props} variant="outline" disabled={pending}>
+					<Button {...props} variant="outline" disabled={isPending}>
 						{cancelLabel}
 					</Button>
 				{/snippet}
 			</AlertDialog.Cancel>
 			<AlertDialog.Action
 				variant={variant === 'destructive' ? 'destructive' : 'default'}
-				disabled={pending}
+				disabled={isPending}
 			>
 				{#snippet child({ props })}
 					<Button
 						{...props}
 						variant={variant === 'destructive' ? 'destructive' : 'default'}
-						disabled={pending}
-						onclick={() => void handleConfirm()}
+						disabled={isPending}
+						onclick={(event) => void handleConfirm(event)}
 					>
-						{#if pending}
+						{#if isPending}
 							<Spinner class="size-4" aria-hidden="true" />
 						{/if}
 						{confirmLabel}

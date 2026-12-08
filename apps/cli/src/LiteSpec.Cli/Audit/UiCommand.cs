@@ -7,6 +7,7 @@ static class UiCommand
     /// <summary>The usage text for the ui command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage: litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--browser <path>] [--help]
+               litespec ui blocks list|add <name>|diff [<name>] [--root <folder>] [--format json|text] [--help]
                litespec ui --help
 
         Audits the rendered pages in a browser: visits each route at each
@@ -44,6 +45,11 @@ static class UiCommand
         {
             CliHost.Out.WriteLine(Usage);
             return 0;
+        }
+
+        if (args[0] == "blocks")
+        {
+            return UiBlocksCommand.Run(args[1..]);
         }
 
         if (args[0] != "audit")

@@ -32,7 +32,7 @@
   } = $props();
 </script>
 
-<div class="flex min-h-screen flex-col bg-background text-foreground">
+<div class="@container flex min-h-screen flex-col bg-background text-foreground">
   <a
     href="#main-content"
     class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-sm focus:text-foreground"
@@ -40,17 +40,20 @@
     {skipToContentLabel}
   </a>
   <header class="sticky top-0 z-10 border-b bg-background">
-    <div class="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4 md:px-6">
+    <div
+      class="mx-auto flex min-h-14 w-full max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 @md:flex-nowrap @md:px-6 @md:py-0"
+    >
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
-      <a href={brandHref} class="text-sm font-semibold tracking-tight">{brandName}</a>
+      <a href={brandHref} title={brandName} class="min-w-0 truncate text-sm font-semibold tracking-tight">{brandName}</a>
       {#if items.length > 0}
-        <nav class="flex items-center gap-1" aria-label={brandName}>
+        <nav class="flex min-w-0 flex-1 flex-wrap items-center gap-1" aria-label={brandName}>
           {#each items as item (item.href)}
             <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
             <a
               href={item.href}
+              title={item.label}
               aria-current={item.active ? 'page' : undefined}
-              class="rounded-md px-2.5 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground data-[active=true]:bg-accent data-[active=true]:font-medium"
+              class="max-w-full truncate rounded-md px-2.5 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground data-[active=true]:bg-accent data-[active=true]:font-medium"
               data-active={item.active ? 'true' : undefined}
             >
               {item.label}
@@ -58,7 +61,7 @@
           {/each}
         </nav>
       {/if}
-      <div class="ml-auto flex items-center gap-2">
+      <div class="ml-auto flex min-w-0 flex-wrap items-center gap-2">
         {#if showThemeToggle}
           <Button variant="ghost" size="icon-sm" onclick={toggleMode} aria-label={toggleThemeLabel}>
             {#if mode.current === 'dark'}
@@ -72,7 +75,7 @@
       </div>
     </div>
   </header>
-  <main id="main-content" class="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6">
+  <main id="main-content" class="mx-auto w-full min-w-0 max-w-6xl flex-1 p-4 @md:p-6">
     {@render children()}
   </main>
 </div>

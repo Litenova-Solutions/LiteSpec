@@ -78,8 +78,13 @@ Every visible string comes from the typed context under `lib/app/i18n/`, which h
 The Claimwick expense list reads its title, its table headers, and its empty call to action from the screen dictionary, and `en` and `nl` carry the same keys so the dictionary check passes:
 
 ```ts
-const words = screenWords("expenses-list");
-<h1>{words.title}</h1>
+import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
+const words = readerWords();
+const screen = $derived(words.current.screens["expense-list"]);
+```
+
+```svelte
+<h1>{screen.title}</h1>
 ```
 
 A route never concatenates translated fragments, never formats money or dates through ad hoc helpers, and never leaks a raw key, a raw UUID, `undefined`, `NaN`, or `[object Object]` into visible text.
@@ -96,7 +101,7 @@ Every export has an importer. When a route stops using a table, filter, dialog, 
 
 Build screens from verbatim upstream primitives under `lib/components/ui/` first, then from the minimal stateful blocks under `lib/components/blocks/`, then from domain pieces. Copy a LiteSpec registry block into source only when it adds behavior primitives cannot hold.
 
-Inline primitives own buttons, cards, badges, tables, fields, inputs, selects, calendars, tabs, dialogs, sheets, dropdown menus, tooltips, alerts, skeletons, breadcrumbs, and `cn()` in `utils.ts`. Blocks own `AppShell`, `PageFrame`, `DataTable`, `FilterBar`, `ConfirmDialog`, `StatusBadge`, `Combobox`, `DatePicker`, and `ChartCard`.
+Inline primitives own buttons, cards, badges, tables, fields, inputs, selects, calendars, tabs, dialogs, sheets, dropdown menus, tooltips, alerts, skeletons, breadcrumbs, progress, and `cn()` in `utils.ts`. Blocks own `AppShell`, `ShellTopbar`, `ShellAuth`, `PageFrame`, `DataTable`, `FilterBar`, the table toolbar pieces (`FacetPopover`, `RangePopover`, `ActiveFilterChips`, `PaginationBar`), `ConfirmDialog`, `StatusBadge`, `Combobox`, `DatePicker`, `ChartCard`, `MetricStrip`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `BreakdownList`, `QueueList`, and `CompanionSheet`. The shared `table-helpers.ts` functions and the `createClientTableQuery` helper from `client-table-query.svelte.ts` sit beside the blocks for sorting, grouping, summaries, CSV output, and paging of held rows.
 
 Never wrap a primitive in a prop-bag alias that adds no state and no cross-screen invariant. Compose `Alert`, `Card`, `Sheet`, and semantic definition lists directly instead of adding one-off wrappers around them.
 
@@ -106,14 +111,16 @@ Every in-shell route MUST keep one stable left-aligned shell frame width inside 
 
 Keep zero nested cards: `document.querySelectorAll('[data-slot="card"] [data-slot="card"]')` must stay empty. Keep zero extra stylesheets and zero raw color literals outside `app.css`, which holds the one light and dark OKLCH palette beside `mode-watcher`.
 
+Every reusable block puts `@container` on its outer wrapper and switches at `@md:` or `@lg:`, never `@sm:`, and pairs `overflow-x-auto` with `overflow-y-hidden` unless the element is a keyboard-focusable scroll region. Tabs with `variant="line"` govern one panel per trigger; a filter or view selection with no panel renders as `aria-pressed` toggle buttons. Determinate progress renders through the stock `Progress` primitive with a clamped value and a label, never a hand-drawn bar. The block ESLint rules (`@litespec/no-style-element`, `@litespec/no-unpaired-overflow-x`, `@litespec/no-sm-container-in-blocks`, `@litespec/no-iso-date-constructor`, `@litespec/block-imports`) guard these forms in CI.
+
 ## Format Money Neutrally with Kebab Row Menus
 
-Money renders right-aligned with `tabular-nums` in the neutral body color on every screen, with the currency code beside the figure. Color never carries the figure meaning; an icon plus a `StatusBadge` label carries state.
+Money renders right-aligned with `tabular-nums` in the neutral body color on every screen, as a pre-formatted amount string the caller formats in the reader's locale. Color never carries the figure meaning; an icon plus a `StatusBadge` label carries state.
 
 The Claimwick reimbursement report aligns every amount right, keeps figures neutral, and marks paid and refused with badges instead of tinted figures:
 
 ```svelte
-<td class="text-right tabular-nums">EUR 1,240.00</td>
+<td class="text-right tabular-nums">{amountText}</td>
 <StatusBadge status={report.status} />
 ```
 
@@ -125,8 +132,8 @@ Design each screen with one clear next step, honest defaults, readable tables, h
 
 1. One primary action per view. Keep one `variant="default"` button outside dialogs and row menus; route row commands through the kebab menu and confirm destructive commands with `variant="destructive"`. The Claimwick expense list keeps one primary New expense action with Delete behind ConfirmDialog.
 2. Smart workbench defaults and honest controls. Open on the mode that can act on the selected row, hide mode controls when empty, and ship no search or chat control that ignores its query. The Claimwick reconciliation workbench opens Record directly when no open item fits and shows an Empty card when the open count is zero.
-3. Prioritized columns and outer pagination. Keep identifier, amount, and state visible at 390px, hide secondary columns until `md`, place Show more below the scroll container, sort money by numeric `sortValue`, keep `rowHref` on custom first cells, and honor `action.destructive`. The Claimwick expense table keeps Description, Amount, and Status visible at phone width.
-4. Help out of the work path. Keep permanent help cards and explainer boxes out of workbenches, dialogs, and forms; use a header Popover help icon, `Card.Description` or field hint, or one Accordion, and render each disclosure only with detail content. The Claimwick VAT return lists each box code in one Accordion in the header area.
+3. Prioritized columns and outer pagination. Keep identifier, amount, and state visible at 390px, hide secondary columns until the `@md:` container breakpoint, place Show more below the scroll container, sort money by numeric `sortValue`, keep `rowHref` on custom first cells, and honor `action.destructive`. The Claimwick expense table keeps Description, Amount, and Status visible at phone width.
+4. Help out of the work path. Keep permanent help cards and explainer boxes out of workbenches, dialogs, and forms; use a header Popover help icon, `Card.Description` or field hint, or one Accordion, and render each disclosure only with detail content. The Claimwick expense record shows its rule explanation in one Accordion item in the header area.
 5. No double wrapped inputs and no buttons in alert text. Render `MoneyInput`, `AccountField`, and `IbanField` with no outer `Field`, and put alert buttons in `Alert.Action`, not `Alert.Description`. The Claimwick credit form renders `MoneyInput` directly in the row.
 6. Localized selects for closed sets. Render each closed set enum through `Select` or `RadioGroup` with dictionary labels in the trigger and a muted placeholder when empty, not a free text `Input` or raw wire code. The Claimwick business form shows the matched Legal form label in the trigger.
 7. Explicit filter axes and server projections. Pass every filter axis into the query factory and the `queryKey`, read no page address inside the factory, and read open items, totals, balances, and roles from server projections. The Claimwick expense list keys `listExpensesQueryOptions` by view, search, from, and to.

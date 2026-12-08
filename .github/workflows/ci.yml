@@ -167,6 +167,13 @@ jobs:
       - name: Test the lint plugin
         run: pnpm --dir apps/eslint-plugin test
 
+      - name: Check, test, and build the component registry
+        run: |
+          pnpm --dir apps/registry check
+          pnpm --dir apps/registry test:unit
+          VERSION=$(node -e 'const fs = require("node:fs"); console.log(fs.readFileSync("litespec.manifest.yaml", "utf8").match(/^version:\s*(\S+)/m)[1]);')
+          PUBLIC_REGISTRY_BASE="/$VERSION/registry" pnpm --dir apps/registry build
+
       - name: Test the site
         run: pnpm --dir apps/site test
 

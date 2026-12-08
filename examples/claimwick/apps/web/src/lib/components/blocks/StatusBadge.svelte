@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.js';
 	import CircleIcon from '@lucide/svelte/icons/circle';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
@@ -15,7 +15,7 @@
 
 	const toneConfig: Record<
 		StatusTone,
-		{ variant: 'default' | 'secondary' | 'destructive' | 'outline'; className: string; icon: StatusIcon }
+		{ variant: BadgeVariant; className: string; icon: StatusIcon }
 	> = {
 		neutral: { variant: 'outline', className: 'text-muted-foreground', icon: CircleIcon },
 		positive: { variant: 'secondary', className: '', icon: CircleCheckIcon },
@@ -31,18 +31,35 @@
 	let {
 		label,
 		tone = 'neutral',
+		truncateLabel = true,
+		showIcon = true,
 		class: className
 	}: {
 		label: string;
 		tone?: StatusTone;
+		truncateLabel?: boolean;
+		showIcon?: boolean;
 		class?: string;
 	} = $props();
-
-	const config = $derived(toneConfig[tone]);
-	const Icon = $derived(config.icon);
 </script>
 
-<Badge variant={config.variant} class={cn(config.className, className)}>
-	<Icon class="size-3" aria-hidden="true" />
-	{label}
+<Badge
+	variant={toneConfig[tone].variant}
+	title={truncateLabel ? label : undefined}
+	class={cn(
+		'shrink max-w-full min-w-0',
+		!truncateLabel && 'whitespace-normal',
+		toneConfig[tone].className,
+		className
+	)}
+>
+	{@const Icon = toneConfig[tone].icon}
+	{#if showIcon}
+		<Icon class="size-3 shrink-0" aria-hidden="true" />
+	{/if}
+	{#if truncateLabel}
+		<span class="min-w-0 truncate">{label}</span>
+	{:else}
+		{label}
+	{/if}
 </Badge>

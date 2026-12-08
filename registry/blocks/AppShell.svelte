@@ -34,7 +34,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Kbd } from '#lib/components/ui/kbd/index.js';
 	import { mode, toggleMode } from 'mode-watcher';
-	import type { Snippet } from 'svelte';
+	import type { Component, Snippet } from 'svelte';
 	import HouseIcon from '@lucide/svelte/icons/house';
 	import InboxIcon from '@lucide/svelte/icons/inbox';
 	import LandmarkIcon from '@lucide/svelte/icons/landmark';
@@ -77,14 +77,10 @@
 		settings: SettingsIcon
 	};
 
-	function iconFor(name: string): NavIcon | undefined {
-		return iconMap[name.trim().toLowerCase()];
-	}
-
 	let {
 		navigation,
 		breadcrumbs = [],
-		brandName = 'LiteCount',
+		brandName = 'App',
 		brandHref = '/',
 		sidebarHeader,
 		sidebarFooter,
@@ -96,7 +92,10 @@
 		openPaletteHint = 'Ctrl K',
 		onOpenPalette,
 		showThemeToggle = true,
-		toggleThemeLabel = 'Toggle theme'
+		toggleThemeLabel,
+		switchToLightLabel,
+		switchToDarkLabel,
+		iconResolver
 	}: {
 		navigation: AppNavigation;
 		breadcrumbs?: ShellCrumb[];
@@ -113,13 +112,29 @@
 		onOpenPalette?: () => void;
 		showThemeToggle?: boolean;
 		toggleThemeLabel?: string;
+		switchToLightLabel?: string;
+		switchToDarkLabel?: string;
+		iconResolver?: (name: string) => Component | undefined;
 	} = $props();
+
+	const themeToggleLabel = $derived(
+		mode.current === 'dark'
+			? (switchToLightLabel ?? toggleThemeLabel ?? 'Switch to light theme')
+			: (switchToDarkLabel ?? toggleThemeLabel ?? 'Switch to dark theme')
+	);
+
+	function resolveNavIcon(name: string): Component | undefined {
+		if (iconResolver != null) {
+			return iconResolver(name);
+		}
+		return iconMap[name.trim().toLowerCase()];
+	}
 </script>
 
 {#snippet navList(items: AppNavItem[])}
 	<Sidebar.Menu>
 		{#each items as item (item.id ?? item.href)}
-			{@const ItemIcon = item.icon == null ? undefined : iconFor(item.icon)}
+			{@const ItemIcon = item.icon == null ? undefined : resolveNavIcon(item.icon)}
 			<Sidebar.MenuItem>
 				<Sidebar.MenuButton isActive={item.active ?? false} tooltipContent={item.label}>
 					{#snippet child({ props })}
@@ -137,7 +152,7 @@
 							{#if item.badgeCount != null}
 								<Badge
 									variant={item.attention ? 'destructive' : 'secondary'}
-									class="ml-auto group-data-[collapsible=icon]:hidden"
+									class="ml-auto group-data-[collapsible=icon]:sr-only"
 								>
 									{item.badgeCount}
 								</Badge>
@@ -189,9 +204,9 @@
 			</Sidebar.Footer>
 		{/if}
 	</Sidebar.Root>
-	<Sidebar.Inset class="min-w-0">
+	<main id="main-content" tabindex="-1" class="@container bg-background relative flex w-full min-w-0 flex-1 flex-col">
 		<header
-			class="bg-background sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b px-4"
+			class="bg-background/95 sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b px-4 backdrop-blur"
 		>
 			<Sidebar.Trigger />
 			<Separator orientation="vertical" class="h-4" />
@@ -199,15 +214,16 @@
 				<Breadcrumb.Root class="min-w-0">
 					<Breadcrumb.List class="flex-nowrap overflow-hidden">
 						{#each breadcrumbs as crumb, index (crumb.label + index)}
-							<Breadcrumb.Item class="truncate">
-								{#if crumb.href != null && index < breadcrumbs.length - 1}
-									<Breadcrumb.Link href={crumb.href} class="truncate">{crumb.label}</Breadcrumb.Link>
+							{@const isLast = index === breadcrumbs.length - 1}
+							<Breadcrumb.Item class={isLast ? 'min-w-0 truncate' : 'hidden min-w-0 truncate @md:inline-flex'}>
+								{#if crumb.href != null && !isLast}
+									<Breadcrumb.Link href={crumb.href} class="truncate" title={crumb.label}>{crumb.label}</Breadcrumb.Link>
 								{:else}
-									<Breadcrumb.Page class="truncate">{crumb.label}</Breadcrumb.Page>
+									<Breadcrumb.Page class="truncate" title={crumb.label}>{crumb.label}</Breadcrumb.Page>
 								{/if}
 							</Breadcrumb.Item>
-							{#if index < breadcrumbs.length - 1}
-								<Breadcrumb.Separator />
+							{#if !isLast}
+								<Breadcrumb.Separator class="hidden @md:inline-flex" />
 							{/if}
 						{/each}
 					</Breadcrumb.List>
@@ -217,14 +233,14 @@
 				{#if onOpenPalette}
 					<Button variant="ghost" size="sm" onclick={onOpenPalette} aria-label={openPaletteLabel} title={openPaletteLabel}>
 						<SearchIcon class="size-4" aria-hidden="true" />
-						<span class="hidden md:inline">{openPaletteLabel}</span>
+						<span class="hidden @md:inline">{openPaletteLabel}</span>
 						{#if openPaletteHint}
-							<Kbd class="hidden sm:inline-flex">{openPaletteHint}</Kbd>
+							<Kbd class="hidden @md:inline-flex">{openPaletteHint}</Kbd>
 						{/if}
 					</Button>
 				{/if}
 				{#if showThemeToggle}
-					<Button variant="ghost" size="icon-sm" onclick={toggleMode} aria-label={toggleThemeLabel}>
+					<Button variant="ghost" size="icon-sm" onclick={toggleMode} aria-label={themeToggleLabel} title={themeToggleLabel}>
 						{#if mode.current === 'dark'}
 							<SunIcon class="size-4" aria-hidden="true" />
 						{:else}
@@ -240,8 +256,8 @@
 				{@render devBanner()}
 			</div>
 		{/if}
-		<div id="main-content" class="min-w-0 flex-1 p-4 md:p-6">
+		<div class="min-w-0 flex-1 p-4 @md:p-6">
 			{@render children()}
 		</div>
-	</Sidebar.Inset>
+	</main>
 </Sidebar.Provider>

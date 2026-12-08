@@ -86,9 +86,9 @@ When guidance overlaps, the most specific source wins: your waiver or convention
 
 Claimwick carries waivers under `.litespec/governance/waivers/`, and [The Model and Its Checks](../example/model-and-checks.md#a-waiver-that-covers-a-finding) shows one of them covering a finding. An agent follows a live waiver over the standard until its expiry date.
 
-## Page Types and Screen Slots
+## Screen Archetypes
 
-Each screen names one page type from the page type definitions and fills that page type's regions in `slots`. A screen on a special or custom page type states in `why` the reason no standard page type fits. The [page types page](../core/ui-page-types.md) lists every page type with its regions, so you choose the page type whose job matches the screen and fill only its regions.
+Each screen names one `archetype` from the closed list on the [User Interface Screen Archetypes](../core/ui-page-types.md) page: `home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`. The archetype records the kind of job the screen serves and matches the screen's `job`; it selects no component, layout, width, or region. A screen whose intent no listed archetype describes names `custom`, and its `job`, `offers`, `states`, and `leadsTo` carry the behavioral facts that choose and review it.
 
 ## Next
 

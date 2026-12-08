@@ -1,10 +1,21 @@
 <script lang="ts">
-  import { cn } from "#lib/utils.js";
-  import type { Snippet } from "svelte";
+	import { cn, type WithElementRef } from "#lib/utils.js";
+	import type { HTMLAttributes } from "svelte/elements";
 
-  let { class: className = "", children, ...rest }: { class?: string; children?: Snippet } = $props();
+	let {
+		ref = $bindable(null),
+		class: className,
+		children,
+		...restProps
+	}: WithElementRef<HTMLAttributes<HTMLLIElement>, HTMLLIElement> = $props();
 </script>
 
-<li data-slot="sidebar-menu-item" class={cn("", className)} {...rest}>
-  {@render children?.()}
+<li
+	bind:this={ref}
+	data-slot="sidebar-menu-item"
+	data-sidebar="menu-item"
+	class={cn("group/menu-item relative", className)}
+	{...restProps}
+>
+	{@render children?.()}
 </li>

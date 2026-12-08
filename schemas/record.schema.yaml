@@ -5156,6 +5156,7 @@ $defs:
     - id
     - title
     - job
+    - archetype
     - states
     properties:
       type:

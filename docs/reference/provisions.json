@@ -4003,24 +4003,6 @@
       "example": "When rule sets were removed, the schema, the folder table, the scaffolder, the templates, Claimwick, each test fixture and each page that showed a rule-set file changed together, and the schema rejects a rule-set file."
     },
     {
-      "id": "litespec/core/designing#define-every-page-type-in-the-page-type-definitions",
-      "heading": "Define Every Page Type in the Page Type Definitions",
-      "page": "docs/core/designing.md",
-      "anchor": "define-every-page-type-in-the-page-type-definitions",
-      "kind": "rule",
-      "mark": "checkable",
-      "evidence": "\u0060litespec-maintain validate\u0060 reports \u0060SCHEMA_INVALID\u0060 when \u0060schemas/page-types.yaml\u0060 fails \u0060schemas/page-types.schema.yaml\u0060, and \u0060GENERATED_STALE\u0060 when the package page type file generated from it or the page type tables on the page types page differ from it.",
-      "stack": "any",
-      "concern": "workspace",
-      "artifact": "",
-      "layer": "any",
-      "trace": false,
-      "strength": "required",
-      "statement": "The page type definitions in \u0060schemas/page-types.yaml\u0060 MUST state every page type with its standard flag, generated flag, width, section limit, job, and regions.",
-      "rationale": "One file lets the screen records, the model check, the generated routes, and the package components read the same regions. A second definition beside it drifts within one release, and each reader trusts a different shape.",
-      "example": "Claimwick adds no page type file of its own: its expense list, expense record, expense form, settings, home, spend report, and sign-in screens all name types from \u0060schemas/page-types.yaml\u0060."
-    },
-    {
       "id": "litespec/core/designing#deliver-each-record-type-complete",
       "heading": "Deliver Each Record Type Complete",
       "page": "docs/core/designing.md",
@@ -6811,22 +6793,22 @@
       "example": "An agent reports that Claimwick\u0027s per-diem rates have no home because the checks accept a rate table only as an external system. The maintainer adds the dated rule tables and the rule that cites it, cites the gap in the change, and only then does the consumer replace the substitute."
     },
     {
-      "id": "litespec/core/maintaining#propose-a-repeated-custom-layout-for-promotion",
-      "heading": "Propose a Repeated Custom Layout for Promotion",
+      "id": "litespec/core/maintaining#propose-a-repeated-custom-intent-for-promotion",
+      "heading": "Propose a Repeated Custom Intent for Promotion",
       "page": "docs/core/maintaining.md",
-      "anchor": "propose-a-repeated-custom-layout-for-promotion",
+      "anchor": "propose-a-repeated-custom-intent-for-promotion",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does a custom layout declared by two unlike products with the same regions enter the definitions file with its component, gallery page, instance, and docs row in one change? Check the repeated layouts beside the definitions file.",
+      "evidence": "Does an intent named \u0060custom\u0060 by two unlike products with the same job shape enter the closed archetype list and the screen schema with its instance and docs row in one change? Check the screens naming \u0060custom\u0060 beside the archetype list.",
       "stack": "any",
       "concern": "workspace",
       "artifact": "",
       "layer": "any",
       "trace": false,
       "strength": "advisory",
-      "statement": "A custom layout that two unlike products declare with the same regions SHOULD enter \u0060schemas/page-types.yaml\u0060 with its package component, its gallery page, its Claimwick or library instance, and its docs row in one change.",
-      "rationale": "Two unlike products declaring the same regions with the same meaning show a recurring job the standard set misses. One change keeps the type, its component, its instances, and its docs row consistent from the start.",
-      "example": "A reading room booking layout shared by the library and one unlike product with the same regions prompts one definitions entry with its component, gallery page, instance, and docs row."
+      "statement": "An intent that two unlike products both name \u0060custom\u0060, with the same job shape, SHOULD enter the closed archetype list on the screen archetypes page and in the screen schema, with its Claimwick or library instance and its docs row in one change.",
+      "rationale": "Two unlike products naming \u0060custom\u0060 for the same job shape show a recurring screen intent the listed archetypes miss. One change keeps the closed list, the schema enum, its instances, and its docs row consistent from the start.",
+      "example": "A reading-room booking intent shared by the library product and one unlike product, both naming \u0060custom\u0060 for the same job, prompts one entry in the closed archetype list with its instance and docs row."
     },
     {
       "id": "litespec/core/maintaining#publish-a-litespec-release-from-a-tag",
@@ -9430,14 +9412,14 @@
       "anchor": "format-values-through-one-provided-locale",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does every date, number, and amount render through the one provided locale with no browser-default formatting? Check each field and figure against the frame locale.",
+      "evidence": "Does every date, number, and amount render through the one provided locale with no browser-default formatting, and does any shared component format from a currency or locale literal it owns? Check each field and figure against the frame locale.",
       "stack": "any",
       "concern": "frontend-ui",
       "artifact": "component, route",
       "layer": "any",
       "trace": false,
       "strength": "required",
-      "statement": "Every field and figure MUST format dates, numbers, and amounts through one locale that the frame derives from the reader\u0027s language and the product\u0027s region, never through the browser default.",
+      "statement": "Every field and figure MUST format dates, numbers, and amounts through one locale that the frame derives from the reader\u0027s language and the product\u0027s region, never through the browser default, and a shared component MUST take pre-formatted strings or an explicit \u0060locale\u0060 prop rather than formatting from a currency or locale literal it owns.",
       "rationale": "The browser default follows the machine, not the reader: a shared workstation formats day-month for one reader and month-day for the next, and one of them misreads the date. One provided locale keeps every date order, decimal mark, and currency with the reader and the product. The [locale page](locale.md) owns the locale decision and the catalogs behind it.",
       "example": "Claimwick derives one locale from the reader\u0027s language and the product\u0027s region, so Cara in finance sees the submitted date in day-month order and the total with its EUR currency whatever browser default the machine carries."
     },
@@ -9458,6 +9440,24 @@
       "statement": "Help MUST explain the record, section, or field it sits beside, sit in the page header, a section header as an icon trigger whose label is its accessible name, or a field hint, never as a block inside content, with help about another subject left out.",
       "rationale": "Help inside content reads as content: the reader studies guidance for one subject while working on another and mistrusts both. Help beside its subject answers the question where it is asked, and help about another subject belongs with that subject or nowhere.",
       "example": "Claimwick places its receipt requirement hint beside the receipt field and its per-diem arithmetic in a popover beside the governed total. No screen carries a block of guidance about approvals inside the expense content."
+    },
+    {
+      "id": "litespec/core/ui-content#receive-labels-and-formatted-values-from-the-caller",
+      "heading": "Receive Labels and Formatted Values From the Caller",
+      "page": "docs/core/ui-content.md",
+      "anchor": "receive-labels-and-formatted-values-from-the-caller",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does any shared component own a translation, currency literal, or locale literal for caller-localized text, or show chrome text no caller label can change? Check each shared component beside its callers in a second language.",
+      "stack": "any",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "any",
+      "trace": false,
+      "strength": "required",
+      "statement": "A shared component MUST receive its visible chrome text through explicit label props with plain defaults and its amounts, counts, and totals as pre-formatted strings or under an explicit \u0060locale\u0060 prop, and MUST NOT own a translation, a currency literal, or a locale literal for text its caller localizes.",
+      "rationale": "A shared component that owns its wording or its currency formatting breaks every localized caller at once: the caller must edit the component to translate one button or to show its own currency. Labels and formatted values passed by the caller keep one component usable in every language the product declares, and plain defaults keep an unlocalized caller working without extra props.",
+      "example": "Claimwick passes its language dictionary labels and its pre-formatted totals, such as the payable total with its currency, into its shared table and frame components; the components own no currency literal and no product wording, so the same components serve its English and Dutch routes."
     },
     {
       "id": "litespec/core/ui-content#state-each-fact-once-per-screen",
@@ -9899,16 +9899,16 @@
       "anchor": "render-shared-components-with-stress-content",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060component-stress.spec.ts\u0060 exercises a long value, an empty value, a single item, a narrow container, a second language with a different date order, and both color schemes.",
+      "evidence": "\u0060component-stress.spec.ts\u0060 exercises a long value, an empty value, a single item, narrow containers at \u0060390px\u0060 and \u0060768px\u0060, a second language with a different date order, both color schemes, reduced-motion rendering, and \u0060TZ=America/New_York\u0060 date fidelity.",
       "stack": "any",
       "concern": "tests",
       "artifact": "component",
       "layer": "proof",
       "trace": false,
       "strength": "required",
-      "statement": "Every shared component MUST render a long value, an empty value, a single item, a narrow container, a second language with a different date order, and both color schemes.",
+      "statement": "Every shared component MUST render a long value, an empty value, a single item, a narrow container at \u0060390px\u0060 and at \u0060768px\u0060, a second language with a different date order, both color schemes, a \u0060prefers-reduced-motion: reduce\u0060 rendering with no non-essential motion, and a \u0060TZ=America/New_York\u0060 rendering in which calendar dates keep their stated day.",
       "rationale": "A component reviewed only with short sample values fails where values vary, while checking each stress state once before spreading the component keeps one defect from reaching every route.",
-      "example": "Claimwick\u0027s component checks render its fact list with a long project name, an empty receipts list, a single payment row, a narrow container, German date order, and both color schemes."
+      "example": "Claimwick\u0027s component checks render its fact list with a long project name, an empty receipts list, a single payment row, narrow containers at \u0060390px\u0060 and \u0060768px\u0060, German date order, both color schemes, no motion under reduced-motion rendering, and the submitted date on its stated day under \u0060TZ=America/New_York\u0060."
     },
     {
       "id": "litespec/core/ui-verification#run-end-to-end-flow-journeys",
@@ -9944,7 +9944,7 @@
       "trace": false,
       "when": "project",
       "strength": "required",
-      "statement": "Every frontend change MUST pass \u0060svelte-check\u0060, \u0060dotnet litespec model check\u0060, \u0060dotnet litespec sync --check\u0060, \u0060dotnet litespec agent sync --check\u0060, \u0060knip\u0060, and \u0060eslint\u0060, which runs only \u0060no-raw-color\u0060, \u0060route-imports\u0060, and \u0060no-non-const-assertions\u0060, with \u0060no-raw-color\u0060 exempting \u0060app.css\u0060.",
+      "statement": "Every frontend change MUST pass \u0060svelte-check\u0060, \u0060dotnet litespec model check\u0060, \u0060dotnet litespec sync --check\u0060, \u0060dotnet litespec agent sync --check\u0060, \u0060knip\u0060, and \u0060eslint\u0060, which runs only the eight \u0060@litespec\u0060 rules \u0060no-raw-color\u0060, \u0060route-imports\u0060, \u0060no-non-const-assertions\u0060, \u0060no-style-element\u0060, \u0060no-unpaired-overflow-x\u0060, \u0060no-sm-container-in-blocks\u0060, \u0060no-iso-date-constructor\u0060, and \u0060block-imports\u0060, with \u0060no-raw-color\u0060 exempting \u0060app.css\u0060.",
       "rationale": "Static checks catch type drift, stale generated contracts, model drift, agent instruction drift, dead exports, and forbidden styling or import patterns before a slower browser run.",
       "example": "Claimwick changes a screen record, runs generated sync, and fails \u0060svelte-check\u0060 until a generated route parameter is supplied; \u0060knip\u0060 then reports a dead module export left by an old table component."
     },
@@ -9955,16 +9955,16 @@
       "anchor": "run-route-health-on-every-route",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060route-health.spec.ts\u0060 reports each failed runtime check, accessibility violation, DOM invariant, viewport, color scheme, locale, and route state for every route.",
+      "evidence": "\u0060route-health.spec.ts\u0060 reports each failed runtime check, accessibility violation, DOM invariant, viewport, container width, color scheme, motion rendering, locale, time-zone rendering, and route state for every route.",
       "stack": "any",
       "concern": "tests",
       "artifact": "route",
       "layer": "proof",
       "trace": false,
       "strength": "required",
-      "statement": "Every route MUST pass \u0060route-health.spec.ts\u0060, which checks runtime failures, \u0060@axe-core/playwright\u0060 critical or serious violations, six DOM invariants, \u0060light\u0060 and \u0060dark\u0060, \u00601440x900\u0060 and \u0060390x844\u0060, \u0060en\u0060 and \u0060nl\u0060, \u0060anonymous\u0060 and \u0060authenticated\u0060, and every applicable route state.",
-      "rationale": "The checks read observable browser health rather than pixel accuracy, so they catch broken pages, inaccessible controls, raw leaks, duplicate headings, overflow, invalid nesting, locale mismatches, and broken overlays without brittle visual noise.",
-      "example": "Claimwick\u0027s mileage claim form passes in light and dark modes, at desktop and mobile widths, in English and Dutch, with one \u0060\u003Ch1\u003E\u0060, no raw i18n keys, no Card-in-Card nesting, no horizontal overflow, and no console or request errors; its confirmation dialog also restores scroll and focus after \u0060Escape\u0060."
+      "statement": "Every route MUST pass \u0060route-health.spec.ts\u0060, which checks runtime failures, \u0060@axe-core/playwright\u0060 critical or serious violations, seven DOM invariants, \u0060light\u0060 and \u0060dark\u0060, \u00601440x900\u0060 and \u0060390x844\u0060, shared-component containers at \u0060390px\u0060 and \u0060768px\u0060, a \u0060prefers-reduced-motion: reduce\u0060 rendering, \u0060en\u0060 and \u0060nl\u0060, a \u0060TZ=America/New_York\u0060 rendering, \u0060anonymous\u0060 and \u0060authenticated\u0060, and every applicable route state.",
+      "rationale": "The checks read observable browser health rather than pixel accuracy, so they catch broken pages, inaccessible controls, raw leaks, duplicate headings, overflow, unintended inner scrollbars, invalid nesting, locale mismatches, motion under reduced-motion rendering, dates that shift with the time zone, and broken overlays without brittle visual noise.",
+      "example": "Claimwick\u0027s mileage claim form passes in light and dark modes, at desktop and mobile widths, in \u0060390px\u0060 and \u0060768px\u0060 containers, under reduced-motion rendering and \u0060TZ=America/New_York\u0060, and in English and Dutch, with one \u0060\u003Ch1\u003E\u0060, no raw i18n keys, no Card-in-Card nesting, no horizontal overflow, no unintended inner vertical scrollbar, and no console or request errors; its confirmation dialog also restores scroll and focus after \u0060Escape\u0060."
     },
     {
       "id": "litespec/core/ui-verification#verify-interactive-overlay-dismissal",
@@ -12065,22 +12065,22 @@
       "example": ""
     },
     {
-      "id": "litespec/packs/android/ui-primitives#compose-each-android-screen-from-one-page-type",
-      "heading": "Compose Each Android Screen from One Page Type",
+      "id": "litespec/packs/android/ui-primitives#name-one-screen-archetype-on-each-android-screen",
+      "heading": "Name One Screen Archetype on Each Android Screen",
       "page": "docs/packs/android/ui-primitives.md",
-      "anchor": "compose-each-android-screen-from-one-page-type",
+      "anchor": "name-one-screen-archetype-on-each-android-screen",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does every Android screen compose exactly one page type and fill only its declared regions? Check each screen record beside its page type row in \u0060schemas/page-types.yaml\u0060.",
+      "evidence": "Does every Android screen name one listed \u0060archetype\u0060 that matches its \u0060job\u0060, with \u0060custom\u0060 only when no listed archetype fits? Check each screen record beside its \u0060job\u0060, \u0060offers\u0060, and \u0060states\u0060.",
       "stack": "android",
       "concern": "frontend-ui",
       "artifact": "record:screen",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "An Android screen MUST compose exactly one of the page types and fill only that type\u0027s declared regions.",
-      "rationale": "One page type per screen gives each screen one job and one shape, and the declared regions keep each job in its approved layout. A screen that mixes two page types serves two jobs on a surface too small for one of them, and a region filled outside its page type rebuilds layout the platform contract owns.",
-      "example": "The Claimwick expense list screen composes \u0060ListPage\u0060 and fills its \u0060query\u0060, \u0060columns\u0060, \u0060rowOpens\u0060, and \u0060empty\u0060 regions. The Claimwick expense decision screen composes \u0060WorkPage\u0060 and fills its \u0060context\u0060 and \u0060decision\u0060 regions, stating its reason in \u0060why\u0060."
+      "statement": "An Android screen MUST name one \u0060archetype\u0060 from the closed list on the [screen archetypes page](../../core/ui-page-types.md), chosen to match its \u0060job\u0060.",
+      "rationale": "One advisory archetype per screen gives each screen one named job kind on every platform, so a phone screen and its browser counterpart can be compared and reviewed together. The value selects no composable, layout, width, or region, so the Android drawing still follows the screen\u0027s own \u0060job\u0060, \u0060offers\u0060, and \u0060states\u0060.",
+      "example": "The Claimwick expense list screen names \u0060list\u0060, and its phone drawing shows waiting expenses with search and open actions. The Claimwick approval screen names \u0060workbench\u0060, and its phone drawing shows one approval with approve, refuse, and history actions."
     },
     {
       "id": "litespec/packs/android/ui-primitives#refuse-inline-sizing-in-screens",
@@ -13758,6 +13758,24 @@
       "example": "The Claimwick expense note passes its sanitized HTML through the named policy that calls the recorded sanitizer, and the page sends the Trusted Types directive."
     },
     {
+      "id": "litespec/packs/svelte/components#keep-blocks-free-of-module-and-route-imports",
+      "heading": "Keep Blocks Free of Module and Route Imports",
+      "page": "docs/packs/svelte/components.md",
+      "anchor": "keep-blocks-free-of-module-and-route-imports",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060pnpm eslint\u0060 fails on a block import from \u0060#lib/modules/*\u0060 or \u0060src/routes/*\u0060 through \u0060@litespec/block-imports\u0060, and on a \u0060\u003Cstyle\u003E\u0060 element in route or block code through \u0060@litespec/no-style-element\u0060.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A block under \u0060src/lib/components/blocks/**\u0060 MUST NOT import \u0060#lib/modules/*\u0060 or \u0060src/routes/*\u0060, and MUST reach shared code only through installed primitives, the \u0060cn\u0060 utility, the shared table helpers, and per-icon imports.",
+      "rationale": "A block that imports a module internal or a route couples copied source to one product tree, so the block stops copying cleanly into another frontend and a module rename breaks every screen that copied it. Primitive, utility, and helper imports keep the block movable while the route wires module data into it through props.",
+      "example": "The Claimwick expense table block imports its primitives, the \u0060cn\u0060 helper, and the shared table helpers by relative path, and the expense route passes its rows and labels in as props instead of the block reaching into the spending module."
+    },
+    {
       "id": "litespec/packs/svelte/components#keep-component-boundaries-typed",
       "heading": "Keep Component Boundaries Typed",
       "page": "docs/packs/svelte/components.md",
@@ -13882,6 +13900,24 @@
       "statement": "A component MUST pass raw HTML to the page only through \u0060{@html}\u0060.",
       "rationale": "One named sink gives every raw HTML write a name a search finds, so review checks each use. Stored rich content renders under its recorded sanitization decision.",
       "example": "The Claimwick expense note passes its sanitized HTML through \u0060{@html}\u0060, matching its recorded sanitization decision. Review finds the write by searching for the sink name."
+    },
+    {
+      "id": "litespec/packs/svelte/components#reserve-tabs-for-panels-and-use-toggle-buttons-for-filters",
+      "heading": "Reserve Tabs for Panels and Use Toggle Buttons for Filters",
+      "page": "docs/packs/svelte/components.md",
+      "anchor": "reserve-tabs-for-panels-and-use-toggle-buttons-for-filters",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does any control render \u0060role=\u0022tab\u0022\u0060 or a tabs list with no governing panel, or render a filter selection as tabs instead of pressed toggles? Check the filter bars and tabbed sections.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component, route",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A control MUST use tabs with \u0060variant=\u0022line\u0022\u0060 only when each trigger governs its own tab panel, and a selection that only filters rows or switches one view MUST render as toggle buttons with \u0060aria-pressed\u0060 inside a \u0060role=\u0022group\u0022\u0060, never as \u0060role=\u0022tab\u0022\u0060 elements with no panel.",
+      "rationale": "Tab semantics promise a panel the reader can move to, so a panel-less tab strands keyboard and screen reader users on a control whose panel never arrives. Toggle buttons state the pressed filter honestly, and real tabs keep their arrow-key panel movement for the screens that actually hold panels.",
+      "example": "The Claimwick expense list renders its view filter as \u0060aria-pressed\u0060 toggle buttons that re-query the list, while its tabbed queue renders \u0060variant=\u0022line\u0022\u0060 tabs with one content panel per section trigger."
     },
     {
       "id": "litespec/packs/svelte/data#add-the-stack-query-plugin-to-the-client-generator",
@@ -14026,6 +14062,24 @@
       "statement": "A TanStack Query option factory MUST take every client filter axis as an explicit parameter with each axis in its query key and no implicit global read, with screens reading each server projection instead of rebuilding it client side.",
       "rationale": "An implicit page address read lets a global badge follow the wrong view, and a filter axis missing from the key lets one view render another view rows. A total rebuilt client side drifts from the server figure, while the query key and the server projection keep one source for the cache and the figure.",
       "example": "The Claimwick expense list passes view, search, from, and to into \u0060listExpensesQueryOptions({ view, search, from, to })\u0060 with each value in the query key, and its contact detail reads open items and role straight from the server counterparty projection."
+    },
+    {
+      "id": "litespec/packs/svelte/data#page-a-list-on-the-server-or-in-the-client-never-both",
+      "heading": "Page a List on the Server or in the Client, Never Both",
+      "page": "docs/packs/svelte/data.md",
+      "anchor": "page-a-list-on-the-server-or-in-the-client-never-both",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does any screen slice a server page client side and present the slice as the total, pass \u0060hasMore\u0060 to a client table query, fetch a whole server list to page it locally, or sort a server page locally while claiming server order? Check the list screens and their query modules.",
+      "stack": "svelte",
+      "concern": "frontend-data",
+      "artifact": "route",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A list MUST page on the server when its rows live on the server, binding its page index, page size, total count, and controlled sort to the server answer, and MUST page in the client through \u0060createClientTableQuery\u0060 only when the whole bounded dataset already sits in memory, with no client slicing of a server page presented as a total and no \u0060hasMore\u0060 on the client query.",
+      "rationale": "A server page holds only the rows the server sent, so slicing it client side counts the page instead of the result set and hides every later row behind a wrong total. A held dataset has the opposite shape: its client query derives honest filtered, sorted, and paged rows from rows already present, and asking it for a next server page names a page that does not exist.",
+      "example": "The Claimwick expense list pages on the server, keying its query by view, search, from, and to and binding its pagination to the matched total the server returns, while a small held lookup list pages through \u0060createClientTableQuery\u0060 over the rows already loaded, with no load-more props on either side mixed in."
     },
     {
       "id": "litespec/packs/svelte/data#read-route-words-in-the-readers-language",
@@ -14691,7 +14745,7 @@
       "strength": "required",
       "statement": "A workbench, dialog, or form MUST keep permanent help cards, bordered explainer boxes, and empty disclosure triggers out of the active work area, using a header popover help icon, a card description or field hint, or a single accordion, and rendering each disclosure trigger only when detail content exists.",
       "rationale": "Help stacked in the work area pushes the task down the page and reads as content, while a disclosure trigger with no detail teaches the reader that help is empty. Help beside the heading or the field stays available without covering the task.",
-      "example": "The Claimwick VAT return shows one Accordion item prefixed with the box code in the header area, and the reconciliation workbench uses a Popover help icon in the decision card header. The rule explainer renders its ghost trigger only when formula lines, source, note, or children exist."
+      "example": "The Claimwick expense record shows its rule explanation in one Accordion item in the header area, and the reconciliation workbench uses a Popover help icon in the decision card header. The rule explainer renders its ghost trigger only when formula lines, source, note, or children exist."
     },
     {
       "id": "litespec/packs/svelte/ui-package#keep-one-stable-shell-frame-width",
@@ -14748,6 +14802,24 @@
       "example": "The Claimwick expense list keeps one primary New expense action in the page header, with row level Edit and Delete in a trailing kebab menu. Delete confirms through ConfirmDialog with \u0060variant=\u0022destructive\u0022\u0060, so the red button reads as danger and not as save."
     },
     {
+      "id": "litespec/packs/svelte/ui-package#pair-horizontal-overflow-with-hidden-vertical-overflow",
+      "heading": "Pair Horizontal Overflow with Hidden Vertical Overflow",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "pair-horizontal-overflow-with-hidden-vertical-overflow",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060pnpm eslint\u0060 fails on unpaired \u0060overflow-x-auto\u0060 in a block through \u0060@litespec/no-unpaired-overflow-x\u0060.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A block MUST NOT use \u0060overflow-x-auto\u0060 without \u0060overflow-y-hidden\u0060 unless the element is an intentional keyboard-focusable scroll container with \u0060role=\u0022region\u0022\u0060 and \u0060tabindex=\u00220\u0022\u0060, and short toolbars and chip rows MUST wrap instead of scrolling sideways.",
+      "rationale": "Unpaired horizontal scrolling lets vertical overflow, focus rings, and popovers leak onto the page around the block. A named focusable scroll region stays reachable by keyboard, and a wrapped toolbar keeps every control visible without a sideways scroll.",
+      "example": "The Claimwick expense table scroll container pairs its horizontal scrolling with hidden vertical overflow, and its filter chips wrap onto a second line instead of scrolling off the edge."
+    },
+    {
       "id": "litespec/packs/svelte/ui-package#prioritize-table-columns-and-outer-pagination",
       "heading": "Prioritize Table Columns and Outer Pagination",
       "page": "docs/packs/svelte/ui-package.md",
@@ -14802,6 +14874,24 @@
       "example": "The Claimwick console composes Alert, Card, and Sheet directly from installed primitives instead of adding aliases such as Callout or StatCard, and it reserves blocks for stateful pieces such as ConfirmDialog and DataTable."
     },
     {
+      "id": "litespec/packs/svelte/ui-package#show-progress-through-the-progress-primitive",
+      "heading": "Show Progress Through the Progress Primitive",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "show-progress-through-the-progress-primitive",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does any block draw determinate progress with an inline width style, an unclamped value, or no accessible label? Check the progress call sites in the blocks folder.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A block MUST render determinate progress through the stock \u0060Progress\u0060 primitive, or a progress bar role with value bounds and an accessible label, with the value clamped to its range, and MUST NOT draw a bar with an inline width style.",
+      "rationale": "The primitive announces the same value it draws, so a reader who cannot see the bar hears the same completion figure. A hand-drawn width announces nothing, and an unclamped value can draw past the end of its track when the counts behind it change.",
+      "example": "The Claimwick expense readiness checklist renders its completion through the stock \u0060Progress\u0060 primitive, deriving its percent from the completed and total counts it receives and clamping the result from 0 to 100."
+    },
+    {
       "id": "litespec/packs/svelte/ui-package#smart-default-workbench-mode-and-honest-controls",
       "heading": "Smart Default Workbench Mode and Honest Controls",
       "page": "docs/packs/svelte/ui-package.md",
@@ -14836,6 +14926,24 @@
       "statement": "A Svelte frontend MUST solve layout, spacing, state styling, and visual defects through stock shadcn-svelte primitives, established upstream templates (such as \u0060sidebar-07\u0060 and \u0060dashboard-01\u0060), and the Tailwind v4 stylesheet before adding custom CSS, \u0060\u003Cstyle\u003E\u0060 blocks, or wrapper props, treating customization strictly as a last resort.",
       "rationale": "Custom CSS and compensatory wrapper props fight upstream updates, hide missing Tailwind v4 variants or stock layout usage, and multiply drift across routes, so exhausting stock defaults first keeps every screen consistent and upgradeable.",
       "example": "When a Claimwick switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 \u0060@custom-variant\u0060 rules in \u0060app.css\u0060 and composes stock primitives directly instead of adding a \u0060\u003Cstyle\u003E\u0060 block or a custom filter wrapper."
+    },
+    {
+      "id": "litespec/packs/svelte/ui-package#switch-block-layout-at-container-breakpoints",
+      "heading": "Switch Block Layout at Container Breakpoints",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "switch-block-layout-at-container-breakpoints",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060pnpm eslint\u0060 fails on an \u0060@sm:\u0060 container variant in a block through \u0060@litespec/no-sm-container-in-blocks\u0060.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A reusable block MUST put \u0060@container\u0060 on its outer wrapper and MUST switch its mobile single-column stack at \u0060@md:\u0060 or \u0060@lg:\u0060, never at \u0060@sm:\u0060.",
+      "rationale": "A block copied into pages of different widths reads its own container, so the same markup stacks in a sidebar panel and spreads in a full page. Switching at \u0060@sm:\u0060 unfolds the block at a phone-width panel where the stacked form is still the readable one, and viewport breakpoints cannot tell the two placements apart.",
+      "example": "The Claimwick expense table puts \u0060@container\u0060 on its outer wrapper, keeps Description, Amount, and Status visible in a narrow container, and brings secondary columns back at \u0060@md:\u0060 and \u0060@lg:\u0060."
     },
     {
       "id": "litespec/quality/ci#check-documentation-on-every-pull-request",

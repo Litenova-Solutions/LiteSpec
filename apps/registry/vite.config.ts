@@ -7,6 +7,7 @@ import { defineConfig } from 'vite';
 
 const rawBase = process.env.PUBLIC_REGISTRY_BASE ?? '';
 const base: '' | `/${string}` = rawBase.startsWith('/') ? `/${rawBase.slice(1)}` : '';
+const nm = path.resolve(import.meta.dirname, 'node_modules');
 
 export default defineConfig({
 	plugins: [
@@ -26,10 +27,17 @@ export default defineConfig({
 		})
 	],
 	resolve: {
-		alias: {
-			'#lib': path.resolve(import.meta.dirname, 'src/lib'),
-			'#blocks': path.resolve(import.meta.dirname, '../../registry/blocks')
-		}
+		alias: [
+			{ find: '#lib', replacement: path.resolve(import.meta.dirname, 'src/lib') },
+			{ find: '#blocks', replacement: path.resolve(import.meta.dirname, '../../registry/blocks') },
+			{ find: /^@lucide\/svelte\/icons\/(.+)$/, replacement: path.join(nm, '@lucide/svelte/dist/icons/$1.js') },
+			{ find: '@lucide/svelte', replacement: path.join(nm, '@lucide/svelte/dist/lucide-svelte.js') },
+			{ find: 'mode-watcher', replacement: path.join(nm, 'mode-watcher/dist/index.js') },
+			{ find: 'layerchart', replacement: path.join(nm, 'layerchart/dist/index.js') },
+			{ find: 'bits-ui', replacement: path.join(nm, 'bits-ui/dist/index.js') },
+			{ find: 'svelte-sonner', replacement: path.join(nm, 'svelte-sonner/dist/index.js') },
+			{ find: '@internationalized/date', replacement: path.join(nm, '@internationalized/date/dist/main.js') }
+		]
 	},
 	server: {
 		fs: {

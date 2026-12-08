@@ -70,6 +70,7 @@
 		children?: Snippet;
 	} = $props();
 
+	const frameWidthClass = $derived(width === 'wide' ? 'max-w-none' : 'max-w-7xl');
 	const bodyWidthClass = $derived(width === 'narrow' ? 'max-w-3xl' : 'w-full');
 	const isGuard = $derived(
 		state === 'signedOut' || state === 'noBusiness' || state === 'forbidden'
@@ -80,8 +81,10 @@
 	);
 </script>
 
-<div class="w-full max-w-7xl min-w-0">
-	<div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+<div class={cn('w-full min-w-0', frameWidthClass)}>
+	<div
+		class="mb-4 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-start md:justify-between md:gap-4"
+	>
 		<div class="min-w-0 flex-1">
 			{#if backHref}
 				<Button variant="ghost" size="sm" href={backHref} class="mb-1 -ml-2">
@@ -89,17 +92,19 @@
 					{backLabel}
 				</Button>
 			{/if}
-			<div class="flex flex-wrap items-center gap-2">
-				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
+			<div class="flex flex-wrap items-center gap-2.5">
+				<h1 class="min-w-0 break-words text-xl font-semibold tracking-tight">{title}</h1>
 				{@render badge?.()}
 			</div>
 			{#if description}
 				<p class="text-muted-foreground mt-1 max-w-prose text-sm">{description}</p>
 			{/if}
 		</div>
-		{#if state === 'ready'}
-			<div class="flex shrink-0 flex-wrap items-center gap-2">
-				{@render actions?.()}
+		{#if state === 'ready' && actions}
+			<div
+				class="flex max-w-full min-w-0 flex-wrap items-center gap-2 [&>*]:min-h-10 sm:[&>*]:min-h-9"
+			>
+				{@render actions()}
 			</div>
 		{/if}
 	</div>
@@ -172,7 +177,7 @@
 			</Empty.Root>
 		{:else}
 			{#if tabs}
-				<div class="mb-4">
+				<div class="mb-4 min-w-0">
 					{@render tabs()}
 				</div>
 			{/if}

@@ -133,6 +133,8 @@
         <Content Include="../../../../schemas/**" Link="schemas/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" Pack="false" />
         <Content Include="../../../../docs/**" Link="docs/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" Pack="false" />
         <Content Include="../../../../templates/**" Exclude="../../../../templates/bootstrap/**" Link="templates/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" Pack="false" />
+        <!-- The block registry of this release, read offline by litespec ui blocks. -->
+        <Content Include="../../../../registry/**" Link="registry/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" Pack="false" />
     </ItemGroup>
 
     <!--

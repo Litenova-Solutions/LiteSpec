@@ -66,15 +66,10 @@
       "name": "litespec-data-table",
       "type": "registry:block",
       "title": "LiteSpec Data Table",
-      "description": "Sortable TanStack Table Core data table with neutral tabular-nums numeric columns, first-column row links, trailing kebab row action menu, bulk selection bar, and cursor pagination.",
-      "dependencies": ["@tanstack/table-core", "@lucide/svelte"],
-      "registryDependencies": ["table", "button", "checkbox", "dropdown-menu", "empty", "skeleton"],
+      "description": "Presentational data table with controlled sorting, grouped rows, summary cells, neutral tabular-nums numeric columns, first-column row links, trailing kebab row action menu, bulk selection bar, and cursor pagination.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["table", "button", "checkbox", "dropdown-menu", "empty", "skeleton", "litespec-table-helpers"],
       "files": [
-        {
-          "path": "registry/blocks/table-helpers.ts",
-          "type": "registry:lib",
-          "target": "src/lib/components/blocks/table-helpers.ts"
-        },
         {
           "path": "registry/blocks/DataTable.svelte",
           "type": "registry:block",
@@ -88,7 +83,7 @@
       "title": "LiteSpec Filter Bar",
       "description": "View tabs, search box, inline filters, collapsible secondary filters, and active filter reset.",
       "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["input", "button", "tabs", "collapsible", "badge"],
+      "registryDependencies": ["input", "button", "collapsible", "badge", "litespec-table-helpers"],
       "files": [
         {
           "path": "registry/blocks/FilterBar.svelte",
@@ -102,6 +97,7 @@
       "type": "registry:component",
       "title": "LiteSpec Confirm Dialog",
       "description": "Async standard and destructive confirmation dialog with pending spinner and structured API refusal alert.",
+      "dependencies": ["@lucide/svelte"],
       "registryDependencies": ["alert-dialog", "alert", "button", "spinner"],
       "files": [
         {
@@ -131,7 +127,7 @@
       "type": "registry:component",
       "title": "LiteSpec Combobox",
       "description": "Searchable grouped combobox built on Popover and Command with optional right-aligned monospace codes.",
-      "dependencies": ["@lucide/svelte"],
+      "dependencies": ["@lucide/svelte", "bits-ui"],
       "registryDependencies": ["popover", "command", "button"],
       "files": [
         {
@@ -162,12 +158,164 @@
       "title": "LiteSpec Chart Card",
       "description": "Card wrapping upstream shadcn-svelte Chart and LayerChart with loading, empty, and accessible HTML table fallback views.",
       "dependencies": ["layerchart", "@lucide/svelte"],
-      "registryDependencies": ["card", "chart", "button", "table", "empty", "skeleton"],
+      "registryDependencies": ["card", "chart", "button", "table", "empty", "skeleton", "litespec-table-helpers"],
       "files": [
         {
           "path": "registry/blocks/ChartCard.svelte",
           "type": "registry:component",
           "target": "src/lib/components/blocks/ChartCard.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-table-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Table Helpers",
+      "description": "Shared types and pure functions for sorting, grouping, summaries, and CSV export, plus the client table query for bounded in-memory datasets.",
+      "files": [
+        {
+          "path": "registry/blocks/table-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/table-helpers.ts"
+        },
+        {
+          "path": "registry/blocks/client-table-query.svelte.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/client-table-query.svelte.ts"
+        }
+      ]
+    },
+    {
+      "name": "litespec-table-toolbar",
+      "type": "registry:block",
+      "title": "LiteSpec Table Toolbar",
+      "description": "Composable facet, range, active-filter, and pagination controls for table views.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["badge", "button", "checkbox", "input", "label", "popover", "select", "litespec-table-helpers"],
+      "files": [
+        {
+          "path": "registry/blocks/FacetPopover.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/FacetPopover.svelte"
+        },
+        {
+          "path": "registry/blocks/RangePopover.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/RangePopover.svelte"
+        },
+        {
+          "path": "registry/blocks/ActiveFilterChips.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/ActiveFilterChips.svelte"
+        },
+        {
+          "path": "registry/blocks/PaginationBar.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/PaginationBar.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-metric-strip",
+      "type": "registry:component",
+      "title": "LiteSpec Metric Strip",
+      "description": "Count-agnostic metric strip with labeled values, optional badges and help text, and tabular numbers.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "popover", "litespec-status-badge"],
+      "files": [
+        {
+          "path": "registry/blocks/MetricStrip.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/MetricStrip.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-wizard-stepper",
+      "type": "registry:component",
+      "title": "LiteSpec Wizard Stepper",
+      "description": "Step progress indicator with explicit step states and an explicit finished state.",
+      "dependencies": ["@lucide/svelte"],
+      "files": [
+        {
+          "path": "registry/blocks/WizardStepper.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/WizardStepper.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-readiness-checklist",
+      "type": "registry:component",
+      "title": "LiteSpec Readiness Checklist",
+      "description": "Readiness checklist with completion progress, per-step state, and dismiss control.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "card", "progress", "skeleton"],
+      "files": [
+        {
+          "path": "registry/blocks/ReadinessChecklist.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/ReadinessChecklist.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-attention-chips",
+      "type": "registry:component",
+      "title": "LiteSpec Attention Chips",
+      "description": "Clickable attention count chips with tone and an optional trailing action.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "litespec-status-badge"],
+      "files": [
+        {
+          "path": "registry/blocks/AttentionChips.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/AttentionChips.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-breakdown-list",
+      "type": "registry:component",
+      "title": "LiteSpec Breakdown List",
+      "description": "Itemized breakdown with caller-formatted amounts, share bars, and optional prior-period variance.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["empty", "skeleton", "litespec-status-badge"],
+      "files": [
+        {
+          "path": "registry/blocks/BreakdownList.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/BreakdownList.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-queue-list",
+      "type": "registry:component",
+      "title": "LiteSpec Queue List",
+      "description": "Grouped work queue with per-section states, row statuses, and optional row actions.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["badge", "button", "dropdown-menu", "skeleton", "tabs", "litespec-status-badge", "litespec-table-helpers"],
+      "files": [
+        {
+          "path": "registry/blocks/QueueList.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/QueueList.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-companion-sheet",
+      "type": "registry:component",
+      "title": "LiteSpec Companion Sheet",
+      "description": "Presentational companion panel with message states, sourced answers, and ask, stop, and retry controls.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["alert", "button", "kbd", "sheet", "spinner", "textarea", "litespec-status-badge"],
+      "files": [
+        {
+          "path": "registry/blocks/CompanionSheet.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/CompanionSheet.svelte"
         }
       ]
     }

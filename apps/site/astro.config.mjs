@@ -16,6 +16,12 @@ const latestRedirects = {
   hooks: {
     "astro:build:done": ({ dir }) => {
       fs.writeFileSync(new URL("_redirects", dir), `/latest  /${version}/learn/  302\n/latest/*  /${version}/:splat  302\n/${version}/  /${version}/learn/  301\n`);
+      const registryBuild = path.join(root, "apps", "registry", "build");
+      if (fs.existsSync(registryBuild)) {
+        const dest = path.join(fileURLToPath(dir), version, "registry");
+        fs.rmSync(dest, { recursive: true, force: true });
+        fs.cpSync(registryBuild, dest, { recursive: true });
+      }
     },
   },
 };

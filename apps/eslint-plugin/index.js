@@ -1,15 +1,24 @@
-// The @litespec/eslint-plugin package. Raw colors live only in app.css and
+// The @litespec/eslint-plugin package. Raw colors live only in app.css,
 // route files import only components, domain pieces, app glue, module entry
-// points, and generated contracts, so the recommended flat config applies
-// each rule to the app files it covers. A consumer enables the set with one
-// spread:
+// points, and generated contracts, assertions stay const, blocks carry no
+// style element, scroll sideways only as keyboard regions, switch layout at
+// the medium or large container width, dates never come from a date-only
+// literal, and blocks never import module internals or routes, so the
+// recommended flat config applies each rule to the app files it covers. A
+// consumer enables the set with one spread:
 //
 // import litespec from "@litespec/eslint-plugin";
 // export default [...litespec.configs.recommended];
 
 import * as svelteParser from "svelte-eslint-parser";
 import tseslint from "typescript-eslint";
+import blockImports from "./src/block-imports.js";
+import noIsoDateConstructor from "./src/no-iso-date-constructor.js";
+import noNonConstAssertions from "./src/no-non-const-assertions.js";
 import noRawColor from "./src/no-raw-color.js";
+import noSmContainerInBlocks from "./src/no-sm-container-in-blocks.js";
+import noStyleElement from "./src/no-style-element.js";
+import noUnpairedOverflowX from "./src/no-unpaired-overflow-x.js";
 import routeImports from "./src/route-imports.js";
 
 /**
@@ -20,6 +29,12 @@ import routeImports from "./src/route-imports.js";
 const rules = {
   "no-raw-color": noRawColor,
   "route-imports": routeImports,
+  "no-non-const-assertions": noNonConstAssertions,
+  "no-style-element": noStyleElement,
+  "no-unpaired-overflow-x": noUnpairedOverflowX,
+  "no-sm-container-in-blocks": noSmContainerInBlocks,
+  "no-iso-date-constructor": noIsoDateConstructor,
+  "block-imports": blockImports,
 };
 
 /** @type {Plugin} */
@@ -29,10 +44,14 @@ const plugin = {
 };
 
 /**
- * The flat config a Svelte frontend spreads into its own config. The first two
- * entries parse TypeScript Svelte components and TypeScript modules, so the
- * spread works on its own; the raw color ban covers every app file except
- * app.css, and the route import ban covers every file under src/routes.
+ * The flat config a Svelte frontend spreads into its own config. The first
+ * two entries parse TypeScript Svelte components and TypeScript modules, so
+ * the spread works on its own. Each rule then applies only to the files it
+ * covers: raw colors and date-only constructor strings are refused in every
+ * app file, route imports and style elements in route files, non-const
+ * assertions in routes, modules, and domain files, and the block rules in
+ * reusable blocks. Generated contracts and the app API client keep their
+ * assertions.
  * @type {FlatConfig[]}
  */
 const recommended = [
@@ -59,6 +78,49 @@ const recommended = [
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/route-imports": "error",
+    },
+  },
+  {
+    files: ["src/routes/**", "src/lib/modules/**", "src/lib/domain/**"],
+    ignores: ["**/*.generated.ts", "src/lib/app/api/**"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/no-non-const-assertions": "error",
+    },
+  },
+  {
+    files: ["src/routes/**", "src/lib/components/blocks/**"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/no-style-element": "error",
+    },
+  },
+  {
+    files: ["src/lib/components/blocks/**"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/no-unpaired-overflow-x": "error",
+    },
+  },
+  {
+    files: ["src/lib/components/blocks/**"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/no-sm-container-in-blocks": "error",
+    },
+  },
+  {
+    files: ["src/**/*.svelte", "src/**/*.ts"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/no-iso-date-constructor": "error",
+    },
+  },
+  {
+    files: ["src/lib/components/blocks/**"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/block-imports": "error",
     },
   },
 ];

@@ -1,0 +1,148 @@
+<script lang="ts" module>
+	export type ReadinessStepState = 'done' | 'todo' | 'blocked';
+
+	export interface ReadinessStep {
+		id: string;
+		label: string;
+		detail?: string | undefined;
+		href?: string | undefined;
+		state: ReadinessStepState;
+		actionLabel?: string | undefined;
+	}
+</script>
+
+<script lang="ts">
+	import CircleIcon from '@lucide/svelte/icons/circle';
+	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import XIcon from '@lucide/svelte/icons/x';
+	import * as Button from '#lib/components/ui/button/index.js';
+	import * as Card from '#lib/components/ui/card/index.js';
+	import { Progress } from '#lib/components/ui/progress/index.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { cn } from '#lib/utils.js';
+
+	type StepIcon = typeof CircleIcon;
+
+	const stateConfig: Record<ReadinessStepState, { className: string; icon: StepIcon }> = {
+		done: { className: 'text-primary', icon: CircleCheckIcon },
+		todo: { className: 'text-muted-foreground', icon: CircleIcon },
+		blocked: { className: 'text-foreground', icon: TriangleAlertIcon }
+	};
+
+	let {
+		title,
+		progressLabel,
+		completedCount,
+		totalCount,
+		steps,
+		onDismiss = undefined,
+		dismissLabel = 'Dismiss',
+		loading = false,
+		loadingLabel = 'Loading',
+		doneLabel = 'Done',
+		todoLabel = 'To do',
+		blockedLabel = 'Blocked',
+		class: className = ''
+	}: {
+		title: string;
+		progressLabel: string;
+		completedCount: number;
+		totalCount: number;
+		steps: readonly ReadinessStep[];
+		onDismiss?: (() => void) | undefined;
+		dismissLabel?: string | undefined;
+		loading?: boolean | undefined;
+		loadingLabel?: string | undefined;
+		doneLabel?: string | undefined;
+		todoLabel?: string | undefined;
+		blockedLabel?: string | undefined;
+		class?: string | undefined;
+	} = $props();
+
+	function stateLabel(state: ReadinessStepState): string {
+		if (state === 'done') return doneLabel;
+		if (state === 'blocked') return blockedLabel;
+		return todoLabel;
+	}
+
+	const percent = $derived.by(() => {
+		if (!Number.isFinite(completedCount) || !Number.isFinite(totalCount) || totalCount <= 0) {
+			return 0;
+		}
+		return Math.min(100, Math.max(0, Math.round((completedCount / totalCount) * 100)));
+	});
+</script>
+
+<Card.Root class={cn('@container', className)} aria-busy={loading}>
+	<Card.Header>
+		<div class="flex items-start justify-between gap-3">
+			<div class="flex min-w-0 flex-col gap-1">
+				<Card.Title>{title}</Card.Title>
+				<Card.Description>{progressLabel}</Card.Description>
+			</div>
+			{#if onDismiss !== undefined && !loading}
+				<Button.Root
+					variant="ghost"
+					size="icon-sm"
+					onclick={() => onDismiss?.()}
+					aria-label={dismissLabel}
+					title={dismissLabel}
+				>
+					<XIcon class="size-4" aria-hidden="true" />
+				</Button.Root>
+			{/if}
+		</div>
+		{#if loading}
+			<Skeleton class="mt-3 h-1 w-full rounded-full" aria-hidden="true" />
+		{:else}
+			<Progress class="mt-3" value={percent} max={100} aria-label={progressLabel} />
+		{/if}
+	</Card.Header>
+	<Card.Content>
+		{#if loading}
+			<div class="flex flex-col gap-3" aria-hidden="true">
+				<Skeleton class="h-5 w-3/4" />
+				<Skeleton class="h-5 w-2/3" />
+				<Skeleton class="h-5 w-1/2" />
+			</div>
+			<span class="sr-only">{loadingLabel}</span>
+		{:else if steps.length > 0}
+			<ul class="grid gap-1 @md:grid-cols-2">
+				{#each steps as step (step.id)}
+					{@const config = stateConfig[step.state]}
+					{@const Icon = config.icon}
+					<li class="flex min-w-0 items-start gap-2.5 py-1.5">
+						<Icon class={cn('mt-0.5 size-4 shrink-0', config.className)} aria-hidden="true" />
+						<div class="flex min-w-0 flex-1 items-start justify-between gap-3">
+							<div class="min-w-0">
+								{#if step.href !== undefined && step.actionLabel === undefined}
+									<a
+										href={step.href}
+										class="rounded-sm text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+									>
+										<span>{step.label}</span>
+										<span class="sr-only">({stateLabel(step.state)})</span>
+									</a>
+								{:else}
+									<span class="text-sm font-medium">
+										<span>{step.label}</span>
+										<span class="sr-only">({stateLabel(step.state)})</span>
+									</span>
+								{/if}
+								{#if step.detail !== undefined}
+									<p class="text-sm text-muted-foreground">{step.detail}</p>
+								{/if}
+							</div>
+							{#if step.href !== undefined && step.actionLabel !== undefined}
+								<Button.Root variant="link" size="sm" href={step.href} class="shrink-0">
+									{step.actionLabel}
+								</Button.Root>
+							{/if}
+						</div>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</Card.Content>
+</Card.Root>

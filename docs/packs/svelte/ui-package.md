@@ -17,21 +17,48 @@ The application stylesheet defines the light and dark OKLCH palette with one inl
 
 ### Which Blocks the Registry Ships
 
-Only a block that owns stateful behavior or a strict cross-screen invariant earns a place beside the primitives, and each block carries one named job. The table below names each block with its job, and the LiteSpec registry publishes copy-in source for the same set at `registry/registry.json` so a team starts from proven code and owns the copy after it lands.
+Only a block that owns stateful behavior or a strict cross-screen invariant earns a place beside the primitives, and each block carries one named job. The table below names each block with its registry item and its job, and the LiteSpec registry publishes copy-in source for the same set at `registry/registry.json` so a team starts from proven code and owns the copy after it lands. The registry also ships the pure table helpers as `litespec-table-helpers` and the client table query beside the blocks, and blocks that sort, group, summarize, or page loaded rows share those helpers instead of each writing its own copy.
 
-| Block | One job |
-|:---|:---|
-| AppShell | Shell frame with navigation, switcher, palette, theme toggle, and skip link |
-| PageFrame | Single heading page frame with subtitle, actions, and every state branch |
-| DataTable | Cursor paged table with row links, kebab menus, selection bar, and loading and error states |
-| FilterBar | Search with select and tab filters, collapsible extras, and active filter reset |
-| ConfirmDialog | Standard and destructive confirmation dialog with pending state and refusal display |
-| StatusBadge | Closed state to badge mapping with one icon per state |
-| Combobox | Searchable grouped list built on popover and command primitives |
-| DatePicker | Date choice built on popover and calendar primitives |
-| ChartCard | Thin chart wrapper with loading and error states and a table fallback toggle |
+| Block | Registry item | One job |
+|:---|:---|:---|
+| AppShell | `litespec-shell-sidebar` | Sidebar shell with breadcrumbs, switcher, palette trigger, theme toggle, and skip link |
+| ShellTopbar | `litespec-shell-topbar` | Topbar shell with horizontal navigation, skip link, and theme toggle |
+| ShellAuth | `litespec-shell-auth` | Centered single-card sign-in layout with one heading and zero card nesting |
+| PageFrame | `litespec-page-frame` | Single heading page frame with subtitle, actions, and every state branch |
+| DataTable | `litespec-data-table` | Sortable table with row links, kebab menus, selection bar, grouping, summaries, and loading and error states |
+| FilterBar | `litespec-filter-bar` | Search and filter toggles with collapsible extras, active filter chips, and reset |
+| Table Toolbar | `litespec-table-toolbar` | Facet popover, range popover, active filter chips, and pagination bar for table screens |
+| ConfirmDialog | `litespec-confirm-dialog` | Standard and destructive confirmation dialog with pending state and refusal display |
+| StatusBadge | `litespec-status-badge` | Closed state to badge mapping with one icon per state |
+| Combobox | `litespec-combobox` | Searchable grouped list built on popover and command primitives |
+| DatePicker | `litespec-date-picker` | Date choice built on popover and calendar primitives |
+| ChartCard | `litespec-chart-card` | Chart wrapper with loading and error states and a table fallback toggle |
+| MetricStrip | `litespec-metric-strip` | Strip of key figures, any count, with optional links, badges, and help |
+| WizardStepper | `litespec-wizard-stepper` | Step sequence with an explicit finished state and a progress announcement |
+| ReadinessChecklist | `litespec-readiness-checklist` | Checklist with a progress bar, step states, and an optional dismiss action |
+| AttentionChips | `litespec-attention-chips` | Count chips that link to the records needing attention |
+| BreakdownList | `litespec-breakdown-list` | Amount breakdown as bars, a stacked share, or a variance against a prior figure |
+| QueueList | `litespec-queue-list` | Sectioned or tabbed work queues with per-section loading, empty, and error states |
+| CompanionSheet | `litespec-companion-sheet` | Assistant sheet with messages, starter prompts, and stop and reset controls |
+| Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers shared by the table blocks |
 
 The table above names each block with the behavior that earns its place. A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
+
+### How Blocks Adapt to Their Container
+
+Every reusable block puts `@container` on its outer wrapper and switches its layout from the container width, so the same block stacks in a narrow panel and spreads in a full page. A block switches a mobile single-column stack at `@md:` (448px) or `@lg:` (512px) and never at `@sm:` (384px), because a phone-width panel still needs the stacked form. The Claimwick expense table keeps its identifier, amount, and state columns visible in a narrow container and brings secondary columns back at `@md:` and `@lg:`, so the saved route markup does not change when the panel around it changes.
+
+### How Blocks Keep Overflow Inside the Block
+
+A block that scrolls sideways pairs `overflow-x-auto` with `overflow-y-hidden`, so vertical overflow clips inside the block instead of leaking a scrollbar or a focus ring onto the page. The one exception is an intentional keyboard-focusable scroll container, which carries `role="region"` and `tabindex="0"` so a keyboard reader can reach it. Short toolbars and chip rows wrap with `flex-wrap` instead of scrolling, so grouped controls stay visible without a sideways scroll region.
+
+### Which Control Names a Panel and Which Names a Toggle
+
+A trigger that governs its own panel is a tab: the tabs list carries `variant="line"` and each trigger owns one `Tabs.Content` panel, as a tabbed queue does. A selection that only filters a list or switches one view has no panel, so it renders as toggle buttons with `aria-pressed` inside a `role="group"`, never as panel-less `role="tab"` elements. The Claimwick expense list filters through pressed toggle buttons, while a screen whose sections each fill a panel uses real tabs.
+
+### How Progress Reports Completion
+
+Determinate progress renders through the stock `Progress` primitive with a clamped value and an accessible label, so the bar and its announcement read the same number. A readiness checklist derives its percent from the completed and total counts it receives and clamps the result from 0 to 100, and a stepper announces overall progress through a progress bar role with its current step. A hand-drawn bar with an inline width style announces nothing and drifts from the counts, so no block draws one.
 
 ### How Routes Meet the Frame and Blocks
 
@@ -48,11 +75,16 @@ export default [...litespec.configs.recommended];
 
 | Rule | Fails on | Scope |
 |:---|:---|:---|
-| `no-raw-color` | A raw color literal outside the application stylesheet | Every app file except `app.css` |
-| `route-imports` | A route import outside the boundary the provision below states | `src/routes/**` |
-| `no-non-const-assertions` | An `as` assertion other than `as const` | Route and module code, as the [components](components.md) page states |
+| `@litespec/no-raw-color` | A raw color literal outside the application stylesheet | `src/**/*.{svelte,ts}` except `app.css` |
+| `@litespec/route-imports` | A route import outside the boundary the provision below states | `src/routes/**` |
+| `@litespec/no-non-const-assertions` | An `as` assertion other than `as const` | `src/routes/**`, `src/lib/modules/**`, and `src/lib/domain/**`, except `*.generated.ts` and `src/lib/app/api/**` |
+| `@litespec/no-style-element` | A `<style>` element in route or block code | `src/routes/**` and `src/lib/components/blocks/**` |
+| `@litespec/no-unpaired-overflow-x` | `overflow-x-auto` without `overflow-y-hidden` | `src/lib/components/blocks/**`, except an element with `role="region"` and `tabindex` |
+| `@litespec/no-sm-container-in-blocks` | An `@sm:` container variant in a block | `src/lib/components/blocks/**` |
+| `@litespec/no-iso-date-constructor` | A `new Date("YYYY-MM-DD")` literal call, which parses as UTC midnight and shifts the calendar day by timezone | `src/**/*.{svelte,ts}` |
+| `@litespec/block-imports` | A block importing `#lib/modules/*` or `src/routes/*` | `src/lib/components/blocks/**` |
 
-The table above names each kept rule with what it fails on and the files it covers. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
+The table above names each of the eight kept rules with what it fails on and the files it covers, and the recommended config applies all eight with strict file scoping so installed primitives under `ui/**` and generated files never false-positive. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
 
 ## Standards
 
@@ -260,9 +292,57 @@ The table above names each kept rule with what it fails on and the files it cove
 
 **Rationale:** Help stacked in the work area pushes the task down the page and reads as content, while a disclosure trigger with no detail teaches the reader that help is empty. Help beside the heading or the field stays available without covering the task.
 
-**Example:** The Claimwick VAT return shows one Accordion item prefixed with the box code in the header area, and the reconciliation workbench uses a Popover help icon in the decision card header. The rule explainer renders its ghost trigger only when formula lines, source, note, or children exist.
+**Example:** The Claimwick expense record shows its rule explanation in one Accordion item in the header area, and the reconciliation workbench uses a Popover help icon in the decision card header. The rule explainer renders its ghost trigger only when formula lines, source, note, or children exist.
 
 **Reviewed for:** Does any workbench, dialog, or form stack help cards or explainer boxes in its body, or render a disclosure trigger with no detail content? Check the workbench and explainer components.
+
+### Switch Block Layout at Container Breakpoints
+
+**ID:** `litespec/packs/svelte/ui-package#switch-block-layout-at-container-breakpoints`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A reusable block MUST put `@container` on its outer wrapper and MUST switch its mobile single-column stack at `@md:` or `@lg:`, never at `@sm:`.
+
+**Rationale:** A block copied into pages of different widths reads its own container, so the same markup stacks in a sidebar panel and spreads in a full page. Switching at `@sm:` unfolds the block at a phone-width panel where the stacked form is still the readable one, and viewport breakpoints cannot tell the two placements apart.
+
+**Example:** The Claimwick expense table puts `@container` on its outer wrapper, keeps Description, Amount, and Status visible in a narrow container, and brings secondary columns back at `@md:` and `@lg:`.
+
+**Checked by:** `pnpm eslint` fails on an `@sm:` container variant in a block through `@litespec/no-sm-container-in-blocks`.
+
+### Pair Horizontal Overflow with Hidden Vertical Overflow
+
+**ID:** `litespec/packs/svelte/ui-package#pair-horizontal-overflow-with-hidden-vertical-overflow`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A block MUST NOT use `overflow-x-auto` without `overflow-y-hidden` unless the element is an intentional keyboard-focusable scroll container with `role="region"` and `tabindex="0"`, and short toolbars and chip rows MUST wrap instead of scrolling sideways.
+
+**Rationale:** Unpaired horizontal scrolling lets vertical overflow, focus rings, and popovers leak onto the page around the block. A named focusable scroll region stays reachable by keyboard, and a wrapped toolbar keeps every control visible without a sideways scroll.
+
+**Example:** The Claimwick expense table scroll container pairs its horizontal scrolling with hidden vertical overflow, and its filter chips wrap onto a second line instead of scrolling off the edge.
+
+**Checked by:** `pnpm eslint` fails on unpaired `overflow-x-auto` in a block through `@litespec/no-unpaired-overflow-x`.
+
+### Show Progress Through the Progress Primitive
+
+**ID:** `litespec/packs/svelte/ui-package#show-progress-through-the-progress-primitive`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A block MUST render determinate progress through the stock `Progress` primitive, or a progress bar role with value bounds and an accessible label, with the value clamped to its range, and MUST NOT draw a bar with an inline width style.
+
+**Rationale:** The primitive announces the same value it draws, so a reader who cannot see the bar hears the same completion figure. A hand-drawn width announces nothing, and an unclamped value can draw past the end of its track when the counts behind it change.
+
+**Example:** The Claimwick expense readiness checklist renders its completion through the stock `Progress` primitive, deriving its percent from the completed and total counts it receives and clamping the result from 0 to 100.
+
+**Reviewed for:** Does any block draw determinate progress with an inline width style, an unclamped value, or no accessible label? Check the progress call sites in the blocks folder.
 
 ## Conventions
 

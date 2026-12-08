@@ -5,10 +5,6 @@ summary: LiteSpec 7.0.0 reshapes the record model around explicit records held b
   generated data is written by litespec sync, and the extensions below either move
   into Core or leave the release.
 fieldRenames:
-- from: archetype
-  to: pageType
-  recordTypes: [screen]
-  note: A screen names its page type, defined once in schemas/page-types.yaml.
 - from: records
   to: results
   recordTypes: [use-case]
@@ -187,28 +183,21 @@ fieldRenames:
   to: writes
   recordTypes: [use-case]
   note: One verb for the aggregates a command writes.
-- from: archetype
-  to: pageType
-  recordTypes: [screen]
-  note: One name for the screen layout choice.
 - from: primaryAction
   recordTypes: [screen]
-  note: Removed; the page type primary or commands region holds it.
+  note: Removed; a screen offers its commands through `offers`, with no separate primary command field.
 - from: fieldSources
   recordTypes: [screen]
-  note: Removed; a slot names its fields, and their source is the region query or command.
+  note: Removed; a screen names its offered use cases in `offers` and the terms it shows in `terms`.
 - from: basedOn
   recordTypes: [screen]
-  note: Removed from screens; why states the reason on a non-standard page type.
-- from: modes
-  recordTypes: [screen]
-  note: Removed; the decision slot holds the branches.
+  note: Removed from screens; the `custom` archetype states an intent no listed archetype fits, and the screen `job` carries the reason.
 - from: tabs
   recordTypes: [screen]
-  note: Removed; the tabs slot holds the named tabs.
+  note: Removed; peer views of one record are screens the screen leads to, shown as URL-backed tabs.
 - from: wizardSteps
   recordTypes: [screen]
-  note: Removed; the steps slot holds the named steps.
+  note: Removed; the steps of a multi-step workflow are flow steps the screen serves through `serves`.
 findingCodes:
   renamed:
   - from: generated-drift
@@ -247,14 +236,13 @@ findingCodes:
     to: rule-table-role-missing
   - from: reference-data-value-invalid
     to: rule-table-value-invalid
-  - from: archetype-width-drift
-    to: page-type-width-drift
   removed:
   - decision-decides-duplicate
   - async-settles-missing
   - constraint-effect-unlisted
   - constraint-effect-uncited
   - screen-basis-missing
+  - archetype-width-drift
   added:
   - sync-drift
   - read-model-erasure-missing
@@ -275,7 +263,6 @@ findingCodes:
   - frontend-permission-unknown
   - openapi-contract-drift
   - screen-command-limit
-  - screen-section-limit
   - route-line-limit
   - mcp-tool-unmounted
   - probe-failed
@@ -294,14 +281,6 @@ findingCodes:
   - step-default-screen-missing
   - term-specialist-shown
   - term-plain-label-missing
-  - screen-slot-unknown
-  - screen-slot-missing
-  - screen-slot-unresolved
-  - screen-slot-limit
-  - screen-reason-missing
-  - screen-reason-written
-  - screen-custom-invalid
-  - route-page-type-drift
 analyzers:
   removed: [LS2017]
   added: [LS1018, LS1019, LS2022, LS2025, LS2028, LS2041, LS2042]
@@ -321,3 +300,4 @@ packChanges:
 - Non-HTTP agent and MCP tool adapters live in Mcp/{Aggregate}/{UseCase}/ beside WebApi/ in a module, with shared plumbing in Platform/Mcp/.
 - Rulebooks replace Knowledge and CountryPacks: universal structural primitives stay in Kernel, rules edited while the product runs live on the owning aggregate root, tables read by one module live in Modules/<Owner>/Domain/Rulebooks/, and compiled rules read by two or more modules live in src/Rulebooks/ with variant sets, wired in Platform/Rulebooks/ and Hosts/.
 - Typed idempotency definitions cover keyed and exempt commands: IdempotencyDeclaration.Exempt carries the rationale, and no definition implements the raw message definition interface for idempotency.
+- A screen names one advisory archetype from the closed list `home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`, using lowercase values instead of the former capitalized names; `custom` adds no rendering definition, and the archetype selects no component, layout, width, region, or style.

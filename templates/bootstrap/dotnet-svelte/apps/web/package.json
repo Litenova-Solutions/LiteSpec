@@ -15,15 +15,21 @@
     "prepare": "svelte-kit sync",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "lint": "eslint .",
-    "test:routes": "playwright test tests/routes/route-health.spec.ts"
+    "test:routes": "playwright test tests/routes"
   },
   "dependencies": {
     "@__SCOPE__/api": "workspace:*",
-    "@lucide/svelte": "0.x",
+    "@internationalized/date": "3.x",
+    "@lucide/svelte": "1.x",
     "@tanstack/svelte-query": "6.x",
     "@tanstack/table-core": "8.x",
+    "bits-ui": "2.x",
+    "clsx": "2.x",
+    "layerchart": "2.x",
     "mode-watcher": "1.x",
-    "svelte": "5.x"
+    "svelte": "5.x",
+    "tailwind-merge": "3.x",
+    "tailwind-variants": "4.x"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.x",

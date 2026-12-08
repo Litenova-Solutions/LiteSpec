@@ -195,6 +195,8 @@ packages:
     globals: 17.x
     jsdom: 30.x
     jsqr: 1.x
+    layerchart: 2.x
+    mode-watcher: 1.x
     msw: 3.x
     shadcn-svelte: 1.7.0
     svelte: 5.x

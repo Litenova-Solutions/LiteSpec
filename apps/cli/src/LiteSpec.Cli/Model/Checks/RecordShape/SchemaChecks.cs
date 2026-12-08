@@ -434,11 +434,8 @@ internal static class SchemaChecks
 
             case RecordTypes.Screen:
                 RequireString(record, RecordFields.Job, findings);
-                if (record.Has("archetype"))
-                {
-                    RequireEnum(record, "archetype", ["home", "list", "detail", "form", "workbench", "wizard", "report", "settings", "auth", "outcome", "landing", "custom"], findings);
-                }
 
+                // The archetype vocabulary lives in the record schema, which the schema pass enforces.
                 RequireArray(record, RecordFields.States, 1, findings);
                 if (record.Has(RecordFields.Route) && record.Has(RecordFields.Host))
                 {

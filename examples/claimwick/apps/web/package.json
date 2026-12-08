@@ -18,9 +18,8 @@
   },
   "dependencies": {
     "@claimwick/api": "workspace:*",
-    "@lucide/svelte": "0.x",
+    "@lucide/svelte": "1.x",
     "@tanstack/svelte-query": "6.x",
-    "@tanstack/table-core": "8.x",
     "mode-watcher": "1.x",
     "svelte": "5.x",
     "zod": "4.x"
@@ -34,12 +33,12 @@
     "@sveltejs/vite-plugin-svelte": "7.x",
     "@tailwindcss/vite": "4.x",
     "@types/node": "26.x",
-    "eslint": "9.x",
+    "eslint": "10.x",
     "knip": "5.x",
     "svelte-check": "4.x",
     "tailwindcss": "4.x",
     "typescript": "6.x",
     "vite": "8.x",
-    "vitest": "8.x"
+    "vitest": "5.x"
   }
 }

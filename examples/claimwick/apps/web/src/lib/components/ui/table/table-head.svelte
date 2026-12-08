@@ -3,7 +3,7 @@
   import type { HTMLThAttributes } from "svelte/elements";
   import type { Snippet } from "svelte";
 
-  let { class: className = "", children, ...rest }: { class?: string; children?: Snippet } & HTMLThAttributes = $props();
+  let { class: className = "", children, ...rest }: { class?: string | undefined; children?: Snippet } & HTMLThAttributes = $props();
 </script>
 
 <th

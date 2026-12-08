@@ -8,7 +8,6 @@
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Collapsible from '#lib/components/ui/collapsible/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
-  import * as Tabs from '#lib/components/ui/tabs/index.js';
   import type { FilterTab } from './table-helpers.js';
   import type { Snippet } from 'svelte';
 
@@ -26,6 +25,10 @@
     filters = undefined,
     secondaryFilters = undefined,
     trailing = undefined,
+    searchAriaLabel = undefined,
+    clearSearchLabel = 'Clear search',
+    tabsAriaLabel = undefined,
+    resultCountText = undefined,
     class: className = '',
   }: {
     search?: string | undefined;
@@ -41,6 +44,10 @@
     filters?: Snippet | undefined;
     secondaryFilters?: Snippet | undefined;
     trailing?: Snippet | undefined;
+    searchAriaLabel?: string | undefined;
+    clearSearchLabel?: string | undefined;
+    tabsAriaLabel?: string | undefined;
+    resultCountText?: string | undefined;
     class?: string | undefined;
   } = $props();
 
@@ -49,25 +56,42 @@
   function clearSearch(): void {
     search = '';
   }
+
+  function selectTab(value: string): void {
+    activeTab = value;
+    onTabChange?.(value);
+  }
 </script>
 
-<div class={cn('flex flex-wrap items-center gap-2', className)}>
+<div class={cn('@container flex flex-wrap items-center gap-2', className)}>
   {#if tabs !== undefined && tabs.length > 0}
-    <Tabs.Root bind:value={activeTab} onValueChange={(value) => onTabChange?.(value)}>
-      <Tabs.List>
-        {#each tabs as tab (tab.value)}
-          <Tabs.Trigger value={tab.value}>
-            <span>{tab.label}</span>
-            {#if tab.count !== undefined}
-              <Badge variant="secondary">{tab.count}</Badge>
-            {/if}
-          </Tabs.Trigger>
-        {/each}
-      </Tabs.List>
-    </Tabs.Root>
+    <div
+      role="group"
+      aria-label={tabsAriaLabel}
+      class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-[3px]"
+    >
+      {#each tabs as tab (tab.value)}
+        <Button.Root
+          variant="ghost"
+          size="sm"
+          aria-pressed={activeTab === tab.value}
+          onclick={() => selectTab(tab.value)}
+          class={cn(
+            activeTab === tab.value
+              ? 'bg-background text-foreground shadow-sm hover:bg-background'
+              : 'text-muted-foreground',
+          )}
+        >
+          <span>{tab.label}</span>
+          {#if tab.count !== undefined}
+            <Badge variant="secondary">{tab.count}</Badge>
+          {/if}
+        </Button.Root>
+      {/each}
+    </div>
   {/if}
   {#if showSearch}
-    <div class="relative">
+    <div class="relative w-full @md:w-72">
       <Search
         class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
         aria-hidden="true"
@@ -76,15 +100,15 @@
         type="search"
         bind:value={search}
         placeholder={searchPlaceholder}
-        class="w-64 pr-8 pl-9 sm:w-72"
-        aria-label={searchPlaceholder}
+        class="w-full @md:w-72 pr-8 pl-9"
+        aria-label={searchAriaLabel ?? searchPlaceholder}
       />
       {#if search.length > 0}
         <button
           type="button"
           class="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground"
           onclick={clearSearch}
-          aria-label="Clear search"
+          aria-label={clearSearchLabel}
         >
           <X class="size-4" aria-hidden="true" />
         </button>
@@ -114,6 +138,9 @@
       <X class="size-4" aria-hidden="true" />
       <span>{resetLabel}</span>
     </Button.Root>
+  {/if}
+  {#if resultCountText !== undefined}
+    <span class="text-sm text-muted-foreground tabular-nums">{resultCountText}</span>
   {/if}
   {#if trailing !== undefined}
     {@render trailing()}

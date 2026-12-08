@@ -21,6 +21,14 @@ The route suite checks keyboard reach, visible focus, target size, and status an
 
 Decision, filter, and mapping logic lives in pure `.ts` modules beside the component or under its use-case slice. The component renders through those modules with typed props, derived values, and runes state. The Claimwick expense status chip renders a tone computed in a pure module from the expense state, keeping the component to markup over the module result.
 
+### How Blocks Size Themselves and Report Progress
+
+A reusable block puts `@container` on its outer wrapper and switches at `@md:` or `@lg:`, never `@sm:`, and pairs any `overflow-x-auto` with `overflow-y-hidden` unless the element is a keyboard-focusable scroll region, as the [ui-package](ui-package.md) page states. Determinate progress renders through the stock `Progress` primitive with a clamped value and an accessible label, so a checklist or stepper announces the same figure it draws instead of a hand-drawn bar with an inline width.
+
+### Which Control Owns a Panel
+
+A trigger that governs its own panel is a tab: tabs carry `variant="line"` and each trigger owns one content panel. A selection that only filters rows or switches one view has no panel, so it renders as toggle buttons with `aria-pressed` inside a `role="group"`. The Claimwick expense list filters through pressed toggles, while a tabbed queue renders one panel per section trigger.
+
 ## Standards
 
 ### Keep Component Boundaries Typed
@@ -161,6 +169,38 @@ Decision, filter, and mapping logic lives in pure `.ts` modules beside the compo
 **Example:** The Claimwick business form binds Legal form to a `<Select.Root>` whose items carry label and value from the screen dictionary, and the trigger renders the matched label or a muted placeholder instead of the code.
 
 **Reviewed for:** Does any form bind a closed set enum to a text input, or render a `<Select.Value>` that can show a raw code? Check the settings and form routes.
+
+### Reserve Tabs for Panels and Use Toggle Buttons for Filters
+
+**ID:** `litespec/packs/svelte/components#reserve-tabs-for-panels-and-use-toggle-buttons-for-filters`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A control MUST use tabs with `variant="line"` only when each trigger governs its own tab panel, and a selection that only filters rows or switches one view MUST render as toggle buttons with `aria-pressed` inside a `role="group"`, never as `role="tab"` elements with no panel.
+
+**Rationale:** Tab semantics promise a panel the reader can move to, so a panel-less tab strands keyboard and screen reader users on a control whose panel never arrives. Toggle buttons state the pressed filter honestly, and real tabs keep their arrow-key panel movement for the screens that actually hold panels.
+
+**Example:** The Claimwick expense list renders its view filter as `aria-pressed` toggle buttons that re-query the list, while its tabbed queue renders `variant="line"` tabs with one content panel per section trigger.
+
+**Reviewed for:** Does any control render `role="tab"` or a tabs list with no governing panel, or render a filter selection as tabs instead of pressed toggles? Check the filter bars and tabbed sections.
+
+### Keep Blocks Free of Module and Route Imports
+
+**ID:** `litespec/packs/svelte/components#keep-blocks-free-of-module-and-route-imports`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A block under `src/lib/components/blocks/**` MUST NOT import `#lib/modules/*` or `src/routes/*`, and MUST reach shared code only through installed primitives, the `cn` utility, the shared table helpers, and per-icon imports.
+
+**Rationale:** A block that imports a module internal or a route couples copied source to one product tree, so the block stops copying cleanly into another frontend and a module rename breaks every screen that copied it. Primitive, utility, and helper imports keep the block movable while the route wires module data into it through props.
+
+**Example:** The Claimwick expense table block imports its primitives, the `cn` helper, and the shared table helpers by relative path, and the expense route passes its rows and labels in as props instead of the block reaching into the spending module.
+
+**Checked by:** `pnpm eslint` fails on a block import from `#lib/modules/*` or `src/routes/*` through `@litespec/block-imports`, and on a `<style>` element in route or block code through `@litespec/no-style-element`.
 
 ## Conventions
 

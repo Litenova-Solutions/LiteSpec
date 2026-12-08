@@ -126,90 +126,26 @@ sealed class UiSession
             }
         }
 
-        // A controlled frontend composes the shared package, so the workspace declares
-        // it once. A frontend that composes no shared component carries no UI block.
-        // (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks)
+        // The ui.package declaration is validated by the project schema and the consumer
+        // frontend checks. This pass reads only its name for the import checks below and
+        // carries its summary into the report; it reports no package finding of its own.
         var pkgValue = JsonRead.Chain(project, "ui", "package");
         var pkg = pkgValue.Found ? pkgValue.Node : null;
         var hasPkg = pkg is not null && JsonValues.IsTruthy(pkg);
-        if (controlled.Count == 0 && hasPkg)
-        {
-            Add("ui-package-invalid", "ui.package is declared but no frontend declares a controlled platform (svelte)", projectFile);
-        }
         UiSharedPackage? packageSummary = null;
         if (hasPkg)
         {
             var package = pkg!;
-            var label = $"shared package '{JsonRead.ShowOr(JsonRead.Child(package, "name"), "(unnamed)")}'";
+            var exports = JsonRead.Child(package, "publicExports").Node is JsonArray exportArray
+                ? exportArray.ToList()
+                : new List<JsonNode?>();
+            var name = JsonRead.Child(package, "name");
+            var path = JsonRead.Child(package, "path");
+            packageSummary = new UiSharedPackage(name.Found, name.Node, path.Found, path.Node, exports);
+        }
 
-            var exports = ReadArray(package, "publicExports", label, "ui-package-invalid", projectFile);
-
-            Unique(exports.Select(entry => new JsValue(true, entry)), $"{label}.publicExports", "ui-package-invalid", projectFile);
-
-            var pathValue = JsonRead.Child(package, "path");
-            var packageRoot = pathValue is { Node: JsonValue pathText } && pathText.TryGetValue<string>(out var pathRaw) && pathRaw.Length > 0
-                ? FilePath(pathRaw)
-                : null;
-            if (packageRoot is not null && !FileWalk.Exists(packageRoot))
-            {
-                Add("ui-package-invalid", $"{label}: path does not exist '{JsonRead.Show(pathValue)}'", projectFile);
-            }
-
-            foreach (var key in new[] { "designContract" })
-            {
-                var value = JsonRead.Child(package, key);
-                if (!JsonRead.Truthy(value))
-                {
-                    continue;
-                }
-
-                if (value.Node is not JsonValue textValue || !textValue.TryGetValue<string>(out var relative))
-                {
-                    continue;
-                }
-
-                var candidate = FilePath(relative);
-                if (packageRoot is not null && !FileWalk.Within(packageRoot, candidate))
-                {
-                    Add("ui-package-invalid", $"{label}: {key} must live inside the shared package root '{JsonRead.Show(pathValue)}'", projectFile);
-                }
-                else if (!FileWalk.Exists(candidate))
-                {
-                    Add("ui-package-invalid", $"{label}: {key} path does not exist '{JsonRead.Show(value)}'", projectFile);
-                }
-            }
-
-            if (packageRoot is not null)
-            {
-                foreach (var key in new[] { "tokens" })
-                {
-                    var value = JsonRead.Child(package, key);
-                    if (!JsonRead.Truthy(value))
-                    {
-                        continue;
-                    }
-
-                    if (value.Node is not JsonValue textValue || !textValue.TryGetValue<string>(out var relative))
-                    {
-                        continue;
-                    }
-
-                    var candidate = FilePath(relative);
-                    if (!FileWalk.Within(packageRoot, candidate))
-                    {
-                        Add("ui-package-invalid", $"{label}: {key} must live inside the shared package root '{JsonRead.Show(pathValue)}'", projectFile);
-                    }
-                    else if (!FileWalk.Exists(candidate))
-                    {
-                        Add("ui-package-invalid", $"{label}: {key} path does not exist '{JsonRead.Show(value)}'", projectFile);
-                    }
-                }
-
-                var name = JsonRead.Child(package, "name");
-                var path = JsonRead.Child(package, "path");
-                packageSummary = new UiSharedPackage(name.Found, name.Node, path.Found, path.Node, exports);
-            }
-
+        if (controlled.Count > 0)
+        {
             new DependencyBoundaryChecks(this).ValidateDependencyBoundary();
         }
 

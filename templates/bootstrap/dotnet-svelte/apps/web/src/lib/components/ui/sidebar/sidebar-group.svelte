@@ -1,10 +1,21 @@
 <script lang="ts">
-  import { cn } from "#lib/utils.js";
-  import type { Snippet } from "svelte";
+	import { cn, type WithElementRef } from "#lib/utils.js";
+	import type { HTMLAttributes } from "svelte/elements";
 
-  let { class: className = "", children, ...rest }: { class?: string; children?: Snippet } = $props();
+	let {
+		ref = $bindable(null),
+		class: className,
+		children,
+		...restProps
+	}: WithElementRef<HTMLAttributes<HTMLElement>> = $props();
 </script>
 
-<div data-slot="sidebar-group" class={cn("flex flex-col gap-1", className)} {...rest}>
-  {@render children?.()}
+<div
+	bind:this={ref}
+	data-slot="sidebar-group"
+	data-sidebar="group"
+	class={cn("p-2 relative flex w-full min-w-0 flex-col", className)}
+	{...restProps}
+>
+	{@render children?.()}
 </div>

@@ -1,17 +1,12 @@
 <script lang="ts" generics="T">
-  import {
-    createTable,
-    getCoreRowModel,
-    getSortedRowModel,
-    type ColumnDef,
-    type SortingState,
-  } from '@tanstack/table-core';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Inbox from '@lucide/svelte/icons/inbox';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
-  import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
+  import MoreHorizontal from '@lucide/svelte/icons/ellipsis';
   import { cn } from '#lib/utils.js';
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Checkbox from '#lib/components/ui/checkbox/index.js';
@@ -20,11 +15,31 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { Skeleton } from '#lib/components/ui/skeleton/index.js';
   import {
+    columnPriorityClass,
     formatCellText,
+    numericCellClass,
+    sortTableRows,
     type DataTableColumn,
+    type DataTableDensity,
+    type DataTableGroup,
     type DataTableRowAction,
+    type DataTableSortState,
+    type DataTableSummaryCell,
+    type DataTableSurface,
   } from './table-helpers.js';
   import type { Snippet } from 'svelte';
+
+  interface RowEntry {
+    row: T;
+    index: number;
+  }
+
+  interface DisplayGroup {
+    key: string;
+    label: string;
+    subtotalText?: string | undefined;
+    entries: RowEntry[];
+  }
 
   let {
     rows,
@@ -49,6 +64,19 @@
     selectAllLabel = 'Select all rows',
     selectRowLabel = 'Select row',
     class: className = '',
+    surface = 'ledger',
+    density = 'default',
+    sorting = undefined,
+    onSortChange = undefined,
+    groups = undefined,
+    summaryCells = undefined,
+    summaryLabel = 'Total',
+    expandableRow = undefined,
+    toolbar = undefined,
+    footer = undefined,
+    loadingLabel = 'Loading',
+    expandLabel = 'Expand row',
+    collapseLabel = 'Collapse row',
   }: {
     rows: readonly T[];
     columns: readonly DataTableColumn<T>[];
@@ -72,7 +100,31 @@
     selectAllLabel?: string | undefined;
     selectRowLabel?: string | undefined;
     class?: string | undefined;
+    surface?: DataTableSurface | undefined;
+    density?: DataTableDensity | undefined;
+    sorting?: readonly DataTableSortState[] | undefined;
+    onSortChange?: ((next: DataTableSortState[]) => void) | undefined;
+    groups?: readonly DataTableGroup<T>[] | undefined;
+    summaryCells?: readonly DataTableSummaryCell[] | undefined;
+    summaryLabel?: string | undefined;
+    expandableRow?: Snippet<[T]> | undefined;
+    toolbar?: Snippet | undefined;
+    footer?: Snippet | undefined;
+    loadingLabel?: string | undefined;
+    expandLabel?: string | undefined;
+    collapseLabel?: string | undefined;
   } = $props();
+
+  const isControlled = $derived(onSortChange !== undefined);
+  let localSorting = $state<DataTableSortState[] | null>(null);
+  const effectiveSorting = $derived<DataTableSortState[]>(
+    isControlled
+      ? (sorting === undefined ? [] : [...sorting])
+      : (localSorting ?? (sorting === undefined ? [] : [...sorting])),
+  );
+
+  let expandedIds = $state<string[]>([]);
+  let collapsedGroupKeys = $state<string[]>([]);
 
   function readField(row: T, id: string): unknown {
     if (row === null || row === undefined) return undefined;
@@ -86,56 +138,6 @@
     return null;
   }
 
-  function cellSortValue(row: T, column: DataTableColumn<T>): string | number | null | undefined {
-    if (column.sortValue !== undefined) return column.sortValue(row);
-    if (column.accessor !== undefined) return column.accessor(row);
-    return defaultField(row, column.id);
-  }
-
-  function compareCellValues(a: T, b: T, column: DataTableColumn<T>): number {
-    const aValue = cellSortValue(a, column);
-    const bValue = cellSortValue(b, column);
-    if (aValue === null || aValue === undefined) return bValue === null || bValue === undefined ? 0 : 1;
-    if (bValue === null || bValue === undefined) return -1;
-    if (typeof aValue === 'number' && typeof bValue === 'number') return aValue - bValue;
-    const aText = String(aValue);
-    const bText = String(bValue);
-    if (aText === bText) return 0;
-    return aText < bText ? -1 : 1;
-  }
-
-  const columnDefs = $derived<ColumnDef<T, unknown>[]>(
-    columns.map((column) => ({
-      id: column.id,
-      header: column.header,
-      accessorFn: (row: T) => {
-        if (column.accessor !== undefined) return column.accessor(row);
-        return defaultField(row, column.id);
-      },
-      enableSorting: column.sortable === true,
-      sortingFn: (rowA, rowB) => compareCellValues(rowA.original, rowB.original, column),
-    })),
-  );
-
-  let sorting = $state<SortingState>([]);
-
-  const table = $derived(
-    createTable<T>({
-      data: [...rows],
-      columns: columnDefs,
-      state: { sorting },
-      onStateChange: () => {},
-      renderFallbackValue: null,
-      onSortingChange: (updater) => {
-        sorting = typeof updater === 'function' ? updater(sorting) : updater;
-      },
-      getCoreRowModel: getCoreRowModel(),
-      getSortedRowModel: getSortedRowModel(),
-    }),
-  );
-
-  const sortedRows = $derived(table.getRowModel().rows);
-
   function defaultRowId(row: T, index: number): string {
     const raw: unknown = readField(row, 'id');
     if (typeof raw === 'string' || typeof raw === 'number') return String(raw);
@@ -147,21 +149,87 @@
     return defaultRowId(row, index);
   }
 
+  function withOriginalIndices(
+    source: readonly T[],
+    sorted: readonly T[],
+  ): RowEntry[] {
+    const queues = new Map<unknown, number[]>();
+    source.forEach((row, index) => {
+      const queue = queues.get(row);
+      if (queue === undefined) queues.set(row, [index]);
+      else queue.push(index);
+    });
+    return sorted.map((row) => {
+      const index = queues.get(row)?.shift() ?? 0;
+      return { row, index };
+    });
+  }
+
+  function sortEntries(source: readonly T[]): RowEntry[] {
+    if (isControlled || effectiveSorting.length === 0) {
+      return source.map((row, index) => ({ row, index }));
+    }
+    return withOriginalIndices(
+      source,
+      sortTableRows(source, columns, effectiveSorting),
+    );
+  }
+
+  const flatEntries = $derived(sortEntries(rows));
+
+  const displayGroups = $derived<DisplayGroup[] | undefined>(
+    groups === undefined
+      ? undefined
+      : groups.map((group) => ({
+          key: group.key,
+          label: group.label,
+          subtotalText: group.subtotalText,
+          entries: sortEntries(group.rows),
+        })),
+  );
+
+  const selectionEntries = $derived<RowEntry[]>(
+    groups === undefined
+      ? rows.map((row, index) => ({ row, index }))
+      : groups.flatMap((group) =>
+          group.rows.map((row, index) => ({ row, index })),
+        ),
+  );
+
+  const displayRowCount = $derived(
+    displayGroups === undefined
+      ? flatEntries.length
+      : displayGroups.reduce((total, group) => total + group.entries.length, 0),
+  );
+
   const columnCount = $derived(
-    columns.length + (selectable ? 1 : 0) + (rowActions === undefined ? 0 : 1),
+    columns.length +
+      (selectable ? 1 : 0) +
+      (rowActions === undefined ? 0 : 1) +
+      (expandableRow === undefined ? 0 : 1),
   );
 
   const allSelected = $derived(
     selectable &&
-      rows.length > 0 &&
-      rows.every((row, index) => selectedIds.includes(resolveRowId(row, index))),
+      selectionEntries.length > 0 &&
+      selectionEntries.every((entry) => selectedIds.includes(resolveRowId(entry.row, entry.index))),
   );
 
   const hasPartialSelection = $derived(
     selectable &&
       !allSelected &&
-      rows.some((row, index) => selectedIds.includes(resolveRowId(row, index))),
+      selectionEntries.some((entry) => selectedIds.includes(resolveRowId(entry.row, entry.index))),
   );
+
+  const summaryByColumn = $derived(
+    new Map<string, string>(
+      (summaryCells === undefined ? [] : summaryCells).map((cell) => [cell.columnId, cell.text]),
+    ),
+  );
+
+  const cellPadClass = $derived(density === 'compact' ? 'py-1.5' : 'py-2.5');
+  const headClass = $derived(density === 'compact' ? 'h-8' : undefined);
+  const tableTextClass = $derived(density === 'compact' ? 'text-xs' : 'text-sm');
 
   function clearSelection(): void {
     selectedIds = [];
@@ -173,48 +241,208 @@
   }
 
   function handleSelectAll(checked: boolean): void {
-    if (checked) selectedIds = rows.map((row, index) => resolveRowId(row, index));
-    else clearSelection();
+    if (checked) {
+      selectedIds = selectionEntries.map((entry) => resolveRowId(entry.row, entry.index));
+    } else {
+      clearSelection();
+    }
   }
 
   function toggleSort(columnId: string): void {
-    const current = sorting.find((entry) => entry.id === columnId);
-    if (current === undefined) sorting = [{ id: columnId, desc: false }];
-    else if (current.desc === false) sorting = [{ id: columnId, desc: true }];
-    else sorting = [];
+    const current = effectiveSorting.find((entry) => entry.id === columnId);
+    let next: DataTableSortState[];
+    if (current === undefined) next = [{ id: columnId, desc: false }];
+    else if (current.desc === false) next = [{ id: columnId, desc: true }];
+    else next = [];
+    if (isControlled) onSortChange?.(next);
+    else localSorting = next;
   }
 
   function sortDirection(columnId: string): 'asc' | 'desc' | null {
-    const current = sorting.find((entry) => entry.id === columnId);
+    const current = effectiveSorting.find((entry) => entry.id === columnId);
     if (current === undefined) return null;
     return current.desc ? 'desc' : 'asc';
   }
 
-  function isNumericColumn(column: DataTableColumn<T>): boolean {
-    return column.numeric === true || column.align === 'right';
+  function toggleExpanded(rowId: string): void {
+    expandedIds = expandedIds.includes(rowId)
+      ? expandedIds.filter((id) => id !== rowId)
+      : [...expandedIds, rowId];
+  }
+
+  function toggleGroupCollapsed(key: string): void {
+    collapsedGroupKeys = collapsedGroupKeys.includes(key)
+      ? collapsedGroupKeys.filter((entry) => entry !== key)
+      : [...collapsedGroupKeys, key];
   }
 </script>
 
-<div class={cn('w-full min-w-0', className)}>
+{#snippet dataRow(entry: RowEntry)}
+  {@const rowId = resolveRowId(entry.row, entry.index)}
+  {@const actions = rowActions === undefined ? [] : rowActions(entry.row)}
+  {@const linkHref = rowHref === undefined ? undefined : rowHref(entry.row)}
+  {@const expanded = expandedIds.includes(rowId)}
+  <Table.Row data-state={selectedIds.includes(rowId) ? 'selected' : undefined}>
+    {#if expandableRow !== undefined}
+      <Table.Cell class={cn('w-8 pr-0', cellPadClass)}>
+        <button
+          type="button"
+          class="text-muted-foreground hover:text-foreground inline-flex size-6 items-center justify-center rounded-sm transition-colors motion-reduce:transition-none"
+          aria-expanded={expanded}
+          aria-label={expanded ? collapseLabel : expandLabel}
+          onclick={() => toggleExpanded(rowId)}
+        >
+          {#if expanded}
+            <ChevronDown class="size-3.5" aria-hidden="true" />
+          {:else}
+            <ChevronRight class="size-3.5" aria-hidden="true" />
+          {/if}
+        </button>
+      </Table.Cell>
+    {/if}
+    {#if selectable}
+      <Table.Cell class={cellPadClass}>
+        <Checkbox.Root
+          checked={selectedIds.includes(rowId)}
+          onCheckedChange={(checked) => toggleRow(rowId, checked)}
+          aria-label={`${selectRowLabel} ${rowId}`}
+        />
+      </Table.Cell>
+    {/if}
+    {#each columns as column, columnIndex (column.id)}
+      <Table.Cell
+        class={cn(
+          cellPadClass,
+          columnPriorityClass(column.priority),
+          numericCellClass(column.numeric, column.align),
+          numericCellClass(column.numeric, column.align) !== ''
+            ? 'text-foreground'
+            : undefined,
+          column.cellClass,
+        )}
+      >
+        {#if columnIndex === 0 && linkHref !== null && linkHref !== undefined}
+          {#if column.cell !== undefined}
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
+            <a href={linkHref} class="block hover:underline focus-visible:underline">
+              {@render column.cell(entry.row)}
+            </a>
+          {:else}
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
+            <a href={linkHref} class="font-medium hover:underline focus-visible:underline">
+              {formatCellText(
+                column.accessor === undefined
+                  ? defaultField(entry.row, column.id)
+                  : column.accessor(entry.row),
+              )}
+            </a>
+          {/if}
+        {:else if column.cell !== undefined}
+          {@render column.cell(entry.row)}
+        {:else}
+          {formatCellText(
+            column.accessor === undefined
+              ? defaultField(entry.row, column.id)
+              : column.accessor(entry.row),
+          )}
+        {/if}
+      </Table.Cell>
+    {/each}
+    {#if rowActions !== undefined}
+      <Table.Cell class={cn('w-10 text-right', cellPadClass)}>
+        {#if actions.length === 1 && actions[0] !== undefined}
+          {@const action = actions[0]}
+          <Button.Root
+            variant="ghost"
+            size="sm"
+            class={action.destructive === true
+              ? 'text-destructive hover:bg-destructive/10 hover:text-destructive'
+              : undefined}
+            href={action.href}
+            disabled={action.disabled}
+            onclick={action.onSelect === undefined
+              ? undefined
+              : () => action.onSelect?.()}
+          >
+            {action.label}
+          </Button.Root>
+        {:else if actions.length > 1}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger
+              class={cn(Button.buttonVariants({ variant: 'ghost', size: 'icon-sm' }))}
+              aria-label={actionsLabel}
+            >
+              <MoreHorizontal class="size-4" aria-hidden="true" />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end">
+              {#each actions as action, actionIndex (actionIndex)}
+                <DropdownMenu.Item
+                  variant={action.destructive ? 'destructive' : 'default'}
+                  disabled={action.disabled}
+                  onclick={action.onSelect === undefined
+                    ? undefined
+                    : () => action.onSelect?.()}
+                >
+                  {#if action.href !== undefined}
+                    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
+                    <a href={action.href}>{action.label}</a>
+                  {:else}
+                    {action.label}
+                  {/if}
+                </DropdownMenu.Item>
+              {/each}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        {/if}
+      </Table.Cell>
+    {/if}
+  </Table.Row>
+  {#if expanded && expandableRow !== undefined}
+    <Table.Row class="bg-muted/20 hover:bg-muted/20">
+      <Table.Cell colspan={columnCount} class="px-4 py-3 whitespace-normal">
+        {@render expandableRow(entry.row)}
+      </Table.Cell>
+    </Table.Row>
+  {/if}
+{/snippet}
+
+<div class={cn('@container w-full min-w-0', className)}>
   {#if selectable && bulkBar !== undefined && selectedIds.length > 0}
     {@render bulkBar(selectedIds, clearSelection)}
+  {/if}
+  {#if toolbar !== undefined}
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+      {@render toolbar()}
+    </div>
   {/if}
   <!-- Keyboard-scrollable region required by WCAG scrollable-region-focusable -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
-    class="relative rounded-lg border bg-card overflow-x-auto"
+    class={cn(
+      'relative overflow-x-auto',
+      surface === 'framed' ? 'rounded-xl border bg-card shadow-sm' : 'rounded-lg border bg-card',
+    )}
     role="region"
     aria-label={caption ?? 'Data table'}
+    aria-busy={loading ? true : undefined}
     tabindex="0"
   >
-    <table data-slot="table" class="w-full caption-bottom text-sm">
+    {#if loading}
+      <span class="sr-only" role="status">{loadingLabel}</span>
+    {/if}
+    <table data-slot="table" class={cn('w-full caption-bottom', tableTextClass)}>
       {#if caption !== undefined}
         <Table.Caption class="sr-only">{caption}</Table.Caption>
       {/if}
       <Table.Header>
         <Table.Row>
+          {#if expandableRow !== undefined}
+            <Table.Head class={headClass}>
+              <span class="sr-only">{expandLabel}</span>
+            </Table.Head>
+          {/if}
           {#if selectable}
-            <Table.Head>
+            <Table.Head class={headClass}>
               <Checkbox.Root
                 checked={allSelected}
                 indeterminate={hasPartialSelection}
@@ -226,7 +454,12 @@
           {#each columns as column (column.id)}
             {@const direction = sortDirection(column.id)}
             <Table.Head
-              class={cn(isNumericColumn(column) ? 'text-right' : undefined, column.headerClass)}
+              class={cn(
+                headClass,
+                columnPriorityClass(column.priority),
+                numericCellClass(column.numeric, column.align),
+                column.headerClass,
+              )}
               aria-sort={column.sortable === true
                 ? direction === 'asc'
                   ? 'ascending'
@@ -256,7 +489,7 @@
             </Table.Head>
           {/each}
           {#if rowActions !== undefined}
-            <Table.Head>
+            <Table.Head class={headClass}>
               <span class="sr-only">{actionsLabel}</span>
             </Table.Head>
           {/if}
@@ -266,20 +499,23 @@
         {#if loading}
           {#each Array.from({ length: skeletonRows }, (_, index) => index) as skeletonIndex (skeletonIndex)}
             <Table.Row>
+              {#if expandableRow !== undefined}
+                <Table.Cell class={cellPadClass}><Skeleton class="h-4 w-4" /></Table.Cell>
+              {/if}
               {#if selectable}
-                <Table.Cell><Skeleton class="h-4 w-4" /></Table.Cell>
+                <Table.Cell class={cellPadClass}><Skeleton class="h-4 w-4" /></Table.Cell>
               {/if}
               {#each columns as column (column.id)}
-                <Table.Cell>
+                <Table.Cell class={cn(cellPadClass, columnPriorityClass(column.priority))}>
                   <Skeleton class="h-4 w-full" />
                 </Table.Cell>
               {/each}
               {#if rowActions !== undefined}
-                <Table.Cell><Skeleton class="h-4 w-8" /></Table.Cell>
+                <Table.Cell class={cellPadClass}><Skeleton class="h-4 w-8" /></Table.Cell>
               {/if}
             </Table.Row>
           {/each}
-        {:else if sortedRows.length === 0}
+        {:else if displayRowCount === 0}
           <Table.Row>
             <Table.Cell colspan={columnCount} class="py-10">
               <div class="flex flex-col items-center gap-2 text-center">
@@ -298,109 +534,84 @@
               </div>
             </Table.Cell>
           </Table.Row>
-        {:else}
-          {#each sortedRows as row (resolveRowId(row.original, row.index))}
-            {@const rowId = resolveRowId(row.original, row.index)}
-            {@const actions = rowActions === undefined ? [] : rowActions(row.original)}
-            {@const linkHref = rowHref === undefined ? undefined : rowHref(row.original)}
-            <Table.Row data-state={selectedIds.includes(rowId) ? 'selected' : undefined}>
-              {#if selectable}
-                <Table.Cell>
-                  <Checkbox.Root
-                    checked={selectedIds.includes(rowId)}
-                    onCheckedChange={(checked) => toggleRow(rowId, checked)}
-                    aria-label={`${selectRowLabel} ${rowId}`}
-                  />
-                </Table.Cell>
-              {/if}
-              {#each columns as column, columnIndex (column.id)}
-                <Table.Cell
-                  class={cn(
-                    isNumericColumn(column) ? 'text-right tabular-nums text-foreground' : undefined,
-                    column.cellClass,
-                  )}
+        {:else if displayGroups !== undefined}
+          {#each displayGroups as group (group.key)}
+            {@const collapsed = collapsedGroupKeys.includes(group.key)}
+            <Table.Row class="bg-muted/30 hover:bg-muted/30">
+              <Table.Cell colspan={columnCount} class="p-0">
+                <button
+                  type="button"
+                  class="flex w-full items-center justify-between gap-3 px-3 py-2 text-left"
+                  aria-expanded={!collapsed}
+                  onclick={() => toggleGroupCollapsed(group.key)}
                 >
-                  {#if columnIndex === 0 && linkHref !== null && linkHref !== undefined}
-                    {#if column.cell !== undefined}
-                      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
-                      <a href={linkHref} class="block hover:underline focus-visible:underline">
-                        {@render column.cell(row.original)}
-                      </a>
+                  <span class="flex items-center gap-2">
+                    {#if collapsed}
+                      <ChevronRight class="text-muted-foreground size-3.5" aria-hidden="true" />
                     {:else}
-                      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
-                      <a href={linkHref} class="font-medium hover:underline focus-visible:underline">
-                        {formatCellText(
-                          column.accessor === undefined
-                            ? defaultField(row.original, column.id)
-                            : column.accessor(row.original),
-                        )}
-                      </a>
+                      <ChevronDown class="text-muted-foreground size-3.5" aria-hidden="true" />
                     {/if}
-                  {:else if column.cell !== undefined}
-                    {@render column.cell(row.original)}
-                  {:else}
-                    {formatCellText(
-                      column.accessor === undefined
-                        ? defaultField(row.original, column.id)
-                        : column.accessor(row.original),
-                    )}
+                    <span class="text-xs font-semibold">{group.label}</span>
+                    <span class="text-muted-foreground text-xs tabular-nums">{group.entries.length}</span>
+                  </span>
+                  {#if group.subtotalText !== undefined}
+                    <span class="text-xs font-medium tabular-nums">{group.subtotalText}</span>
                   {/if}
-                </Table.Cell>
-              {/each}
-              {#if actions.length > 0}
-                <Table.Cell class="w-10 text-right">
-                  {#if actions.length === 1 && actions[0] !== undefined}
-                    {@const action = actions[0]}
-                    <Button.Root
-                      variant="ghost"
-                      size="sm"
-                      class={action.destructive === true
-                        ? 'text-destructive hover:bg-destructive/10 hover:text-destructive'
-                        : undefined}
-                      href={action.href}
-                      disabled={action.disabled}
-                      onclick={action.onSelect === undefined
-                        ? undefined
-                        : () => action.onSelect?.()}
-                    >
-                      {action.label}
-                    </Button.Root>
-                  {:else}
-                    <DropdownMenu.Root>
-                      <DropdownMenu.Trigger
-                        class={cn(Button.buttonVariants({ variant: 'ghost', size: 'icon-sm' }))}
-                        aria-label={actionsLabel}
-                      >
-                        <MoreHorizontal class="size-4" aria-hidden="true" />
-                      </DropdownMenu.Trigger>
-                      <DropdownMenu.Content align="end">
-                        {#each actions as action, actionIndex (actionIndex)}
-                          <DropdownMenu.Item
-                            variant={action.destructive ? 'destructive' : 'default'}
-                            disabled={action.disabled}
-                            onclick={action.onSelect === undefined
-                              ? undefined
-                              : () => action.onSelect?.()}
-                          >
-                            {#if action.href !== undefined}
-                              <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
-                              <a href={action.href}>{action.label}</a>
-                            {:else}
-                              {action.label}
-                            {/if}
-                          </DropdownMenu.Item>
-                        {/each}
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Root>
-                  {/if}
-                </Table.Cell>
-              {/if}
+                </button>
+              </Table.Cell>
             </Table.Row>
+            {#if !collapsed}
+              {#each group.entries as entry (resolveRowId(entry.row, entry.index))}
+                {@render dataRow(entry)}
+              {/each}
+            {/if}
+          {/each}
+        {:else}
+          {#each flatEntries as entry (resolveRowId(entry.row, entry.index))}
+            {@render dataRow(entry)}
           {/each}
         {/if}
       </Table.Body>
+      {#if !loading && summaryCells !== undefined && summaryCells.length > 0 && displayRowCount > 0}
+        <Table.Footer>
+          <Table.Row class="bg-muted/25 hover:bg-muted/25 font-medium">
+            {#if expandableRow !== undefined}
+              <Table.Cell class={cellPadClass}></Table.Cell>
+            {/if}
+            {#if selectable}
+              <Table.Cell class={cellPadClass}></Table.Cell>
+            {/if}
+            {#each columns as column, columnIndex (column.id)}
+              {@const summaryText = summaryByColumn.get(column.id)}
+              <Table.Cell
+                class={cn(
+                  cellPadClass,
+                  'text-xs',
+                  columnPriorityClass(column.priority),
+                  numericCellClass(column.numeric, column.align),
+                  column.cellClass,
+                )}
+              >
+                {#if summaryText !== undefined}
+                  {summaryText}
+                {:else if columnIndex === 0}
+                  {summaryLabel}
+                {/if}
+              </Table.Cell>
+            {/each}
+            {#if rowActions !== undefined}
+              <Table.Cell class={cellPadClass}></Table.Cell>
+            {/if}
+          </Table.Row>
+        </Table.Footer>
+      {/if}
     </table>
   </div>
+  {#if footer !== undefined}
+    <div class="mt-3">
+      {@render footer()}
+    </div>
+  {/if}
   {#if !loading && hasMore}
     <div class="mt-3 flex justify-center">
       <Button.Root variant="outline" size="sm" disabled={loadingMore} onclick={() => onLoadMore?.()}>

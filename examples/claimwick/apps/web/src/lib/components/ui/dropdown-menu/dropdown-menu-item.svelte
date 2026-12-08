@@ -11,9 +11,9 @@
     ...rest
   }: {
     variant?: "default" | "destructive";
-    disabled?: boolean;
+    disabled?: boolean | undefined;
     onclick?: ((event: MouseEvent) => void) | undefined;
-    class?: string;
+    class?: string | undefined;
     children?: Snippet;
   } = $props();
 </script>

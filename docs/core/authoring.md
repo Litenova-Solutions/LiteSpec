@@ -98,7 +98,7 @@ A provision is a `###` heading inside one of three sections. The section decides
 
 | Section | Kind | Heading |
 |:---|:---|:---|
-| `## Standards` | rule | Starts with an action verb, such as `Compose Each Route from Its Screen Page Type` |
+| `## Standards` | rule | Starts with an action verb, such as `Select One Screen Archetype` |
 | `## Conventions` | convention | Starts with an action verb and names the replaceable default |
 
 A Standard states one testable obligation:
@@ -159,21 +159,21 @@ The heading carries no identifier text, and no two provisions share an ID. Consu
 Every provision has the same parts in the same order:
 
 ```markdown
-### Compose Each Route from Its Screen Page Type
+### Give Every Page Its Screen Record
 
-**ID:** `litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type`
+**ID:** `litespec/core/edges#give-every-page-its-screen-record`
 
 **Strength:** required
 
-**Applies to:** artifact: route
+**Applies to:** artifact: route, record:screen; layer: implementation; trace: yes
 
-**Statement:** Each route MUST compose the page type its screen record names and fill only that page type regions, including routes with parameters.
+**Statement:** Every route a browser or device entry point serves MUST be the implementation of exactly one screen record.
 
 **Rationale:** ...
 
 **Example:** ...
 
-**Checked by:** `litespec model check` reports `route-page-type-drift` (level S) for a route file that does not compose the page type its screen names.
+**Checked by:** `litespec model check` reports `screen-unimplemented` (level S) for a screen no route marks, and `behavior-unrecorded` (level S) for a route with no mark or a mark naming no screen.
 ```
 
 A provision adds `**Applies to:**` only when it is narrower than its page, when its record layer or trace differs from its page, or when it states a `when` condition, for example `artifact: aggregate` or `layer: implementation; trace: yes`.

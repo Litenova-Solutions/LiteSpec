@@ -4,9 +4,12 @@ import { proves } from "../../src/lib/app/litespec-records";
 
 // The route health sweep of the __PROJECT__ web app: every address the route
 // tree serves, visited in a browser as Ava, signed in through the development
-// sign-in. It asserts the six structural DOM invariants and zero critical or
-// serious accessibility violations. It names no pixel geometry: layout stays
-// a human review of the filmstrip page.
+// sign-in. It asserts the structural DOM invariants (one heading, no errors,
+// no overflow at desktop, tablet and mobile widths, no unintended inner
+// vertical scrollbar, no card nesting, no raw text leaks, document language
+// and visible focus, no non-essential motion under reduced-motion rendering)
+// and zero critical or serious accessibility violations. It names no pixel
+// geometry: layout stays a human review of the filmstrip page.
 const routes = ["/", "/check-ins", "/check-ins/missing-check-in-1"] as const;
 
 const rawLeakPatterns = [
@@ -58,6 +61,7 @@ for (const route of routes) {
       async ({ page }) => {
       for (const viewport of [
         { width: 1440, height: 900 },
+        { width: 768, height: 1024 },
         { width: 390, height: 844 },
       ]) {
         await page.setViewportSize(viewport);
@@ -67,6 +71,57 @@ for (const route of routes) {
         );
         expect(overflow, `horizontal-overflow at ${viewport.width}px`).toBe(false);
       }
+    });
+
+    test(
+      "shows no unintended inner vertical scrollbar",
+      { annotation: proves("litespec/core/ui-verification#run-route-health-on-every-route") },
+      async ({ page }) => {
+      for (const viewport of [
+        { width: 768, height: 1024 },
+        { width: 390, height: 844 },
+      ]) {
+        await page.setViewportSize(viewport);
+        await page.goto(route);
+        const offenders = await page.evaluate(() => {
+          const names: string[] = [];
+          for (const element of document.querySelectorAll<HTMLElement>("*")) {
+            if (element === document.documentElement || element === document.body) continue;
+            if (element.clientHeight === 0) continue;
+            if (element.getAttribute("role") === "region") continue;
+            if (element.closest('[role="region"]') !== null) continue;
+            if (element.scrollHeight > element.clientHeight + 1) {
+              names.push(
+                `${element.tagName.toLowerCase()} '${(element.textContent ?? "").trim().slice(0, 40)}'`,
+              );
+            }
+          }
+          return names;
+        });
+        expect(offenders, `inner-vertical-scrollbar at ${viewport.width}px`).toEqual([]);
+      }
+    });
+
+    test(
+      "keeps motion still under reduced-motion rendering",
+      { annotation: proves("litespec/core/ui-verification#run-route-health-on-every-route") },
+      async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(route);
+      const offenders = await page.evaluate(() => {
+        const names: string[] = [];
+        for (const element of document.querySelectorAll<HTMLElement>("*")) {
+          const style = getComputedStyle(element);
+          const durations = [style.transitionDuration, style.animationDuration]
+            .flatMap((value) => value.split(","))
+            .map((value) => Number.parseFloat(value));
+          if (durations.some((seconds) => seconds > 0.001)) {
+            names.push(element.tagName.toLowerCase());
+          }
+        }
+        return names;
+      });
+      expect(offenders, "non-essential-motion").toEqual([]);
     });
 
     test(

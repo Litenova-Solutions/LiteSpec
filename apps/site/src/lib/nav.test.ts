@@ -3,7 +3,7 @@
 // neighbors, and the reading time.
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { groups } from "./areas.ts";
+import { groups, registryCatalogUrl, registryLabel } from "./areas.ts";
 import {
   crumbTrail,
   folderOrder,
@@ -14,7 +14,7 @@ import {
   readmeLinkOrder,
   readingTime,
 } from "./nav.ts";
-import { pageByFile, pageUrl, version, type Page } from "./spec.ts";
+import { pageByFile, pageUrl, pages, version, type Page } from "./spec.ts";
 
 describe("readmeLinkOrder", () => {
   it("reads list-item links in order, first occurrence of each", () => {
@@ -228,5 +228,17 @@ describe("readingTime", () => {
     const learn = pageByFile("docs/learn/why-litespec.md")!;
     assert.strictEqual(readingTime(learn), Math.max(1, Math.round(learn.markdown.split(/\s+/).length / 220)));
     assert.strictEqual(pageUrl(learn), `/${version}/learn/why-litespec/`);
+  });
+});
+
+describe("registry catalog navigation", () => {
+  it("names the catalog at the version registry URL", () => {
+    assert.strictEqual(registryLabel, "Registry");
+    assert.strictEqual(registryCatalogUrl(), `/${version}/registry/`);
+  });
+
+  it("is no docs page and no group home", () => {
+    assert.strictEqual(pages.some((page) => pageUrl(page) === registryCatalogUrl()), false);
+    assert.strictEqual(groups.some((group) => groupHomeUrl(group) === registryCatalogUrl()), false);
   });
 });

@@ -23,13 +23,13 @@ The instant static gates are:
 - `dotnet litespec sync --check`.
 - `dotnet litespec agent sync --check`.
 - `knip`, reporting no unused files, dead exports, or orphaned module exports.
-- `eslint`, with only `no-raw-color`, `route-imports`, and `no-non-const-assertions`.
+- `eslint`, with the eight `@litespec` rules in the recommended config, each scoped to the files it governs: `no-raw-color` on `src/**/*.{svelte,ts}` except `app.css`; `route-imports` on `src/routes/**`; `no-non-const-assertions` on `src/routes/**`, `src/lib/modules/**`, and `src/lib/domain/**` except generated files and `src/lib/app/api/**`; `no-style-element` on `src/routes/**` and `src/lib/components/blocks/**`; `no-unpaired-overflow-x` on `src/lib/components/blocks/**` except `role="region"` scroll containers carrying `tabindex`; `no-sm-container-in-blocks` on `src/lib/components/blocks/**`; `no-iso-date-constructor` on `src/**/*.{svelte,ts}`; and `block-imports` on `src/lib/components/blocks/**`.
 
-The `no-raw-color` rule exempts `app.css`. The `route-imports` rule allows `#lib/components/ui/`, `#lib/components/blocks/`, `#lib/domain/`, `#lib/app/`, and `#lib/modules/<m>/index.ts`. The `no-non-const-assertions` rule rejects assertions except `as const`. No other `eslint` rules are added.
+The `no-raw-color` rule exempts `app.css`. The `route-imports` rule allows `#lib/components/ui/`, `#lib/components/blocks/`, `#lib/domain/`, `#lib/app/`, and `#lib/modules/<m>/index.ts`. The `no-non-const-assertions` rule rejects assertions except `as const`, exempting generated files and the API client folder. The `no-style-element` rule rejects `<style>` blocks in routes and blocks. The `block-imports` rule forbids a block from importing a module internal or a route file. No other `eslint` rules are added.
 
 ### Fast Playwright Structural and Accessibility Sweep
 
-`litespec ui audit`, `route-health.spec.ts`, and `@axe-core/playwright` run against a seeded local stack. The matrix covers `light` and `dark`, `1440x900` and `390x844`, `en` and `nl`, `anonymous` and `authenticated`, and each applicable `no-workspace` state. Key/changed routes and every route state are checked in their real rendered form.
+`litespec ui audit`, `route-health.spec.ts`, and `@axe-core/playwright` run against a seeded local stack. The matrix covers `light` and `dark`, `1440x900` and `390x844`, shared-component containers at `390px` and `768px`, a `prefers-reduced-motion: reduce` rendering, `en` and `nl`, a `TZ=America/New_York` rendering, `anonymous` and `authenticated`, and each applicable `no-workspace` state. Key/changed routes and every route state are checked in their real rendered form.
 
 Runtime failures are:
 
@@ -38,7 +38,7 @@ Runtime failures are:
 - `page-request-failed`: a failed same-origin 4xx or 5xx request.
 - `page-accessibility-failed`: a `@axe-core/playwright` critical or serious violation.
 
-The six surgical DOM invariants are:
+The seven surgical DOM invariants are:
 
 1. `heading-missing` or `heading-duplicate`: exactly one visible `<h1>` per route state.
 2. `horizontal-overflow`: zero horizontal overflow.
@@ -46,18 +46,17 @@ The six surgical DOM invariants are:
 4. `raw-text-leak`: zero leaked raw i18n keys, raw UUIDs, `undefined`, `NaN`, or `[object Object]` in visible DOM text.
 5. `default-locale-mismatch`: `document.documentElement.lang` matches the expected locale.
 6. `overlay-escape-failed`, `overlay-scroll-locked`, `overlay-focus-lost`, `focus-visible-missing`: `Escape` closes open dialogs and sheets, unlocks body scroll, restores focus, and leaves visible focus.
+7. No unintended inner vertical scrollbar: no element outside a `role="region"` scroll container shows a `scrollHeight` more than 1px above its `clientHeight`.
 
 ### Application States
 
-`litespec ui audit` accepts `--states`. Applicable states are `anonymous`, `authenticated`, and `no-workspace`. Anonymous, authenticated, and no-workspace renders can have different shells, data, empty states, permissions, and commands, so a pass in one state leaves other applicable states unproved.
-
-A fresh anonymous load starts from no stored session or workspace. Authenticated checks use matching storage state. No-workspace checks use an authenticated session without a selected or created workspace. Each route runs only the states it supports, with matching setup, and each rendered route state still carries exactly one visible `<h1>`.
+`litespec ui audit` accepts `--states`. Applicable states are `anonymous`, `authenticated`, and `no-workspace`, each run with its matching setup: no stored session for a fresh anonymous load, matching storage state when authenticated, and an authenticated session without a selected or created workspace for no-workspace.
+Anonymous, authenticated, and no-workspace renders can have different shells, data, empty states, permissions, and commands, so each applicable state is proved in its own rendered form and still carries exactly one visible `<h1>`.
 
 ### Interactive Overlay Dismissal
 
-Dialogs, sheets, drawers, command palettes, and other open overlays are tested by opening the real overlay, pressing `Escape`, and checking dismissal, body scrolling, and focus. Body scroll must return to its prior value. Focus must return to the control that opened the overlay. A visible focus indicator must remain visible.
-
-No pixel check asks whether an overlay is centered. The check asks whether the interaction leaves the route and user in a working state. Claimwick's invite-member dialog opens from the members screen, closes with `Escape`, unlocks `document.body.style.overflow`, and returns focus to the invite button.
+Dialogs, sheets, drawers, command palettes, and other open overlays are tested by opening the real overlay, pressing `Escape`, and checking dismissal, body scrolling, and focus; no pixel check asks whether an overlay is centered.
+Claimwick's invite-member dialog opens from the members screen, closes with `Escape`, unlocks `document.body.style.overflow`, and returns focus to the invite button.
 
 ### Cast-Seeded HTML Filmstrip
 
@@ -67,13 +66,13 @@ The desktop frame uses `1440x900`. The mobile frame uses `390x844`. Light and da
 
 ### End-to-End Flow Journeys
 
-`journeys.spec.ts` runs six to eight real interactive Playwright user journeys against the seeded stack. Journeys drive real controls, forms, dialogs, refusals, navigation, and settings changes; they are not screenshot checks. The journeys cover a representative set of the product's critical work, with deterministic data from `.litespec/cast.yaml`. Contract scenario packets name `draft/edit/issue/send invoice + refusal field-error check`, `approve/refuse inbox document`, `match/book bank line`, `inspect VAT return`, `update settings + theme/language/detail-level switch`.
-
-Claimwick runs six to eight Cast-driven journeys such as drafting, editing, submitting, and correcting an expense; attaching a receipt; approving or rejecting an expense; filtering a list; inspecting a spending report; updating workspace settings; and switching theme, language, or detail level.
+`journeys.spec.ts` runs six to eight real interactive Playwright user journeys against the seeded stack, covering a representative set of the product's critical work with deterministic data from `.litespec/cast.yaml`.
+Journeys drive real controls, forms, dialogs, refusals, navigation, and settings changes; they are not screenshot checks.
+Claimwick runs journeys such as drafting, editing, submitting, and correcting an expense; attaching a receipt; approving or rejecting an expense; filtering a list; inspecting a spending report; updating workspace settings; and switching theme, language, or detail level.
 
 ### Shared Component Stress Content
 
-Shared components are checked with long content, empty content, a single item, a narrow container, a second language with a different date order, and both color schemes. Component checks show stress states once before those components spread across routes.
+Shared components are checked with long content, empty content, a single item, narrow containers at `390px` and `768px`, a second language with a different date order, both color schemes, a `prefers-reduced-motion: reduce` rendering, and a `TZ=America/New_York` rendering in which calendar dates keep their stated day. Component checks show stress states once before those components spread across routes.
 
 A component reviewed only with short sample values fails where values vary: a long name wraps, an empty list has no content, a single row changes alignment, a narrow container clips content, and a second language reorders the date.
 
@@ -106,7 +105,7 @@ A project can tune copy casing, breadcrumbs, and screen composition limits. How 
 
 **Applies to:** artifact: any; when: project
 
-**Statement:** Every frontend change MUST pass `svelte-check`, `dotnet litespec model check`, `dotnet litespec sync --check`, `dotnet litespec agent sync --check`, `knip`, and `eslint`, which runs only `no-raw-color`, `route-imports`, and `no-non-const-assertions`, with `no-raw-color` exempting `app.css`.
+**Statement:** Every frontend change MUST pass `svelte-check`, `dotnet litespec model check`, `dotnet litespec sync --check`, `dotnet litespec agent sync --check`, `knip`, and `eslint`, which runs only the eight `@litespec` rules `no-raw-color`, `route-imports`, `no-non-const-assertions`, `no-style-element`, `no-unpaired-overflow-x`, `no-sm-container-in-blocks`, `no-iso-date-constructor`, and `block-imports`, with `no-raw-color` exempting `app.css`.
 
 **Rationale:** Static checks catch type drift, stale generated contracts, model drift, agent instruction drift, dead exports, and forbidden styling or import patterns before a slower browser run.
 
@@ -122,13 +121,13 @@ A project can tune copy casing, breadcrumbs, and screen composition limits. How 
 
 **Applies to:** artifact: route
 
-**Statement:** Every route MUST pass `route-health.spec.ts`, which checks runtime failures, `@axe-core/playwright` critical or serious violations, six DOM invariants, `light` and `dark`, `1440x900` and `390x844`, `en` and `nl`, `anonymous` and `authenticated`, and every applicable route state.
+**Statement:** Every route MUST pass `route-health.spec.ts`, which checks runtime failures, `@axe-core/playwright` critical or serious violations, seven DOM invariants, `light` and `dark`, `1440x900` and `390x844`, shared-component containers at `390px` and `768px`, a `prefers-reduced-motion: reduce` rendering, `en` and `nl`, a `TZ=America/New_York` rendering, `anonymous` and `authenticated`, and every applicable route state.
 
-**Rationale:** The checks read observable browser health rather than pixel accuracy, so they catch broken pages, inaccessible controls, raw leaks, duplicate headings, overflow, invalid nesting, locale mismatches, and broken overlays without brittle visual noise.
+**Rationale:** The checks read observable browser health rather than pixel accuracy, so they catch broken pages, inaccessible controls, raw leaks, duplicate headings, overflow, unintended inner scrollbars, invalid nesting, locale mismatches, motion under reduced-motion rendering, dates that shift with the time zone, and broken overlays without brittle visual noise.
 
-**Example:** Claimwick's mileage claim form passes in light and dark modes, at desktop and mobile widths, in English and Dutch, with one `<h1>`, no raw i18n keys, no Card-in-Card nesting, no horizontal overflow, and no console or request errors; its confirmation dialog also restores scroll and focus after `Escape`.
+**Example:** Claimwick's mileage claim form passes in light and dark modes, at desktop and mobile widths, in `390px` and `768px` containers, under reduced-motion rendering and `TZ=America/New_York`, and in English and Dutch, with one `<h1>`, no raw i18n keys, no Card-in-Card nesting, no horizontal overflow, no unintended inner vertical scrollbar, and no console or request errors; its confirmation dialog also restores scroll and focus after `Escape`.
 
-**Checked by:** `route-health.spec.ts` reports each failed runtime check, accessibility violation, DOM invariant, viewport, color scheme, locale, and route state for every route.
+**Checked by:** `route-health.spec.ts` reports each failed runtime check, accessibility violation, DOM invariant, viewport, container width, color scheme, motion rendering, locale, time-zone rendering, and route state for every route.
 
 ### Audit Each Route in Its Application States
 
@@ -234,13 +233,13 @@ A project can tune copy casing, breadcrumbs, and screen composition limits. How 
 
 **Applies to:** artifact: component
 
-**Statement:** Every shared component MUST render a long value, an empty value, a single item, a narrow container, a second language with a different date order, and both color schemes.
+**Statement:** Every shared component MUST render a long value, an empty value, a single item, a narrow container at `390px` and at `768px`, a second language with a different date order, both color schemes, a `prefers-reduced-motion: reduce` rendering with no non-essential motion, and a `TZ=America/New_York` rendering in which calendar dates keep their stated day.
 
 **Rationale:** A component reviewed only with short sample values fails where values vary, while checking each stress state once before spreading the component keeps one defect from reaching every route.
 
-**Example:** Claimwick's component checks render its fact list with a long project name, an empty receipts list, a single payment row, a narrow container, German date order, and both color schemes.
+**Example:** Claimwick's component checks render its fact list with a long project name, an empty receipts list, a single payment row, narrow containers at `390px` and `768px`, German date order, both color schemes, no motion under reduced-motion rendering, and the submitted date on its stated day under `TZ=America/New_York`.
 
-**Checked by:** `component-stress.spec.ts` exercises a long value, an empty value, a single item, a narrow container, a second language with a different date order, and both color schemes.
+**Checked by:** `component-stress.spec.ts` exercises a long value, an empty value, a single item, narrow containers at `390px` and `768px`, a second language with a different date order, both color schemes, reduced-motion rendering, and `TZ=America/New_York` date fidelity.
 
 ## Conventions
 
@@ -250,4 +249,4 @@ None.
 
 This informative example demonstrates `litespec/core/ui-verification#run-instant-static-gates`, `litespec/core/ui-verification#run-route-health-on-every-route`, `litespec/core/ui-verification#render-cast-seeded-html-filmstrip`, `litespec/core/ui-verification#run-end-to-end-flow-journeys`, and `litespec/core/ui-verification#render-shared-components-with-stress-content`.
 
-Claimwick adds a mileage claim route from the sitemap row for "Claim mileage for one trip." The route uses generated screen-contract types, composes shared components, passes `svelte-check`, `knip`, `eslint`, model checks, and generated sync checks, passes `route-health.spec.ts` in light and dark modes at `1440x900` and `390x844` in English and Dutch, renders a Cast-seeded filmstrip, runs a real interactive expense journey, and checks its shared fact list with stress content.
+Claimwick adds a mileage claim route from the sitemap row for "Claim mileage for one trip." The route uses generated screen-contract types, composes shared components, passes `svelte-check`, `knip`, `eslint`, model checks, and generated sync checks, passes `route-health.spec.ts` in light and dark modes at `1440x900` and `390x844`, in `390px` and `768px` containers, under reduced-motion rendering and `TZ=America/New_York`, and in English and Dutch, renders a Cast-seeded filmstrip, runs a real interactive expense journey, and checks its shared fact list with stress content.

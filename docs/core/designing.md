@@ -156,20 +156,6 @@ A record type is more than its schema definition. It ships with a home in the fo
 
 **Reviewed for:** Has this rule been set aside by earlier decisions? Search `docs/intent/decisions/` for the provision ID.
 
-### Define Every Page Type in the Page Type Definitions
-
-**ID:** `litespec/core/designing#define-every-page-type-in-the-page-type-definitions`
-
-**Strength:** required
-
-**Statement:** The page type definitions in `schemas/page-types.yaml` MUST state every page type with its standard flag, generated flag, width, section limit, job, and regions.
-
-**Rationale:** One file lets the screen records, the model check, the generated routes, and the package components read the same regions. A second definition beside it drifts within one release, and each reader trusts a different shape.
-
-**Example:** Claimwick adds no page type file of its own: its expense list, expense record, expense form, settings, home, spend report, and sign-in screens all name types from `schemas/page-types.yaml`.
-
-**Checked by:** `litespec-maintain validate` reports `SCHEMA_INVALID` when `schemas/page-types.yaml` fails `schemas/page-types.schema.yaml`, and `GENERATED_STALE` when the package page type file generated from it or the page type tables on the page types page differ from it.
-
 ### Build Extensible Mechanisms and Populate Values on Demand
 
 **ID:** `litespec/core/designing#build-extensible-mechanisms-and-populate-values-on-demand`

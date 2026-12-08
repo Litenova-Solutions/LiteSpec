@@ -14,7 +14,8 @@ An `archetype` is one closed intent value on a screen record. The allowed values
 
 ### Home
 
-`home` names an orienting screen that shows what needs attention and how things are going. Claimwick's home can show waiting approvals and period spending, while a library home can show waiting holds, due returns, and recently added books.
+`home` names an orienting screen with an overview and a queue: bounded summary figures from each owning module's summary query beside the work waiting for the reader, with each queue item leading to the section, list, or detail page that carries the work.
+Claimwick's home joins the period spending summary with the waiting approvals queue, while a library home joins the loans summary with the ready holds queue and the due returns.
 
 ### List
 
@@ -34,7 +35,10 @@ An `archetype` is one closed intent value on a screen record. The allowed values
 
 ### Wizard
 
-`wizard` names an ordered, high-stakes, or irreversible multi-step workflow. Claimwick's mileage claim collects legs before a review summary; a library restricted-material request collects eligibility, approval, and pickup steps in order.
+`wizard` names a workflow in which the reader supplies values step by step and each step depends on the answers to the previous steps, ending in a review summary.
+Claimwick's mileage claim collects legs before its review summary, and a library restricted-material request collects eligibility, approval, and pickup steps in order.
+A review of values the product already computed, ending in one lock or confirmation, does not name `wizard`: it stays on one page under `detail`, `report`, or `workbench` with its completeness checklist and its lock confirmation together.
+Claimwick reviews the computed period figures and locks the period from that single page.
 
 ### Report
 

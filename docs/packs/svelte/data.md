@@ -43,6 +43,12 @@ The generator runs the hey-api plugins with the zod plugin against the published
 
 A refusal renders through the shared problem alert beside the refused record or control. State ownership stays with the narrowest owner, copy resolves through the locale dictionaries, and client state stays in the frame root. Every form builds on the shared form creator, so field setup and field-level refusal display match across the product.
 
+### How a List Pages on the Server or in the Client
+
+A list whose rows live on the server pages on the server: the route sends every filter axis, the sort, and the page request through its generated query options, and the answer carries the page rows with the matched total, so the pagination bar binds its page index, page size, and total count to server figures. A cursor list appends through the table load-more props (`hasMore`, `loadingMore`, `onLoadMore`) against the server cursor, and controlled sorting passes `onSortChange` so the server re-sorts instead of the client reordering one page. Slicing a server page in the client and showing the slice size as the total understates the result set, so server lists never page locally.
+
+A list whose whole dataset sits in memory pages in the client through `createClientTableQuery` from `client-table-query.svelte.ts`, which owns search, facets, numeric range, sorting, grouping, hidden columns, density, and page index and size, and derives filtered, sorted, and paged rows with groups, summary cells, and counts. That helper pages bounded in-memory data only and never accepts `hasMore`, because a held dataset has no next server page. Fetching every row to page it locally defeats server paging, so an unbounded list stays on the server contract and exports through the server export endpoint, while a held list serializes its rows with the shared CSV helpers.
+
 ### How the Browser Keeps the Session
 
 Tokens stay behind the API, and the browser holds no token value. The browser calls same-origin endpoints and the session cookie travels with each call. Write calls carry the marker header beside the cookie.
@@ -218,6 +224,22 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 **Example:** The Claimwick expense list passes view, search, from, and to into `listExpensesQueryOptions({ view, search, from, to })` with each value in the query key, and its contact detail reads open items and role straight from the server counterparty projection.
 
 **Reviewed for:** Does any query factory read page address or window location, omit a filter axis from its query key, or recompute a total, balance, open item set, or role the server already projects? Check the query and view modules.
+
+### Page a List on the Server or in the Client, Never Both
+
+**ID:** `litespec/packs/svelte/data#page-a-list-on-the-server-or-in-the-client-never-both`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** A list MUST page on the server when its rows live on the server, binding its page index, page size, total count, and controlled sort to the server answer, and MUST page in the client through `createClientTableQuery` only when the whole bounded dataset already sits in memory, with no client slicing of a server page presented as a total and no `hasMore` on the client query.
+
+**Rationale:** A server page holds only the rows the server sent, so slicing it client side counts the page instead of the result set and hides every later row behind a wrong total. A held dataset has the opposite shape: its client query derives honest filtered, sorted, and paged rows from rows already present, and asking it for a next server page names a page that does not exist.
+
+**Example:** The Claimwick expense list pages on the server, keying its query by view, search, from, and to and binding its pagination to the matched total the server returns, while a small held lookup list pages through `createClientTableQuery` over the rows already loaded, with no load-more props on either side mixed in.
+
+**Reviewed for:** Does any screen slice a server page client side and present the slice as the total, pass `hasMore` to a client table query, fetch a whole server list to page it locally, or sort a server page locally while claiming server order? Check the list screens and their query modules.
 
 ## Conventions
 

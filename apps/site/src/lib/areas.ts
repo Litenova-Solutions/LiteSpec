@@ -4,7 +4,7 @@
 // page has one name everywhere. The reading order inside each group lives in
 // lib/nav.ts.
 import type { IconName } from "./icons.ts";
-import { pages, type Page } from "./spec.ts";
+import { pages, version, type Page } from "./spec.ts";
 
 export interface Group {
   key: string;
@@ -26,6 +26,16 @@ export const groups: Group[] = [
   { key: "standard", label: "Standard", icon: "core", areas: ["core", "packs", "quality", "workspace", "ext"] },
   { key: "reference", label: "Reference", icon: "book", areas: ["reference", "tools", "analyzers", "maintain"] },
 ];
+
+// The registry catalog: the built apps/registry app, published at
+// /<version>/registry/. It is not a docs page, so it holds no docs group.
+// Navigation and the sitemap name it through this entry instead.
+export const registryLabel = "Registry";
+
+/** The URL of the registry catalog: /7.0.0/registry/ */
+export function registryCatalogUrl(): string {
+  return `/${version}/registry/`;
+}
 
 export function groupOf(area: string): Group {
   return groups.find((group) => group.areas.includes(area)) ?? { key: area, label: areaLabel(area), icon: "file", areas: [area] };

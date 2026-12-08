@@ -4,7 +4,9 @@
 
 **Concern:** frontend-ui
 
-This page states framework-agnostic content rules every route follows: which facts appear, each fact appears once, help sits beside its subject, every figure uses one locale, chart series stay separate by one color per series, and product copy keeps consistent casing. It is for teams that build screens on browser or device frontends. This page does not choose a rendering library, component package, styling token system, or page layout. A project states its content choices in `.litespec/project.yaml` under `ui.copy`. The [information architecture page](ui-ia.md) states the sitemap and the page types these rules fill, the [locale page](locale.md) owns the locale decision and the catalogs behind it, and the [verification page](ui-verification.md) states the checks and review that judge the result.
+This page states framework-agnostic content rules every route follows: which facts appear, each fact appears once, help sits beside its subject, every figure uses one locale, shared components receive caller labels and formatted values, chart series stay separate by one color per series, and product copy keeps consistent casing. It is for teams building browser or device frontends and chooses no rendering library, component package, styling token system, or layout.
+
+A project states its content choices in `.litespec/project.yaml` under `ui.copy`. The [information architecture page](ui-ia.md) states the sitemap and screen archetypes, the [locale page](locale.md) owns locale catalogs, and the [verification page](ui-verification.md) states the checks that judge the result.
 
 ## Concepts
 
@@ -76,13 +78,29 @@ Claimwick's expense screens show the pattern. The expense list and the expense r
 
 **Applies to:** artifact: component, route
 
-**Statement:** Every field and figure MUST format dates, numbers, and amounts through one locale that the frame derives from the reader's language and the product's region, never through the browser default.
+**Statement:** Every field and figure MUST format dates, numbers, and amounts through one locale that the frame derives from the reader's language and the product's region, never through the browser default, and a shared component MUST take pre-formatted strings or an explicit `locale` prop rather than formatting from a currency or locale literal it owns.
 
 **Rationale:** The browser default follows the machine, not the reader: a shared workstation formats day-month for one reader and month-day for the next, and one of them misreads the date. One provided locale keeps every date order, decimal mark, and currency with the reader and the product. The [locale page](locale.md) owns the locale decision and the catalogs behind it.
 
 **Example:** Claimwick derives one locale from the reader's language and the product's region, so Cara in finance sees the submitted date in day-month order and the total with its EUR currency whatever browser default the machine carries.
 
-**Reviewed for:** Does every date, number, and amount render through the one provided locale with no browser-default formatting? Check each field and figure against the frame locale.
+**Reviewed for:** Does every date, number, and amount render through the one provided locale with no browser-default formatting, and does any shared component format from a currency or locale literal it owns? Check each field and figure against the frame locale.
+
+### Receive Labels and Formatted Values From the Caller
+
+**ID:** `litespec/core/ui-content#receive-labels-and-formatted-values-from-the-caller`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A shared component MUST receive its visible chrome text through explicit label props with plain defaults and its amounts, counts, and totals as pre-formatted strings or under an explicit `locale` prop, and MUST NOT own a translation, a currency literal, or a locale literal for text its caller localizes.
+
+**Rationale:** A shared component that owns its wording or its currency formatting breaks every localized caller at once: the caller must edit the component to translate one button or to show its own currency. Labels and formatted values passed by the caller keep one component usable in every language the product declares, and plain defaults keep an unlocalized caller working without extra props.
+
+**Example:** Claimwick passes its language dictionary labels and its pre-formatted totals, such as the payable total with its currency, into its shared table and frame components; the components own no currency literal and no product wording, so the same components serve its English and Dutch routes.
+
+**Reviewed for:** Does any shared component own a translation, currency literal, or locale literal for caller-localized text, or show chrome text no caller label can change? Check each shared component beside its callers in a second language.
 
 ### Draw Each Series in Its Own Color
 

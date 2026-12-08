@@ -1,31 +1,36 @@
 <script lang="ts">
-  import { cn } from "#lib/utils.js";
-  import PanelLeftIcon from "@lucide/svelte/icons/panel-left";
-  import { getSidebar } from "./context.js";
+	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
+	import { Button } from "#lib/components/ui/button/index.js";
+	import { cn } from "#lib/utils.js";
+	import { useSidebar } from "./context.svelte.js";
+	import type { ComponentProps } from "svelte";
 
-  let {
-    label = "Toggle sidebar",
-    class: className = "",
-    ...rest
-  }: {
-    label?: string;
-    class?: string;
-  } = $props();
+	let {
+		ref = $bindable(null),
+		class: className,
+		onclick,
+		...restProps
+	}: ComponentProps<typeof Button> & {
+		onclick?: (e: MouseEvent) => void;
+	} = $props();
 
-  const sidebar = getSidebar();
+	const sidebar = useSidebar();
 </script>
 
-<button
-  data-slot="sidebar-trigger"
-  type="button"
-  aria-label={label}
-  aria-expanded={sidebar.collapsed ? "false" : "true"}
-  class={cn(
-    "inline-flex size-8 items-center justify-center rounded-md text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-    className,
-  )}
-  onclick={() => sidebar.toggle()}
-  {...rest}
+<Button
+	bind:ref
+	data-sidebar="trigger"
+	data-slot="sidebar-trigger"
+	variant="ghost"
+	size="icon-sm"
+	class={cn(className)}
+	type="button"
+	onclick={(e) => {
+		onclick?.(e);
+		sidebar.toggle();
+	}}
+	{...restProps}
 >
-  <PanelLeftIcon class="size-4" aria-hidden="true" />
-</button>
+	<PanelLeftIcon class="cn-rtl-flip" />
+	<span class="sr-only">Toggle Sidebar</span>
+</Button>

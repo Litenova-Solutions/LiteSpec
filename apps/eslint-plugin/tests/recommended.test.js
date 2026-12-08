@@ -51,4 +51,109 @@ describe("configs.recommended", () => {
     expect(result.messages.filter((m) => m.fatal)).toEqual([]);
     expect(result.messages.map((m) => m.ruleId)).toContain("@litespec/route-imports");
   });
+
+  it("exports all eight rules", () => {
+    expect(Object.keys(litespec.rules).sort()).toEqual([
+      "block-imports",
+      "no-iso-date-constructor",
+      "no-non-const-assertions",
+      "no-raw-color",
+      "no-sm-container-in-blocks",
+      "no-style-element",
+      "no-unpaired-overflow-x",
+      "route-imports",
+    ]);
+  });
+
+  it("reports non-const assertions in modules and routes only", async () => {
+    const [moduleResult] = await lint(
+      `declare const payload: unknown;\nexport const invoice = payload as Invoice;\n`,
+      "src/lib/modules/invoicing/invoice.ts",
+    );
+    expect(moduleResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/no-non-const-assertions",
+    );
+
+    const [generatedResult] = await lint(
+      `declare const payload: unknown;\nexport const invoice = payload as Invoice;\n`,
+      "src/lib/modules/invoicing/invoice.generated.ts",
+    );
+    expect(generatedResult.messages).toEqual([]);
+
+    const [uiResult] = await lint(
+      `declare const payload: unknown;\nexport const label = payload as string;\n`,
+      "src/lib/components/ui/button/button.ts",
+    );
+    expect(uiResult.messages).toEqual([]);
+  });
+
+  it("reports style elements in routes and blocks only", async () => {
+    const styleCode = `<style>\n  .title { margin: 0; }\n</style>\n\n<p class="text-muted-foreground">Expenses</p>\n`;
+    const [routeResult] = await lint(styleCode, "src/routes/expenses/+page.svelte");
+    expect(routeResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-style-element");
+
+    const [blockResult] = await lint(
+      styleCode,
+      "src/lib/components/blocks/metric-strip.svelte",
+    );
+    expect(blockResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-style-element");
+
+    const [uiResult] = await lint(
+      styleCode,
+      "src/lib/components/ui/button/button.svelte",
+    );
+    expect(uiResult.messages).toEqual([]);
+  });
+
+  it("reports unpaired overflow-x and @sm: in blocks only", async () => {
+    const [unpairedResult] = await lint(
+      `<div class="overflow-x-auto"><slot /></div>\n`,
+      "src/lib/components/blocks/data-table.svelte",
+    );
+    expect(unpairedResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/no-unpaired-overflow-x",
+    );
+
+    const [pairedResult] = await lint(
+      `<div class="overflow-x-auto" role="region" tabindex="0"><slot /></div>\n`,
+      "src/lib/components/blocks/data-table.svelte",
+    );
+    expect(pairedResult.messages).toEqual([]);
+
+    const [smResult] = await lint(
+      `<div class="hidden @sm:table-cell">Amount</div>\n`,
+      "src/lib/components/blocks/data-table.svelte",
+    );
+    expect(smResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/no-sm-container-in-blocks",
+    );
+
+    const [mdResult] = await lint(
+      `<div class="hidden @md:table-cell">Amount</div>\n`,
+      "src/lib/components/blocks/data-table.svelte",
+    );
+    expect(mdResult.messages).toEqual([]);
+  });
+
+  it("reports date-only constructor literals and block module imports", async () => {
+    const [dateResult] = await lint(
+      `export const start = new Date("2026-01-15");\n`,
+      "src/lib/modules/expenses/dates.ts",
+    );
+    expect(dateResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/no-iso-date-constructor",
+    );
+
+    const [blockResult] = await lint(
+      `<script>\nimport { listInvoices } from "#lib/modules/invoicing/index.ts";\n</script>\n\n<section><slot /></section>\n`,
+      "src/lib/components/blocks/metric-strip.svelte",
+    );
+    expect(blockResult.messages.map((m) => m.ruleId)).toContain("@litespec/block-imports");
+
+    const [uiBlockResult] = await lint(
+      `<script>\nimport { listInvoices } from "#lib/modules/invoicing/index.ts";\n</script>\n\n<section><slot /></section>\n`,
+      "src/lib/components/ui/button/button.svelte",
+    );
+    expect(uiBlockResult.messages).toEqual([]);
+  });
 });

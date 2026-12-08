@@ -174,21 +174,21 @@ A candidate lets a consumer test the packages a release publishes before the rel
 
 **Reviewed for:** Does each reported spec gap have a LiteSpec model change that cites the gap before the consumer writes more code around it? Check the gap report beside the record type, field, or provision that answers it.
 
-### Propose a Repeated Custom Layout for Promotion
+### Propose a Repeated Custom Intent for Promotion
 
-**ID:** `litespec/core/maintaining#propose-a-repeated-custom-layout-for-promotion`
+**ID:** `litespec/core/maintaining#propose-a-repeated-custom-intent-for-promotion`
 
 **Strength:** advisory
 
-**Statement:** A custom layout that two unlike products declare with the same regions SHOULD enter `schemas/page-types.yaml` with its package component, its gallery page, its Claimwick or library instance, and its docs row in one change.
+**Statement:** An intent that two unlike products both name `custom`, with the same job shape, SHOULD enter the closed archetype list on the screen archetypes page and in the screen schema, with its Claimwick or library instance and its docs row in one change.
 
-**Deviation:** A layout that only one product declares, or that two products declare with regions of different meaning, stays a custom layout in each product.
+**Deviation:** An intent that only one product names, or that two products name `custom` for jobs of different shape, stays `custom` in each product.
 
-**Rationale:** Two unlike products declaring the same regions with the same meaning show a recurring job the standard set misses. One change keeps the type, its component, its instances, and its docs row consistent from the start.
+**Rationale:** Two unlike products naming `custom` for the same job shape show a recurring screen intent the listed archetypes miss. One change keeps the closed list, the schema enum, its instances, and its docs row consistent from the start.
 
-**Example:** A reading room booking layout shared by the library and one unlike product with the same regions prompts one definitions entry with its component, gallery page, instance, and docs row.
+**Example:** A reading-room booking intent shared by the library product and one unlike product, both naming `custom` for the same job, prompts one entry in the closed archetype list with its instance and docs row.
 
-**Reviewed for:** Does a custom layout declared by two unlike products with the same regions enter the definitions file with its component, gallery page, instance, and docs row in one change? Check the repeated layouts beside the definitions file.
+**Reviewed for:** Does an intent named `custom` by two unlike products with the same job shape enter the closed archetype list and the screen schema with its instance and docs row in one change? Check the screens naming `custom` beside the archetype list.
 
 ## Conventions
 

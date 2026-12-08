@@ -46,6 +46,12 @@ The rows come from jobs and work cadences; a backend module or aggregate list is
 A browser entry point declares its `navigation`: named groups for daily work, periodic work, and settings, with `sections` for multi-facet areas such as settings with its ordered sub-nav items.
 The primary sidebar holds 3 groups and 10 items at the default level at most.
 
+### Home Overview and Queue
+
+A `home` screen orients the reader with two parts: an overview of bounded summary figures, one from each owning module's summary query, and a queue of the work waiting for that reader.
+Each queue item leads to the section, list, or detail page that carries the work; the home screen itself offers no second job beside orienting the reader.
+Claimwick's home joins the period spending summary with the waiting approvals queue beside it, and a library home joins the loans summary with the ready holds queue.
+
 ### Detail Levels
 
 One entry point serves everyday readers and specialists from one navigation with ordered `detailLevels`.
@@ -84,6 +90,8 @@ A shape the table misses is a gap in this page, with no free choice behind it.
 | One high-complexity decision with mutually exclusive branches | `workbench` archetype with route-backed mode tabs or isolated mode components | Flagged-expense review keeps a compact pinned summary header plus isolated mode views (`Match`, `Split`, `Reject`) |
 | Quick contextual edit or irreversible confirmation on the current item | Modal dialog or right side sheet | Set or lift a retention hold, invite a member, confirm a destructive action |
 | Complex creation or editing workflow with multiple inputs or multi-line items | `form` archetype on a dedicated route | New expense report, mileage claim, reimbursement |
+| Sequential user input where each step depends on the answers to the previous steps | `wizard` archetype with a linear numbered stepper and a non-editable review summary | Claimwick collects mileage legs in order, then reviews them before submitting |
+| Review of already computed values, ending in one lock or confirmation | Single-page `detail`, `report`, or `workbench` surface with a completeness checklist, the computed summary, and one lock confirmation, not a `wizard` | Claimwick reviews the computed period figures and locks the period from one page |
 
 A `workbench` that resolves one high-complexity decision with mutually exclusive branches states each branch in `modes` with `name`, `label`, and `offers`.
 Each mode holds at most the `ui.limits.offers` commands, default 4, and renders in an isolated mode component, so a cohesive workbench stays on one screen instead of splitting into artificial sub-routes.
@@ -102,7 +110,7 @@ A job that fits an earlier step never becomes a later surface.
 2. Modal (`Dialog`). A command with a few inputs, or an irreversible confirmation on the current item, earns a modal. Claimwick invites a member and confirms a destructive retention hold here.
 3. Side sheet (`Sheet`). A command needing contextual fields that needs the parent list visible earns a side sheet. Claimwick edits one policy facet here while the policy list stays on screen.
 4. URL-backed tab. A peer view or filter of the same entity, on the same work cadence, earns a tab on the owning record page, synced to the breadcrumb. Claimwick shows Payments and Reimbursements beside Overview on the expense detail.
-5. Wizard (`wizard`). A sequential high-stakes or irreversible multi-step workflow earns a wizard with a linear numbered stepper and a non-editable review summary. Claimwick files a mileage claim that needs per-leg entries before its review step.
+5. Wizard (`wizard`). Sequential user input whose later steps depend on the answers to the earlier steps earns a wizard with a linear numbered stepper and a non-editable review summary, because the reader supplies the values step by step and cannot review the whole until the end. Claimwick files a mileage claim that needs per-leg entries before its review step. A review of values the product already computed, ending in a lock or a confirmation, earns no wizard: it stays on one page with its completeness checklist, its computed summary, and its lock confirmation together, so the reader checks every figure beside the confirmation that locks it. Claimwick reviews the computed period figures and locks the period from that single page.
 6. Dedicated page. A job left over after the first five steps earns its own route: an independent recurring work cadence, a deep single-record inspection, or multi-line authoring. Claimwick submits a full expense report with receipt lines here.
 
 ### Behavior-to-UI Record Mapping
@@ -112,7 +120,8 @@ The agent reads the record type first and assigns the surface from this table.
 
 | Behavior Record | UI Surface | Example |
 |:---|:---|:---|
-| `flow` with sequential high-stakes steps | `wizard`, or an ordered route sequence when steps sit on different cadences | Claimwick files a mileage claim leg by leg, then shows its non-editable review summary |
+| `flow` with sequential user input | `wizard`, or an ordered route sequence when steps sit on different cadences | Claimwick files a mileage claim leg by leg, then shows its non-editable review summary |
+| `flow` that reviews computed values and ends in a lock or confirmation | Single page with a completeness checklist, the computed summary, and one lock confirmation; no `wizard` | Claimwick reviews the computed period figures and locks the period from one page |
 | `use-case` list query | `list` archetype for finding one record among many | Claimwick finds one expense among many at `/expenses` |
 | `use-case` detail query | `detail` archetype with URL-backed tabs | Claimwick inspects one expense with Overview, Payments and Reimbursements, and History tabs |
 | `use-case` command with a few inputs | Modal `Dialog`, or an irreversible confirmation | Claimwick invites a member or confirms a destructive action |
@@ -377,6 +386,6 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 This informative example demonstrates `litespec/core/ui-ia#declare-each-screen-job-and-page-type`, `litespec/core/ui-ia#follow-overview-section-list-detail-navigation`, `litespec/core/ui-ia#keep-required-steps-on-the-default-level`, `litespec/core/ui-ia#add-detail-without-removing-default-content`, and `litespec/core/ui-ia#use-plain-labels-on-default-level-screens`.
 
-Claimwick serves employees who submit expenses and managers who approve them. Its sitemap holds a `home` screen at `/` showing the waiting approvals queue, a `list` screen at `/expenses` for finding one expense among many, a `detail` screen at `/expenses/{id}` with URL-backed tabs for Overview, Payments and Reimbursements, and History, and a `settings` screen at `/settings/*` with one bounded sub-navigation across its grouped facets. Each list row opens its detail page with no previous, next, or queue navigation, and leaving the record returns to `/expenses`.
+Claimwick serves employees who submit expenses and managers who approve them. Its sitemap holds a `home` screen at `/` joining the period spending summary with the waiting approvals queue, a `list` screen at `/expenses` for finding one expense among many, a `detail` screen at `/expenses/{id}` with URL-backed tabs for Overview, Payments and Reimbursements, and History, and a `settings` screen at `/settings/*` with one bounded sub-navigation across its grouped facets. Each list row opens its detail page with no previous, next, or queue navigation, and leaving the record returns to `/expenses`.
 
 Claimwick declares the everyday level for employees and the finance level for finance staff, stored with the person. The expense list serves the employee's watch step at the everyday level and shows `Travel claim`; the finance level adds the Finance audit group and opens the posting lines beneath the expense figures without moving the everyday list. A patron finds a held book from the catalogue at the patron default with `Borrowed books`, while the librarian level opens circulation notes beneath the same summary.
