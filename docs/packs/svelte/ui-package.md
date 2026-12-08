@@ -200,6 +200,70 @@ The table above names each kept rule with what it fails on and the files it cove
 
 **Reviewed for:** Do all in-shell routes share one stable left-aligned container width and header alignment, with standalone forms capping only their inner body or card? Check `PageFrame` and the standalone form routes.
 
+### One Primary CTA per Screen View
+
+**ID:** `litespec/packs/svelte/ui-package#one-primary-cta-per-screen-view`
+
+**Strength:** required
+
+**Applies to:** artifact: route, component
+
+**Statement:** A screen view MUST show at most one primary action outside dialog and row scopes, with every destructive confirmation using `variant="destructive"`.
+
+**Rationale:** Two solid buttons in one view leave the reader to guess which command is the happy path, and a destructive button styled like the happy path reads as safe. One primary action names the next step, and destructive styling keeps danger visible.
+
+**Example:** The Claimwick expense list keeps one primary New expense action in the page header, with row level Edit and Delete in a trailing kebab menu. Delete confirms through ConfirmDialog with `variant="destructive"`, so the red button reads as danger and not as save.
+
+**Reviewed for:** Does any screen view render more than one `variant="default"` button outside dialogs and row menus, or a destructive confirmation without `variant="destructive"`? Check the route sources and the ConfirmDialog callers.
+
+### Smart Default Workbench Mode and Honest Controls
+
+**ID:** `litespec/packs/svelte/ui-package#smart-default-workbench-mode-and-honest-controls`
+
+**Strength:** required
+
+**Applies to:** artifact: route, component
+
+**Statement:** A workbench MUST open in the mode that can act on the selected row, hide mode controls when no row can act, and ship no control whose result ignores its query.
+
+**Rationale:** A workbench that opens on an empty mode asks for an extra click on every row, and a search or chat control that ignores its input teaches the reader not to trust the product. Defaults that follow the row keep the frequent path short, and every shipped control answers its query or is removed.
+
+**Example:** The Claimwick reconciliation workbench reads the rule suggestion on the selected line, opens Record directly when no open item fits, renders a full width Empty card when the open count is zero, and labels its palette Jump to page or action until server search ships.
+
+**Reviewed for:** Does any workbench open on a mode with no actionable target, leave mode controls visible on empty data, or ship a search or assistant input that ignores its query? Check the workbench state modules and the palette and companion components.
+
+### Prioritize Table Columns and Outer Pagination
+
+**ID:** `litespec/packs/svelte/ui-package#prioritize-table-columns-and-outer-pagination`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** Every DataTable MUST keep the primary identifier, the amount, and the state visible at 390px with secondary columns hidden, place pagination outside the scroll container as a sibling footer, sort money through a numeric sort value, keep row links active on custom first cells, and honor destructive marking on single row actions.
+
+**Rationale:** A reader on a narrow screen still needs the row name, its amount, and its state to act, and a pagination control inside the scroll container sits off screen on the first page. Text sorting puts large amounts before small ones, a dropped row link strands custom rows, and a destructive action without its tone reads as safe.
+
+**Example:** The Claimwick expense table keeps Description, Amount, and Status visible at phone width, hides Category and Date until md, renders Show more in a footer below the scroll container, sorts Amount through `sortValue: (row) => Number(row.amount.amount)`, and keeps row links active on custom first cells.
+
+**Reviewed for:** Does any table hide its identifier, amount, or state at 390px, place pagination inside the scroll container, sort money as text, drop row links on a custom first column, or lose destructive marking on a single row action? Check the table column definitions and the DataTable callers.
+
+### Keep Contextual Help out of Critical Work Paths
+
+**ID:** `litespec/packs/svelte/ui-package#keep-contextual-help-out-of-critical-work-paths`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A workbench, dialog, or form MUST keep permanent help cards, bordered explainer boxes, and empty disclosure triggers out of the active work area, using a header popover help icon, a card description or field hint, or a single accordion, and rendering each disclosure trigger only when detail content exists.
+
+**Rationale:** Help stacked in the work area pushes the task down the page and reads as content, while a disclosure trigger with no detail teaches the reader that help is empty. Help beside the heading or the field stays available without covering the task.
+
+**Example:** The Claimwick VAT return shows one Accordion item prefixed with the box code in the header area, and the reconciliation workbench uses a Popover help icon in the decision card header. The rule explainer renders its ghost trigger only when formula lines, source, note, or children exist.
+
+**Reviewed for:** Does any workbench, dialog, or form stack help cards or explainer boxes in its body, or render a disclosure trigger with no detail content? Check the workbench and explainer components.
+
 ## Conventions
 
 None.

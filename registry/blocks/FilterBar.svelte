@@ -76,7 +76,7 @@
         type="search"
         bind:value={search}
         placeholder={searchPlaceholder}
-        class="w-52 pr-8 pl-9"
+        class="w-64 pr-8 pl-9 sm:w-72"
         aria-label={searchPlaceholder}
       />
       {#if search.length > 0}

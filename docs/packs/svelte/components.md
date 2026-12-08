@@ -130,6 +130,38 @@ Decision, filter, and mapping logic lives in pure `.ts` modules beside the compo
 
 **Reviewed for:** Does the ESLint configuration leave unused-variable checks on, with no suppression in route or module code? Check the configuration and the lint output in CI.
 
+### Never Double Wrap Self Labeled Domain Inputs
+
+**ID:** `litespec/packs/svelte/components#never-double-wrap-self-labeled-domain-inputs`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A route or component MUST keep `MoneyInput`, `AccountField`, and `IbanField` free of outer `<Field>` wrappers and `<Alert.Description>` free of `<Button href>` links, with alert call to action buttons in `<Alert.Action>`.
+
+**Rationale:** The domain input already owns its label, help text, and validation message, so an outer field doubles each one and shows two errors for one value. Description styling underlines links, so a button placed there reads as text while the action slot keeps its tone.
+
+**Example:** The Claimwick credit form renders `<MoneyInput bind:value={line.amount} label={words.amount} />` directly in the row with no outer field, and puts its View entry button in `<Alert.Action>` beside the alert text.
+
+**Reviewed for:** Does any route wrap `MoneyInput`, `AccountField`, or `IbanField` in an outer field, or place a `Button` with `href` inside `Alert.Description`? Check the form and alert call sites.
+
+### Render Closed Set Enums as Localized Selects
+
+**ID:** `litespec/packs/svelte/components#render-closed-set-enums-as-localized-selects`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A closed set enum field MUST render through a stock `<Select.Root>` or `<RadioGroup.Root>` showing localized human display labels, with the trigger showing the selected label or a muted placeholder and no raw wire code or free text input.
+
+**Rationale:** A reader has no way to guess the internal kebab code a form expects, and a raw code in a closed control reads as a defect. Labels from the locale dictionaries read the same in every language the product ships.
+
+**Example:** The Claimwick business form binds Legal form to a `<Select.Root>` whose items carry label and value from the screen dictionary, and the trigger renders the matched label or a muted placeholder instead of the code.
+
+**Reviewed for:** Does any form bind a closed set enum to a text input, or render a `<Select.Value>` that can show a raw code? Check the settings and form routes.
+
 ## Conventions
 
 None.

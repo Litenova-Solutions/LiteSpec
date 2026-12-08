@@ -151,7 +151,24 @@
         </Table.Body>
       </Table.Root>
     {:else}
-      <Chart.Container config={chartConfig} class="h-64 w-full">
+      {#if series.length > 1}
+        <div class="mb-3 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+          {#each series as entry (entry.key)}
+            <span class="inline-flex items-center gap-1.5">
+              <span
+                class="size-2.5 rounded-xs"
+                style="background-color: {chartConfig[entry.key]?.color ?? seriesColor(series.findIndex((item) => item.key === entry.key), entry.colorVar)}"
+                aria-hidden="true"
+              ></span>
+              {entry.label}
+            </span>
+          {/each}
+        </div>
+      {/if}
+      <Chart.Container
+        config={chartConfig}
+        class="h-64 w-full [&_.lc-axis-tick:nth-of-type(even)]:hidden sm:[&_.lc-axis-tick:nth-of-type(even)]:block"
+      >
         {#if chartType === 'line'}
           <LineChart
             data={[...data]}

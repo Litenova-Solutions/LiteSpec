@@ -13,6 +13,7 @@
 		disabled = false,
 		id,
 		ariaInvalid,
+		defaultMonthIso,
 		onValueChange,
 		class: className
 	}: {
@@ -22,6 +23,7 @@
 		disabled?: boolean;
 		id?: string;
 		ariaInvalid?: boolean;
+		defaultMonthIso?: string;
 		onValueChange?: (iso: string) => void;
 		class?: string;
 	} = $props();
@@ -39,6 +41,10 @@
 	}
 
 	const selected = $derived(toDateValue(value));
+
+	const calendarPlaceholder = $derived(
+		selected ?? (defaultMonthIso !== undefined ? toDateValue(defaultMonthIso) : undefined)
+	);
 
 	const formatted = $derived(
 		selected == null
@@ -67,7 +73,7 @@
 				aria-invalid={ariaInvalid}
 				{disabled}
 				class={cn(
-					'w-full justify-start text-left font-normal',
+					'w-full min-w-0 justify-start text-left font-normal',
 					selected == null && 'text-muted-foreground',
 					className
 				)}
@@ -78,6 +84,6 @@
 		{/snippet}
 	</Popover.Trigger>
 	<Popover.Content class="w-auto p-0" align="start">
-		<Calendar type="single" value={selected} {locale} {disabled} onValueChange={handleSelect} />
+		<Calendar type="single" value={selected} placeholder={calendarPlaceholder} {locale} {disabled} onValueChange={handleSelect} />
 	</Popover.Content>
 </Popover.Root>

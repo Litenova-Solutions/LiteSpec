@@ -203,6 +203,22 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Reviewed for:** Does any state-syncing `$effect` block duplicate what `$derived` states? Check the component sources.
 
+### Name Every Filter Axis in Query Keys
+
+**ID:** `litespec/packs/svelte/data#name-every-filter-axis-in-query-keys`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A TanStack Query option factory MUST take every client filter axis as an explicit parameter with each axis in its query key and no implicit global read, with screens reading each server projection instead of rebuilding it client side.
+
+**Rationale:** An implicit page address read lets a global badge follow the wrong view, and a filter axis missing from the key lets one view render another view rows. A total rebuilt client side drifts from the server figure, while the query key and the server projection keep one source for the cache and the figure.
+
+**Example:** The Claimwick expense list passes view, search, from, and to into `listExpensesQueryOptions({ view, search, from, to })` with each value in the query key, and its contact detail reads open items and role straight from the server counterparty projection.
+
+**Reviewed for:** Does any query factory read page address or window location, omit a filter axis from its query key, or recompute a total, balance, open item set, or role the server already projects? Check the query and view modules.
+
 ## Conventions
 
 ### Read Route Words in the Reader's Language

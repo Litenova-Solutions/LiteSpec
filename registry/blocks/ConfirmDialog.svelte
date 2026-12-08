@@ -57,7 +57,10 @@
 					</Button>
 				{/snippet}
 			</AlertDialog.Cancel>
-			<AlertDialog.Action disabled={pending}>
+			<AlertDialog.Action
+				variant={variant === 'destructive' ? 'destructive' : 'default'}
+				disabled={pending}
+			>
 				{#snippet child({ props })}
 					<Button
 						{...props}

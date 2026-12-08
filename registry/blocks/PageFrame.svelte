@@ -82,7 +82,7 @@
 
 <div class="w-full max-w-7xl min-w-0">
 	<div class="mb-4 flex flex-wrap items-start justify-between gap-3">
-		<div class="min-w-0">
+		<div class="min-w-0 flex-1">
 			{#if backHref}
 				<Button variant="ghost" size="sm" href={backHref} class="mb-1 -ml-2">
 					<ArrowLeftIcon class="size-4" aria-hidden="true" />
@@ -94,11 +94,11 @@
 				{@render badge?.()}
 			</div>
 			{#if description}
-				<p class="text-muted-foreground mt-1 text-sm">{description}</p>
+				<p class="text-muted-foreground mt-1 max-w-prose text-sm">{description}</p>
 			{/if}
 		</div>
 		{#if state === 'ready'}
-			<div class="flex flex-wrap items-center gap-2">
+			<div class="flex shrink-0 flex-wrap items-center gap-2">
 				{@render actions?.()}
 			</div>
 		{/if}

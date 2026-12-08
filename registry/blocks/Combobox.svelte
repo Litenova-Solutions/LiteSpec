@@ -92,7 +92,7 @@
 			</Button>
 		{/snippet}
 	</Popover.Trigger>
-	<Popover.Content class="w-64 p-0" align="start">
+	<Popover.Content class="w-(--bits-popover-anchor-width) min-w-56 p-0" align="start">
 		<Command.Root>
 			<Command.Input placeholder={searchPlaceholder} />
 			<Command.List>
