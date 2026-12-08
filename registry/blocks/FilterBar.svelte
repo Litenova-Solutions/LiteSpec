@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { ChevronDown, Search, SlidersHorizontal, X } from '@lucide/svelte';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import Search from '@lucide/svelte/icons/search';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+  import X from '@lucide/svelte/icons/x';
   import { cn } from '#lib/utils.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import * as Button from '#lib/components/ui/button/index.js';

@@ -70,9 +70,7 @@
 		children?: Snippet;
 	} = $props();
 
-	const widthClass = $derived(
-		width === 'narrow' ? 'max-w-3xl' : width === 'wide' ? 'max-w-7xl' : 'max-w-6xl'
-	);
+	const bodyWidthClass = $derived(width === 'narrow' ? 'max-w-3xl' : 'w-full');
 	const isGuard = $derived(
 		state === 'signedOut' || state === 'noBusiness' || state === 'forbidden'
 	);
@@ -82,7 +80,7 @@
 	);
 </script>
 
-<div class={cn('mx-auto w-full', widthClass)}>
+<div class="w-full max-w-7xl min-w-0">
 	<div class="mb-4 flex flex-wrap items-start justify-between gap-3">
 		<div class="min-w-0">
 			{#if backHref}
@@ -106,77 +104,79 @@
 		{/if}
 	</div>
 
-	{#if state === 'loading'}
-		<div class="grid gap-3" role="status" aria-busy="true">
-			<Skeleton class="h-24 w-full" />
-			<Skeleton class="h-24 w-full" />
-			<Skeleton class="h-12 w-2/3" />
-		</div>
-	{:else if state === 'empty'}
-		<Empty.Root>
-			<Empty.Header>
-				<Empty.Media variant="icon">
-					<InboxIcon class="size-4" aria-hidden="true" />
-				</Empty.Media>
-				<Empty.Title>{emptyTitle}</Empty.Title>
-				{#if emptyDescription}
-					<Empty.Description>{emptyDescription}</Empty.Description>
+	<div class={cn('min-w-0', bodyWidthClass)}>
+		{#if state === 'loading'}
+			<div class="grid gap-3" role="status" aria-busy="true">
+				<Skeleton class="h-24 w-full" />
+				<Skeleton class="h-24 w-full" />
+				<Skeleton class="h-12 w-2/3" />
+			</div>
+		{:else if state === 'empty'}
+			<Empty.Root>
+				<Empty.Header>
+					<Empty.Media variant="icon">
+						<InboxIcon class="size-4" aria-hidden="true" />
+					</Empty.Media>
+					<Empty.Title>{emptyTitle}</Empty.Title>
+					{#if emptyDescription}
+						<Empty.Description>{emptyDescription}</Empty.Description>
+					{/if}
+				</Empty.Header>
+				{#if emptyAction}
+					<Empty.Content>
+						{@render emptyAction()}
+					</Empty.Content>
 				{/if}
-			</Empty.Header>
-			{#if emptyAction}
-				<Empty.Content>
-					{@render emptyAction()}
-				</Empty.Content>
-			{/if}
-		</Empty.Root>
-	{:else if state === 'error'}
-		<div class="grid gap-3">
-			<Alert.Root variant="destructive">
-				<TriangleAlertIcon class="size-4" aria-hidden="true" />
-				<Alert.Title>{errorTitle}</Alert.Title>
-				{#if hasErrorDetails}
-					<Alert.Description>
-						{#if errorMessage != null && errorMessage !== ''}{errorMessage}{/if}
-						{#if errorTraceId != null && errorTraceId !== ''}
-							<span class="mt-1 block font-mono text-xs">Trace ID: {errorTraceId}</span>
-						{/if}
-					</Alert.Description>
+			</Empty.Root>
+		{:else if state === 'error'}
+			<div class="grid gap-3">
+				<Alert.Root variant="destructive">
+					<TriangleAlertIcon class="size-4" aria-hidden="true" />
+					<Alert.Title>{errorTitle}</Alert.Title>
+					{#if hasErrorDetails}
+						<Alert.Description>
+							{#if errorMessage != null && errorMessage !== ''}{errorMessage}{/if}
+							{#if errorTraceId != null && errorTraceId !== ''}
+								<span class="mt-1 block font-mono text-xs">Trace ID: {errorTraceId}</span>
+							{/if}
+						</Alert.Description>
+					{/if}
+				</Alert.Root>
+				{#if onRetry}
+					<div>
+						<Button variant="outline" size="sm" onclick={() => onRetry?.()}>
+							<RefreshCwIcon class="size-4" aria-hidden="true" />
+							{retryLabel}
+						</Button>
+					</div>
 				{/if}
-			</Alert.Root>
-			{#if onRetry}
-				<div>
-					<Button variant="outline" size="sm" onclick={() => onRetry?.()}>
-						<RefreshCwIcon class="size-4" aria-hidden="true" />
-						{retryLabel}
-					</Button>
+			</div>
+		{:else if isGuard}
+			<Empty.Root>
+				<Empty.Header>
+					<Empty.Media variant="icon">
+						<ShieldAlertIcon class="size-4" aria-hidden="true" />
+					</Empty.Media>
+					<Empty.Title>{guardTitle}</Empty.Title>
+					{#if guardDescription}
+						<Empty.Description>{guardDescription}</Empty.Description>
+					{/if}
+				</Empty.Header>
+				{#if guardActionHref}
+					<Empty.Content>
+						<Button variant="outline" size="sm" href={guardActionHref}>
+							{guardActionLabel}
+						</Button>
+					</Empty.Content>
+				{/if}
+			</Empty.Root>
+		{:else}
+			{#if tabs}
+				<div class="mb-4">
+					{@render tabs()}
 				</div>
 			{/if}
-		</div>
-	{:else if isGuard}
-		<Empty.Root>
-			<Empty.Header>
-				<Empty.Media variant="icon">
-					<ShieldAlertIcon class="size-4" aria-hidden="true" />
-				</Empty.Media>
-				<Empty.Title>{guardTitle}</Empty.Title>
-				{#if guardDescription}
-					<Empty.Description>{guardDescription}</Empty.Description>
-				{/if}
-			</Empty.Header>
-			{#if guardActionHref}
-				<Empty.Content>
-					<Button variant="outline" size="sm" href={guardActionHref}>
-						{guardActionLabel}
-					</Button>
-				</Empty.Content>
-			{/if}
-		</Empty.Root>
-	{:else}
-		{#if tabs}
-			<div class="mb-4">
-				{@render tabs()}
-			</div>
+			{@render children?.()}
 		{/if}
-		{@render children?.()}
-	{/if}
+	</div>
 </div>

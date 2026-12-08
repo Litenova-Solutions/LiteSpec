@@ -1,6 +1,8 @@
 <script lang="ts">
   import { BarChart, LineChart } from 'layerchart';
-  import { ChartColumn, Inbox, Table2 } from '@lucide/svelte';
+  import ChartColumn from '@lucide/svelte/icons/chart-column';
+  import Inbox from '@lucide/svelte/icons/inbox';
+  import Table2 from '@lucide/svelte/icons/table-2';
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import * as Chart from '#lib/components/ui/chart/index.js';
@@ -44,7 +46,7 @@
 
   function seriesColor(index: number, colorVar?: string): string {
     if (colorVar !== undefined) return colorVar;
-    return `var(--color-chart-${(index % paletteSize) + 1})`;
+    return `var(--chart-${(index % paletteSize) + 1})`;
   }
 
   function toChartNumber(value: string | number | undefined): number {
@@ -151,13 +153,35 @@
     {:else}
       <Chart.Container config={chartConfig} class="h-64 w-full">
         {#if chartType === 'line'}
-          <LineChart data={[...data]} x={xKey} y={yKey} series={layerSeries}>
+          <LineChart
+            data={[...data]}
+            x={xKey}
+            y={yKey}
+            series={layerSeries}
+            padding={{ left: 56, right: 16, top: 8, bottom: 24 }}
+          >
             {#snippet tooltip()}
               <Chart.Tooltip />
             {/snippet}
           </LineChart>
         {:else}
-          <BarChart data={[...data]} x={xKey} y={yKey} series={layerSeries}>
+          <BarChart
+            data={[...data]}
+            x={xKey}
+            y={yKey}
+            series={layerSeries}
+            seriesLayout={layerSeries.length > 1 ? 'group' : 'overlap'}
+            padding={{ left: 56, right: 16, top: 8, bottom: 24 }}
+            props={{
+              bars: {
+                stroke: 'none',
+                strokeWidth: 0,
+                radius: 4,
+                rounded: 'top',
+              },
+              highlight: { area: { fill: 'none' } },
+            }}
+          >
             {#snippet tooltip()}
               <Chart.Tooltip />
             {/snippet}

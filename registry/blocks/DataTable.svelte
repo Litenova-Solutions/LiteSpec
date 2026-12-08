@@ -6,7 +6,12 @@
     type ColumnDef,
     type SortingState,
   } from '@tanstack/table-core';
-  import { ArrowDown, ArrowUp, ArrowUpDown, Inbox, LoaderCircle, MoreHorizontal } from '@lucide/svelte';
+  import ArrowDown from '@lucide/svelte/icons/arrow-down';
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
+  import Inbox from '@lucide/svelte/icons/inbox';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
   import { cn } from '#lib/utils.js';
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Checkbox from '#lib/components/ui/checkbox/index.js';
@@ -190,14 +195,14 @@
   }
 </script>
 
-<div class={cn('w-full', className)}>
+<div class={cn('w-full min-w-0', className)}>
   {#if selectable && bulkBar !== undefined && selectedIds.length > 0}
     {@render bulkBar(selectedIds, clearSelection)}
   {/if}
-  <div class="rounded-lg border bg-card overflow-x-auto" tabindex="0">
+  <div class="rounded-lg border bg-card overflow-x-auto">
     <table data-slot="table" class="w-full caption-bottom text-sm">
       {#if caption !== undefined}
-        <Table.Caption>{caption}</Table.Caption>
+        <Table.Caption class="sr-only">{caption}</Table.Caption>
       {/if}
       <Table.Header>
         <Table.Row>

@@ -24,6 +24,7 @@
 		emptyText = 'No results found.',
 		disabled = false,
 		id,
+		ariaLabel,
 		ariaInvalid,
 		onValueChange,
 		class: className
@@ -35,6 +36,7 @@
 		emptyText?: string;
 		disabled?: boolean;
 		id?: string;
+		ariaLabel?: string;
 		ariaInvalid?: boolean;
 		onValueChange?: (value: string) => void;
 		class?: string;
@@ -74,11 +76,12 @@
 				bind:ref={triggerRef}
 				variant="outline"
 				role="combobox"
+				aria-label={ariaLabel ?? placeholder}
 				aria-expanded={open}
 				{id}
 				aria-invalid={ariaInvalid}
 				{disabled}
-				class={cn('w-full justify-between', className)}
+				class={cn('w-auto min-w-44 justify-between', className)}
 			>
 				<span
 					class={cn('min-w-0 flex-1 truncate text-left', selected == null && 'text-muted-foreground')}

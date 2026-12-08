@@ -177,14 +177,16 @@
 				</Sidebar.Group>
 			{/each}
 		</Sidebar.Content>
-		{#if navigation.footerItems != null && navigation.footerItems.length > 0}
+		{#if (navigation.footerItems != null && navigation.footerItems.length > 0) || sidebarFooter != null}
 			<Sidebar.Footer>
-				{@render navList(navigation.footerItems)}
+				{#if navigation.footerItems != null && navigation.footerItems.length > 0}
+					{@render navList(navigation.footerItems)}
+				{/if}
+				{@render sidebarFooter?.()}
 			</Sidebar.Footer>
 		{/if}
-		{@render sidebarFooter?.()}
 	</Sidebar.Root>
-	<div class="flex min-w-0 flex-1 flex-col">
+	<Sidebar.Inset class="min-w-0">
 		<header
 			class="bg-background sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b px-4"
 		>
@@ -232,8 +234,8 @@
 				{@render devBanner()}
 			</div>
 		{/if}
-		<main id="main-content" class="min-w-0 flex-1 p-4 md:p-6">
+		<div id="main-content" class="min-w-0 flex-1 p-4 md:p-6">
 			{@render children()}
-		</main>
-	</div>
+		</div>
+	</Sidebar.Inset>
 </Sidebar.Provider>
