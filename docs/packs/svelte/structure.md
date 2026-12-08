@@ -30,7 +30,7 @@ The tree above shows the frame with client configuration, session, language, per
 
 ### How the Frame Groups Its Values
 
-The frame groups cross-route values by capability: `session/` for the session read and permissions, `i18n/` for the language choice, `api/` for client configuration and API access, and `ui/` for formatting and shell data. Each grouping names the capability its values serve. A reader finds a value by what it is for, and the three generated files sit beside these folders: `litespec-records.ts` from `litespec model render`, and `navigation.generated.ts` and `tokens.generated.css` from `litespec sync`.
+The frame groups cross-route values by capability: `session/` for the session read and permissions, `i18n/` for the language choice, `api/` for client configuration and API access, and `ui/` for formatting and shell data. Each grouping names the capability its values serve. A reader finds a value by what it is for, and the three generated files sit beside these folders: `litespec-records.ts` from `litespec model render`, and `navigation.generated.ts` and `screen-contracts.generated.ts` from `litespec sync`.
 
 A browser API reached from a use-case module lives in the frame as well. The module renders and reads data, while the frame holds the browser access beside the client configuration. The Claimwick web frontend holds its session read and permissions in `session/`, its dictionaries in `i18n/`, its client setup in `api/`, and its formatting and shell data in `ui/`.
 
@@ -50,9 +50,9 @@ A module folder holds verb-named use-case API slices beside UI component and pan
 
 ### How Routes Stay Thin
 
-A route entry composes page type slots and reads back the query state its loader filled. Decision, filter, and mapping logic lives in pure `.ts` modules beside the route or under its use-case slice, where unit tests reach it without rendering. The Claimwick expense list reads back its filled list key in `+page.svelte` and filters rows through a pure module function.
+A route entry composes its screen and reads back the query state its loader filled. Decision, filter, and mapping logic lives in pure `.ts` modules beside the route or under its use-case slice, where unit tests reach it without rendering. The Claimwick expense list reads back its filled list key in `+page.svelte` and filters rows through a pure module function.
 
-A custom drawing lives in a `*.visual.svelte` file. The file contains an `<svg` or `<canvas` element and holds no form, field, button, link, or page-layout element. ESLint keeps `no-restricted-syntax` enabled for visual files, so the suffix grants a drawing boundary rather than a blanket exemption.
+Custom drawings live in the component that needs them and hold no form, field, button, or link element.
 
 ## Standards
 
@@ -119,9 +119,9 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Applies to:** artifact: any
 
-**Statement:** A frontend MUST pass `I18nDictionaryChecks` for its declared locales, dictionary keys, translation call sites, message-key types, and `screen.metrics.*` keys.
+**Statement:** A frontend MUST pass `I18nDictionaryChecks` for its declared locales, dictionary keys, translation call sites, and message-key types.
 
-**Rationale:** A dictionary can look complete while a locale folder is missing, one key is duplicated, or a call site names a key no locale declares. A widened message-key type hides the same defect from TypeScript. A screen declaring `slots.metrics` with no matching `screen.metrics.*` keys in every locale fails late in `svelte-check` instead of at the model check. One model check compares every locale, call site, and screen metrics declaration with the entry point's `languages` before a missing translation reaches a reader.
+**Rationale:** A dictionary can look complete while a locale folder is missing, one key is duplicated, or a call site names a key no locale declares. A widened message-key type hides the same defect from TypeScript. One model check compares every locale and call site with the entry point's `languages` before a missing translation reaches a reader.
 
 **Example:** The Claimwick web frontend declares English and Dutch, keeps the same expense keys in both locale folders, and uses literal key types so an unknown key fails the model check.
 
@@ -190,22 +190,6 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 **Example:** The Claimwick console holds its expense total as `ExpenseTotal.svelte`. The extension marks it as a shared component in the `src` tree.
 
 **Reviewed for:** Does every shared component file use the stated extension, with pure logic in `.ts` modules? Check the `src` tree of the web frontend.
-
-### Keep Visual Files to SVG or Canvas Drawings
-
-**ID:** `litespec/packs/svelte/structure#keep-visual-files-to-svg-or-canvas-drawings`
-
-**Strength:** required
-
-**Applies to:** artifact: component
-
-**Statement:** A `*.visual.svelte` file MUST contain an `<svg` or `<canvas` element and no form, field, button, link, or page-layout element.
-
-**Rationale:** The suffix marks a custom drawing rather than a second component library. Requiring a drawing element keeps ordinary markup from hiding under the suffix, while refusing interactive and layout elements keeps those concerns in the shared composites. ESLint applies `no-restricted-syntax` to visual files and ordinary page code.
-
-**Example:** The Claimwick receipt sparkline lives in `ExpenseSparkline.visual.svelte` and draws through `<svg`; its label and actions stay in the shared component that contains it.
-
-**Checked by:** `pnpm eslint` reports a `*.visual.svelte` file without `<svg` or `<canvas`, or one containing a refused form or layout element.
 
 ### Mark Each Web Route Entry with Its Screen
 
@@ -311,13 +295,13 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Applies to:** artifact: route
 
-**Statement:** A `+page.svelte` route entry MUST hold at most 350 lines.
+**Statement:** A `+page.svelte` route entry MUST compose its screen and read back query state, with decision, filter, and mapping logic in pure `.ts` modules beside the route or under its use-case slice.
 
-**Rationale:** A route fills page type slots and reads back query state, which review checks at a glance. Decision, filter, and mapping logic inside the route hides rules where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition. The 350-line limit matches `ScreenChecks.cs`; teams keep a smaller practical target where the screen stays readable.
+**Rationale:** A route that computes its own rules hides them where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition the reader checks at a glance. The line limit for a route file lives in `litespec/core/ui-ia#keep-route-files-small`, so this rule states the composition and that rule states the count.
 
-**Example:** The Claimwick expense list page holds its page type slots and query readback in under 250 lines, with status filtering in a pure module beside the route.
+**Example:** The Claimwick expense list page holds its query readback in under 250 lines, with status filtering in a pure module beside the route.
 
-**Checked by:** `litespec model check` reports `route-line-limit` (level S) for a `+page.svelte` file with more than 350 lines.
+**Reviewed for:** Does any route entry hold decision, filter, or mapping logic outside pure modules, and does every route file meet the line limit the information architecture page states? Check the route sources beside their `.ts` modules.
 
 ### Refuse Generic Utility Folder Names
 
@@ -331,7 +315,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** A `utils` folder gathers unrelated helpers under one name that describes none of them. Each reader opens it to learn what it holds, and each addition fits because everything fits. Purpose-named folders state what each helper does before the reader opens the file.
 
-**Example:** The Claimwick UI package holds number formatting in `numbers/` and theme styles in `styles/`, with no `utils/` folder. A reader finds formatting by its capability name.
+**Example:** The Claimwick web frontend holds number formatting in `numbers/` and theme styles in `styles/`, with no `utils/` folder. A reader finds formatting by its capability name.
 
 **Reviewed for:** Does any shared package hold a folder named `utils`? Check the shared package tree.
 

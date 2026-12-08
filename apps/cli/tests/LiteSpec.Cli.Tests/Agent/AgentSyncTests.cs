@@ -119,10 +119,10 @@ public sealed class AgentSyncTests
         Assert.Equal(0, RunSync("sync", "--root", temp.Path, "--check").Status);
     }
 
-    /// <summary>Sync writes neither the design skills nor the dotnet layer rule files for a project without the dotnet stack.</summary>
+    /// <summary>Sync writes the Svelte design skill and the Tier A pointers without the dotnet layer rule files for a project with the svelte stack.</summary>
     /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
     [Fact]
-    public void SyncWithoutDotnetWritesNeitherSkillsNorLayerRules()
+    public void SyncWithSvelteWritesSvelteSkillAndNoDotnetFiles()
     {
         using var temp = ModelFixture.Prepare("small");
         var project = Path.Combine(temp.Path, ".litespec", "project.yaml");
@@ -143,9 +143,44 @@ public sealed class AgentSyncTests
 
         Assert.True(File.Exists(Path.Combine(temp.Path, ".claude", "rules", "svelte.md")), "svelte rules");
 
+        var skill = Path.Combine(temp.Path, ".agents", "skills", "litespec-svelte-design", "SKILL.md");
+        Assert.True(File.Exists(skill), "svelte design skill");
+        Assert.Contains("litespec-release:", File.ReadAllText(skill), StringComparison.Ordinal);
+
         var agents = File.ReadAllText(Path.Combine(temp.Path, "AGENTS.md"));
+        Assert.True(agents.Split('\n').Length < 100, "AGENTS.md stays under 100 lines");
         Assert.DoesNotContain("litespec-domain-design", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("litespec-application-design", agents, StringComparison.Ordinal);
+        Assert.Contains(".agents/skills/litespec-svelte-design/SKILL.md", agents, StringComparison.Ordinal);
+        Assert.Contains("svelte-code-writer", agents, StringComparison.Ordinal);
+        Assert.Contains("shadcn-svelte", agents, StringComparison.Ordinal);
+
+        var routes = File.ReadAllText(Path.Combine(temp.Path, ".claude", "rules", "ui-routes.md"));
+        Assert.Contains("Bind every route to its screen contract", routes, StringComparison.Ordinal);
+        Assert.DoesNotContain("locked page type", routes, StringComparison.Ordinal);
+        Assert.DoesNotContain("@litespec/ui-svelte", routes, StringComparison.Ordinal);
+
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>Sync deletes the Svelte design skill copy when the project drops the svelte stack.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void SyncDeletesSvelteSkillWhenSvelteStackDropped()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var project = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.WriteAllText(project, File.ReadAllText(project).Replace("- dotnet", "- svelte", StringComparison.Ordinal));
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path).Status);
+
+        var skill = Path.Combine(temp.Path, ".agents", "skills", "litespec-svelte-design", "SKILL.md");
+        Assert.True(File.Exists(skill), "svelte design skill");
+
+        File.WriteAllText(project, File.ReadAllText(project).Replace("- svelte", "- dotnet", StringComparison.Ordinal));
+        var (status, stdout, _) = RunSync("sync", "--root", temp.Path);
+        Assert.Equal(0, status);
+        Assert.Contains("litespec-svelte-design", stdout, StringComparison.Ordinal);
+        Assert.False(File.Exists(skill), "stale svelte design skill deleted");
 
         Assert.Equal(0, RunSync("sync", "--root", temp.Path, "--check").Status);
     }

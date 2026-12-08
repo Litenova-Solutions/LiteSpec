@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using LiteSpec.CommandLine;
 using LiteSpec.Maintain.ProvisionIndex;
-using LiteSpec.Maintain.Validate.PageTypes;
 using LiteSpec.Maintain.Validate.Pages;
 using LiteSpec.Standards;
 
@@ -216,11 +215,15 @@ internal static class StandardsValidator
         context.Repository.CheckGeneratedCounts(parsedPages);
         context.ValueStyle.CheckValueStyle();
 
-        // The page type definitions are the one source of the generated package
-        // types and the docs tables; a stale copy reads exactly like a current one.
+        // The published block registry is the one source of the copy-in blocks, so
+        // each item names block files the checkout holds.
         // (litespec/core/principles#keep-one-authored-source)
-        context.Manifest.ValidateSchemaConsumer("schemas/page-types.schema.yaml", "schemas/page-types.yaml");
-        new PageTypesValidator(context).CheckPageTypes();
+        context.Registry.CheckRegistry();
+
+        // The synced Svelte skill is the one source of the Svelte design rules, so
+        // it carries the release markers the sync compares against the copy.
+        // (litespec/core/principles#keep-one-authored-source)
+        context.Templates.CheckSvelteSkill();
 
         // A reader who cannot tell a tutorial from a reference opens both and trusts
         // neither, so the documentation root names each class before it links to one.

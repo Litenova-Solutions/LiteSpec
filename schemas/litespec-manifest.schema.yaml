@@ -230,12 +230,10 @@ $defs:
     - chartColor
     - font
     - fontHeading
-    - icons
     - radius
     - menuAccent
     - menuColor
     - componentsStyle
-    - sourceModel
     - registry
     - nativeBoundary
     properties:
@@ -270,8 +268,6 @@ $defs:
       fontHeading:
         type: string
         minLength: 1
-      icons:
-        const: lucide
       radius:
         type: string
         minLength: 1
@@ -288,8 +284,6 @@ $defs:
       componentsStyle:
         type: string
         minLength: 1
-      sourceModel:
-        const: shared-ui-package
       registry:
         type: object
         additionalProperties: false

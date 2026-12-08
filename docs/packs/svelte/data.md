@@ -51,7 +51,7 @@ A 401 answer means the session has ended. The page returns the person to sign in
 
 ### How Contracts Stay Generated
 
-The product API package exports generated Zod schemas and TanStack Query query options and keys beside its client. Routes and modules read types, schemas, and keys from those artifacts, so one contract change flows to every reader. The Claimwick expense list validates its filter form against the generated schema and reads back the generated list key.
+The product API package exports generated Zod schemas and TanStack Query query options and keys beside its client, and `litespec sync` emits the typed screen contract glue including `screen-contracts.generated.ts` beside `navigation.generated.ts`. Routes and modules read types, schemas, keys, and screen contracts from those artifacts, so one contract change flows to every reader and a renamed use case, permission, route parameter, or language key fails `svelte-check` at compile time. The Claimwick expense list validates its filter form against the generated schema and reads back the generated list key.
 
 ### How State Stays per Request
 
@@ -213,7 +213,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: route
 
-**Default:** A generated or scaffolded route reads its screen through `readerWords()` from `#lib/app/i18n/reader-words.svelte.ts` with `const words = readerWords();` once during initialization and `const screen = $derived(words.current.screens["<screen-name>"]);`, where `readerWords()` returns an object whose `current` getter yields the whole dictionary of the reader's current language in the shape of the first language's `words` and reads the language reactively so a deriving route follows a language change.
+**Default:** A scaffolded route reads its screen through `readerWords()` from `#lib/app/i18n/reader-words.svelte.ts` with `const words = readerWords();` once during initialization and `const screen = $derived(words.current.screens["<screen-name>"]);`, where `readerWords()` returns an object whose `current` getter yields the whole dictionary of the reader's current language in the shape of the first language's `words` and reads the language reactively so a deriving route follows a language change.
 
 **Replacement:** A project that holds its copy outside the locale dictionaries names its own reader.
 
@@ -221,7 +221,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** The Claimwick expense list reads `const words = readerWords();` and derives `words.current.screens["expense-list"]`, so a Dutch reader sees the list in Dutch and an English reader sees it in English.
 
-**Reviewed for:** Does every generated or scaffolded route read its screen through `readerWords` with no locale file import? Check the route imports under `src/routes`.
+**Reviewed for:** Does every scaffolded route read its screen through `readerWords` with no locale file import? Check the route imports under `src/routes`.
 
 ### Export the Generated Route Helpers from the Module Entry Point
 
@@ -231,7 +231,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: route
 
-**Default:** The module entry point `#lib/modules/<module>/index.ts` exports each product cell component `<Name>` a column or field names in `as: cell:<Name>` and one helper per use case a generated route names, named from the use case, and the route imports these from that entry point and no other module helper: `<useCase>QueryOptions(input?)` holds the TanStack query options with the route parameters and filter values keyed by input name, `<useCase>Command(input)` runs the command with the inputs the route passes, supplies each input the screen query also takes from the source of the query helper, and resolves with its output, `<useCase>Download(input)` saves the answer of an export query as a file, `to<UseCase>Rows(output)` with type `<UseCase>Row` shapes a list answer into rows, and `to<UseCase>Record(output)` with type `<UseCase>Record` shapes a detail answer into the page record.
+**Default:** The module entry point `#lib/modules/<module>/index.ts` exports each product cell component `<Name>` a column or field names in `as: cell:<Name>` and one helper per use case a scaffolded route names, named from the use case, and the route imports these from that entry point and no other module helper: `<useCase>QueryOptions(input?)` holds the TanStack query options with the route parameters and filter values keyed by input name, `<useCase>Command(input)` runs the command with the inputs the route passes, supplies each input the screen query also takes from the source of the query helper, and resolves with its output, `<useCase>Download(input)` saves the answer of an export query as a file, `to<UseCase>Rows(output)` with type `<UseCase>Row` shapes a list answer into rows, and `to<UseCase>Record(output)` with type `<UseCase>Record` shapes a detail answer into the page record.
 
 **Replacement:** A project that writes its routes by hand names its own exports.
 
@@ -239,7 +239,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** The Claimwick spending entry point exports `listExpensesQueryOptions`, `toListExpensesRows` with type `ListExpensesRow`, `toListExpensesRecord` with type `ListExpensesRecord`, and the `ReceiptMark` cell component the expense list renders in its receipt column, so the expense list and the expense record read their rows, their record, and their receipt cell from one naming rule.
 
-**Reviewed for:** Does each generated route import only the stated helpers and the named cell components from the module entry point? Check the route imports under `src/routes`.
+**Reviewed for:** Does each scaffolded route import only the stated helpers and the named cell components from the module entry point? Check the route imports under `src/routes`.
 
 ### Supply the Idempotency Key Value in Generated Routes
 
@@ -249,7 +249,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: route
 
-**Default:** In a generated route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run; an input a list `filters` or `moreFilters` entry names travels as the filter value, or `undefined` when unset, so the module helper applies the list query default; an input the screen query takes, or one identifying a record in the entry point `session.holds`, is left to the module helper; a record screen reads an input its loaded record holds as a top-level field from that record; and any other unsupplied input fails sync naming the screen, the command and the input.
+**Default:** In a scaffolded route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run; an input a list `filters` or `moreFilters` entry names travels as the filter value, or `undefined` when unset, so the module helper applies the list query default; an input the screen query takes, or one identifying a record in the entry point `session.holds`, is left to the module helper; a record screen reads an input its loaded record holds as a top-level field from that record; and any other unsupplied input fails sync naming the screen, the command and the input.
 
 **Replacement:** A project that writes its routes by hand names its own supply.
 
@@ -257,4 +257,4 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** The Claimwick expense record runs attach-receipt in place with the expense from the address, the receipt created once per run, and the claimant's account from the spending module helper that also reads the expense, so a retried attach carries the same receipt. The library desk session holds the branch the librarian chose, so a generated renew-loan route leaves the branch to the module helper.
 
-**Reviewed for:** Does each generated route create only key inputs and fail loud on other unsupplied inputs? Check the route command calls under `src/routes`.
+**Reviewed for:** Does each scaffolded route create only key inputs and fail loud on other unsupplied inputs? Check the route command calls under `src/routes`.

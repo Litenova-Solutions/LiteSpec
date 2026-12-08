@@ -45,7 +45,7 @@ What each field means and what reads it. The list below covers every top-level f
 - `extensions` lists the extensions the release ships, by extension id. See the extensions table below.
 - `stack` pins the toolchain versions. See the pins section below.
 - `packages` pins the package versions. See the pins section below.
-- `uiBaseline` pins the controlled Svelte baseline that `litespec model check` checks the shared package against. See the baseline section below.
+- `uiBaseline` pins the controlled Svelte baseline the release publishes `registry/registry.json` blocks from. See the baseline section below.
 
 ### Stacks
 
@@ -259,7 +259,7 @@ The `stack` object pins the toolchain this release builds with, and the `package
 What the pins drive:
 
 - Resolution: every SDK, framework, and package version resolves from the manifest. `litespec/core/principles#locate-package-versions-in-the-manifest` points to the pins over prose, examples, and agent memory.
-- UI validation: `litespec model check` reads the pinned npm packages and the baselines below when it checks the shared package and the stylesheets.
+- UI validation: `litespec model check` reads the pinned npm packages and the registry below when it checks each frontend boundary.
 - Floor: the outbox, auditing and problem details provisions need the LiteBus packages pinned at `8.0.0-preview.9`.
 
 ### UI Baselines
@@ -294,7 +294,7 @@ The `registry` block names the component source. The table below lists its three
 | `url` | `https://shadcn-svelte.com/registry` |
 | `allowAdditional` | `true` |
 
-`litespec model check` checks the design contract, the token stylesheet, and each frontend boundary against the baseline. `litespec/packs/svelte/ui-package#build-pages-from-locked-primitives` covers the one shared package, and `litespec/packs/svelte/ui-package#keep-shadcn-svelte-close-to-upstream` covers the pin. The registry output and its source lock live in the shared package at `apps/ui-svelte/`, and no consumer check reads them.
+`litespec model check` checks each frontend boundary against the baseline. `litespec/packs/svelte/ui-package#build-pages-from-locked-primitives` covers the registry blocks, and `litespec/packs/svelte/ui-package#keep-shadcn-svelte-close-to-upstream` covers the pin. The registry output lives in `registry/registry.json`, and no consumer check reads it.
 
 ## Notes
 

@@ -14,13 +14,13 @@ function lint(code, filePath) {
 }
 
 describe("configs.recommended", () => {
-  it("parses a TypeScript Svelte component on its own and reports its layout utility", async () => {
+  it("parses a TypeScript Svelte component on its own and accepts plain code", async () => {
     const [result] = await lint(
-      `<script lang="ts">\n  let count: number = 0;\n</script>\n\n<p class="mt-4">{count}</p>\n`,
+      `<script lang="ts">\n  let count: number = 0;\n</script>\n\n<p class="text-muted-foreground">{count}</p>\n`,
       "src/lib/modules/expenses/expense-total.svelte",
     );
     expect(result.messages.filter((m) => m.fatal)).toEqual([]);
-    expect(result.messages.map((m) => m.ruleId)).toEqual(["@litespec/no-layout-utilities"]);
+    expect(result.messages).toEqual([]);
   });
 
   it("parses a TypeScript module on its own and accepts plain code", async () => {
@@ -39,10 +39,16 @@ describe("configs.recommended", () => {
     expect(svelteResult.messages.filter((m) => m.fatal)).toEqual([]);
     expect(svelteResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-raw-color");
 
-    const [moduleResult] = await lint(
-      `export const ink = "#fff";\n`,
-      "src/lib/modules/expenses/ink.ts",
-    );
+    const [moduleResult] = await lint(`export const ink = "#fff";\n`, "src/lib/modules/expenses/ink.ts");
     expect(moduleResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-raw-color");
+  });
+
+  it("reports disallowed route imports", async () => {
+    const [result] = await lint(
+      `<script>\nimport { Chart } from "#lib/components/charts/chart.svelte";\n</script>\n\n<p>Text</p>\n`,
+      "src/routes/check-ins/+page.svelte",
+    );
+    expect(result.messages.filter((m) => m.fatal)).toEqual([]);
+    expect(result.messages.map((m) => m.ruleId)).toContain("@litespec/route-imports");
   });
 });

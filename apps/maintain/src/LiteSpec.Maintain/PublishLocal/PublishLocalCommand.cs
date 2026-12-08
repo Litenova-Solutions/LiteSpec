@@ -10,7 +10,7 @@ namespace LiteSpec.Maintain.PublishLocal;
 /// <summary>
 ///     The <c>litespec-maintain publish-local</c> command: builds the frontend reader bundle,
 ///     packs the checkout's CLI, analyzers, and npm packages at one dev version into a local
-///     feed, moves a consumer onto that build, and restores its tool and its npm packages,
+///     feed, moves a consumer onto that build, and restores its tool and its npm package,
 ///     or pins the consumer to a CI-published dev version instead of packing locally.
 /// </summary>
 /// <follows>litespec/core/release#run-one-litespec-build</follows>
@@ -29,9 +29,9 @@ static class PublishLocalCommand
         dotnet tool restore in the consumer. The CLI packs are the top-level tool
         package, the framework-dependent package, and the native package of the
         machine the command runs on, which is what the restore installs. It also packs
-        @litespec/ui-svelte and @litespec/eslint-plugin with pnpm pack at the same dev
-        version into <feed>/npm, rewrites every consumer package.json naming them to
-        file: tarball paths relative to that package, and runs
+        @litespec/eslint-plugin with pnpm pack at the same dev
+        version into <feed>/npm, rewrites every consumer package.json naming it to a
+        file: tarball path relative to that package, and runs
         pnpm install --no-frozen-lockfile in the consumer. Building the reader first
         keeps a stale bundle out of the tool package; a failed reader build stops
         the run before the first pack.
@@ -40,7 +40,7 @@ static class PublishLocalCommand
         analyzers, the top-level tool package
         pointing at the framework-dependent runtime only, and the framework-dependent
         tool package, skipping the native package of the machine. A fast run still packs
-        both npm packages and pins the consumer exactly as a full run does, and dotnet
+        the npm package and pins the consumer exactly as a full run does, and dotnet
         tool restore installs the framework-dependent package without needing a native
         package in the feed.
 
@@ -444,7 +444,7 @@ static class PublishLocalCommand
                 Console.WriteLine($"Packed {package}.");
             }
 
-            // A fast run still packs both npm packages at the same dev version.
+            // A fast run still packs the npm package at the same dev version.
             var npmFeedDir = PublishNpm.NpmFeedFor(feed);
 
             try
@@ -588,7 +588,7 @@ static class PublishLocalCommand
 
             if (npmNew.Count == 0 && npmCurrent.Count == 0)
             {
-                Console.WriteLine("No package.json under the consumer names @litespec/ui-svelte or @litespec/eslint-plugin; left alone.");
+                Console.WriteLine("No package.json under the consumer names @litespec/eslint-plugin; left alone.");
             }
         }
 

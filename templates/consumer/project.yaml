@@ -57,31 +57,8 @@ ui:
   # verification:
   #   profile: standard
   #   checks:
-  #     casingConsistency: warn
-  # actions states the destructive verbs the project adds to the base verbs, and the selector that marks a destructive control.
-  # actions:
-  #   destructiveVerbs: [archive]
-  #   destructiveSelector: '[data-variant=danger]'
   # copy states the casing style for interface labels, with optional overrides per label role and the acronyms the casing check keeps.
   # copy:
-  #   casing: title-case
-  #   buttons: sentence-case
+  #   casing: sentence-case
   #   acronyms: [PDF, API]
-  # pageTypes declares the custom page types the screens may follow beside the LiteSpec set, each with a name ending in Page.
-  # pageTypes:
-  #   custom:
-  #   - name: BoardPage
-  #     why: Moving work on the board needs a canvas beside a list, and no LiteSpec page type puts a drawing first.
-  #     width: wide
-  #     regions:
-  #       board:
-  #         holds: drawing
-  #         component: Board
-  package:
-    name: '@__PROJECT__/ui'
-    path: packages/ui
-    tokens: packages/ui/src/styles/tokens.css
-    designContract: packages/ui/DESIGN.md
-    publicExports:
-    - '@__PROJECT__/ui/tokens.css'
 selectedExtensions: []

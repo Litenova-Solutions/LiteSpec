@@ -47,7 +47,7 @@ A product area is a Behavior module: each group lists the features whose require
 
 The book shows records, not teaching. Helper text that teaches LiteSpec stays off the pages, while record content, labels, counts, and states stay on them. A term's or a state's definition is available on hover and focus rather than printed beside every use.
 
-Three views draw the UI blueprint. The screen page draws the screen's page type regions from `slots`, marking each region the screen leaves empty, and a custom page from `custom.regions` beside its `why`. Each entry point page draws its navigation map from `leadsTo`, with the entry point's screens as places and the connections between them. Each flow page draws its storyboard, the screens of the flow's steps in step order.
+Three views draw the UI blueprint. The screen page states the screen's archetype, route, offered use cases, and covered states. Each entry point page draws its navigation map from `leadsTo`, with the entry point's screens as places and the connections between them. Each flow page draws its storyboard, the screens of the flow's steps in step order.
 
 A flow's steps show in order, each with its title and its branches indented under it: each branch states its condition, the work done in its place, and the step it continues at or the outcome it ends in. Each step names where else it is reached from and carries its trace: the screens and use cases serving it, the requirements it carries with the use cases fulfilling them, and the code files and tests behind them.
 

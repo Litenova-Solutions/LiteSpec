@@ -2,7 +2,7 @@
   "name": "@litespec/eslint-plugin",
   "version": "7.0.0",
   "type": "module",
-  "description": "The LiteSpec lint rules for Svelte frontends: layout comes from @litespec/ui-svelte, never from utilities, arbitrary values or inline styles.",
+  "description": "The LiteSpec lint rules for Svelte frontends: raw colors live only in app.css and routes keep clean imports.",
   "license": "MIT",
   "main": "./index.js",
   "types": "./index.d.ts",

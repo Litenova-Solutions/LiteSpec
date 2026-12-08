@@ -31,6 +31,7 @@ internal sealed class ValidationContext
         Marks = new MarksValidator(this);
         Records = new RecordsValidator(this);
         Fields = new FieldValidator(this);
+        Registry = new RegistryValidator(this);
         ValueStyle = new ValueStyleValidator(this);
     }
 
@@ -78,6 +79,9 @@ internal sealed class ValidationContext
 
     /// <summary>Gets the field-naming validator.</summary>
     public FieldValidator Fields { get; }
+
+    /// <summary>Gets the published block registry validator.</summary>
+    public RegistryValidator Registry { get; }
 
     /// <summary>Gets the value-style validator.</summary>
     public ValueStyleValidator ValueStyle { get; }

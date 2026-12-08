@@ -290,7 +290,7 @@ properties:
     - package
     properties:
       package:
-        description: 'The workspace''s one shared UI package: the registry configuration, the copied primitive source, the token stylesheet, the source lock, and the design contract. A workspace with no controlled web frontend omits it.'
+        description: 'The workspace''s one shared UI package: the registry configuration and the copied primitive source. A workspace with no controlled web frontend omits it.'
         $ref: '#/$defs/uiPackage'
       limits:
         description: 'The screen composition limits the checks read: sections is the most stacked sections a page holds (default 3), formFields is the most fields a form holds ungrouped (default 6), and offers is the most use cases a screen offers outside a hub frame (default 4).'
@@ -307,7 +307,7 @@ properties:
             type: integer
             minimum: 1
       pageTypes:
-        description: 'The custom page types the project adds beside the LiteSpec set, each with a name ending in Page.'
+        description: 'The custom page types the project defines for its own local layouts, each with a name ending in Page.'
         type: object
         additionalProperties: false
         required:
@@ -329,16 +329,9 @@ properties:
                   type: string
                   pattern: '^[A-Z][A-Za-z0-9]*Page$'
                 why:
-                  description: Why no LiteSpec page type covers the layout, in one or two sentences.
+                  description: Why this layout needs its own page type, in one or two sentences.
                   type: string
                   minLength: 1
-                width:
-                  description: The content width the page type composes at.
-                  enum:
-                  - form
-                  - narrow
-                  - medium
-                  - wide
                 regions:
                   description: The regions of the page type, in display order, in the same format as the page type definitions.
                   type: object
@@ -401,7 +394,7 @@ properties:
                         type: string
                         pattern: '^[a-z][A-Za-z0-9]*$'
                       pageType:
-                        description: The page type the screen this region names must have.
+                        description: The custom page type the screen this region names must have.
                         type: string
                         pattern: '^[A-Z][A-Za-z0-9]*Page$'
                       excludes:
@@ -514,218 +507,6 @@ properties:
                   - title-case
                   - sentence-case
                   - none
-      verification:
-        description: The density profile and the sensor levels the route checks read.
-        type: object
-        additionalProperties: false
-        properties:
-          profile:
-            description: 'The density profile the checks read: compact, standard, spacious or custom. Defaults to standard.'
-            enum:
-            - compact
-            - standard
-            - spacious
-            - custom
-            default: standard
-          checks:
-            description: The level of each geometry sensor, and the header action cap.
-            type: object
-            additionalProperties: false
-            properties:
-              overlap:
-                enum:
-                - block
-                - warn
-                - off
-              svgLabelCollision:
-                enum:
-                - block
-                - warn
-                - off
-              overflowX:
-                enum:
-                - block
-                - warn
-                - off
-              buttonContrast:
-                enum:
-                - block
-                - warn
-                - off
-              minControlGap:
-                enum:
-                - block
-                - warn
-                - off
-              cardInCard:
-                enum:
-                - block
-                - warn
-                - off
-              formGridParity:
-                enum:
-                - block
-                - warn
-                - off
-              radiusConsistency:
-                enum:
-                - block
-                - warn
-                - off
-              breadcrumbContract:
-                enum:
-                - block
-                - warn
-                - off
-              documentPreview:
-                enum:
-                - block
-                - warn
-                - off
-              headerActionCap:
-                description: The level of the header action cap, or the level with the most actions a header holds.
-                anyOf:
-                - enum:
-                  - block
-                  - warn
-                  - off
-                - type: object
-                  additionalProperties: false
-                  required:
-                  - level
-                  properties:
-                    level:
-                      enum:
-                      - block
-                      - warn
-                      - off
-                    maxActions:
-                      description: The most actions a header holds before the check reports.
-                      type: integer
-                      minimum: 1
-              cursorPointer:
-                enum:
-                - block
-                - warn
-                - off
-              noDoubleBorders:
-                enum:
-                - block
-                - warn
-                - off
-              noTableBottomGap:
-                enum:
-                - block
-                - warn
-                - off
-              tabLayoutJump:
-                enum:
-                - block
-                - warn
-                - off
-              noUncardedContent:
-                enum:
-                - block
-                - warn
-                - off
-              destructiveActionTone:
-                enum:
-                - block
-                - warn
-                - off
-              overlayButtonOrder:
-                enum:
-                - block
-                - warn
-                - off
-              headerAnatomy:
-                enum:
-                - block
-                - warn
-                - off
-              casingConsistency:
-                enum:
-                - block
-                - warn
-                - off
-              routeStability:
-                description: The level of the route stability check, or the level with the most layout shift one navigation allows.
-                anyOf:
-                - enum:
-                  - block
-                  - warn
-                  - off
-                - type: object
-                  additionalProperties: false
-                  required:
-                  - level
-                  properties:
-                    level:
-                      enum:
-                      - block
-                      - warn
-                      - off
-                    maxShift:
-                      description: The most layout shift one navigation allows before the check reports. Defaults to 0.02.
-                      type: number
-                      minimum: 0
-              headerGeometry:
-                enum:
-                - block
-                - warn
-                - off
-              surfaceCount:
-                enum:
-                - block
-                - warn
-                - off
-              loadingFrameStability:
-                enum:
-                - block
-                - warn
-                - off
-              rawIdentifierLeak:
-                enum:
-                - block
-                - warn
-                - off
-              amountTypographyConsistency:
-                enum:
-                - block
-                - warn
-                - off
-              duplicateMetricOrAction:
-                enum:
-                - block
-                - warn
-                - off
-              navigationFocusContinuity:
-                enum:
-                - block
-                - warn
-                - off
-              textWrapsPerCharacter:
-                enum:
-                - block
-                - warn
-                - off
-              repeatedStatusText:
-                enum:
-                - block
-                - warn
-                - off
-              sideBySideTopEdge:
-                enum:
-                - block
-                - warn
-                - off
-          exceptRoutes:
-            description: The route slugs the checks skip, each naming one waived route.
-            type: array
-            uniqueItems: true
-            items:
-              type: string
-              minLength: 1
   proof:
     description: How the model builder confirms proof claims for this project.
     type: object
@@ -1057,18 +838,12 @@ $defs:
     required:
     - name
     - path
-    - tokens
-    - designContract
     - publicExports
     properties:
       name:
         type: string
         minLength: 1
       path:
-        $ref: '#/$defs/projectPath'
-      tokens:
-        $ref: '#/$defs/projectPath'
-      designContract:
         $ref: '#/$defs/projectPath'
       publicExports:
         description: The entry points applications may import.
@@ -1092,5 +867,5 @@ $defs:
         - application-balanced
         - admin-dense
       globalCss:
-        description: The one stylesheet this frontend declares, which imports the shared package's tokens.
+        description: The one stylesheet this frontend declares, which holds its theme.
         $ref: '#/$defs/projectPath'

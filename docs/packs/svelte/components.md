@@ -3,37 +3,23 @@
 **Stack:** svelte
 **Concern:** frontend-ui
 
-Every Svelte screen draws with composites from one shared UI package. This page is for developers who write route and module code in a Svelte frontend. A hand-built element beside the composites splits the product into two looks, and review loses the single list of replacements.
+Every Svelte screen composes upstream primitives and owned blocks in hand-written markup. This page is for developers who type component boundaries, keep raw markup searchable, and hold decision logic in pure modules. A wrapper around a primitive hides the upstream API, and logic inside markup escapes unit tests.
 
 ## Concepts
 
-### How Page Code Meets the Shared Package
+### How Routes Meet Primitives and Blocks
 
-The primitives come from `@litespec/ui-svelte`, the LiteSpec-owned package holding the vendored registry output. The composites sit beside the primitives in that package and import them. Page code declares layout and interaction through the composites, and each refusal in the table below names the composite to use.
+Routes compose installed primitives with owned blocks and product domain components in hand-written markup, with each import naming its home and each boundary typed under strict mode. Class names merge through the cn helper beside the installed primitives, so variant and tone choices stay typed entries instead of scattered strings. The Claimwick expense list composes its table and filter from owned blocks with domain cells for money and status, and each prop, event, and snippet carries a type that strict mode checks.
 
-| Refused | Use instead |
-|:---|:---|
-| `div`, `span` | `Stack`, `Inline`, `Columns`, `Section`, or a page type slot |
-| `button` | `Button` from the shared package |
-| `a` | `TextLink` or `ButtonLink` |
-| `input`, `select`, `textarea` | a field from the shared form library |
-| `form` | the shared form component |
-| `table` | `DataTable` |
-| `img` | the shared image component |
-
-The table above lists every refused element with its replacement. The lint plugin the [UI package](ui-package.md) page states refuses each left column, and each refusal message names the right column to use. Prose elements stay available for sentences: `p`, `h2`, `h3`, `em`, `strong`, `ul`, `ol`, and `li` carry sentences, not layout or interaction. The page type owns the `h1`, and a drawing outside the composites lives in a visual file instead of a new element.
-
-### How Style and Raw Content Stay Reviewable
-
-Class names merge through the one merge helper the shared package exports. Every merge or variant helper import lives inside that helper. The Claimwick expense status chip toggles its overdue tone with `class:overdue`.
+### How Raw Content Stays Reviewable
 
 Raw HTML passes through `{@html}`, the one template tag a search finds. Stored rich content renders under its recorded sanitization decision. A visible card, panel, or section title renders as a heading at its level, and the route suite resolves each as a heading.
 
-The route suite checks keyboard reach, visible focus, target size, and status announcements on every route. Visual files draw with semantic theme tokens. Trusted Types in report-only mode comes first, with enforcement once every reported sink passes through the named policy.
+The route suite checks keyboard reach, visible focus, target size, and status announcements on every route. Trusted Types in report-only mode comes first, with enforcement once every reported sink passes through the named policy.
 
 ### How Logic Leaves Components
 
-Decision, filter, and mapping logic lives in pure `.ts` modules beside the component or under its use-case slice. The component renders through those modules with typed props, derived values, and the four fixed class and style bindings. The Claimwick expense status chip renders a tone computed in a pure module from the expense state, keeping the component to markup and bindings.
+Decision, filter, and mapping logic lives in pure `.ts` modules beside the component or under its use-case slice. The component renders through those modules with typed props, derived values, and runes state. The Claimwick expense status chip renders a tone computed in a pure module from the expense state, keeping the component to markup over the module result.
 
 ## Standards
 
@@ -79,38 +65,6 @@ Decision, filter, and mapping logic lives in pure `.ts` modules beside the compo
 **Example:** The Claimwick expense note passes its sanitized HTML through the named policy that calls the recorded sanitizer, and the page sends the Trusted Types directive.
 
 **Reviewed for:** Does every raw markup sink run inside the named policy, with the frontend sending the Trusted Types directive? Check the Content Security Policy header and the violation reports.
-
-### Use the Stack Class and Style Bindings
-
-**ID:** `litespec/packs/svelte/components#use-the-stack-class-and-style-bindings`
-
-**Strength:** required
-
-**Applies to:** artifact: component
-
-**Statement:** A class or style binding MUST use `class`, `class:`, `style`, or `style:`.
-
-**Rationale:** Fixed forms keep styling in one vocabulary. The lint and a reviewer read the same four bindings on every component.
-
-**Example:** The Claimwick expense status chip toggles its overdue tone with `class:overdue`. The binding reads as a class toggle beside the chip markup.
-
-**Reviewed for:** Does every class or style binding use the stated form? Check the component markup.
-
-### Name Visual Files with the Stack Suffix
-
-**ID:** `litespec/packs/svelte/components#name-visual-files-with-the-stack-suffix`
-
-**Strength:** required
-
-**Applies to:** artifact: component
-
-**Statement:** A file that holds a drawing no composite makes MUST end with `.visual.svelte`.
-
-**Rationale:** The suffix marks the one place outside the composites. A search over the suffix finds every custom drawing in one pass.
-
-**Example:** The Claimwick receipt sparkline lives in `ExpenseSparkline.visual.svelte` and contains `<svg`. The suffix tells review that the file draws outside the composites, while the ESLint rules keep form and layout elements out of it.
-
-**Reviewed for:** Does every file holding a custom drawing end with the stated suffix, contain `<svg` or `<canvas`, and hold no form or layout element? Check the component folders and lint output.
 
 ### Render Raw HTML Through the Stack Sink
 

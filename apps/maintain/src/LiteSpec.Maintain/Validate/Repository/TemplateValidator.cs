@@ -130,6 +130,44 @@ internal sealed partial class TemplateValidator
         }
     }
 
+    // The synced Svelte skill is the one source of the Svelte design rules, so the
+    // template carries the release markers the sync compares against the synced copy.
+    // (litespec/core/principles#keep-one-authored-source)
+    /// <summary>Checks that the synced Svelte design skill carries its release markers.</summary>
+    internal void CheckSvelteSkill()
+    {
+        const string relative = "templates/skill/litespec-svelte-design/SKILL.md";
+        var file = JoinRoot(Context.Root, relative);
+        if (!File.Exists(file))
+        {
+            return;
+        }
+
+        string text;
+        try
+        {
+            text = FileText.ReadText(file);
+        }
+        catch (IOException)
+        {
+            return;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        if (!text.Contains("generated-by: litespec", StringComparison.Ordinal))
+        {
+            Context.Add(relative, 1, MaintainerDiagnostics.Codes.TemplateSchema, "Svelte design skill names no `generated-by: litespec` marker; the sync cannot tell a synced copy from a hand edit");
+        }
+
+        if (!text.Contains("__LITESPEC_RELEASE_METADATA__", StringComparison.Ordinal))
+        {
+            Context.Add(relative, 1, MaintainerDiagnostics.Codes.TemplateSchema, "Svelte design skill names no `__LITESPEC_RELEASE_METADATA__` marker; the sync cannot pin it to a release");
+        }
+    }
+
     /// <summary>Blanks a placeholder match, keeping line breaks so reported lines stay exact.</summary>
     /// <param name="match">The placeholder match.</param>
     /// <returns>The blanked text.</returns>

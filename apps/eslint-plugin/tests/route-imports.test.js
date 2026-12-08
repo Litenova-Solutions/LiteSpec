@@ -7,28 +7,48 @@ const ruleTester = new RuleTester();
 const svelte = { parser: svelteParser };
 
 describe("route-imports", () => {
-  it("allows the page type package, module entry points, the query cache, SvelteKit helpers, generated navigation, i18n and stylesheets", () => {
+  it("allows components, blocks, domain, app glue, module entry points, the query cache, SvelteKit helpers, generated contracts, i18n and stylesheets", () => {
     ruleTester.run("route-imports", routeImports, {
       valid: [
         {
-          code: `<script>import { createQuery } from "@tanstack/svelte-query";
-import { ListPage } from "@litespec/ui-svelte";
-import { listCheckInsQueryOptions } from "#lib/modules/health/index.ts";
+          code: `<script>import Button from "#lib/components/ui/button/button.svelte";
+import { PageFrame } from "#lib/components/blocks/page-frame.svelte";
+import { Money } from "#lib/domain/money.svelte";
+import { buildNavigation } from "#lib/app/navigation.generated";
+import { screenContracts } from "#lib/app/screen-contracts.generated";
+import { listInvoicesQueryOptions } from "#lib/modules/invoicing/index.ts";
+import { createQuery } from "@tanstack/svelte-query";
 import { goto } from "$app/navigation";
-import { buildNavigation } from "$lib/app/navigation.generated";
 import { title } from "$lib/i18n";
-import "../styles.css";</script><script module>import { mark } from "#lib/app/litespec-records.ts";</script><ListPage title={title} />`,
-          filename: "src/routes/check-ins/+page.svelte",
+import "../app.css";</script><p>Invoices</p>`,
+          filename: "src/routes/invoices/+page.svelte",
           languageOptions: svelte,
         },
         {
           code: `import { noop } from "@tanstack/svelte-query";
-import { readCheckInQueryOptions } from "#lib/modules/health/index";
+import { readInvoiceQueryOptions } from "#lib/modules/invoicing/index";
 import { load } from "./$types";`,
-          filename: "src/routes/check-ins/[checkInId]/+page.ts",
+          filename: "src/routes/invoices/[invoiceId]/+page.ts",
+        },
+        {
+          code: `import { readSession } from "#lib/app/session/session.ts";`,
+          filename: "src/routes/invoices/+page.ts",
+        },
+        {
+          code: `<script>import { setSessionContext } from "#lib/app/session/session.ts";</script><slot />`,
+          filename: "src/routes/+layout.svelte",
+          languageOptions: svelte,
         },
       ],
       invalid: [
+        {
+          code: `<script>import { Chart } from "#lib/components/charts/chart.svelte";</script><p>Text</p>`,
+          filename: "src/routes/check-ins/+page.svelte",
+          languageOptions: svelte,
+          errors: [
+            { messageId: "disallowedImport", data: { source: "#lib/components/charts/chart.svelte" } },
+          ],
+        },
         {
           code: `<script>import { checkInsQueryFn } from "#lib/modules/health/health-checks/list-check-ins/query.ts";</script><p>Text</p>`,
           filename: "src/routes/check-ins/+page.svelte",
@@ -41,12 +61,6 @@ import { load } from "./$types";`,
           ],
         },
         {
-          code: `<script>import { words } from "#lib/app/records-helpers.ts";</script><p>Text</p>`,
-          filename: "src/routes/check-ins/+page.svelte",
-          languageOptions: svelte,
-          errors: [{ messageId: "disallowedImport", data: { source: "#lib/app/records-helpers.ts" } }],
-        },
-        {
           code: `<script>import { Dialog } from "bits-ui";</script><p>Text</p>`,
           filename: "src/routes/check-ins/+page.svelte",
           languageOptions: svelte,
@@ -56,35 +70,6 @@ import { load } from "./$types";`,
           code: `import { load } from "../$types";`,
           filename: "src/routes/check-ins/[checkInId]/+page.ts",
           errors: [{ messageId: "disallowedImport", data: { source: "../$types" } }],
-        },
-      ],
-    });
-  });
-
-  it("lets a layout file import the frame code under #lib/app/ and nothing past the module entry points", () => {
-    ruleTester.run("route-imports", routeImports, {
-      valid: [
-        {
-          code: `<script>import { setSessionContext } from "#lib/app/session/session.ts";</script><slot />`,
-          filename: "src/routes/+layout.svelte",
-          languageOptions: svelte,
-        },
-        {
-          code: `import { createAppQueryClient } from "#lib/app/api/client.ts";`,
-          filename: "src/routes/(console)/+layout.ts",
-        },
-      ],
-      invalid: [
-        {
-          code: `<script>import { checkInsQueryFn } from "#lib/modules/health/health-checks/list-check-ins/query.ts";</script><slot />`,
-          filename: "src/routes/+layout.svelte",
-          languageOptions: svelte,
-          errors: [{ messageId: "disallowedImport", data: { source: "#lib/modules/health/health-checks/list-check-ins/query.ts" } }],
-        },
-        {
-          code: `import { readSession } from "#lib/app/session/session.ts";`,
-          filename: "src/routes/check-ins/+page.ts",
-          errors: [{ messageId: "disallowedImport", data: { source: "#lib/app/session/session.ts" } }],
         },
       ],
     });

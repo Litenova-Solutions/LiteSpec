@@ -48,7 +48,7 @@ A project that claims only `intent` and `behavior` gets no provisions for a code
 
 For a code target, a `Decided:` group prints before the provisions. It lists each decision the file follows with its `choice` and `reopenedWhen`, then each waiver covering a provision in the result with its `reason` and, for a gap, its `expiresOn`.
 
-When the target names a screen, a `Screen:` card prints before the Decided group. It names the screen record, its file, its job and its route, then the page type definition that screen names with its width, section limit and the question it answers, then one line per region with the slot value the screen fills, or `(empty)` for an unfilled region. A custom page type prints its local regions from the record instead, and a page type nothing defines prints the filled slots by name. The card also prints the screen's `why`, or the project reason behind a project page type.
+When the target names a screen, a `Screen:` card prints before the Decided group. It names the screen record, its file, its job, its archetype, and its route, then one line per offered use case with the route that serves it. The card also prints the screen's `why`.
 
 Without `--full`, the provisions print in two parts after the card. First come the provisions that need judgment and match the file kind or its record, as statements grouped in strength order: Required, Defaults, Advisory, then Patterns. Each item shows its identifier, its statement, and its reasons, such as `[path match (artifact endpoint); record use-case/spending.submit-expense]`.
 
@@ -154,6 +154,6 @@ Each `when` condition is evaluated against the marked record file: the use-case 
 
 The contract card reads the use case, reaction or job record file the target states from the consumer's record roots and restates its contract one item per line. The Decided group reads each followed decision's `choice` and `reopenedWhen` from its record file.
 
-The Screen card resolves its target the way the task packet does: a record id reads the screen record, a route file reads the screen its address serves, and a marked route reads the marked screen. It reads each page type's regions from the page type catalog, so a project page type prints its definition and its reason.
+The Screen card resolves its target the way the task packet does: a record id reads the screen record, a route file reads the screen its address serves, and a marked route reads the marked screen. It reads the screen's archetype, route, and offers from the screen record.
 
 Change-set mode runs the git reading `model check --since` uses. Identifier lookup reads every provision from the carried provisions file without selection filtering, so it works offline. Nothing beneath this command is separately runnable.

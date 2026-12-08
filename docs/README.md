@@ -116,7 +116,6 @@ The Reference group holds the `analyzers`, `reference`, `tools`, and `maintain` 
 - [Plan Waves](tools/plan-waves.md): lists conflict-free parallel slices with their exclusive paths from the module graph.
 - [Upgrade](tools/upgrade.md): reports the release changes the project has not applied yet.
 - [Docs Review and Render](tools/docs.md): lints changed docs and records and writes a review packet, or re-renders the book pages of changed records.
-- [UI Review](tools/ui-review.md): lists the changed routes with their golden baselines and writes a review packet.
 - [Book](tools/book.md): serves the project book live on localhost, or writes the static book with `--out`.
 - [Rules Query](tools/rules.md): lists the provisions that govern a path or record identifier, grouped by strength.
 - [Skill](tools/skill.md): installs or removes the litespec skill.
@@ -126,7 +125,7 @@ The Reference group holds the `analyzers`, `reference`, `tools`, and `maintain` 
 - [Verify Persistence Compat](tools/verify-persistence-compat.md): records stored snapshots through the consumer harness, or checks that every earlier snapshot still reads.
 - [Verify Production Smoke](tools/verify-production-smoke.md): boots the production containers, waits for readiness, and requests the smoke paths behind a forwarded https scheme.
 - [Audit Semantic](tools/audit-semantic.md): writes one review packet per changed use case and reports stub markers on changed lines.
-- [UI Audit](tools/ui-audit.md): visits each route of a running application in a browser and reports what the rendered pages show wrong.
+- [UI Audit](tools/ui-audit.md): runs the runtime health sweep over each route of a running application in a browser and reports exceptions, failed requests, accessibility violations, and structural defects.
 
 ### Maintain
 

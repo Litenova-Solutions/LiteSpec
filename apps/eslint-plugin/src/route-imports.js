@@ -1,12 +1,19 @@
-// The route import refusal. A route composes the page type from
-// @litespec/ui-svelte with data it reads back from the query cache, so a
-// file under src/routes imports only the page type package, the app module
-// entry points, the query cache library, the SvelteKit app helpers and
-// generated route types, the generated navigation and records files, the
-// i18n dictionary, and stylesheets. A layout file hosts the app frame, so it
-// may also import the frame code under #lib/app/.
+// The route import refusal. A route composes upstream primitives, shared
+// blocks, domain components, and app glue with data it reads through a
+// module entry point, so a file under src/routes imports only those
+// sources, the query cache library, the SvelteKit app helpers and
+// generated route types, the generated contract files, the i18n
+// dictionary, and stylesheets.
 
-import { fileNameOf } from "./class-text.js";
+/**
+ * The file name the rule runs on, with separators normalized.
+ * @param {object} context the rule context of the file under lint.
+ * @returns {string} the file name, or an empty string when unknown.
+ */
+function fileNameOf(context) {
+  const name = context.physicalFilename ?? context.filename ?? "";
+  return String(name).replace(/\\/g, "/");
+}
 
 /**
  * Whether an import source names the i18n dictionary: the svelte-i18n
@@ -24,13 +31,18 @@ function isI18nSource(source) {
 /**
  * Whether a route file may import an import source.
  * @param {string} source the import source as written.
- * @returns {boolean} true for the page type package, a module entry point
- * (#lib/modules/<module>/index.ts), the query cache library, a SvelteKit app
- * helper or the route's generated types, the generated navigation or records
- * file, the i18n dictionary, or a stylesheet.
+ * @returns {boolean} true for a component, block, domain, or app module, a
+ * module entry point (#lib/modules/<module>/index.ts), the query cache
+ * library, a SvelteKit app helper or the route's generated types, a
+ * generated contract file, the i18n dictionary, or a stylesheet.
  */
 function isAllowedRouteImport(source) {
-  if (source === "@litespec/ui-svelte" || source.startsWith("@litespec/ui-svelte/")) {
+  if (
+    source.startsWith("#lib/components/ui/") ||
+    source.startsWith("#lib/components/blocks/") ||
+    source.startsWith("#lib/domain/") ||
+    source.startsWith("#lib/app/")
+  ) {
     return true;
   }
   if (/^#lib\/modules\/[^/]+\/index(\.ts)?$/.test(source)) {
@@ -45,30 +57,10 @@ function isAllowedRouteImport(source) {
   if (source.endsWith(".css")) {
     return true;
   }
-  if (source.includes("navigation.generated") || /(^|\/)litespec-records(\.ts)?$/.test(source)) {
+  if (source.includes(".generated")) {
     return true;
   }
   return isI18nSource(source);
-}
-
-/**
- * Whether a layout file may import an import source: everything a route may
- * import, plus the frame code under #lib/app/.
- * @param {string} source the import source as written.
- * @returns {boolean} true for a route import or a frame module.
- */
-function isAllowedLayoutImport(source) {
-  return isAllowedRouteImport(source) || source.startsWith("#lib/app/");
-}
-
-/**
- * Whether the file is a SvelteKit layout file (+layout.svelte, +layout.ts,
- * +layout.server.ts), which hosts the app frame and draws no screen.
- * @param {string} fileName the normalized file name.
- * @returns {boolean} true for a layout file.
- */
-function isLayoutFile(fileName) {
-  return /(^|\/)\+layout(\.server)?\.(svelte|ts|js)$/.test(fileName);
 }
 
 /**
@@ -85,11 +77,12 @@ const routeImports = {
   meta: {
     type: "problem",
     docs: {
-      description: "Refuse route imports outside the page type package, module entry points, the query cache, SvelteKit helpers and route types, generated navigation and records, i18n and stylesheets.",
+      description:
+        "Refuse route imports outside components, blocks, domain, app glue, module entry points, the query cache, SvelteKit helpers and route types, generated contracts, i18n and stylesheets.",
     },
     messages: {
       disallowedImport:
-        'Move "{{source}}" out of this route file. Routes import the page type from @litespec/ui-svelte, data from a #lib/modules/<module>/index.ts entry point, the query cache from @tanstack/svelte-query, helpers from $app/* and types from ./$types, labels from the generated navigation file and the i18n dictionary, the screen mark type from the generated records file, and stylesheets.',
+        'Move "{{source}}" out of this route file. Routes import components from #lib/components/ui/ and #lib/components/blocks/, domain components from #lib/domain/, app glue from #lib/app/, data from a #lib/modules/<module>/index.ts entry point, the query cache from @tanstack/svelte-query, helpers from $app/* and types from ./$types, labels from the generated contract files and the i18n dictionary, and stylesheets.',
     },
     schema: [],
   },
@@ -98,13 +91,12 @@ const routeImports = {
     if (!isRouteFile(fileName)) {
       return {};
     }
-    const allowed = isLayoutFile(fileName) ? isAllowedLayoutImport : isAllowedRouteImport;
     /**
      * @param {object} node the import or export node carrying a source.
      */
     function checkSource(node) {
       const source = node.source && node.source.value;
-      if (typeof source !== "string" || allowed(source)) {
+      if (typeof source !== "string" || isAllowedRouteImport(source)) {
         return;
       }
       context.report({ node: node.source, messageId: "disallowedImport", data: { source } });

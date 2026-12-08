@@ -36,11 +36,11 @@ Layout files, error pages, and route groups draw no screen of their own. They ca
 
 ### How Components, Data, and Tests Fit
 
-Component authorship follows the components page, with class and style bindings in the four fixed forms. Drawings outside the composites live in visual files, and raw HTML passes through `{@html}`. Route failure draws the shared problem state on the error surface, and the page-code lint runs through the Svelte ESLint processor.
+Component authorship follows the components page, with class and style bindings in the four fixed forms. Raw HTML passes through `{@html}`. Route failure draws the shared problem state on the error surface, and the page-code lint runs through the Svelte ESLint processor.
 
 Route data lives in the query cache, filled by loads and read back by pages. Component state lives in runes, and generated reads take their cache keys from the TanStack Query plugin. Forms build on the shared form creator, and sentences live in locale dictionaries under the data page contract.
 
-Tests replace only the network call, with the real query, Svelte, SvelteKit, and form libraries in place. The Claimwick expense page test follows that shape. The shared package builds through the `shadcn-svelte` registry command, and the state-to-tone table lives in the stack states file.
+Tests replace only the network call, with the real query, Svelte, SvelteKit, and form libraries in place. The Claimwick expense page test follows that shape. Block reuse comes from copy-in registry blocks, and each closed set maps to its display beside the component that renders it.
 
 ### Which Versions Are Pinned
 

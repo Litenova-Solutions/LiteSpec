@@ -4,7 +4,7 @@ Say what page this is and what a person does on it. A reader who has read nothin
 
 ## Task
 
-Explains `pageType`, `slots`, and `why`. Say the job the person does here, in one or two sentences, then name the page type the screen uses and why it fits that job. Say what each filled slot shows: which use case, field, or screen each region holds and what the person does with it. When the screen uses a non-standard page type, state in `why` why no standard page type fits.
+Explains `job`, `archetype`, `offers`, and `leadsTo`. Say the job the person does here in one or two sentences, name the advisory screen archetype (`home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`), and state which use cases the person reaches here and which screens follow.
 
 ## States
 

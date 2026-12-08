@@ -6,8 +6,8 @@
 
 People find work through pages, while modules bound writes.
 This page is for teams that build screens, on browser or device frontends.
-A page that mixes jobs sends each reader to the wrong place, so every route carries one job, one page type, and a reviewed place in navigation.
-The [page types page](ui-page-types.md) states the page types and the slots each route fills.
+A page that mixes jobs sends each reader to the wrong place, so every route carries one job, one advisory screen archetype, and a reviewed place in navigation.
+The [Screen Archetypes page](ui-page-types.md) states the intent taxonomy a screen record names.
 The sitemap follows the person's work cadence, not the shape of the stored records.
 The [verification page](ui-verification.md) states how each route is approved and checked.
 
@@ -25,9 +25,8 @@ An aggregate or module name is no reason for a route.
 
 Claimwick's expense list serves "Find one expense among many and open it." Its expense form serves "Submit one expense with its receipt." The list leaves workspace settings alone, and the form leaves reports alone. A patron's borrow screen serves "Borrow one book with a hold," and the holds screen serves "Find a waiting hold and collect it."
 
-On a phone the same discipline holds with tighter limits.
-Each Android screen serves one job with 2 to 3 actions.
-The desktop left sidebar becomes bottom navigation with 3 to 5 primary destinations, and a settings hub list opens one focused drill-down screen per configuration facet.
+On a phone the same discipline holds.
+Each Android screen serves one job, and a settings hub list opens one focused drill-down screen per configuration facet.
 
 ### The Sitemap and Jobs Table
 
@@ -40,7 +39,7 @@ The rows come from jobs and work cadences; a backend module or aggregate list is
 | `route` | The address the screen serves, such as `/expenses` or `/settings/policies`. |
 | `navGroup` | The primary navigation group: daily work, periodic work, or settings. |
 | `section` | The optional sub-nav parent for multi-facet areas, such as `settings`. |
-| `pageType` | The page type of the screen, from the [page types page](ui-page-types.md). |
+| `archetype` | The advisory screen archetype, from the [Screen Archetypes page](ui-page-types.md). |
 | `job` | One plain sentence naming the single user job. |
 | `commands` | The offered commands, 4 per screen at most. |
 
@@ -72,26 +71,26 @@ The schema allows 4 navigation groups in total: 3 groups at the default level an
 
 ### The Decomposition Table
 
-Each job shape maps to exactly one page structure.
-The agent assigns use cases to screens by this table, and a route that uses another structure for the same shape carries an information architecture defect.
+Each job shape names an advisory `archetype` or a shared surface.
+The agent assigns use cases to screens by this table; `archetype` states intent, not a generated wrapper or a fixed layout.
+The advisory `archetype` values are `home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, and `custom`.
+A shape the table misses is a gap in this page, with no free choice behind it.
 
 | User Job Shape | Structure | Example |
 |:---|:---|:---|
-| Independent setup facets that change on one cadence | `SettingsPage` with one bounded sub-navigation of 5 to 7 grouped facets, not a sub-route for every field | Claimwick groups `Organization`, `Policies`, `Integrations`, `Members`, and `Data and Export` in one settings area; approving an expense stays outside Settings |
+| Independent setup facets that change on one cadence | `settings` archetype with one bounded sub-navigation, not a sub-route for every field | Claimwick groups `Organization`, `Policies`, `Integrations`, `Members`, and `Data and Export` in one settings area; approving an expense stays outside Settings |
 | Workspace or business switching | Global app-shell switcher | One switcher in the sidebar or header; content pages carry no second switcher |
-| Peer read and history views of one single record | `RecordPage` with URL-backed tabs | Expense detail (`/expenses/{id}`) with tabs: Overview, Payments and Reimbursements, History |
-| One high-complexity decision with mutually exclusive branches | Focused `WorkPage` workbench with route-backed mode tabs or isolated mode components | Flagged-expense review keeps a compact pinned summary header plus isolated mode views (`Match`, `Split`, `Reject`), with each mode under 250 lines |
-| Quick 1 to 3 field edit or irreversible confirmation on the current item | Modal dialog or right side sheet | Set or lift a retention hold, invite a member, confirm a destructive action |
-| Complex creation or editing workflow with 4 or more inputs or multi-line items | Dedicated `FormPage` with capped form column width (`max-w-2xl` or `max-w-3xl`) | New expense report, mileage claim, reimbursement |
+| Peer read and history views of one single record | `detail` archetype with URL-backed tabs | Expense detail (`/expenses/{id}`) with tabs: Overview, Payments and Reimbursements, History |
+| One high-complexity decision with mutually exclusive branches | `workbench` archetype with route-backed mode tabs or isolated mode components | Flagged-expense review keeps a compact pinned summary header plus isolated mode views (`Match`, `Split`, `Reject`) |
+| Quick contextual edit or irreversible confirmation on the current item | Modal dialog or right side sheet | Set or lift a retention hold, invite a member, confirm a destructive action |
+| Complex creation or editing workflow with multiple inputs or multi-line items | `form` archetype on a dedicated route | New expense report, mileage claim, reimbursement |
 
-A `WorkPage` that resolves one high-complexity decision with mutually exclusive branches states each branch in `modes` with `name`, `label`, and `offers`.
-Each mode holds at most the `ui.limits.offers` commands, default 4, and renders in an isolated sub-component under 250 lines, so a cohesive workbench stays on one screen instead of splitting into artificial sub-routes.
-A `RecordPage` whose record offers different commands in different states names each state in `modes` the same way: the record stays one ordinary detail page, and the header shows only the commands its current state allows.
+A `workbench` that resolves one high-complexity decision with mutually exclusive branches states each branch in `modes` with `name`, `label`, and `offers`.
+Each mode holds at most the `ui.limits.offers` commands, default 4, and renders in an isolated mode component, so a cohesive workbench stays on one screen instead of splitting into artificial sub-routes.
+A `detail` whose record offers different commands in different states names each state in `modes` the same way: the record stays one ordinary detail page, and the header shows only the commands its current state allows.
 
 Operational work stays out of Settings.
-A settings area with facets that change on different cadences splits into bounded areas, not a growing flat list of 8 to 15 sub-routes.
-
-A shape the table misses is a gap in this page, with no free choice behind it.
+A settings area with facets that change on different cadences splits into bounded areas, not a growing flat list.
 
 ### The Six-Step Page Existence Gate
 
@@ -99,11 +98,11 @@ A job earns the smallest surface that can carry it.
 The team runs these six steps from smallest to largest and stops at the first match.
 A job that fits an earlier step never becomes a later surface.
 
-1. Inline control or row action, or a `RulePopover` (`?`) beside the governed value. One governed figure, threshold, or derived total earns a `?` trigger that opens its rule text where the reader already stands. Claimwick shows the per-diem arithmetic beside the governed total.
-2. Modal (`Dialog`). A command with 1 to 3 inputs, or an irreversible confirmation on the current item, earns a modal. Claimwick invites a member and confirms a destructive retention hold here.
-3. Side sheet (`SideSheet`). A command with 4 to 8 contextual fields that needs the parent list visible earns a side sheet. Claimwick edits one policy facet here while the policy list stays on screen.
+1. Inline control or row action, or a `Popover` (`?`) beside the governed value. One governed figure, threshold, or derived total earns a `?` trigger that opens its rule text where the reader already stands. Claimwick shows the per-diem arithmetic beside the governed total.
+2. Modal (`Dialog`). A command with a few inputs, or an irreversible confirmation on the current item, earns a modal. Claimwick invites a member and confirms a destructive retention hold here.
+3. Side sheet (`Sheet`). A command needing contextual fields that needs the parent list visible earns a side sheet. Claimwick edits one policy facet here while the policy list stays on screen.
 4. URL-backed tab. A peer view or filter of the same entity, on the same work cadence, earns a tab on the owning record page, synced to the breadcrumb. Claimwick shows Payments and Reimbursements beside Overview on the expense detail.
-5. Wizard (`WizardPage`). A sequential high-stakes or irreversible multi-step workflow earns a wizard with a linear numbered stepper and a non-editable review summary. Claimwick files a mileage claim that needs per-leg entries before its review step.
+5. Wizard (`wizard`). A sequential high-stakes or irreversible multi-step workflow earns a wizard with a linear numbered stepper and a non-editable review summary. Claimwick files a mileage claim that needs per-leg entries before its review step.
 6. Dedicated page. A job left over after the first five steps earns its own route: an independent recurring work cadence, a deep single-record inspection, or multi-line authoring. Claimwick submits a full expense report with receipt lines here.
 
 ### Behavior-to-UI Record Mapping
@@ -113,20 +112,21 @@ The agent reads the record type first and assigns the surface from this table.
 
 | Behavior Record | UI Surface | Example |
 |:---|:---|:---|
-| `flow` with sequential high-stakes steps | `WizardPage`, or an ordered route sequence when steps sit on different cadences | Claimwick files a mileage claim leg by leg, then shows its non-editable review summary |
-| `use-case` list query | `ListPage` with one unified toolbar-plus-table card | Claimwick finds one expense among many at `/expenses` |
-| `use-case` detail query | `RecordPage` with URL-backed tabs | Claimwick inspects one expense with Overview, Payments and Reimbursements, and History tabs |
-| `use-case` command with 1 to 3 inputs | Modal `Dialog`, or an irreversible confirmation | Claimwick invites a member or confirms a destructive action |
-| `use-case` command with 4 to 8 contextual fields | `SideSheet` with the parent list visible | Claimwick edits one policy facet beside the policy list |
-| `use-case` command with multi-line authoring | `FormPage` on a dedicated route | Claimwick submits one expense report with receipt lines |
-| `rule` | `RulePopover` (`?`) anchored beside the governed heading, field, or metric | Claimwick shows the per-diem arithmetic beside the governed total |
+| `flow` with sequential high-stakes steps | `wizard`, or an ordered route sequence when steps sit on different cadences | Claimwick files a mileage claim leg by leg, then shows its non-editable review summary |
+| `use-case` list query | `list` archetype for finding one record among many | Claimwick finds one expense among many at `/expenses` |
+| `use-case` detail query | `detail` archetype with URL-backed tabs | Claimwick inspects one expense with Overview, Payments and Reimbursements, and History tabs |
+| `use-case` command with a few inputs | Modal `Dialog`, or an irreversible confirmation | Claimwick invites a member or confirms a destructive action |
+| `use-case` command needing contextual fields | `Sheet` with the parent list visible | Claimwick edits one policy facet beside the policy list |
+| `use-case` command with multi-line authoring | `form` on a dedicated route | Claimwick submits one expense report with receipt lines |
+| `rule` | `Popover` (`?`) anchored beside the governed heading, field, or metric | Claimwick shows the per-diem arithmetic beside the governed total |
 | `refusal` | Inline refusal notice on the originating surface, naming the violated rule | Claimwick refuses an over-limit expense where it was submitted, citing the policy rule |
-| `setting` | One `SettingsPage` facet in the bounded sub-navigation | Claimwick edits notification preferences under settings |
+| `setting` | One `settings` facet in the bounded sub-navigation | Claimwick edits notification preferences under settings |
 
-### Page Types and Their Slots
+### Screen Archetypes
 
-Each route fills the slots of its page type.
-The [page types page](ui-page-types.md) states the page types, their regions, the screen slots, `why`, and custom page types.
+Each route is handcrafted for its job, with `archetype` recording advisory intent rather than choosing a generated wrapper or layout.
+The [Screen Archetypes page](ui-page-types.md) states the intent taxonomy.
+Generated `screen-contracts.generated.ts` contracts bind screen identifiers, routes, archetypes, route-parameter href builders, offered use-case identifiers, and required permissions while routes render through the shared frame with one `h1` per state from upstream primitives, registry blocks, and domain pieces.
 
 ### Breadcrumb Configuration
 
@@ -231,13 +231,13 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Applies to:** artifact: record:screen
 
-**Statement:** Each screen MUST declare its `job` as one plain sentence naming the single user job, its `pageType` from the page types, the regions of that page type it fills in `slots`, and its `states`; a screen reached by address also declares its `route` and its optional sub-nav parent in `section`.
+**Statement:** Each screen MUST declare its `job` as one plain sentence naming the single user job, its `archetype` from the advisory archetypes, and its `states`; a screen reached by address also declares its `route`.
 
-**Rationale:** A screen without a stated job and page type is reviewed by feel. One sentence forces the one-job decision up front, and the page type fixes which slots and guardrails the review checks. `slots`, `states`, and `leadsTo` state what each region holds, what the page shows while busy or empty, and where each path continues. Page types defined as data with screen slots by [decision/0133-page-types-and-screen-slots](../intent/decisions/0133-page-types-and-screen-slots/0133-page-types-and-screen-slots.md).
+**Rationale:** A screen without a stated job and archetype is reviewed by feel. One sentence forces the one-job decision up front, `archetype` names intended screen kind without selecting a generated wrapper or layout, `states` state what the page shows while busy or empty, `offers` name available commands, and `leadsTo` name where each path continues.
 
-**Example:** Claimwick's expense list declares `route: /expenses`, `pageType: ListPage`, a `job` naming the scan for one expense, `slots` that fill `query` with the list-expenses use case, `primary` with the submit-expense command, `columns` with the submitted date, amount and state, and `rowOpens` with the expense record screen, and `states` for empty, loading and failed.
+**Example:** Claimwick's expense list declares `route: /expenses`, `archetype: list`, a `job` naming the scan for one expense, `offers` with the list-expenses and submit-expense use cases, `leadsTo` with the expense record screen, and `states` for empty, loading and failed.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a screen without `job`, `pageType`, or `states`, and for a `pageType` outside the page types, and `screen-slot-missing` for a required region of the page type with no value in `slots`.
+**Checked by:** `litespec model check` reports `record-invalid` for a screen without `job`, `archetype`, or `states`, and for an `archetype` outside the advisory archetypes.
 
 ### Limit Each Non-Hub Screen to Four Offered Commands
 
@@ -247,29 +247,13 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Applies to:** artifact: record:screen
 
-**Statement:** A screen MUST offer at most 4 commands in `offers`, not counting read-only lookup queries explicitly typed as queries, and a `WorkPage` resolving one high-complexity decision with mutually exclusive branches, or a `RecordPage` whose record offers different commands in different states, MAY declare `modes` holding at most 4 commands per mode.
+**Statement:** A screen MUST offer at most 4 commands in `offers`, not counting read-only lookup queries explicitly typed as queries, and a `workbench` resolving one high-complexity decision with mutually exclusive branches, or a `detail` whose record offers different commands in different states, MAY declare `modes` holding at most 4 commands per mode.
 
-**Rationale:** Each offered command is a job the page claims. A fifth offer shares the page with a second job, and the decomposition table applies again. A mutually exclusive branch is not a second job: its commands count inside its own mode, against `ui.limits.offers` with default 4, and render in an isolated sub-component under 250 lines. Untyped reads count as offers until proven otherwise.
+**Rationale:** Each offered command is a job the page claims. A fifth offer shares the page with a second job, and the decomposition table applies again. A mutually exclusive branch is not a second job: its commands count inside its own mode, against `ui.limits.offers` with default 4, and render in an isolated mode component. Untyped reads count as offers until proven otherwise.
 
 **Example:** Claimwick's flagged-expense review declares `modes` for `Match`, `Split`, and `Reject`, with 3 commands in each mode. Only the active mode renders, so the workbench stays one screen even though the branches together name more than 4 commands. Claimwick's expense record declares `modes` for `Draft` and `Submitted`: a draft offers submit and delete, a submitted expense offers withdraw, and the record stays one detail page.
 
 **Checked by:** `litespec model check` reports `screen-command-limit` (level G) for a screen whose `offers` or one mode exceeds the limit after typed queries are excluded.
-
-### Keep Route Files Small
-
-**ID:** `litespec/core/ui-ia#keep-route-files-small`
-
-**Strength:** required
-
-**Applies to:** artifact: route
-
-**Statement:** A route file MUST hold at most 350 lines with an explicit waiver decision covering any file above that limit.
-
-**Rationale:** A route file of 500 to 1,500 lines holds several jobs, modes, or facets in one file. The count is the cheapest proxy for that defect, pushing modes into isolated parts and facets into sub-routes where the page type guardrails check them. Teams treat 250 lines as the practical target, with the 350-line limit as the defect boundary.
-
-**Example:** Claimwick's flagged-expense review keeps each mode view under 250 lines by isolating `Match`, `Split`, and `Reject` behind route-backed mode tabs.
-
-**Checked by:** `litespec model check` reports `route-line-limit` (level S) for a route file over 350 lines.
 
 ### Compose Each Screen from Its Owners Queries
 
@@ -299,9 +283,9 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Rationale:** Joining each owning module's bounded summary query preserves single-module ownership without sending dozens of sequential paginated list requests from the browser. A client-side cursor loop also makes the visible total depend on when the loop stops, so two loads can disagree.
 
-**Example:** Claimwick's HomePage joins spending's monthly-summary query with payouts' pending-count query in parallel, never paging through every historical expense list page in the browser.
+**Example:** Claimwick's home joins spending's monthly-summary query with payouts' pending-count query in parallel, never paging through every historical expense list page in the browser.
 
-**Reviewed for:** Does every HomePage and ReportPage read bounded summary queries from its owning modules, with zero client-side pagination loops computing metrics? Check overview screen data loaders beside the queries they call.
+**Reviewed for:** Does every home and report read bounded summary queries from its owning modules, with zero client-side pagination loops computing metrics? Check overview screen data loaders beside the queries they call.
 
 ### Follow Overview Section List Detail Navigation
 
@@ -343,13 +327,13 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Applies to:** artifact: record:screen
 
-**Statement:** A record that carries a document MUST render as a `RecordPage` showing the document in a column of equal width beside the facts, document first and sticky while the facts scroll, with facts editable until the record's state locks them and state changing the commands rather than the layout, and never as a narrow aside, a separate tab, or a different page type.
+**Statement:** A record that carries a document MUST render on a `detail` screen showing the document beside the facts in every state, with facts editable until the record's state locks them and state changing the commands rather than the layout, and never as a separate tab or a different archetype.
 
-**Rationale:** A receipt, a bill, a signed contract, or a scanned form is the proof the facts claim. A narrow aside shrinks the proof below reading size, a separate tab hides it at the moment of decision, and a different page type rebuilds the record around one attachment. Equal columns keep the proof and the facts readable together.
+**Rationale:** A receipt, a bill, a signed contract, or a scanned form is the proof the facts claim. A separate tab hides it at the moment of decision, a different archetype rebuilds the record around one attachment, and stable document-and-facts layout keeps proof beside claims in every state.
 
-**Example:** Claimwick's expense record shows the receipt in a column of equal width beside the expense facts, receipt first and sticky while the facts scroll; a draft expense edits its facts beside the receipt, and submission changes the commands, not the layout.
+**Example:** Claimwick's expense record shows the receipt beside the expense facts; a draft expense edits its facts beside the receipt, and submission changes the commands, not the layout.
 
-**Reviewed for:** Does every record carrying a document show it beside the facts in equal columns, document first and sticky, with the same layout in every state? Open each such record and check the columns.
+**Reviewed for:** Does every record carrying a document show it beside the facts with the same document-and-facts layout in every state? Open each such record and check both content and layout.
 
 ## Conventions
 
@@ -393,6 +377,6 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 This informative example demonstrates `litespec/core/ui-ia#declare-each-screen-job-and-page-type`, `litespec/core/ui-ia#follow-overview-section-list-detail-navigation`, `litespec/core/ui-ia#keep-required-steps-on-the-default-level`, `litespec/core/ui-ia#add-detail-without-removing-default-content`, and `litespec/core/ui-ia#use-plain-labels-on-default-level-screens`.
 
-Claimwick serves employees who submit expenses and managers who approve them. Its sitemap holds a `HomePage` at `/` showing the waiting approvals queue, a `ListPage` at `/expenses` for finding one expense among many, a `RecordPage` at `/expenses/{id}` with URL-backed tabs for Overview, Payments and Reimbursements, and History, and a `SettingsPage` at `/settings/*` with one bounded sub-navigation across its grouped facets. Each list row opens its detail page with no previous, next, or queue navigation, and leaving the record returns to `/expenses`.
+Claimwick serves employees who submit expenses and managers who approve them. Its sitemap holds a `home` screen at `/` showing the waiting approvals queue, a `list` screen at `/expenses` for finding one expense among many, a `detail` screen at `/expenses/{id}` with URL-backed tabs for Overview, Payments and Reimbursements, and History, and a `settings` screen at `/settings/*` with one bounded sub-navigation across its grouped facets. Each list row opens its detail page with no previous, next, or queue navigation, and leaving the record returns to `/expenses`.
 
 Claimwick declares the everyday level for employees and the finance level for finance staff, stored with the person. The expense list serves the employee's watch step at the everyday level and shows `Travel claim`; the finance level adds the Finance audit group and opens the posting lines beneath the expense figures without moving the everyday list. A patron finds a held book from the catalogue at the patron default with `Borrowed books`, while the librarian level opens circulation notes beneath the same summary.

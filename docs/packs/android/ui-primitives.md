@@ -33,11 +33,11 @@ All visual values live in resources. Spacing follows 4dp, 8dp, 16dp, and 24dp st
 
 The Claimwick app pads list rows 16dp and separates sections 24dp, drawing amounts in the agreed money style from resources. Its approve control keeps the full 48dp target even where its visible shape runs smaller. Its warning banner reads the warning role, which resolves to its light value in day mode and its dark value at night.
 
-### Five Approved Baselines and Review Captures
+### Phone Preview in Both Themes
 
-Five screens set the visual baseline: shell with bottom navigation, list, record detail, settings drill-down, and form. The four content baselines are the standard `ListPage`, `RecordPage`, `SettingsPage`, and `FormPage`. The team approves each one on the standard emulator viewport at 1080 by 2400, in light and dark. Emulator screenshot capture runs inside `litespec ui review`, so each later screen compares against an approved look instead of a description.
+Five screens cover the recurring jobs: shell with bottom navigation, list, record detail, settings drill-down, and form. The team previews each one on the standard emulator viewport at 1080 by 2400, in light and dark, before review.
 
-| Golden screen | What it locks |
+| Screen | What the preview checks |
 |:---|:---|
 | Shell with bottom navigation | Destinations, bar visibility, and the workspace switcher |
 | List | Row layout, search placement, and empty state |
@@ -45,7 +45,7 @@ Five screens set the visual baseline: shell with bottom navigation, list, record
 | Settings drill-down | Hub list, facet layout, and the save path |
 | Form | Field rhythm, section breaks, and the footer bar |
 
-The Claimwick team approves the golden expense list on the emulator in both themes before building the remaining screens. A new Claimwick report screen captures beside the golden list screen at 1080 by 2400 in light and dark. Each mobile screen carries the name of the same job its desktop page type serves, with fewer actions and a narrower layout, and each screen previews on the emulator in light and dark before review.
+The Claimwick team previews the expense list on the emulator in both themes before building the remaining screens. A new Claimwick report screen previews beside the list screen at 1080 by 2400 in light and dark. Each mobile screen carries the name of the same job its desktop counterpart serves, with fewer actions and a narrower layout, and each screen previews on the emulator in light and dark before review.
 
 ## Standards
 
@@ -59,7 +59,7 @@ The Claimwick team approves the golden expense list on the emulator in both them
 
 **Statement:** An Android screen MUST compose exactly one of the page types and fill only that type's declared regions.
 
-**Rationale:** One page type per screen gives each screen one job and one shape, and the declared regions keep each job in its approved layout. A screen that mixes two page types serves two jobs on a surface too small for one of them, and a region filled outside its page type rebuilds layout the shared package owns.
+**Rationale:** One page type per screen gives each screen one job and one shape, and the declared regions keep each job in its approved layout. A screen that mixes two page types serves two jobs on a surface too small for one of them, and a region filled outside its page type rebuilds layout the platform contract owns.
 
 **Example:** The Claimwick expense list screen composes `ListPage` and fills its `query`, `columns`, `rowOpens`, and `empty` regions. The Claimwick expense decision screen composes `WorkPage` and fills its `context` and `decision` regions, stating its reason in `why`.
 

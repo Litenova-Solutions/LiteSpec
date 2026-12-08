@@ -10,9 +10,6 @@ namespace LiteSpec.Maintain.PublishLocal;
 /// <follows>litespec/core/release#run-one-litespec-build</follows>
 static class PublishNpm
 {
-    /// <summary>The LiteSpec Svelte page type package.</summary>
-    internal const string UiPackage = "@litespec/ui-svelte";
-
     /// <summary>The LiteSpec Svelte lint package.</summary>
     internal const string LintPackage = "@litespec/eslint-plugin";
 
@@ -20,7 +17,7 @@ static class PublishNpm
     static readonly string[] DependencySections = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 
     /// <summary>Gets the npm package names the command packs, in pack order.</summary>
-    internal static IReadOnlyList<string> PackageNames { get; } = [UiPackage, LintPackage];
+    internal static IReadOnlyList<string> PackageNames { get; } = [LintPackage];
 
     /// <summary>The absolute folder of one npm package in the checkout.</summary>
     /// <param name="root">The LiteSpec repository root the command packs from.</param>
@@ -29,7 +26,6 @@ static class PublishNpm
     /// <exception cref="InvalidOperationException">The package name is not one the command packs.</exception>
     internal static string PackageDirectory(string root, string package) => package switch
     {
-        UiPackage => Path.Combine(root, "apps", "ui-svelte"),
         LintPackage => Path.Combine(root, "apps", "eslint-plugin"),
         _ => throw new InvalidOperationException($"The npm package '{package}' is not one the command packs."),
     };
@@ -40,9 +36,9 @@ static class PublishNpm
     internal static string NpmFeedFor(string feed) => Path.Combine(feed, "npm");
 
     /// <summary>The tarball file name for a scoped package at a version.</summary>
-    /// <param name="packageName">The npm package name, such as @litespec/ui-svelte.</param>
+    /// <param name="packageName">The npm package name, such as @litespec/eslint-plugin.</param>
     /// <param name="version">The dev version the tarball carries.</param>
-    /// <returns>The tarball file name, such as litespec-ui-svelte-7.0.0-dev.42.tgz.</returns>
+    /// <returns>The tarball file name, such as litespec-eslint-plugin-7.0.0-dev.42.tgz.</returns>
     internal static string TarballFileName(string packageName, string version)
     {
         var bare = packageName.StartsWith('@')

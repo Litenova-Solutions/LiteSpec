@@ -1,17 +1,24 @@
-// The raw color refusal. Every color comes from the token scale of
-// @litespec/ui-svelte, so no app file writes a hex color or a color
-// function. The ban covers every app file, including *.visual.svelte
-// files, which keep CSS variables for their drawings.
-
-import { fileNameOf } from "./class-text.js";
+// The raw color refusal. Every color in the app comes from the theme in
+// app.css, so no other app file writes a hex color or a color function.
+// The ban covers every app file except app.css itself.
 
 /**
- * Whether the file holds generated tokens, which keep raw values by design.
- * @param {string} fileName the normalized file name.
- * @returns {boolean} true for a generated token file.
+ * The file name the rule runs on, with separators normalized.
+ * @param {object} context the rule context of the file under lint.
+ * @returns {string} the file name, or an empty string when unknown.
  */
-function isTokenFile(fileName) {
-  return fileName.endsWith("tokens.generated.css") || fileName.endsWith("tokens.json");
+function fileNameOf(context) {
+  const name = context.physicalFilename ?? context.filename ?? "";
+  return String(name).replace(/\\/g, "/");
+}
+
+/**
+ * Whether the file holds the theme, which keeps raw values by design.
+ * @param {string} fileName the normalized file name.
+ * @returns {boolean} true for the app theme file.
+ */
+function isThemeFile(fileName) {
+  return fileName.endsWith("app.css");
 }
 
 /**
@@ -77,16 +84,15 @@ const noRawColor = {
   meta: {
     type: "problem",
     docs: {
-      description: "Refuse raw color literals in every app file.",
+      description: "Refuse raw color literals in every app file except app.css.",
     },
     messages: {
-      rawColor:
-        'Raw color "{{color}}" bypasses the token scale. Use a semantic color token from @litespec/ui-svelte or tokens.json instead.',
+      rawColor: 'Raw color "{{color}}" bypasses the theme. Define the color in app.css instead.',
     },
     schema: [],
   },
   create(context) {
-    if (isTokenFile(fileNameOf(context))) {
+    if (isThemeFile(fileNameOf(context))) {
       return {};
     }
     const sourceCode = context.sourceCode ?? context.getSourceCode();

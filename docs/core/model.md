@@ -509,42 +509,6 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `host` | screen | screen | opens on | hosts |
 | `offers` | screen | use case | offers | is offered by |
 | `leadsTo` | screen | screen | leads to | is reached from |
-| `custom.regions.from` | screen | use case | reads | is read by |
-| `slots.aside.source` | screen | screen | links to source | is source for |
-| `slots.cancelTo` | screen | screen | cancels to | is cancelled to from |
-| `slots.chart.query` | screen | use case | reads | is read by |
-| `slots.chart.source` | screen | screen | links to source | is source for |
-| `slots.command` | screen | use case | runs | is run by |
-| `slots.commands` | screen | use case | runs | is run by |
-| `slots.context.query` | screen | use case | reads | is read by |
-| `slots.decision.offers` | screen | use case | offers | is offered by |
-| `slots.drill` | screen | screen | drills to | is drilled to from |
-| `slots.entryPoints` | screen | entry point | opens | is opened by |
-| `slots.export` | screen | use case | runs | is run by |
-| `slots.exports` | screen | use case | offers the file of | is saved from |
-| `slots.groups.query` | screen | use case | reads | is read by |
-| `slots.groups.command` | screen | use case | runs | is run by |
-| `slots.groups.rowOpens` | screen | screen | opens | is opened by |
-| `slots.lines.columns.options.query` | screen | use case | takes its choices from | gives the choices of |
-| `slots.lines.rowOpens` | screen | screen | opens | is opened by |
-| `slots.load` | screen | use case | reads | is read by |
-| `slots.metrics.query` | screen | use case | reads | is read by |
-| `slots.modes.offers` | screen | use case | offers | is offered by |
-| `slots.next` | screen | screen | moves to | is moved to from |
-| `slots.onboarding.steps` | screen | screen | guides through | is an onboarding step of |
-| `slots.primary` | screen | use case | runs as its primary action | is the primary action of |
-| `slots.query` | screen | use case | reads | is read by |
-| `slots.rowOpens` | screen | screen | opens | is opened by |
-| `slots.sections.source` | screen | screen | links to source | is source for |
-| `slots.steps.sections.source` | screen | screen | links to source | is source for |
-| `slots.summaryChart.query` | screen | use case | reads | is read by |
-| `slots.summaryChart.source` | screen | screen | links to source | is source for |
-| `slots.tabs.sections.source` | screen | screen | links to source | is source for |
-| `slots.variants.command` | screen | use case | runs | is run by |
-| `slots.variants.sections.source` | screen | screen | links to source | is source for |
-| `slots.workLists.query` | screen | use case | reads | is read by |
-| `slots.workLists.rowOpens` | screen | screen | opens | is opened by |
-| `slots.workLists.source` | screen | screen | links to source | is source for |
 | `ruleTable` | screen | rule table | reads values from | provides values to |
 | `parentScreen` | screen | screen | belongs to | owns |
 | `governs` | rule | aggregate, use case | governs | is governed by |

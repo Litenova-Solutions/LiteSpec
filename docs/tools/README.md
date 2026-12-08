@@ -25,14 +25,13 @@ Every command accepts `--help`. `model check` also accepts `--format json`, whic
 - [Rename Record](rename.md): renames a record identifier and rewrites every link to it.
 - [Model Builder](model.md): checks the project model with the consumer pass, reviews its prose, formats record files, renders generated outputs, answers record queries, and reports module edges.
 - [Scaffold](scaffold.md): writes the normal per-use-case code files for one use case record, or the starting route for one screen record, and never overwrites an existing file.
-- [Sync](sync.md): writes the pure data the records determine, from the `sync` targets and the frontend clients of the consumer declaration, and the generated routes, navigation, and tokens of each frontend.
+- [Sync](sync.md): writes the pure data the records determine, from the `sync` targets and the frontend clients of the consumer declaration, and the typed screen contracts, navigation, and client tables of each frontend.
 - [Serve](serve.md): keeps the project model warm and answers the four MCP tools an agent calls: task packet, check, impact and slice verification.
 - [Agent Sync](agent-sync.md): writes the thin root agent context, the path-scoped rule files and the hook settings.
 - [Hook](hook.md): runs the agent harness hooks for one edit or the stop.
 - [Plan Waves](plan-waves.md): lists conflict-free parallel slices with their exclusive paths from the module graph.
 - [Upgrade](upgrade.md): reports the release changes the project has not applied yet.
 - [Docs Review and Render](docs.md): lints changed docs and records and writes a review packet, or re-renders the book pages of changed records.
-- [UI Review](ui-review.md): lists the changed routes with their golden baselines and writes a review packet.
 - [Book](book.md): serves the project book live on localhost, or writes the static book with `--out`.
 - [Rules Query](rules.md): lists the provisions that govern a path or record identifier, grouped by strength.
 - [Skill](skill.md): installs or removes the litespec skill.
@@ -42,4 +41,4 @@ Every command accepts `--help`. `model check` also accepts `--format json`, whic
 - [Verify Persistence Compat](verify-persistence-compat.md): records stored snapshots through the consumer harness, or checks that every earlier snapshot still reads.
 - [Verify Production Smoke](verify-production-smoke.md): boots the production containers, waits for readiness, and requests the smoke paths behind a forwarded https scheme.
 - [Audit Semantic](audit-semantic.md): writes one review packet per changed use case and reports stub markers on changed lines.
-- [UI Audit](ui-audit.md): visits each route of a running application in a browser and reports what the rendered pages show wrong.
+- [UI Audit](ui-audit.md): runs the runtime health sweep over each route of a running application in a browser and reports exceptions, failed requests, accessibility violations, and structural defects.

@@ -20,7 +20,7 @@ For the use case the command writes the command or query message, its handler, a
 
 With `process/<module>.<name>`, the command writes the orchestrator of one process under the driving module's `Application/Processes/` folder: the orchestrator class driving the record steps through the saga contract, with one saga step per record step. Each step sends its participant public command and reports done, and the orchestrator sends the completion command last. The driving module needs a project under `stackConfig.dotnet.modules`; without one the command names the module and writes nothing, as it does for a use case without a project. When a step, the completion, the trigger, or the correlation key names nothing the records hold, the command names it and writes nothing.
 
-With `screen/<id>`, the command writes the starting route of one screen. For a screen whose page type has `generated: false` (a special or custom page type), it writes the route once, composing the page type component with its regions filled from the slots, and never overwrites an existing file. For a screen whose page type is generated, it runs the sync of that one screen instead.
+With `screen/<id>`, the command writes the starting route of one screen from its record: the route file wired to the screen's contract in `screen-contracts.generated.ts`, with its navigation entry and state branches. It never overwrites an existing file.
 
 The bodies are minimal: a command handler loads the aggregate, calls the act named after the use case verb, and stages it per [Application Layer](../packs/dotnet/application.md), and the command prints the aggregate act it expects. The files compile once that act exists.
 

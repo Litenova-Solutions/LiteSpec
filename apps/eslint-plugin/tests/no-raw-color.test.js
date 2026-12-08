@@ -86,7 +86,7 @@ describe("no-raw-color", () => {
     });
   });
 
-  it("passes on module paths, fragment links and token files", () => {
+  it("passes on module paths, fragment links and app.css", () => {
     ruleTester.run("no-raw-color", noRawColor, {
       valid: [
         {
@@ -100,17 +100,17 @@ describe("no-raw-color", () => {
         },
         {
           code: `const ink = "#fff";`,
-          filename: "src/lib/tokens.generated.css",
+          filename: "src/app.css",
         },
         {
-          code: `const ink = "#fff";`,
-          filename: "src/lib/tokens.json",
+          code: `const brand = "oklch(0.5 0.1 240)";`,
+          filename: "src/app.css",
         },
       ],
       invalid: [
         {
           code: `<g fill="#2563eb"><circle r="8" /></g>`,
-          filename: "src/lib/seat-map.visual.svelte",
+          filename: "src/lib/seat-map.svelte",
           languageOptions: svelte,
           errors: [{ messageId: "rawColor", data: { color: "#2563eb" } }],
         },

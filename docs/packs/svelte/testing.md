@@ -40,7 +40,7 @@ await expect(refusalFor(page, "expenses.not-found")).toBeVisible({ timeout: AFTE
 
 The browser command above runs one route contract by name. The structure test above resolves each folder against the backend tree. The refusal helper above asserts the declared result code for a refused action.
 
-Changed TypeScript lines run under StrykerJS in incremental mode. Calculation properties run on fast-check inside Vitest with seed cases from the examples table. Element queries follow role, label, name, or visible text first, scoped through `data-page-type`.
+Changed TypeScript lines run under StrykerJS in incremental mode. Calculation properties run on fast-check inside Vitest with seed cases from the examples table. Element queries follow role, label, name, or visible text first.
 
 ## Standards
 

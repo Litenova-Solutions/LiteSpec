@@ -36,7 +36,9 @@ static partial class AgentSyncCommand
         in .claude/settings.json. For the dotnet stack the command writes the three layer rule
         files dotnet-domain, dotnet-application and dotnet-infrastructure with their layer paths
         instead of one dotnet file, and copies the litespec-domain-design and
-        litespec-application-design skills into .agents/skills/. With --check it writes nothing
+        litespec-application-design skills into .agents/skills/. For the svelte stack it copies
+        the litespec-svelte-design skill into .agents/skills/ and names the official Tier A
+        svelte-code-writer and shadcn-svelte skills in AGENTS.md. With --check it writes nothing
         and exits 1 when any file would change.
 
           --root      The consumer repository to read. Defaults to the working directory.
@@ -57,8 +59,14 @@ static partial class AgentSyncCommand
     /// <summary>The dotnet stack id that owns the design skills and the three layer rule files.</summary>
     internal const string DotnetStackId = "dotnet";
 
+    /// <summary>The svelte stack id that owns the Svelte design skill.</summary>
+    internal const string SvelteStackId = "svelte";
+
     /// <summary>The design skills agent sync copies into the consumer for the dotnet stack, in sync order.</summary>
     internal static readonly string[] DesignSkills = ["litespec-domain-design", "litespec-application-design"];
+
+    /// <summary>The design skill agent sync copies into the consumer for the svelte stack.</summary>
+    internal const string SvelteDesignSkill = "litespec-svelte-design";
 
     /// <summary>The placeholder line inside each design skill template, replaced with the release stamp.</summary>
     internal const string SkillReleasePlaceholder = "__LITESPEC_RELEASE_METADATA__";
@@ -210,7 +218,7 @@ static partial class AgentSyncCommand
     /// <param name="Kind">The stack kind: backend or frontend.</param>
     internal sealed record Area(string Id, string Folder, string Kind);
 
-    /// <summary>Builds the sync plan: the agent context, one rule file per area and host with three layer files for the dotnet stack, the design skill copies for the dotnet stack, the two shared rule files and the merged settings.</summary>
+    /// <summary>Builds the sync plan: the agent context, one rule file per area and host with three layer files for the dotnet stack, the design skill copies for the dotnet and svelte stacks, the two shared rule files and the merged settings.</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <param name="home">The carried LiteSpec release root.</param>
     /// <param name="manifest">The release manifest object.</param>
@@ -232,14 +240,12 @@ static partial class AgentSyncCommand
             new PlannedFile(Path.Combine(config.Root, ".claude", "settings.json"), SettingsFile(config)),
         };
 
-        var selectsDotnet = SelectsDotnet(config);
-
         foreach (var area in areas)
         {
             if (string.Equals(area.Id, DotnetStackId, StringComparison.OrdinalIgnoreCase))
             {
                 files.AddRange(DotnetLayerFiles(config, judgment));
-                files.AddRange(DesignSkillCopies(config, home));
+                files.AddRange(DesignSkillCopies(config, home, DesignSkills));
             }
             else
             {
@@ -251,7 +257,12 @@ static partial class AgentSyncCommand
             }
         }
 
-        return new SyncPlan(files, StaleFiles(config, files, selectsDotnet));
+        if (SelectsSvelte(config))
+        {
+            files.AddRange(DesignSkillCopies(config, home, [SvelteDesignSkill]));
+        }
+
+        return new SyncPlan(files, StaleFiles(config, files));
     }
 
     /// <summary>Whether the consumer selects the dotnet stack, which owns the design skills and the three layer rule files.</summary>
@@ -259,6 +270,12 @@ static partial class AgentSyncCommand
     /// <returns>True when the dotnet stack is selected; otherwise false.</returns>
     internal static bool SelectsDotnet(ConsumerConfig config) =>
         config.Stacks.Any(stack => string.Equals(stack, DotnetStackId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether the consumer selects the svelte stack, which owns the Svelte design skill.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <returns>True when the svelte stack is selected; otherwise false.</returns>
+    internal static bool SelectsSvelte(ConsumerConfig config) =>
+        config.Stacks.Any(stack => string.Equals(stack, SvelteStackId, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The nine dotnet layer rule files: three layers for three hosts, replacing the single dotnet area file.</summary>
     /// <param name="config">The consumer configuration holding the root.</param>
@@ -334,17 +351,18 @@ static partial class AgentSyncCommand
         return string.Join("\n", lines) + "\n";
     }
 
-    /// <summary>The design skill copies for the dotnet stack: each template stamped with the carried release.</summary>
+    /// <summary>The design skill copies for one stack: each template stamped with the carried release.</summary>
     /// <param name="config">The consumer configuration holding the root.</param>
     /// <param name="home">The carried LiteSpec release root holding the skill templates.</param>
+    /// <param name="skills">The skill names to copy, in sync order.</param>
     /// <returns>The skill copies under <c>.agents/skills</c>.</returns>
     /// <exception cref="IOException">A skill template is missing or carries no placeholder line.</exception>
-    internal static IReadOnlyList<PlannedFile> DesignSkillCopies(ConsumerConfig config, string home)
+    internal static IReadOnlyList<PlannedFile> DesignSkillCopies(ConsumerConfig config, string home, IReadOnlyList<string> skills)
     {
         var release = LiteSpecHome.Version ?? "unknown";
         var copies = new List<PlannedFile>();
 
-        foreach (var skill in DesignSkills)
+        foreach (var skill in skills)
         {
             var template = Path.Combine(home, "templates", "skill", skill, "SKILL.md");
             string text;
@@ -596,8 +614,8 @@ static partial class AgentSyncCommand
         lines.Add("");
         lines.Add(MarkerLine());
         lines.Add("");
-        lines.Add("Compose every route from one locked page type, and keep one job per route.");
-        lines.Add("Build pages from the locked primitives of the project's frontend stack.");
+        lines.Add("Bind every route to its screen contract, and keep one job per route.");
+        lines.Add("Compose pages through the frame from upstream primitives, registry blocks, and domain pieces.");
         lines.Add("");
 
         foreach (var entry in entries)
@@ -707,6 +725,13 @@ static partial class AgentSyncCommand
         {
             body.Add("Before adding, designing, or restructuring a Domain aggregate, value object hierarchy, domain service, or rulebook, read `.agents/skills/litespec-domain-design/SKILL.md`.");
             body.Add("Before adding, designing, or restructuring an Application use case, handler, reaction, job, read model, endpoint, MCP tool, port, or persistence slice, read `.agents/skills/litespec-application-design/SKILL.md`.");
+            body.Add("");
+        }
+
+        if (areas.Any(area => string.Equals(area.Id, SvelteStackId, StringComparison.OrdinalIgnoreCase)))
+        {
+            body.Add("Before adding, designing, or restructuring a Svelte route, screen composition, contract binding, query mutation, refusal mapping, or i18n dictionary, read `.agents/skills/litespec-svelte-design/SKILL.md`.");
+            body.Add("For Svelte 5 runes, snippets, Tailwind v4 theme tokens, the `shadcn-svelte` CLI, and `bits-ui` mechanics, install the official Tier A skills with `npx skills add sveltejs/ai-tools --skill svelte-code-writer` and `pnpm dlx skills add huntabyte/shadcn-svelte`.");
             body.Add("");
         }
 
@@ -906,12 +931,11 @@ static partial class AgentSyncCommand
         return new DirectoryInfo(config.Root).Name;
     }
 
-    /// <summary>The stale managed files to delete: generated rule files for areas the project no longer selects, and design skill copies when the project no longer selects the dotnet stack.</summary>
+    /// <summary>The stale managed files to delete: generated rule files for areas the project no longer selects, and design skill copies for the stacks the project no longer selects.</summary>
     /// <param name="config">The consumer configuration holding the root.</param>
     /// <param name="files">The files the plan writes.</param>
-    /// <param name="selectsDotnet">True when the project selects the dotnet stack; otherwise false.</param>
     /// <returns>The stale managed files.</returns>
-    internal static IReadOnlyList<PlannedFile> StaleFiles(ConsumerConfig config, IReadOnlyList<PlannedFile> files, bool selectsDotnet)
+    internal static IReadOnlyList<PlannedFile> StaleFiles(ConsumerConfig config, IReadOnlyList<PlannedFile> files)
     {
         var wanted = files.Select(file => file.AbsolutePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var stale = new List<PlannedFile>();
@@ -959,17 +983,31 @@ static partial class AgentSyncCommand
             }
         }
 
-        if (!selectsDotnet)
-        {
-            foreach (var skill in DesignSkills)
-            {
-                var folder = Path.Combine(config.Root, ".agents", "skills", skill);
-                var entry = Path.Combine(folder, "SKILL.md");
+        var synced = new List<string>();
 
-                if (!wanted.Contains(entry) && File.Exists(entry) && SkillFiles.CarriesMarker(folder))
-                {
-                    stale.Add(new PlannedFile(entry, ""));
-                }
+        if (SelectsDotnet(config))
+        {
+            synced.AddRange(DesignSkills);
+        }
+
+        if (SelectsSvelte(config))
+        {
+            synced.Add(SvelteDesignSkill);
+        }
+
+        foreach (var skill in DesignSkills.Append(SvelteDesignSkill))
+        {
+            if (synced.Contains(skill))
+            {
+                continue;
+            }
+
+            var folder = Path.Combine(config.Root, ".agents", "skills", skill);
+            var entry = Path.Combine(folder, "SKILL.md");
+
+            if (!wanted.Contains(entry) && File.Exists(entry) && SkillFiles.CarriesMarker(folder))
+            {
+                stale.Add(new PlannedFile(entry, ""));
             }
         }
 

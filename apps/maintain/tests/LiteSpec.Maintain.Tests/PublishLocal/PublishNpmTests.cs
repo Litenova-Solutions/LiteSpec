@@ -8,16 +8,13 @@ namespace LiteSpec.Maintain.Tests.PublishLocal;
 public sealed class PublishNpmTests
 {
     /// <summary>TarballFileName strips the scope and adds the version.</summary>
-    /// <param name="package">The npm package name.</param>
-    /// <param name="version">The dev version the tarball carries.</param>
-    /// <param name="expected">The tarball file name.</param>
     /// <proves>litespec/core/release#run-one-litespec-build</proves>
-    [Theory]
-    [InlineData("@litespec/ui-svelte", "7.0.0-dev.42", "litespec-ui-svelte-7.0.0-dev.42.tgz")]
-    [InlineData("@litespec/eslint-plugin", "7.0.0-dev.42", "litespec-eslint-plugin-7.0.0-dev.42.tgz")]
-    public void TarballFileNameStripsTheScopeAndAddsTheVersion(string package, string version, string expected)
+    [Fact]
+    public void TarballFileNameStripsTheScopeAndAddsTheVersion()
     {
-        Assert.Equal(expected, PublishNpmEdits.TarballFileName(package, version));
+        Assert.Equal(
+            "litespec-eslint-plugin-7.0.0-dev.42.tgz",
+            PublishNpmEdits.TarballFileName("@litespec/eslint-plugin", "7.0.0-dev.42"));
     }
 
     /// <summary>TarballPath joins the npm feed and the tarball file name.</summary>
@@ -27,9 +24,9 @@ public sealed class PublishNpmTests
     {
         using var temp = new TempFolder("publish-npm");
         var npmFeed = Path.Combine(temp.Path, "feed", "npm");
-        var expected = Path.Combine(npmFeed, "litespec-ui-svelte-7.0.0-dev.42.tgz");
+        var expected = Path.Combine(npmFeed, "litespec-eslint-plugin-7.0.0-dev.42.tgz");
 
-        Assert.Equal(expected, PublishNpmEdits.TarballPath(npmFeed, "@litespec/ui-svelte", "7.0.0-dev.42"));
+        Assert.Equal(expected, PublishNpmEdits.TarballPath(npmFeed, "@litespec/eslint-plugin", "7.0.0-dev.42"));
     }
 
     /// <summary>NpmFeedFor names the npm folder under the feed.</summary>
@@ -43,16 +40,13 @@ public sealed class PublishNpmTests
         Assert.Equal(Path.Combine(feed, "npm"), PublishNpmEdits.NpmFeedFor(feed));
     }
 
-    /// <summary>PackageDirectory maps each npm package to its folder in the checkout.</summary>
+    /// <summary>PackageDirectory maps the npm package to its folder in the checkout.</summary>
     /// <proves>litespec/core/release#run-one-litespec-build</proves>
     [Fact]
-    public void PackageDirectoryMapsEachNpmPackageToItsFolder()
+    public void PackageDirectoryMapsTheNpmPackageToItsFolder()
     {
         using var temp = new TempFolder("publish-npm");
 
-        Assert.Equal(
-            Path.Combine(temp.Path, "apps", "ui-svelte"),
-            PublishNpmEdits.PackageDirectory(temp.Path, "@litespec/ui-svelte"));
         Assert.Equal(
             Path.Combine(temp.Path, "apps", "eslint-plugin"),
             PublishNpmEdits.PackageDirectory(temp.Path, "@litespec/eslint-plugin"));
@@ -66,6 +60,7 @@ public sealed class PublishNpmTests
         using var temp = new TempFolder("publish-npm");
 
         Assert.Throws<InvalidOperationException>(() => PublishNpmEdits.PackageDirectory(temp.Path, "@litespec/other"));
+        Assert.Equal([PublishNpmEdits.LintPackage], PublishNpmEdits.PackageNames);
     }
 
     /// <summary>FileReference names a tarball under the feed by a file: relative path.</summary>
@@ -75,10 +70,10 @@ public sealed class PublishNpmTests
     {
         using var temp = new TempFolder("publish-npm");
         var consumer = Path.Combine(temp.Path, "consumer");
-        var tarball = Path.Combine(consumer, ".agents", "local-feed", "npm", "litespec-ui-svelte-7.0.0-dev.42.tgz");
+        var tarball = Path.Combine(consumer, ".agents", "local-feed", "npm", "litespec-eslint-plugin-7.0.0-dev.42.tgz");
 
         Assert.Equal(
-            "file:.agents/local-feed/npm/litespec-ui-svelte-7.0.0-dev.42.tgz",
+            "file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz",
             PublishNpmEdits.FileReference(consumer, tarball));
     }
 
@@ -90,10 +85,10 @@ public sealed class PublishNpmTests
         using var temp = new TempFolder("publish-npm");
         var consumer = Path.Combine(temp.Path, "consumer");
         var packageDir = Path.Combine(consumer, "apps", "web");
-        var tarball = Path.Combine(consumer, ".agents", "local-feed", "npm", "litespec-ui-svelte-7.0.0-dev.42.tgz");
+        var tarball = Path.Combine(consumer, ".agents", "local-feed", "npm", "litespec-eslint-plugin-7.0.0-dev.42.tgz");
 
         Assert.Equal(
-            "file:../../.agents/local-feed/npm/litespec-ui-svelte-7.0.0-dev.42.tgz",
+            "file:../../.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz",
             PublishNpmEdits.FileReference(packageDir, tarball));
     }
 
@@ -105,7 +100,7 @@ public sealed class PublishNpmTests
         var (text, changed) = PublishNpmEdits.SetPackageVersion(
             """
             {
-              "name": "@litespec/ui-svelte",
+              "name": "@litespec/eslint-plugin",
               "version": "7.0.0"
             }
             """,
@@ -122,7 +117,7 @@ public sealed class PublishNpmTests
     {
         const string text = """
             {
-              "name": "@litespec/ui-svelte",
+              "name": "@litespec/eslint-plugin",
               "version": "7.0.0-dev.42"
             }
             """;
@@ -149,7 +144,7 @@ public sealed class PublishNpmTests
         Assert.True(PublishNpmEdits.NamesNpmPackage("""
             {
               "name": "consumer",
-              "dependencies": { "@litespec/ui-svelte": "7.0.0" }
+              "dependencies": { "@litespec/eslint-plugin": "7.0.0" }
             }
             """));
         Assert.False(PublishNpmEdits.NamesNpmPackage("""
@@ -160,24 +155,23 @@ public sealed class PublishNpmTests
             """));
     }
 
-    /// <summary>SetNpmReferences rewrites both packages to file: tarball paths.</summary>
+    /// <summary>SetNpmReferences rewrites the package to its file: tarball path.</summary>
     /// <proves>litespec/core/release#run-one-litespec-build</proves>
     [Fact]
-    public void SetNpmReferencesRewritesBothPackagesToFileTarballPaths()
+    public void SetNpmReferencesRewritesThePackageToItsFileTarballPath()
     {
         using var temp = new TempFolder("publish-npm");
         var consumer = Path.Combine(temp.Path, "consumer");
         var npmFeed = Path.Combine(consumer, ".agents", "local-feed", "npm");
         var tarballs = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["@litespec/ui-svelte"] = Path.Combine(npmFeed, "litespec-ui-svelte-7.0.0-dev.42.tgz"),
             ["@litespec/eslint-plugin"] = Path.Combine(npmFeed, "litespec-eslint-plugin-7.0.0-dev.42.tgz"),
         };
         const string text = """
             {
               "name": "consumer",
               "dependencies": {
-                "@litespec/ui-svelte": "7.0.0",
+                "@litespec/eslint-plugin": "7.0.0",
                 "svelte": "5.57.2"
               },
               "devDependencies": {
@@ -191,8 +185,8 @@ public sealed class PublishNpmTests
         Assert.True(changed);
         var root = JsonNode.Parse(updated)!.AsObject();
         Assert.Equal(
-            "file:.agents/local-feed/npm/litespec-ui-svelte-7.0.0-dev.42.tgz",
-            root["dependencies"]!["@litespec/ui-svelte"]!.GetValue<string>());
+            "file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz",
+            root["dependencies"]!["@litespec/eslint-plugin"]!.GetValue<string>());
         Assert.Equal(
             "file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz",
             root["devDependencies"]!["@litespec/eslint-plugin"]!.GetValue<string>());
@@ -208,13 +202,13 @@ public sealed class PublishNpmTests
         var consumer = Path.Combine(temp.Path, "consumer");
         var tarballs = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["@litespec/ui-svelte"] = Path.Combine(consumer, ".agents", "local-feed", "npm", "litespec-ui-svelte-7.0.0-dev.42.tgz"),
+            ["@litespec/eslint-plugin"] = Path.Combine(consumer, ".agents", "local-feed", "npm", "litespec-eslint-plugin-7.0.0-dev.42.tgz"),
         };
         const string text = """
             {
               "name": "consumer",
               "dependencies": {
-                "@litespec/ui-svelte": "file:.agents/local-feed/npm/litespec-ui-svelte-7.0.0-dev.42.tgz"
+                "@litespec/eslint-plugin": "file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz"
               }
             }
             """;
@@ -234,7 +228,7 @@ public sealed class PublishNpmTests
         var consumer = Path.Combine(temp.Path, "consumer");
         var tarballs = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["@litespec/ui-svelte"] = Path.Combine(consumer, ".agents", "local-feed", "npm", "litespec-ui-svelte-7.0.0-dev.42.tgz"),
+            ["@litespec/eslint-plugin"] = Path.Combine(consumer, ".agents", "local-feed", "npm", "litespec-eslint-plugin-7.0.0-dev.42.tgz"),
         };
         const string text = """
             {

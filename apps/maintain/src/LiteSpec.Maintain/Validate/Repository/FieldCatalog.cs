@@ -812,7 +812,6 @@ internal static class FieldCatalog
         new("screenPage", "route", FieldWordClass.DataType, "string", "The address a screen serves, or the route template of the endpoint"),
         new("screenPage", "section", FieldWordClass.DataType, "string", "The sub-navigation parent the screen sits under, if any"),
         new("screenPage", "serves", FieldWordClass.ForwardLink, "array", "The goal a flow moves or the step behavior serves"),
-        new("screenPage", "slots", FieldWordClass.DataType, "object", "The page type regions the screen fills, by region name"),
         new("screenPage", "states", FieldWordClass.Structure, "array", "The display states of the screen"),
         new("screenPage", "summary", FieldWordClass.Identity, "string", "What the record is for"),
         new("screenPage", "terms", FieldWordClass.ForwardLink, "array", "The glossary terms the record uses"),

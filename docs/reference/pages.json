@@ -1786,13 +1786,12 @@
       "path": "core/ui-page-types",
       "style": "standard",
       "area": "core",
-      "title": "User Interface Page Types",
+      "title": "User Interface Screen Archetypes",
       "intent": "",
       "sections": [
         "Concepts",
         "Standards",
-        "Conventions",
-        "Reference Example"
+        "Conventions"
       ]
     },
     {
@@ -1924,11 +1923,12 @@
       "intent": "",
       "sections": [
         "The Route",
+        "The Typed Screen Contract",
         "The Use Case Code",
         "The Generated Client",
-        "The Shared UI Package",
+        "Inline Components, Registry Blocks, and Domain Pieces",
+        "Synced Svelte Skills",
         "The Browser Proof",
-        "The Screen Regions",
         "What the Model Checks"
       ]
     },
@@ -4118,7 +4118,7 @@
       "path": "intent/decisions/0133-page-types-and-screen-slots/0133-page-types-and-screen-slots",
       "style": "decision",
       "area": "intent",
-      "title": "Page Types and Screen Slots",
+      "title": "Four-Layer UI Factory",
       "intent": "",
       "sections": [
         "Context",
@@ -5541,7 +5541,7 @@
       "style": "command",
       "area": "tools",
       "title": "Sync",
-      "intent": "\u0060litespec sync\u0060 writes the generated files the records determine: the C# data files of the \u0060sync\u0060 targets, the TypeScript tables of the frontend clients, the standard routes of the generated page types, and the navigation and token files of each browser frontend.",
+      "intent": "\u0060litespec sync\u0060 writes the generated files the records determine: the C# data files of the \u0060sync\u0060 targets, the TypeScript tables of the frontend clients, the typed screen contracts of each browser frontend, and the navigation file of each entry point.",
       "sections": [
         "Name",
         "Synopsis",
@@ -5559,25 +5559,7 @@
       "style": "command",
       "area": "tools",
       "title": "UI Audit",
-      "intent": "\u0060litespec ui audit\u0060 visits each route of a running application in a browser and reports what the rendered pages show wrong.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/ui-review.md",
-      "path": "tools/ui-review",
-      "style": "command",
-      "area": "tools",
-      "title": "UI Review",
-      "intent": "\u0060litespec ui review\u0060 lists the screen routes whose files changed since a revision, pairs each with its golden baseline PNGs when present, and writes a review packet an independent reviewer answers.",
+      "intent": "\u0060litespec ui audit\u0060 runs the runtime health sweep over each route of a running application in a browser and reports the defects the rendered pages show.",
       "sections": [
         "Name",
         "Synopsis",

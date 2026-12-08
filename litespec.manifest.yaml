@@ -211,7 +211,7 @@ packages:
     vitest: 5.x
     yaml: 2.x
     zod: 4.x
-# The baseline values are defaults that pass every token limit on docs/packs/svelte/ui-primitives.md. A project keeps them or sets its own values; values that meet the limits need no waiver.
+# The baseline values name the upstream Svelte baseline this release builds on. A project keeps them or sets its own values.
 uiBaseline:
   platform: svelte
   system: shadcn-svelte
@@ -224,12 +224,10 @@ uiBaseline:
   chartColor: neutral
   font: geist
   fontHeading: inherit
-  icons: lucide
   radius: default
   menuAccent: subtle
   menuColor: default
   componentsStyle: base-nova
-  sourceModel: shared-ui-package
   registry:
     name: shadcn-svelte
     url: 'https://shadcn-svelte.com/registry'
