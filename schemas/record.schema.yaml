@@ -5216,6 +5216,26 @@ $defs:
       section:
         description: The sub-nav parent the screen sits under, for a screen inside a sectioned entry point.
         $ref: '#/$defs/nonEmptyString'
+      modes:
+        description: Decision or lifecycle branches on a workbench or detail screen, each bounded by the screen command limit.
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - name
+          - label
+          - offers
+          properties:
+            name:
+              $ref: '#/$defs/nonEmptyString'
+            label:
+              $ref: '#/$defs/nonEmptyString'
+            offers:
+              $ref: '#/$defs/useCaseIdArray'
+              x-reads-as: offers in mode
+              x-read-back-as: is offered in mode by
       states:
         type: array
         minItems: 1
