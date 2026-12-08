@@ -48,6 +48,7 @@ sealed class ApplicationImportChecks
     public void ValidateApplicationImports(string frontendRoot, string packageName, string platform)
     {
         var boundaries = platform == "svelte" ? SvelteImportBoundaries : ReactImportBoundaries;
+        var inlinePrimitives = Path.GetFullPath(Path.Combine(frontendRoot, "src", "lib", "components", "ui"));
         foreach (var source in FileWalk.Walk(frontendRoot, file => SourceFiles.SourceFile.IsMatch(file)))
         {
             if (SourceFiles.TestFile.IsMatch(source))
@@ -56,6 +57,11 @@ sealed class ApplicationImportChecks
             }
 
             if (SourceFiles.TestDir.IsMatch(source))
+            {
+                continue;
+            }
+
+            if (FileWalk.Within(inlinePrimitives, source))
             {
                 continue;
             }
@@ -77,7 +83,10 @@ sealed class ApplicationImportChecks
                     continue;
                 }
 
-                session.Add("ui-import-invalid", $"[litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks] {boundary.Message} from shared package '{packageName}'", source);
+                var target = string.IsNullOrWhiteSpace(packageName) || packageName == "(undeclared)"
+                    ? "src/lib/components/ui/"
+                    : $"shared package '{packageName}'";
+                session.Add("ui-import-invalid", $"[litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks] {boundary.Message} from {target}", source);
             }
         }
     }

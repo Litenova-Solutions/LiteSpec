@@ -37,8 +37,15 @@ internal static class GateChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
+        var superseded = model.Records
+            .Where(candidate => candidate.Type == RecordTypes.Decision)
+            .SelectMany(candidate => candidate.Ids("supersedes"))
+            .ToHashSet(StringComparer.Ordinal);
+
         foreach (var decision in model.Records.Where(candidate =>
-            candidate.Type == RecordTypes.Decision && !MarkChecks.UnderImplementationDecisions(model.Config, candidate.File)))
+            candidate.Type == RecordTypes.Decision
+            && !superseded.Contains(candidate.Id)
+            && !MarkChecks.UnderImplementationDecisions(model.Config, candidate.File)))
         {
             // A product decision is settled by the rules, requirements and screens that name it
             // in basedOn; a decision no settled record names settles nothing.
