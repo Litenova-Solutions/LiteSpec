@@ -199,7 +199,8 @@
   {#if selectable && bulkBar !== undefined && selectedIds.length > 0}
     {@render bulkBar(selectedIds, clearSelection)}
   {/if}
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex -- keyboard-scrollable region required by WCAG scrollable-region-focusable -->
+  <!-- Keyboard-scrollable region required by WCAG scrollable-region-focusable -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     class="relative rounded-lg border bg-card overflow-x-auto"
     role="region"
