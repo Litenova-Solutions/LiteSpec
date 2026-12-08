@@ -4,7 +4,7 @@ Each provision ID resolves here to its heading, owning page, scope, record layer
 
 Run `litespec-maintain provisions` after any provision change. The repository validator fails when this page and the active standards disagree.
 
-The active release states 851 provisions in 4 groups across 5 areas.
+The active release states 853 provisions in 4 groups across 5 areas.
 
 ## Checked Share by Page
 
@@ -77,7 +77,7 @@ The active release states 851 provisions in 4 groups across 5 areas.
 | [packs/svelte/stack](../packs/svelte/stack.md) | 4 | 1 | 25% |
 | [packs/svelte/structure](../packs/svelte/structure.md) | 18 | 5 | 28% |
 | [packs/svelte/testing](../packs/svelte/testing.md) | 2 | 1 | 50% |
-| [packs/svelte/ui-package](../packs/svelte/ui-package.md) | 7 | 2 | 29% |
+| [packs/svelte/ui-package](../packs/svelte/ui-package.md) | 9 | 2 | 22% |
 | [quality/ci](../quality/ci.md) | 3 | 2 | 67% |
 | [quality/development](../quality/development.md) | 4 | 1 | 25% |
 | [quality/security](../quality/security.md) | 10 | 0 | 0% |
@@ -912,9 +912,11 @@ The active release states 851 provisions in 4 groups across 5 areas.
 | litespec/packs/svelte/ui-package#define-the-theme-once-in-the-application-stylesheet | [Define the Theme Once in the Application Stylesheet](../packs/svelte/ui-package.md#define-the-theme-once-in-the-application-stylesheet) | rule | svelte | frontend-ui | component | implementation | no | required | guidance | Do all colors and theme values come from the application stylesheet with no second theme source? Check the stylesheet and the route sources. |
 | litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source | [Install Registry Blocks as Editable Source](../packs/svelte/ui-package.md#install-registry-blocks-as-editable-source) | rule | svelte | frontend-ui | component | implementation | no | required | guidance | Does reused block source live in the app tree as owned code with no package dependency on the registry? Check the blocks folder and the package manifest. |
 | litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry | [Install Upstream Primitives Inline from the Registry](../packs/svelte/ui-package.md#install-upstream-primitives-inline-from-the-registry) | rule | svelte | frontend-ui | component | implementation | no | required | guidance | Does the tree hold upstream primitives as installed source with no wrapper package between routes and the registry output? Check the component tree and the workspace layout. |
+| litespec/packs/svelte/ui-package#keep-one-stable-shell-frame-width | [Keep One Stable Shell Frame Width](../packs/svelte/ui-package.md#keep-one-stable-shell-frame-width) | rule | svelte | frontend-ui | component, route | implementation | no | required | guidance | Do all in-shell routes share one stable left-aligned container width and header alignment, with standalone forms capping only their inner body or card? Check `PageFrame` and the standalone form routes. |
 | litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary | [Keep Route Imports Inside the Boundary](../packs/svelte/ui-package.md#keep-route-imports-inside-the-boundary) | rule | svelte | frontend-ui | route | implementation | no | required | checkable | `pnpm eslint` fails on any route import outside the stated boundary. |
 | litespec/packs/svelte/ui-package#refuse-raw-colors-outside-the-stylesheet | [Refuse Raw Colors Outside the Stylesheet](../packs/svelte/ui-package.md#refuse-raw-colors-outside-the-stylesheet) | rule | svelte | frontend-ui | component, route | implementation | no | required | checkable | `pnpm eslint` fails on any raw color literal outside the application stylesheet. |
 | litespec/packs/svelte/ui-package#refuse-thin-wrappers-around-upstream-primitives | [Refuse Thin Wrappers Around Upstream Primitives](../packs/svelte/ui-package.md#refuse-thin-wrappers-around-upstream-primitives) | rule | svelte | frontend-ui | component | implementation | no | required | guidance | Does every block own state or a cross-screen invariant with no rename-only alias in the tree? Check the blocks folder beside the installed primitives. |
+| litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing | [Solve Layout with Stock Primitives Before Customizing](../packs/svelte/ui-package.md#solve-layout-with-stock-primitives-before-customizing) | rule | svelte | frontend-ui | component, route | implementation | no | required | guidance | Did the change exhaust stock shadcn-svelte primitives, upstream layout templates, and `app.css` tokens before introducing any custom CSS or wrapper props? Check the route, block, and stylesheet diff. |
 
 ### quality
 

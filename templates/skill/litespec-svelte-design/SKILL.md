@@ -100,9 +100,9 @@ Inline primitives own buttons, cards, badges, tables, fields, inputs, selects, c
 
 Never wrap a primitive in a prop-bag alias that adds no state and no cross-screen invariant. Compose `Alert`, `Card`, `Sheet`, and semantic definition lists directly instead of adding one-off wrappers around them.
 
-When fixing a visual, layout, or interactive defect (width jump, clipping, unstyled active state, overlap), check upstream `shadcn-svelte` primitives, stock block templates (`sidebar-07`, `dashboard-01`), and Tailwind v4 `@custom-variant` rules in `app.css` first. Never invent a custom `<style>` block, custom CSS variables, or extra wrapper props to paper over a stock primitive mismatch.
+When fixing a visual, layout, or interactive defect (width jump, clipping, unstyled active state, overlap), you MUST exhaust stock upstream `shadcn-svelte` primitives, established templates (`sidebar-07`, `dashboard-01`), and Tailwind v4 `@custom-variant` rules in `app.css` first. Custom CSS, `<style>` blocks, and compensatory wrapper props fight upstream releases, hide missing stock setup, and cause drift across routes, so treat customization strictly as a last resort only after confirming stock defaults cannot solve the problem.
 
-Keep one stable shell frame across every in-shell route: one consistent left-aligned container width inside `Sidebar.Inset` with no `mx-auto` width switching between pages. Standalone forms constrain only their inner body or `<Card>` width (`max-w-2xl` or `max-w-3xl`) left-aligned under the same page header.
+Every in-shell route MUST keep one stable left-aligned shell frame width inside `Sidebar.Inset` with no `mx-auto` width switching between pages. Standalone forms constrain only their inner body or `<Card>` width (`max-w-2xl` or `max-w-3xl`) left-aligned under the exact same page header so navigation never jumps horizontally.
 
 Keep zero nested cards: `document.querySelectorAll('[data-slot="card"] [data-slot="card"]')` must stay empty. Keep zero extra stylesheets and zero raw color literals outside `app.css`, which holds the one light and dark OKLCH palette beside `mode-watcher`.
 

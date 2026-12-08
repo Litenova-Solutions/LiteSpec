@@ -732,6 +732,7 @@ static partial class AgentSyncCommand
         {
             body.Add("Before adding, designing, or restructuring a Svelte route, screen composition, contract binding, query mutation, refusal mapping, or i18n dictionary, read `.agents/skills/litespec-svelte-design/SKILL.md`.");
             body.Add("For Svelte 5 runes, snippets, Tailwind v4 theme tokens, the `shadcn-svelte` CLI, and `bits-ui` mechanics, install the official Tier A skills with `npx skills add sveltejs/ai-tools --skill svelte-code-writer` and `pnpm dlx skills add huntabyte/shadcn-svelte`.");
+            body.Add("Svelte UI MUST use stock `shadcn-svelte` primitives, established upstream templates (`sidebar-07`, `dashboard-01`), and one stable left-aligned shell frame width (`Sidebar.Inset`, capping form width on the inner body/card rather than jumping the page container): custom CSS, `<style>` blocks, and wrapper prop bags fight upstream updates, hide root causes, and cause cross-page drift, so customization is strictly a last resort only after exhausting stock defaults.");
             body.Add("");
         }
 

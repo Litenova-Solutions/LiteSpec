@@ -14622,6 +14622,24 @@
       "example": "The Claimwick console installs sidebar, card, button, table, dialog, and sonner verbatim and composes them in hand-written routes, so an upstream release lands without reconciling a fork."
     },
     {
+      "id": "litespec/packs/svelte/ui-package#keep-one-stable-shell-frame-width",
+      "heading": "Keep One Stable Shell Frame Width",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "keep-one-stable-shell-frame-width",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Do all in-shell routes share one stable left-aligned container width and header alignment, with standalone forms capping only their inner body or card? Check \u0060PageFrame\u0060 and the standalone form routes.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component, route",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "Every in-shell route MUST render inside one consistent left-aligned container width under \u0060Sidebar.Inset\u0060 with no page-container width jumps between list, detail, settings, and form routes, constraining standalone form line-length on the inner body or card instead of shrinking and centering the page container.",
+      "rationale": "Switching the outer page container between centered narrow and wide widths shifts the page heading horizontally on every navigation and tempts authors into custom layout hacks, while one stable shell frame keeps navigation calm and predictable.",
+      "example": "In the Claimwick console, every in-shell route shares one left-aligned \u0060max-w-7xl\u0060 frame inside \u0060Sidebar.Inset\u0060, and the standalone submit-expense form caps only its inner body at \u0060max-w-3xl\u0060 while the page heading stays pinned to the same left edge as the expense list."
+    },
+    {
       "id": "litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary",
       "heading": "Keep Route Imports Inside the Boundary",
       "page": "docs/packs/svelte/ui-package.md",
@@ -14674,6 +14692,24 @@
       "statement": "A frontend MUST NOT add a block that only renames a primitive without owning state or a cross-screen invariant.",
       "rationale": "A rename adds an import hop with no behavior while each copy drifts from the primitive it shadows, so the tree fills with aliases that read as API while upstream fixes pass them by.",
       "example": "The Claimwick console composes Alert, Card, and Sheet directly from installed primitives instead of adding aliases such as Callout or StatCard, and it reserves blocks for stateful pieces such as ConfirmDialog and DataTable."
+    },
+    {
+      "id": "litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing",
+      "heading": "Solve Layout with Stock Primitives Before Customizing",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "solve-layout-with-stock-primitives-before-customizing",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Did the change exhaust stock shadcn-svelte primitives, upstream layout templates, and \u0060app.css\u0060 tokens before introducing any custom CSS or wrapper props? Check the route, block, and stylesheet diff.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component, route",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A Svelte frontend MUST solve layout, spacing, state styling, and visual defects through stock shadcn-svelte primitives, established upstream templates (such as \u0060sidebar-07\u0060 and \u0060dashboard-01\u0060), and the Tailwind v4 stylesheet before adding custom CSS, \u0060\u003Cstyle\u003E\u0060 blocks, or wrapper props, treating customization strictly as a last resort.",
+      "rationale": "Custom CSS and compensatory wrapper props fight upstream updates, hide missing Tailwind v4 variants or stock layout usage, and multiply drift across routes, so exhausting stock defaults first keeps every screen consistent and upgradeable.",
+      "example": "When a Claimwick switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 \u0060@custom-variant\u0060 rules in \u0060app.css\u0060 and composes stock primitives directly instead of adding a \u0060\u003Cstyle\u003E\u0060 block or a custom filter wrapper."
     },
     {
       "id": "litespec/quality/ci#check-documentation-on-every-pull-request",

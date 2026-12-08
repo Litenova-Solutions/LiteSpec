@@ -168,6 +168,38 @@ The table above names each kept rule with what it fails on and the files it cove
 
 **Checked by:** `pnpm eslint` fails on any route import outside the stated boundary.
 
+### Solve Layout with Stock Primitives Before Customizing
+
+**ID:** `litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A Svelte frontend MUST solve layout, spacing, state styling, and visual defects through stock shadcn-svelte primitives, established upstream templates (such as `sidebar-07` and `dashboard-01`), and the Tailwind v4 stylesheet before adding custom CSS, `<style>` blocks, or wrapper props, treating customization strictly as a last resort.
+
+**Rationale:** Custom CSS and compensatory wrapper props fight upstream updates, hide missing Tailwind v4 variants or stock layout usage, and multiply drift across routes, so exhausting stock defaults first keeps every screen consistent and upgradeable.
+
+**Example:** When a Claimwick switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 `@custom-variant` rules in `app.css` and composes stock primitives directly instead of adding a `<style>` block or a custom filter wrapper.
+
+**Reviewed for:** Did the change exhaust stock shadcn-svelte primitives, upstream layout templates, and `app.css` tokens before introducing any custom CSS or wrapper props? Check the route, block, and stylesheet diff.
+
+### Keep One Stable Shell Frame Width
+
+**ID:** `litespec/packs/svelte/ui-package#keep-one-stable-shell-frame-width`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** Every in-shell route MUST render inside one consistent left-aligned container width under `Sidebar.Inset` with no page-container width jumps between list, detail, settings, and form routes, constraining standalone form line-length on the inner body or card instead of shrinking and centering the page container.
+
+**Rationale:** Switching the outer page container between centered narrow and wide widths shifts the page heading horizontally on every navigation and tempts authors into custom layout hacks, while one stable shell frame keeps navigation calm and predictable.
+
+**Example:** In the Claimwick console, every in-shell route shares one left-aligned `max-w-7xl` frame inside `Sidebar.Inset`, and the standalone submit-expense form caps only its inner body at `max-w-3xl` while the page heading stays pinned to the same left edge as the expense list.
+
+**Reviewed for:** Do all in-shell routes share one stable left-aligned container width and header alignment, with standalone forms capping only their inner body or card? Check `PageFrame` and the standalone form routes.
+
 ## Conventions
 
 None.
