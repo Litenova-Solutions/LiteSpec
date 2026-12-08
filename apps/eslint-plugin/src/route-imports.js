@@ -48,7 +48,12 @@ function isAllowedRouteImport(source) {
   if (/^#lib\/modules\/[^/]+\/index(\.ts)?$/.test(source)) {
     return true;
   }
-  if (source === "@tanstack/svelte-query") {
+  if (
+    source === "@tanstack/svelte-query" ||
+    source === "svelte" ||
+    source === "mode-watcher" ||
+    source.startsWith("@lucide/svelte/")
+  ) {
     return true;
   }
   if (source.startsWith("$app/") || source === "./$types") {
