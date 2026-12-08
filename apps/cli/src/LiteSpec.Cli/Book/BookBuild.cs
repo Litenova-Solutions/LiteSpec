@@ -71,7 +71,7 @@ static class BookBuild
         BookDecisionDetail.AddDecisionConcerns(store, config);
 
         var generatedOn = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
-        return BookSiteBuilder.Build(store, root, lexicon, FillLinks(linksTemplate, root, CommitOf(root)), config.Layers, generatedOn, PageTypeCatalog.ForProject(config));
+        return BookSiteBuilder.Build(store, root, lexicon, FillLinks(linksTemplate, root, CommitOf(root)), config.Layers, generatedOn);
     }
 
     /// <summary>

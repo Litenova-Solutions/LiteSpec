@@ -6,7 +6,7 @@ using LiteSpec.CommandLine;
 namespace LiteSpec.Cli.Audit;
 
 /// <summary>The route-suite check result: the file the rendered-page audit writes under the check results folder.</summary>
-/// <follows>litespec/core/ui-verification#run-geometry-sensors-on-every-route</follows>
+/// <follows>litespec/core/ui-verification#run-route-health-on-every-route</follows>
 static class AuditCheckResult
 {
     /// <summary>The check name the result file carries and the measured requirements name.</summary>

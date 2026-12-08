@@ -7,7 +7,7 @@ namespace LiteSpec.Cli.Tests.Model.Ui;
 public sealed class RouteCoverageChecksTests
 {
     /// <summary>A route-suite.json covering all non-waived screens (including parameter matches) passes cleanly.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "route-suite.json covering every non-waived screen passes cleanly")]
     public void RouteSuiteCoveringAllScreensPasses()
     {
@@ -30,7 +30,7 @@ public sealed class RouteCoverageChecksTests
     }
 
     /// <summary>Missing route-suite.json when non-waived screens exist reports ui-route-suite-missing for each screen.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "missing route-suite.json reports each uncovered screen")]
     public void MissingRouteSuiteJsonReportsUncoveredScreens()
     {
@@ -45,7 +45,7 @@ public sealed class RouteCoverageChecksTests
     }
 
     /// <summary>Partial route-suite.json reports only the uncovered non-waived screen.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "partial route-suite.json reports only uncovered screens")]
     public void PartialRouteSuiteJsonReportsUncoveredScreen()
     {
@@ -68,7 +68,7 @@ public sealed class RouteCoverageChecksTests
     }
 
     /// <summary>A live waiver covering a screen exempts it from route-suite.json coverage.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "live waiver excludes a screen from route-suite.json coverage")]
     public void WaivedScreenIsExcludedFromCoverageRequirement()
     {
@@ -94,7 +94,7 @@ public sealed class RouteCoverageChecksTests
     }
 
     /// <summary>A route-suite.json recording passed: false reports ui-route-suite-missing.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "failing route-suite.json reports ui-route-suite-missing")]
     public void FailingRouteSuiteJsonReportsFinding()
     {
@@ -152,11 +152,11 @@ public sealed class RouteCoverageChecksTests
         TestRecords.Write(
             root.Path,
             ".litespec/behavior/entry-points/library-app/screens/library-app.loan-list/library-app.loan-list.yaml",
-            """{"type":"screen","id":"screen/library-app.loan-list","title":"Loan List","summary":"Lists active loans.","route":"/loans","pageType":"ListPage","job":"Find an active loan.","offers":[],"leadsTo":[]}""");
+            """{"type":"screen","id":"screen/library-app.loan-list","title":"Loan List","summary":"Lists active loans.","route":"/loans","job":"Find an active loan.","offers":[],"leadsTo":[]}""");
         TestRecords.Write(
             root.Path,
             ".litespec/behavior/entry-points/library-app/screens/library-app.loan-detail/library-app.loan-detail.yaml",
-            """{"type":"screen","id":"screen/library-app.loan-detail","title":"Loan Detail","summary":"Shows one loan.","route":"/loans/{loanId}","pageType":"RecordPage","job":"Inspect one loan.","offers":[],"leadsTo":[]}""");
+            """{"type":"screen","id":"screen/library-app.loan-detail","title":"Loan Detail","summary":"Shows one loan.","route":"/loans/{loanId}","job":"Inspect one loan.","offers":[],"leadsTo":[]}""");
         WriteFile(root.Path, "apps/web/src/routes/loans/+page.svelte", "<h1>Loans</h1>\n");
         WriteFile(root.Path, "apps/web/tests/routes/every-route.spec.ts", "import { test } from \"@playwright/test\";\ntest(\"loans\", async () => {});\n");
         return root;

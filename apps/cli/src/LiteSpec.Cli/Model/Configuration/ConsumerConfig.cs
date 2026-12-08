@@ -129,9 +129,6 @@ sealed class ConsumerConfig
     /// <summary>Gets the screen composition limits the checks read, from <c>ui.limits</c> or their defaults.</summary>
     public UiLimits UiLimits { get; private set; } = UiLimits.Defaults;
 
-    /// <summary>Gets the page types the screens may follow, from <c>ui.pageTypes</c> or the baseline set.</summary>
-    public UiPageTypesConfig UiPageTypes { get; private set; } = UiPageTypesConfig.Defaults;
-
     /// <summary>Gets how screens show the path back to the start of their entry point, from <c>ui.breadcrumbs</c> or its defaults.</summary>
     public UiBreadcrumbsConfig UiBreadcrumbs { get; private set; } = UiBreadcrumbsConfig.Defaults;
 
@@ -392,7 +389,6 @@ sealed class ConsumerConfig
         }
 
         config.UiLimits = UiLimits.Read(document);
-        config.UiPageTypes = UiPageTypesConfig.Read(document);
         config.UiBreadcrumbs = UiBreadcrumbsConfig.Read(document);
         config.UiActions = UiActionsConfig.Read(document);
         config.UiCopy = UiCopyConfig.Read(document);

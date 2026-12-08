@@ -70,6 +70,8 @@ An `archetype` is one closed intent value on a screen record. The allowed values
 
 **ID:** `litespec/core/ui-page-types#select-one-screen-archetype`
 
+**Artifact:** `record:screen`
+
 **Strength:** required
 
 **Statement:** Each screen MUST name one `archetype`, using `home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`.
@@ -83,6 +85,8 @@ An `archetype` is one closed intent value on a screen record. The allowed values
 ### Match Archetype to Behavioral Job
 
 **ID:** `litespec/core/ui-page-types#match-archetype-to-behavioral-job`
+
+**Artifact:** `record:screen`
 
 **Strength:** advisory
 
@@ -99,6 +103,8 @@ An `archetype` is one closed intent value on a screen record. The allowed values
 ### Keep Screen Archetype Non-Rendering
 
 **ID:** `litespec/core/ui-page-types#keep-screen-archetype-non-rendering`
+
+**Artifact:** `record:screen`
 
 **Strength:** required
 

@@ -286,7 +286,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in the shared app folder, which holds only the generated 'litespec-records.ts', 'navigation.generated.ts' and 'tokens.generated.css' beside its area folders; move it into session/, i18n/, api/ or ui/.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in the shared app folder, which holds only the generated 'litespec-records.ts', 'navigation.generated.ts' and 'screen-contracts.generated.ts' beside its area folders; move it into session/, i18n/, api/ or ui/.", file, 1, null));
         }
     }
 

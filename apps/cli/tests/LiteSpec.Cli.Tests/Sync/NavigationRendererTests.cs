@@ -2,7 +2,7 @@ using LiteSpec.Cli.Sync;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves the navigation renderer writes the entry point's groups, levels, storage and density.</summary>
+/// <summary>Proves the navigation renderer writes the entry point's groups, levels and storage.</summary>
 public sealed class NavigationRendererTests
 {
     /// <summary>Groups render as a typed navigation object with kebab ids, labels, hrefs and inactive items, in declaration order.</summary>
@@ -12,14 +12,16 @@ public sealed class NavigationRendererTests
     {
         var groups = new List<NavigationRenderer.NavigationGroup>
         {
-            new("Loans", [new("Loans", "/loans", null), new("Borrowed copies", "/loans/borrowed", null)], null),
-            new("Returns", [new("Returns", "/returns", null)], null),
+            new("Loans", [new("Loans", "/loans", null, null), new("Borrowed copies", "/loans/borrowed", null, null)], null),
+            new("Returns", [new("Returns", "/returns", null, null)], null),
         };
 
-        var text = NavigationRenderer.RenderTypeScript(groups, [], null, null);
+        var text = NavigationRenderer.RenderTypeScript(groups, [], null);
 
         Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
-        Assert.Contains("import type { AppNavigation } from \"@litespec/ui-svelte\";", text);
+        Assert.DoesNotContain("@litespec/ui-svelte", text);
+        Assert.Contains("export interface NavigationItem {", text);
+        Assert.Contains("export interface NavigationGroup {", text);
         Assert.Contains("export const navigation: AppNavigation = {", text);
         Assert.Contains("id: \"loans\",", text);
         Assert.Contains("label: \"Loans\",", text);
@@ -32,14 +34,14 @@ public sealed class NavigationRendererTests
             "Items keep declaration order.");
     }
 
-    /// <summary>Detail levels, storage and density render when the entry point declares them.</summary>
+    /// <summary>Detail levels and storage render when the entry point declares them.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void DetailLevelsStorageAndDensityRenderWhenDeclared()
+    public void DetailLevelsAndStorageRenderWhenDeclared()
     {
         var groups = new List<NavigationRenderer.NavigationGroup>
         {
-            new("Loans", [new("Loans", "/loans", null)], null),
+            new("Loans", [new("Loans", "/loans", null, null)], null),
         };
         var levels = new List<NavigationRenderer.DetailLevel>
         {
@@ -47,50 +49,53 @@ public sealed class NavigationRendererTests
             new("finance", "Finance"),
         };
 
-        var text = NavigationRenderer.RenderTypeScript(groups, levels, "person", "application-balanced");
+        var text = NavigationRenderer.RenderTypeScript(groups, levels, "person");
 
         Assert.Contains("{ id: \"everyday\", label: \"Everyday\" },", text);
         Assert.Contains("{ id: \"finance\", label: \"Finance\" },", text);
         Assert.Contains("detailLevelStorage: \"person\",", text);
-        Assert.Contains("density: \"application-balanced\",", text);
+        Assert.DoesNotContain("density", text);
         Assert.True(
             text.IndexOf("everyday", StringComparison.Ordinal) < text.IndexOf("finance", StringComparison.Ordinal),
             "Levels keep declaration order.");
     }
 
-    /// <summary>An entry point with no groups, levels, storage or density renders empty groups and omits every optional section.</summary>
+    /// <summary>An entry point with no groups, levels or storage renders empty groups and omits every optional section.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void EmptyNavigationOmitsOptionalSections()
     {
-        var text = NavigationRenderer.RenderTypeScript([], [], null, null);
+        var text = NavigationRenderer.RenderTypeScript([], [], null);
 
-        Assert.Contains("groups: [", text);
-        Assert.DoesNotContain("id:", text);
-        Assert.DoesNotContain("detailLevels", text);
-        Assert.DoesNotContain("detailLevelStorage", text);
-        Assert.DoesNotContain("density", text);
+        var body = text[text.IndexOf("export const navigation", StringComparison.Ordinal)..];
+        Assert.Contains("groups: [", body);
+        Assert.DoesNotContain("id: \"", body);
+        Assert.DoesNotContain("detailLevels", body);
+        Assert.DoesNotContain("detailLevelStorage", body);
     }
 
-    /// <summary>Four groups render with kebab ids, group and item levels pass through, and labels escape quotes.</summary>
+    /// <summary>Four groups render with kebab ids, group and item levels and icons pass through, and labels escape quotes.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void FourGroupsRenderWithLevelsAndEscapedLabels()
+    public void FourGroupsRenderWithLevelsIconsAndEscapedLabels()
     {
         var groups = new List<NavigationRenderer.NavigationGroup>
         {
-            new("Loans", [new("Loans", "/loans", null)], null),
-            new("Returns", [new("Returns", "/returns", null)], null),
-            new("Holds", [new("Holds", "/holds", null)], null),
-            new("Finance audit", [new("Librarian's \"desk\"", "/audit", "finance")], "finance"),
+            new("Loans", [new("Loans", "/loans", null, "book-open")], null),
+            new("Returns", [new("Returns", "/returns", null, null)], null),
+            new("Holds", [new("Holds", "/holds", null, null)], null),
+            new("Finance audit", [new("Librarian's \"desk\"", "/audit", "finance", "shield-check")], "finance"),
         };
 
-        var text = NavigationRenderer.RenderTypeScript(groups, [], null, null);
+        var text = NavigationRenderer.RenderTypeScript(groups, [], null);
 
         Assert.Contains("id: \"finance-audit\",", text);
         Assert.Contains("label: \"Finance audit\",", text);
         Assert.Contains("detailLevel: \"finance\",", text);
-        Assert.Contains("label: \"Librarian's \\\"desk\\\"\",", text);
+        Assert.Contains("icon: \"book-open\" },", text);
+        Assert.Contains("icon: \"shield-check\" },", text);
+        Assert.Contains("Librarian", text);
+        Assert.Contains("\\\"desk\\\"", text);
         Assert.True(
             text.IndexOf("id: \"loans\"", StringComparison.Ordinal) < text.IndexOf("id: \"finance-audit\"", StringComparison.Ordinal),
             "Groups keep declaration order.");

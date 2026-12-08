@@ -264,7 +264,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Browser Test Reaching No Offering Screen Reports Proves Unconfirmed.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void BrowserTestReachingNoOfferingScreenReportsProvesUnconfirmed()
     {
@@ -277,7 +277,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Browser Test Reaching The Screen And Asserting Text Reports No Proves Unconfirmed.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void BrowserTestReachingTheScreenAndAssertingTextReportsNoProvesUnconfirmed()
     {
@@ -290,7 +290,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Route Suite Test With No Proves Reports Mark Missing.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void RouteSuiteTestWithNoProvesReportsMarkMissing()
     {
@@ -305,7 +305,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Route Suite Test Proving A Provision Reports No Mark Finding.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void RouteSuiteTestProvingAProvisionReportsNoMarkFinding()
     {
@@ -314,14 +314,14 @@ public sealed class ScreenCheckTests
         var model = BaseModel(temp.Path);
         model.BrowserTests.Add(new CodeBrowserTest(
             "web", "every route", Path.Combine(temp.Path, "apps", "web", "tests", "routes", "every-route.spec.ts"), 3,
-            ["litespec/core/ui-verification#run-geometry-sensors-on-every-route"], null, [], [], []));
+            ["litespec/core/ui-verification#run-route-health-on-every-route"], null, [], [], []));
 
         Assert.Empty(WithCode(model, "mark-missing"));
         Assert.Empty(WithCode(model, "mark-unknown"));
     }
 
     /// <summary>Route Suite Test Proving A Scenario Reports Mark Unresolved.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void RouteSuiteTestProvingAScenarioReportsMarkUnresolved()
     {
@@ -391,7 +391,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Address Matching Treats Parameters As Any Segment.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void AddressMatchingTreatsParametersAsAnySegment()
     {
@@ -502,9 +502,7 @@ public sealed class ScreenCheckTests
                 "{\"entryPoint\":\"entry-point/app\",\"route\":" + JsonSerializer.Serialize(route)
                 + ",\"offers\":" + JsonSerializer.Serialize(offers)
                 + ",\"serves\":" + JsonSerializer.Serialize(serves)
-                + ",\"job\":\"The reader lists loans and opens one to read it.\""
-                + ",\"pageType\":\"ListPage\""
-                + ",\"slots\":{\"query\":\"use-case/lending.list-loans\"}}"),
+                + ",\"job\":\"The reader lists loans and opens one to read it.\"}"),
         };
 
     /// <summary>Route Outside The Routes Root Reports Placement Drift.</summary>

@@ -20,8 +20,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     reached on each frontend that serves its entry point.
 /// </summary>
 /// <follows>litespec/core/edges#give-every-page-its-screen-record</follows>
-/// <follows>litespec/core/ui-ia#keep-route-files-small</follows>
-/// <follows>litespec/core/ui-verification#run-geometry-sensors-on-every-route</follows>
 internal static class ScreenChecks
 {
     /// <summary>Reports screen-unimplemented, screen-offers-drift, screen-serves-drift, step-screen-missing, reader-missing, proves-duplicate, a route outside its stack's routes root, frontend-refusal-unknown and frontend-permission-unknown.</summary>
@@ -41,110 +39,7 @@ internal static class ScreenChecks
         CheckFrontendMarkScope(model, findings);
         CheckFrontendRefusals(model, findings);
         CheckFrontendPermissions(model, findings);
-        CheckRouteBudgets(model, findings);
     }
-
-    /// <summary>The maximum number of lines in one Svelte route file before splitting the screen.</summary>
-    private const int MaxRouteLines = 350;
-
-    /// <summary>The section budget a home or report screen may claim even when the project sets a lower base.</summary>
-    private const int HubScreenSections = 5;
-
-    /// <summary>Reports each Svelte route file that exceeds the route line budget or its section budget, which the project sets and raises for a home or report screen.</summary>
-    /// <param name="model">The loaded project model that holds each frontend, route mark and screen record.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckRouteBudgets(ProjectModel model, List<Finding> findings)
-    {
-        var baseSectionLimit = model.Config.UiLimits.Sections;
-
-        foreach (var frontend in model.Config.Frontends.OrderBy(candidate => candidate.Name, StringComparer.Ordinal))
-        {
-            if (string.IsNullOrWhiteSpace(frontend.Path) || !Directory.Exists(frontend.Path))
-            {
-                continue;
-            }
-
-            foreach (var file in Ui.FileWalk.Walk(frontend.Path, path =>
-                string.Equals(Path.GetFileName(path), "+page.svelte", StringComparison.OrdinalIgnoreCase))
-                .Order(StringComparer.Ordinal))
-            {
-                string[] lines;
-
-                try
-                {
-                    lines = File.ReadAllLines(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                if (lines.Length > MaxRouteLines)
-                {
-                    findings.Add(new Finding(
-                        "route-line-limit",
-                        $"Route '{PathText.Relative(model.Config.Root, file)}' is {lines.Length} lines long; keep each route at or below {MaxRouteLines} lines.",
-                        file, 1, null)
-                    {
-                        Reader = Finding.TypeScriptReader,
-                        ReaderIsQualified = model.TypeScriptQualified,
-                    });
-                }
-
-                var stripped = CommentStripped(string.Join('\n', lines));
-                var sections = SurfaceContainerPattern().Count(stripped);
-                var sectionLimit = SectionLimitFor(model, file, baseSectionLimit);
-
-                if (sections > sectionLimit)
-                {
-                    findings.Add(new Finding(
-                        "screen-section-limit",
-                        $"Route '{PathText.Relative(model.Config.Root, file)}' renders {sections} surface sections; keep each screen at or below {sectionLimit} sections.",
-                        file, 1, null)
-                    {
-                        Reader = Finding.TypeScriptReader,
-                        ReaderIsQualified = model.TypeScriptQualified,
-                    });
-                }
-            }
-        }
-    }
-
-    /// <summary>The section budget of one route file: the project base, raised when a screen it marks is a home or report page.</summary>
-    /// <param name="model">The loaded project model that holds each route element and screen record.</param>
-    /// <param name="file">The absolute path of the Svelte route file under test.</param>
-    /// <param name="baseSectionLimit">The section limit the project's ui.limits declares.</param>
-    /// <returns>The base limit, or the home and report minimum when a marked screen claims it.</returns>
-    private static int SectionLimitFor(ProjectModel model, string file, int baseSectionLimit)
-    {
-        var sectionLimit = baseSectionLimit;
-
-        foreach (var element in model.Code.Elements.Where(element =>
-            element.Kind == CodeKind.FrontendRoute
-            && string.Equals(element.File, file, StringComparison.OrdinalIgnoreCase)))
-        {
-            foreach (var mark in element.Marks)
-            {
-                if (!model.ById.TryGetValue(mark.RecordId, out var screen)
-                    || screen.Type != RecordTypes.Screen)
-                {
-                    continue;
-                }
-
-                if (screen.Field(RecordFields.PageType) is "HomePage" or "ReportPage")
-                {
-                    sectionLimit = Math.Max(baseSectionLimit, HubScreenSections);
-                }
-            }
-        }
-
-        return sectionLimit;
-    }
-
-    /// <summary>Matches top-level surface container tags in a Svelte route template.</summary>
-    /// <returns>The compiled surface container regex.</returns>
-    private static Regex SurfaceContainerPattern() =>
-        new(@"<(?:SectionCard|Card\.Root|Drawer)\b", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>
     ///     A frontend mark naming a use case or screen outside that frontend's

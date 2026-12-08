@@ -6,7 +6,7 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Audit;
 
 /// <summary>The routes <c>litespec ui audit</c> visits: from the screen records, or from a routes file.</summary>
-/// <follows>litespec/core/ui-verification#run-geometry-sensors-on-every-route</follows>
+/// <follows>litespec/core/ui-verification#run-route-health-on-every-route</follows>
 static class AuditRoutes
 {
     /// <summary>Collects the static route of every written screen record, skipping routes with parameters.</summary>
@@ -19,32 +19,6 @@ static class AuditRoutes
             .Where(entry => entry.Route is { Length: > 0 } && !HasParameters(entry.Route))
             .OrderBy(entry => entry.Route, StringComparer.Ordinal)
             .Select(entry => new AuditRoute(entry.Route!, entry.Id))];
-
-    /// <summary>Collects declared page types keyed by route path from the written screen records, including routes with parameters.</summary>
-    /// <param name="records">Every written record.</param>
-    /// <returns>A map from route path to page type name.</returns>
-    internal static IReadOnlyDictionary<string, string> CollectPageTypes(IReadOnlyList<Record> records)
-    {
-        var pageTypes = new Dictionary<string, string>(StringComparer.Ordinal);
-
-        foreach (var record in records)
-        {
-            if (record.Derived || record.IsEntry || record.Type != RecordTypes.Screen)
-            {
-                continue;
-            }
-
-            var route = record.Field(RecordFields.Route);
-            var pageType = record.Field(RecordFields.PageType);
-
-            if (route is { Length: > 0 } && pageType is { Length: > 0 })
-            {
-                pageTypes.TryAdd(route, pageType);
-            }
-        }
-
-        return pageTypes;
-    }
 
     /// <summary>Whether the route holds a parameter the audit cannot fill: braces, brackets, a colon, or a star.</summary>
     /// <param name="path">The route path.</param>
@@ -99,41 +73,6 @@ static class AuditRoutes
         }
 
         return (routes, null);
-    }
-
-    /// <summary>Reads optional page type declarations from a routes file, keyed by route path.</summary>
-    /// <param name="file">The absolute routes file path.</param>
-    /// <returns>A map from route path to page type name.</returns>
-    internal static IReadOnlyDictionary<string, string> ReadPageTypes(string file)
-    {
-        var pageTypes = new Dictionary<string, string>(StringComparer.Ordinal);
-        JsonNode? root;
-
-        try
-        {
-            root = RecordText.Read(file);
-        }
-        catch (Exception exception) when (exception is JsonTextException or IOException or UnauthorizedAccessException)
-        {
-            return pageTypes;
-        }
-
-        if (root is not JsonArray entries)
-        {
-            return pageTypes;
-        }
-
-        foreach (var entry in entries)
-        {
-            if (entry is JsonObject route
-                && TextOf(route, "path") is { Length: > 0 } path
-                && TextOf(route, "pageType") is { Length: > 0 } pageType)
-            {
-                pageTypes.TryAdd(path, pageType);
-            }
-        }
-
-        return pageTypes;
     }
 
     /// <summary>Reads one optional string member of a routes file entry.</summary>

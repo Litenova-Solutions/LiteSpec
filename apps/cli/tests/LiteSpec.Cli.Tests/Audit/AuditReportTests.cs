@@ -14,17 +14,17 @@ public sealed class AuditReportTests
         var routes = new[] { new AuditRoute("/expenses", "screen/claimwick-app.expense-list") };
         var raw = new[]
         {
-            new AuditRawFinding("surface-nesting-invalid", "section > div", "A surface inside another surface draws its own border.", "/expenses", "light", 1440),
-            new AuditRawFinding("surface-nesting-invalid", "section > div", "A surface inside another surface draws its own border.", "/expenses", "light", 390),
-            new AuditRawFinding("surface-nesting-invalid", "section > div", "A surface inside another surface draws its own border.", "/expenses", "light", 1440),
+            new AuditRawFinding("card-nesting-invalid", "section > div", "A card is nested inside another card.", "/expenses", "light", 1440),
+            new AuditRawFinding("card-nesting-invalid", "section > div", "A card is nested inside another card.", "/expenses", "light", 390),
+            new AuditRawFinding("card-nesting-invalid", "section > div", "A card is nested inside another card.", "/expenses", "light", 1440),
         };
 
         var merged = AuditReport.Merge(raw, routes);
 
         var only = Assert.Single(merged);
-        Assert.Equal("surface-nesting-invalid", only.Code);
+        Assert.Equal("card-nesting-invalid", only.Code);
         Assert.Equal("screen/claimwick-app.expense-list", only.Subject);
-        Assert.Equal("A surface inside another surface draws its own border.", only.Message);
+        Assert.Equal("A card is nested inside another card.", only.Message);
         Assert.Equal("/expenses", only.Route);
         Assert.Equal("light", only.Scheme);
         Assert.Equal([390, 1440], only.Widths);
@@ -39,9 +39,9 @@ public sealed class AuditReportTests
         var routes = new[] { new AuditRoute("/expenses", "screen/claimwick-app.expense-list") };
         var raw = new[]
         {
-            new AuditRawFinding("text-code-invalid", "main", "The page shows the code 'null'.", "/expenses", "dark", 390),
-            new AuditRawFinding("text-code-invalid", "main", "The page shows the code 'null'.", "/expenses", "light", 390),
-            new AuditRawFinding("text-code-invalid", "aside", "The page shows the code 'null'.", "/expenses", "light", 390),
+            new AuditRawFinding("raw-text-leak", "main", "The page shows raw text 'undefined'.", "/expenses", "dark", 390),
+            new AuditRawFinding("raw-text-leak", "main", "The page shows raw text 'undefined'.", "/expenses", "light", 390),
+            new AuditRawFinding("raw-text-leak", "aside", "The page shows raw text 'undefined'.", "/expenses", "light", 390),
         };
 
         var merged = AuditReport.Merge(raw, routes);
@@ -64,14 +64,14 @@ public sealed class AuditReportTests
         };
         var raw = new[]
         {
-            new AuditRawFinding("text-code-invalid", "main", "The page shows the code 'null'.", "/expenses/new", "light", 390),
-            new AuditRawFinding("field-surface-missing", "form > input", "A field sits on the page background.", "/expenses", "light", 390),
+            new AuditRawFinding("raw-text-leak", "main", "The page shows raw text 'undefined'.", "/expenses/new", "light", 390),
+            new AuditRawFinding("horizontal-overflow", "html", "The page overflows the viewport horizontally (1600px > 1440px).", "/expenses", "light", 390),
         };
 
         var merged = AuditReport.Merge(raw, routes);
 
         Assert.Equal("/expenses", merged[0].Route);
-        Assert.Equal("field-surface-missing", merged[0].Code);
+        Assert.Equal("horizontal-overflow", merged[0].Code);
         Assert.Equal("/expenses/new", merged[1].Route);
     }
 
@@ -81,16 +81,16 @@ public sealed class AuditReportTests
     public void FormatsFindingLine()
     {
         var finding = new AuditFinding(
-            "surface-nesting-invalid",
+            "card-nesting-invalid",
             "screen/claimwick-app.expense-list",
-            "A surface inside another surface draws its own border.",
+            "A card is nested inside another card.",
             "/expenses",
             "light",
             [390, 1440],
             "section > div:nth-of-type(2)");
 
         Assert.Equal(
-            "/expenses [light 390,1440] [surface-nesting-invalid] A surface inside another surface draws its own border. (section > div:nth-of-type(2))",
+            "/expenses [light 390,1440] [card-nesting-invalid] A card is nested inside another card. (section > div:nth-of-type(2))",
             AuditReport.Line(finding));
     }
 
@@ -103,9 +103,9 @@ public sealed class AuditReportTests
         var findings = new[]
         {
             new AuditFinding(
-                "primary-action-duplicate",
+                "heading-duplicate",
                 "screen/claimwick-app.expense-list",
-                "The view shows 2 primary actions.",
+                "The page renders 2 visible h1 headings.",
                 "/expenses",
                 "dark",
                 [390],
@@ -121,9 +121,9 @@ public sealed class AuditReportTests
         Assert.Equal(390, ((JsonArray)json["widths"]!)[0]!.GetValue<int>());
         Assert.Equal("dark", ((JsonArray)json["schemes"]!)[0]!.GetValue<string>());
         var finding = ((JsonArray)json["findings"]!)[0]!;
-        Assert.Equal("primary-action-duplicate", finding["code"]!.GetValue<string>());
+        Assert.Equal("heading-duplicate", finding["code"]!.GetValue<string>());
         Assert.Equal("screen/claimwick-app.expense-list", finding["subject"]!.GetValue<string>());
-        Assert.Equal("The view shows 2 primary actions.", finding["message"]!.GetValue<string>());
+        Assert.Equal("The page renders 2 visible h1 headings.", finding["message"]!.GetValue<string>());
         Assert.Equal("/expenses", finding["route"]!.GetValue<string>());
         Assert.Equal("dark", finding["scheme"]!.GetValue<string>());
         Assert.Equal(390, ((JsonArray)finding["widths"]!)[0]!.GetValue<int>());
@@ -170,7 +170,7 @@ public sealed class AuditReportTests
     /// <param name="method">The request method.</param>
     /// <param name="status">The response status.</param>
     /// <param name="statusText">The response status as text.</param>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Theory(DisplayName = "a 5xx same-origin fetch or XHR response names its method, path, and status, without the query")]
     [InlineData("Fetch", "GET", 500, "500")]
     [InlineData("XHR", "POST", 503, "503")]
@@ -205,7 +205,7 @@ public sealed class AuditReportTests
     /// <param name="url">The response address.</param>
     /// <param name="status">The response status.</param>
     /// <param name="tracked">Whether the request was tracked from requestWillBeSent.</param>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Theory(DisplayName = "a response that is not a failed same-origin page request reports nothing")]
     [InlineData("XHR", "http://localhost:4173/api/reports", 200, true)]
     [InlineData("XHR", "http://localhost:4173/api/reports", 404, true)]
@@ -239,7 +239,7 @@ public sealed class AuditReportTests
     /// <summary>A failed same-origin fetch or XHR load names its method, path, and error, without the query.</summary>
     /// <param name="errorText">The network error text, or null when the event holds none.</param>
     /// <param name="reason">The reason the message names.</param>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Theory(DisplayName = "a failed same-origin fetch or XHR load names its method, path, and error, without the query")]
     [InlineData("net::ERR_CONNECTION_REFUSED", "net::ERR_CONNECTION_REFUSED")]
     [InlineData(null, "the network failed")]
@@ -275,7 +275,7 @@ public sealed class AuditReportTests
     /// <param name="type">The network resource type.</param>
     /// <param name="url">The request address.</param>
     /// <param name="tracked">Whether the request was tracked from requestWillBeSent.</param>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Theory(DisplayName = "a load failure the page aborted, or that is not a same-origin page request, reports nothing")]
     [InlineData(true, "XHR", "http://localhost:4173/api/reports", true)]
     [InlineData(false, "XHR", "https://cdn.example.net/lib.js", true)]
@@ -304,7 +304,7 @@ public sealed class AuditReportTests
     /// <summary>A request path holds the address path without its query string or fragment.</summary>
     /// <param name="url">The request address.</param>
     /// <param name="path">The expected path.</param>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Theory(DisplayName = "a request path holds the address path without its query string or fragment")]
     [InlineData("http://localhost:4173/api/reports?period=2026-10#top", "/api/reports")]
     [InlineData("http://localhost:4173/", "/")]
@@ -316,7 +316,7 @@ public sealed class AuditReportTests
     }
 
     /// <summary>A sent request reads its id, method, and address from the event.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "a sent request reads its id, method, and address from the event")]
     public void SentRequestReadsMethodAndAddress()
     {
@@ -339,7 +339,7 @@ public sealed class AuditReportTests
     }
 
     /// <summary>A sent request without an id, method, or address reads nothing.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "a sent request without an id, method, or address reads nothing")]
     public void SentRequestIgnoresIncompleteEvents()
     {

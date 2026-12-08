@@ -34,21 +34,6 @@ allOf:
   then:
     required:
     - frontends
-- $comment: A controlled web frontend composes the shared package, so declaring one makes the package required. A workspace whose frontends are all outside the contract declares no package.
-  if:
-    required:
-    - frontends
-    properties:
-      frontends:
-        contains:
-          required:
-          - platform
-          properties:
-            platform:
-              const: svelte
-  then:
-    required:
-    - ui
 properties:
   schemaVersion:
     $comment: 'Each release pins one exact shape. A consumer adopting a later release absorbs every difference at that moment, so no minor-compatible range exists between two releases. See litespec/core/authoring#publish-each-release-as-a-complete-contract and litespec/core/authoring#exclude-cross-release-compatibility-work.'
@@ -283,11 +268,9 @@ properties:
           required:
           - ui
   ui:
-    description: The shared UI package the controlled frontends draw from.
+    description: Optional shared UI package and screen composition settings for controlled frontends.
     type: object
     additionalProperties: false
-    required:
-    - package
     properties:
       package:
         description: 'The workspace''s one shared UI package: the registry configuration and the copied primitive source. A workspace with no controlled web frontend omits it.'

@@ -17,9 +17,6 @@ static class SyncNaming
     /// <summary>The header line every synced C# and TypeScript file opens with.</summary>
     public const string HeaderLine = "// " + HeaderText;
 
-    /// <summary>The header line every synced stylesheet opens with; CSS has no line comment, so a line comment would void the first rule.</summary>
-    public const string CssHeaderLine = "/* " + HeaderText + " */";
-
     /// <summary>The PascalCase form of a record module name, such as Spending for spending.</summary>
     /// <param name="module">The record module name.</param>
     /// <returns>The module name in PascalCase.</returns>

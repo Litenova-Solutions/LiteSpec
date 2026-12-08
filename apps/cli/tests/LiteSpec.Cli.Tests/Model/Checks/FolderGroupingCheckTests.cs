@@ -1079,7 +1079,7 @@ public sealed class FolderGroupingCheckTests
         WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "session", "session.ts"), "export {};\n");
         WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "litespec-records.ts"), "export {};\n");
         WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "navigation.generated.ts"), "export {};\n");
-        WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "tokens.generated.css"), ":root {}\n");
+        WriteSource(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "screen-contracts.generated.ts"), "export {};\n");
 
         Assert.Empty(Run(model));
     }

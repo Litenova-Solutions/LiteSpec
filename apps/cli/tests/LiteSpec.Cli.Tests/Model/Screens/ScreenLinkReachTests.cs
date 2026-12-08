@@ -49,8 +49,7 @@ public sealed class ScreenLinkReachTests
         var model = BuildModel(
             temp.Path,
             [Screen(
-                "screen/app.expense-form", "/expenses/new", ["use-case/spending.submit-expense"],
-                """{"command":"use-case/spending.submit-expense"}""", "FormPage", temp.Path)]);
+                "screen/app.expense-form", "/expenses/new", ["use-case/spending.submit-expense"], temp.Path)]);
 
         if (model is null)
         {
@@ -99,8 +98,7 @@ public sealed class ScreenLinkReachTests
         var model = BuildModel(
             temp.Path,
             [Screen(
-                "screen/app.expense-form", "/expenses/new", ["use-case/spending.submit-expense"],
-                """{"command":"use-case/spending.submit-expense"}""", "FormPage", temp.Path)]);
+                "screen/app.expense-form", "/expenses/new", ["use-case/spending.submit-expense"], temp.Path)]);
 
         if (model is null)
         {
@@ -151,8 +149,7 @@ public sealed class ScreenLinkReachTests
         var model = BuildModel(
             temp.Path,
             [Screen(
-                "screen/app.expense-form", "/expenses/new", ["use-case/spending.list-expenses"],
-                """{"command":"use-case/spending.list-expenses"}""", "FormPage", temp.Path)]);
+                "screen/app.expense-form", "/expenses/new", ["use-case/spending.list-expenses"], temp.Path)]);
 
         if (model is null)
         {
@@ -206,8 +203,7 @@ public sealed class ScreenLinkReachTests
             temp.Path,
             [Screen(
                 "screen/app.expense-detail", "/expenses/{expenseId}",
-                ["use-case/spending.list-expenses", "use-case/spending.submit-expense"],
-                """{"query":"use-case/spending.list-expenses"}""", "RecordPage", temp.Path)]);
+                ["use-case/spending.list-expenses", "use-case/spending.submit-expense"], temp.Path)]);
 
         if (model is null)
         {
@@ -296,14 +292,12 @@ public sealed class ScreenLinkReachTests
         model.Records.Add(Rec("use-case", "use-case/spending.submit-expense", """{"kind":"command","via":["entry-point/app"]}""", root));
         model.Records.Add(Screen(
             "screen/app.expense-list", "/expenses",
-            ["use-case/spending.list-expenses", "use-case/spending.submit-expense"],
-            """{"query":"use-case/spending.list-expenses","primary":"use-case/spending.submit-expense"}""",
-            "ListPage", root));
+            ["use-case/spending.list-expenses", "use-case/spending.submit-expense"], root));
 
         return model;
     }
 
-    static Record Screen(string id, string route, IReadOnlyList<string> offers, string slots, string pageType, string root) =>
+    static Record Screen(string id, string route, IReadOnlyList<string> offers, string root) =>
         new()
         {
             Type = "screen",
@@ -316,8 +310,7 @@ public sealed class ScreenLinkReachTests
                 + ",\"offers\":" + JsonSerializer.Serialize(offers)
                 + ",\"serves\":[]"
                 + ",\"job\":\"The reader lists expenses and opens the form to add one.\""
-                + ",\"pageType\":" + JsonSerializer.Serialize(pageType)
-                + ",\"slots\":" + slots + "}"),
+                + ",\"states\":[{\"name\":\"Ready\",\"shows\":\"The list is ready.\"}]}"),
         };
 
     static Record Rec(string type, string id, string fields, string root)

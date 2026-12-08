@@ -8,10 +8,7 @@ offers:
 serves:
 - step/borrow-and-return.review-loans
 job: The reader checks one loan and its due date.
-pageType: RecordPage
-slots:
-  query: use-case/lending.read-loan
-  title: loan
+archetype: detail
 states:
 - name: Loading
   shows: The loan facts show as placeholders while the loan loads.

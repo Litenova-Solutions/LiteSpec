@@ -233,7 +233,7 @@ public sealed class UiAuditCommandTests
     }
 
     /// <summary>A consumer with no screen routes audits nothing and exits zero.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "a consumer with no screen routes audits nothing and exits zero")]
     public void NoRoutesExitsZero()
     {
@@ -246,17 +246,16 @@ public sealed class UiAuditCommandTests
         Assert.Contains("No routes to audit.", result.Stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>The gallery sensor set parses: a consumer with no screen routes still audits nothing and exits zero.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
-    [Fact(DisplayName = "the gallery sensor set parses and audits nothing when no routes exist")]
-    public void GallerySensorSetParsesAndAuditsNothing()
+    /// <summary>The removed --sensors option is a usage error: the slimmed audit always runs every check.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "a removed --sensors option is a usage error")]
+    public void RemovedSensorsOptionIsAUsageError()
     {
-        using var consumer = TestCli.Temp("audit-consumer");
-        Assert.Equal(0, TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path).Status);
+        using var bare = TestCli.Temp("audit-bare");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--sensors", "gallery", "--root", consumer.Path);
+        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--sensors", "gallery", "--root", bare.Path);
 
-        Assert.Equal(0, result.Status);
-        Assert.Contains("No routes to audit.", result.Stdout, StringComparison.Ordinal);
+        Assert.Equal(2, result.Status);
+        Assert.Contains("Unknown option '--sensors'.", result.Stderr, StringComparison.Ordinal);
     }
 }

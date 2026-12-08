@@ -37,11 +37,10 @@ public static class ScaffoldCommand
         step, and the process state record it carries between steps. An existing file is
         never overwritten: it is skipped and listed.
 
-        With screen/<id> it writes the starting route of one screen under the frontend's
-        routes folder. For a screen whose page type has generated: false it writes the
-        route once, composing the page type component with its regions filled from the
-        slots. For a generated page type it runs the sync of that one screen. An existing
-        file is never overwritten: it is skipped and listed.
+        With screen/<id> it writes the starting route stub of one screen under the
+        frontend's routes folder: a hand-owned +page.svelte composing PageFrame with
+        the screen contract from screen-contracts.generated.ts. An existing file is
+        never overwritten: it is skipped and listed.
 
           <use-case-id>  The use case to scaffold, with or without the use-case/ prefix.
           process/<module>.<name>   The process whose orchestrator to write.
@@ -162,7 +161,7 @@ public static class ScaffoldCommand
         return WriteFiles(config.Root, plan.Files, stdout, stderr);
     }
 
-    /// <summary>Runs the scaffold of one screen: the starting route of a special or custom page type, or the sync of one generated screen.</summary>
+    /// <summary>Runs the scaffold of one screen: the starting route stub composing PageFrame with the screen contract.</summary>
     /// <param name="config">The consumer configuration holding the root the files resolve under.</param>
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="rawId">The screen id, with or without the screen prefix.</param>

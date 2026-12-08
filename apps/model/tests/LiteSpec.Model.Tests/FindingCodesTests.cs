@@ -218,8 +218,6 @@ public sealed class FindingCodesTests
     [InlineData("frontend-permission-unknown", RecordLayer.Implementation, true, null)]
     [InlineData("openapi-contract-drift", RecordLayer.Implementation, true, null)]
     [InlineData("screen-command-limit", RecordLayer.Behavior, false, null)]
-    [InlineData("screen-section-limit", RecordLayer.Implementation, true, null)]
-    [InlineData("route-line-limit", RecordLayer.Implementation, true, null)]
     [InlineData("mcp-tool-unmounted", RecordLayer.Implementation, true, "ai-mcp")]
     public void CodesStateTheirLayerTraceAndExtension(string code, RecordLayer layer, bool trace, string? extension)
     {
@@ -243,7 +241,7 @@ public sealed class FindingCodesTests
     /// <proves>litespec/core/model#mark-every-check-with-its-level</proves>
     [Theory]
     [InlineData("page-request-failed")]
-    [InlineData("page-error-shown")]
+    [InlineData("page-exception-unhandled")]
     public void RenderedPageFailureCodesBlock(string code)
     {
         var row = FindingCodes.Of(code);

@@ -5,10 +5,10 @@ namespace LiteSpec.Cli.Tests.Ui;
 /// </summary>
 public sealed partial class UiValidatorTests
 {
-    // Route suite coverage (litespec/core/ui-verification#run-geometry-sensors-on-every-route).
+    // Route suite coverage (litespec/core/ui-verification#run-route-health-on-every-route).
 
     /// <summary>A Route With No Route Suite.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void ARouteWithNoRouteSuite()
     {
@@ -16,11 +16,11 @@ public sealed partial class UiValidatorTests
         File.Delete(fixture.SuiteFile);
         UiFixture.AssertProblem(
             fixture.Run(),
-            "[litespec/core/ui-verification#run-geometry-sensors-on-every-route] frontend 'web': route 'apps/web/src/routes/+page.svelte' has no route suite at 'apps/web/tests/routes/every-route.spec.ts'");
+            "route 'apps/web/src/routes/+page.svelte' has no route suite at 'apps/web/tests/routes/every-route.spec.ts'");
     }
 
     /// <summary>A Second Route Is Reported Beside The First.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void ASecondRouteIsReportedBesideTheFirst()
     {
@@ -34,7 +34,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>A Frontend With No Routes Needs No Suite.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void AFrontendWithNoRoutesNeedsNoSuite()
     {
@@ -45,7 +45,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>A Router Ignored Segment Is Not A Route.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void ARouterIgnoredSegmentIsNotARoute()
     {
@@ -58,7 +58,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>A Suite Outside The Frontend Does Not Cover Its Routes.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void ASuiteOutsideTheFrontendDoesNotCoverItsRoutes()
     {
@@ -72,7 +72,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>A Svelte Page With No Route Suite.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void ASveltePageWithNoRouteSuite()
     {
@@ -83,11 +83,11 @@ public sealed partial class UiValidatorTests
             fixture.PathCase(
                 "apps/web/src/routes/orders/+page.svelte",
                 "<h1>Orders</h1>\n"),
-            "[litespec/core/ui-verification#run-geometry-sensors-on-every-route] frontend 'web': route 'apps/web/src/routes/orders/+page.svelte' has no route suite at 'apps/web/tests/routes/every-route.spec.ts'");
+            "route 'apps/web/src/routes/orders/+page.svelte' has no route suite at 'apps/web/tests/routes/every-route.spec.ts'");
     }
 
     /// <summary>A Svelte Page With Its Suite.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void ASveltePageWithItsSuite()
     {
@@ -99,7 +99,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>A Svelte Non Page File Is Not A Route.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void ASvelteNonPageFileIsNotARoute()
     {
@@ -113,7 +113,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>A Svelte Server Endpoint Is Not A Route.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]
     public void ASvelteServerEndpointIsNotARoute()
     {

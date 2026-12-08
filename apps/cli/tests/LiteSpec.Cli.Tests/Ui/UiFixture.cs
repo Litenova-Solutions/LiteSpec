@@ -12,49 +12,6 @@ namespace LiteSpec.Cli.Tests.Ui;
 /// </summary>
 sealed class UiFixture : IDisposable
 {
-    /// <summary>The token stylesheet the pinned CLI generates, as shipped.</summary>
-    public const string CleanCss =
-"""
-@import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
-
-@custom-variant dark (&:is(.dark *));
-
-@theme inline {
-    --font-sans: var(--font-sans);
-    --color-background: var(--background);
-    --color-foreground: var(--foreground);
-    --radius-lg: var(--radius);
-}
-
-:root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --radius: 0.625rem;
-}
-
-.dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-}
-
-@layer base {
-  * {
-    @apply border-border outline-ring/50;
-    }
-  body {
-    @apply bg-background text-foreground;
-    }
-  html {
-    @apply font-sans;
-    }
-}
-""" + "\n";
-
-    /// <summary>An application stylesheet imports the shared package tokens and nothing else.</summary>
-    public const string CleanAppStyles = "@import \"@fixture/ui/tokens.css\";\n";
-
     /// <summary>The default application route case file.</summary>
     public const string DefaultAppCase = "<h1>Orders</h1>\n";
 
@@ -64,12 +21,10 @@ sealed class UiFixture : IDisposable
     static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     readonly TempFolder temp;
-    readonly TempFolder home;
 
-    UiFixture(TempFolder temp, TempFolder home)
+    UiFixture(TempFolder temp)
     {
         this.temp = temp;
-        this.home = home;
     }
 
     /// <summary>Gets the consumer root.</summary>
@@ -84,29 +39,14 @@ sealed class UiFixture : IDisposable
     /// <summary>Gets the route suite specification.</summary>
     public string SuiteFile => Join("apps/web/tests/routes/every-route.spec.ts");
 
-    /// <summary>Gets the token stylesheet.</summary>
-    public string TokensCss => Join("packages/ui/src/styles/tokens.css");
-
-    /// <summary>Gets the application stylesheet.</summary>
-    public string AppStyles => Join("apps/web/src/styles.css");
-
     /// <summary>Gets the consumer project file.</summary>
     public string ProjectFile => Join(".litespec/project.yaml");
-
-    /// <summary>Gets the design contract.</summary>
-    public string DesignFile => Join("packages/ui/DESIGN.md");
-
-    /// <summary>Gets the fixture LiteSpec release the fixture-local run resolves.</summary>
-    public string HomeDir => home.Path;
-
-    /// <summary>Gets the fixture pattern page the fixture-local run reads.</summary>
-    public string FixturePatternPage => Path.Join(HomeDir, "docs", "frontend", "patterns", "page-types.md");
 
     /// <summary>Builds a fresh fixture from the tracked templates.</summary>
     /// <returns>The fresh fixture.</returns>
     public static UiFixture Create()
     {
-        var fixture = new UiFixture(TestCli.Temp("ui"), TestCli.Temp("ui-home"));
+        var fixture = new UiFixture(TestCli.Temp("ui"));
         fixture.Build();
         return fixture;
     }
@@ -134,24 +74,12 @@ sealed class UiFixture : IDisposable
     static readonly HashSet<string> UiCodes = new(StringComparer.Ordinal)
     {
         "waiver-expired", "ui-package-invalid", "ui-frontend-invalid",
-        "ui-design-contract-invalid", "ui-stylesheet-invalid", "ui-import-invalid",
-        "ui-dependency-invalid", "ui-catalog-invalid", "ui-route-suite-missing",
-        "route-page-type-drift",
+        "ui-import-invalid", "ui-dependency-invalid", "ui-route-suite-missing",
     };
 
     /// <summary>Runs <c>litespec model check</c> against the fixture.</summary>
     /// <returns>The exit code and the two output streams of the run.</returns>
     public CliResult Run() => TestCli.Run("model", "check", "--root", Root);
-
-    /// <summary>
-    /// Runs <c>litespec model check</c> against the fixture with the LiteSpec home pointed at the
-    /// fixture release, so the pattern pages it reads are the fixture pages.
-    /// </summary>
-    /// <returns>The exit code and the two output streams of the run.</returns>
-    public CliResult RunWithFixtureHome() => TestCli.Run(
-        ["model", "check", "--root", Root],
-        null,
-        new Dictionary<string, string> { ["LITESPEC_HOME"] = HomeDir });
 
     /// <summary>Every controlled UI finding line the run printed.</summary>
     /// <param name="result">The completed model check run.</param>
@@ -189,24 +117,6 @@ sealed class UiFixture : IDisposable
     public CliResult AppCaseWith(string code)
     {
         File.WriteAllText(AppCase, code + "\n");
-        return Run();
-    }
-
-    /// <summary>Writes the token stylesheet and runs the validator.</summary>
-    /// <param name="css">The stylesheet text to write.</param>
-    /// <returns>The exit code and the two output streams of the run.</returns>
-    public CliResult CssCase(string css)
-    {
-        File.WriteAllText(TokensCss, css);
-        return Run();
-    }
-
-    /// <summary>Writes the application stylesheet and runs the validator.</summary>
-    /// <param name="css">The stylesheet text to write.</param>
-    /// <returns>The exit code and the two output streams of the run.</returns>
-    public CliResult AppStylesCase(string css)
-    {
-        File.WriteAllText(AppStyles, css);
         return Run();
     }
 
@@ -295,7 +205,6 @@ sealed class UiFixture : IDisposable
     public void Dispose()
     {
         temp.Dispose();
-        home.Dispose();
     }
 
     string Join(string relative) => Path.Join(Root, relative.Replace('/', Path.DirectorySeparatorChar));
@@ -304,7 +213,7 @@ sealed class UiFixture : IDisposable
     {
         foreach (var directory in new[]
         {
-            "packages/ui/src/styles",
+            "packages/ui",
             "apps/web/src/routes",
             "apps/web/src/modules",
             "apps/web/tests/routes",
@@ -314,32 +223,26 @@ sealed class UiFixture : IDisposable
             Directory.CreateDirectory(Join(directory));
         }
 
-        Directory.CreateDirectory(Path.Join(HomeDir, "schemas"));
-        Directory.CreateDirectory(Path.Join(HomeDir, "docs", "frontend", "patterns"));
-        File.Copy(Path.Join(TestCli.Repository, "litespec.manifest.yaml"), Path.Join(HomeDir, "litespec.manifest.yaml"));
-        foreach (var schema in Directory.GetFiles(Path.Join(TestCli.Repository, "schemas")))
-        {
-            File.Copy(schema, Path.Join(HomeDir, "schemas", Path.GetFileName(schema)));
-        }
-
-        // The citation cases run with the fixture release as the LiteSpec home, so the
-        // pattern page they read is this fixture rather than the release's own pages.
-        File.WriteAllText(FixturePatternPage, FixturePatternPageText);
-
         var project = (JsonObject)ReadJson(Path.Join(TestCli.Repository, "templates/consumer/project.yaml"))!;
         ResolvePlaceholders(project);
-        var uiPackage = (JsonObject)project["ui"]!["package"]!;
-        uiPackage["name"] = "@fixture/ui";
-        uiPackage["publicExports"] = new JsonArray("@fixture/ui/tokens.css");
+        var ui = project["ui"] as JsonObject;
+        if (ui is null)
+        {
+            ui = new JsonObject();
+            project["ui"] = ui;
+        }
+        ui["package"] = new JsonObject
+        {
+            ["name"] = "@fixture/ui",
+            ["path"] = "packages/ui",
+            ["publicExports"] = new JsonArray("@fixture/ui/tokens.css"),
+        };
         WriteJson(ProjectFile, project);
 
-        File.WriteAllText(TokensCss, CleanCss);
-        File.WriteAllText(AppStyles, CleanAppStyles);
+        // The Svelte frontend declares a global stylesheet, so the fixture carries the file it names.
+        File.WriteAllText(Join("apps/web/src/styles.css"), "/* Fixture global stylesheet. */\n");
         File.WriteAllText(AppCase, DefaultAppCase);
         File.WriteAllText(SuiteFile, RouteSuiteSource);
-
-        var contract = File.ReadAllText(Path.Join(TestCli.Repository, "templates/consumer/design-contract.md"));
-        File.WriteAllText(DesignFile, contract.Replace("__PROJECT__", "fixture", StringComparison.Ordinal));
     }
 
     static void ResolvePlaceholders(JsonNode? node)
@@ -351,7 +254,7 @@ sealed class UiFixture : IDisposable
                 var child = jsonObject[key];
                 if (child is JsonValue value && value.TryGetValue<string>(out var text) && text.Contains("__", StringComparison.Ordinal))
                 {
-                    jsonObject[key] = System.Text.RegularExpressions.Regex.Replace(text, "__[A-Z][A-Z0-9_]*?__", "fixture");
+                    jsonObject[key] = System.Text.RegularExpressions.Regex.Replace(text, "__[A-Z][0-9_]*?__", "fixture");
                 }
                 else
                 {
@@ -366,7 +269,7 @@ sealed class UiFixture : IDisposable
                 var child = jsonArray[index];
                 if (child is JsonValue value && value.TryGetValue<string>(out var text) && text.Contains("__", StringComparison.Ordinal))
                 {
-                    jsonArray[index] = System.Text.RegularExpressions.Regex.Replace(text, "__[A-Z][A-Z0-9_]*?__", "fixture");
+                    jsonArray[index] = System.Text.RegularExpressions.Regex.Replace(text, "__[A-Z][0-9_]*?__", "fixture");
                 }
                 else
                 {
@@ -375,45 +278,4 @@ sealed class UiFixture : IDisposable
             }
         }
     }
-
-    const string FixturePatternPageText = """
-        # Page Type Patterns
-
-        ## Intent
-
-        One fixture pattern.
-
-        ## Patterns
-
-        ### List Page
-
-        **Question:** How does a reader find one record among many?
-
-        **Default:** `filter-table`
-
-        **Rationale:** Rows scan fast.
-
-        #### `filter-table`: Filterable table
-
-        ```wireframe
-        page
-          table 3 "Order" "Customer"
-        ```
-
-        **Rationale:** Rows scan fast and filters narrow the set.
-
-        **Cost:** Needs a table composite with filters.
-
-        #### `search-cards`: Searchable cards
-
-        ```wireframe
-        page
-          grid 3
-            card "SO-1042"
-        ```
-
-        **Rationale:** Cards show each record with room for detail.
-
-        **Cost:** Slow to scan past a few dozen records.
-        """;
 }

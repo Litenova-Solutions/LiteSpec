@@ -34,8 +34,6 @@ ui:
   package:
     name: '@fixture/ui'
     path: packages/ui
-    tokens: packages/ui/src/styles/tokens.css
-    designContract: packages/ui/DESIGN.md
     publicExports:
-    - '@fixture/ui/tokens.css'
+    - '@fixture/ui'
 selectedExtensions: []

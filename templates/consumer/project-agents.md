@@ -18,7 +18,7 @@ Prefer the warm model service: `litespec_task_packet` before an edit, `litespec_
 
 Run `__LITESPEC_COMMAND__ rules <path>` before editing a file. (litespec/core/agent#load-applicable-provisions-before-editing)
 
-Write new code with `__LITESPEC_COMMAND__ scaffold <use-case-id>` and derived data with `__LITESPEC_COMMAND__ sync`; never hand-write what either command owns. List parallel slices with `__LITESPEC_COMMAND__ plan-waves`, pending release changes with `__LITESPEC_COMMAND__ upgrade --check`, changed docs with `__LITESPEC_COMMAND__ docs review --since <base>`, and changed routes with `__LITESPEC_COMMAND__ ui review --since <base>`.
+Write new code with `__LITESPEC_COMMAND__ scaffold <use-case-id>` and derived data with `__LITESPEC_COMMAND__ sync`; never hand-write what either command owns. List parallel slices with `__LITESPEC_COMMAND__ plan-waves`, pending release changes with `__LITESPEC_COMMAND__ upgrade --check`, changed docs with `__LITESPEC_COMMAND__ docs review --since <base>`, and verify rendered routes with `__LITESPEC_COMMAND__ ui audit`.
 
 Build only what the specification states, and take anything missing to the owner. (litespec/core/layers#implement-only-declared-behavior, litespec/core/layers#raise-open-needs-as-owner-questions-or-backlog-items) When a check, a record type, or a provision forces a shape the domain does not have, stop, name the missing concept, and raise it as an owner question or a backlog item instead of writing code around it. (litespec/core/agent#raise-a-spec-gap-instead-of-bending-the-code)
 

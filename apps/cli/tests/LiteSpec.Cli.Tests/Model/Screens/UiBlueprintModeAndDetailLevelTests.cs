@@ -15,7 +15,7 @@ namespace LiteSpec.Cli.Tests.Model.Screens;
 /// <proves>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</proves>
 public sealed class UiBlueprintModeAndDetailLevelTests
 {
-    /// <summary>A WorkPage with two modes of three commands each reports no command-limit finding.</summary>
+    /// <summary>A screen with two modes of three commands each reports no command-limit finding.</summary>
     /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
     [Fact]
     public void TwoModesOfThreeCommandsReportNothing()
@@ -25,13 +25,13 @@ public sealed class UiBlueprintModeAndDetailLevelTests
         var approve = AddCommands(model, temp.Path, "approve", 3);
         var refuse = AddCommands(model, temp.Path, "refuse", 3);
         model.Records.Add(Screen(
-            "screen/app.expense-decision", "WorkPage", [.. approve, .. refuse],
+            "screen/app.expense-decision", [.. approve, .. refuse],
             GroupsJson(Mode("Approve", approve), Mode("Refuse", refuse))));
 
         Assert.Empty(WithCode(model, "screen-command-limit"));
     }
 
-    /// <summary>A WorkPage mode with five commands reports screen-command-limit.</summary>
+    /// <summary>A mode with five commands reports screen-command-limit.</summary>
     /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
     [Fact]
     public void ModeWithFiveCommandsReportsScreenCommandLimit()
@@ -40,7 +40,7 @@ public sealed class UiBlueprintModeAndDetailLevelTests
         var model = BaseModel(temp.Path);
         var commands = AddCommands(model, temp.Path, "decide", 5);
         model.Records.Add(Screen(
-            "screen/app.expense-decision", "WorkPage", commands, GroupsJson(Mode("Decide", commands))));
+            "screen/app.expense-decision", commands, GroupsJson(Mode("Decide", commands))));
 
         var finding = Assert.Single(WithCode(model, "screen-command-limit"));
 
@@ -48,7 +48,7 @@ public sealed class UiBlueprintModeAndDetailLevelTests
         Assert.Contains("4 commands", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A WorkPage mode holding exactly four commands reports no command-limit finding.</summary>
+    /// <summary>A mode holding exactly four commands reports no command-limit finding.</summary>
     /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
     [Fact]
     public void ModeAtTheCommandLimitReportsNothing()
@@ -57,7 +57,7 @@ public sealed class UiBlueprintModeAndDetailLevelTests
         var model = BaseModel(temp.Path);
         var commands = AddCommands(model, temp.Path, "decide", 4);
         model.Records.Add(Screen(
-            "screen/app.expense-decision", "WorkPage", commands, GroupsJson(Mode("Decide", commands))));
+            "screen/app.expense-decision", commands, GroupsJson(Mode("Decide", commands))));
 
         Assert.Empty(WithCode(model, "screen-command-limit"));
     }
@@ -70,60 +70,12 @@ public sealed class UiBlueprintModeAndDetailLevelTests
         using var temp = TestCli.Temp("ui-blueprint-modes");
         var model = BaseModel(temp.Path, 2);
         var commands = AddCommands(model, temp.Path, "decide", 3);
-        model.Records.Add(Screen("screen/app.expense-decision", "ListPage", commands));
+        model.Records.Add(Screen("screen/app.expense-decision", commands));
 
         var finding = Assert.Single(WithCode(model, "screen-command-limit"));
 
         Assert.Contains("3 commands", finding.Message, StringComparison.Ordinal);
         Assert.Contains("2 commands", finding.Message, StringComparison.Ordinal);
-    }
-
-    /// <summary>A ListPage screen filling a modes slot reports screen-slot-unknown.</summary>
-    /// <proves>litespec/core/ui-page-types#fill-only-regions-the-page-type-defines</proves>
-    [Fact]
-    public void ModesSlotOnListPageReportsSlotUnknown()
-    {
-        using var temp = TestCli.Temp("ui-blueprint-modes");
-        var model = BaseModel(temp.Path);
-        var commands = AddCommands(model, temp.Path, "decide", 2);
-        model.Records.Add(Screen(
-            "screen/app.expense-decision", "ListPage", commands, GroupsJson(Mode("Decide", commands))));
-
-        var finding = Assert.Single(WithCode(model, "screen-slot-unknown"));
-
-        Assert.Contains("modes", finding.Message, StringComparison.Ordinal);
-    }
-
-    /// <summary>A RecordPage may name the commands each record state allows in modes.</summary>
-    /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
-    [Fact]
-    public void RecordPageScreenWithModesIsAccepted()
-    {
-        using var temp = TestCli.Temp("ui-blueprint-modes");
-        var model = BaseModel(temp.Path);
-        var commands = AddCommands(model, temp.Path, "decide", 2);
-        model.Records.Add(Screen(
-            "screen/app.expense-record", "RecordPage", commands, GroupsJson(Mode("Submitted", commands))));
-
-        Assert.Empty(WithInvalidContaining(model, "declares modes"));
-    }
-
-    /// <summary>A WorkPage mode naming a use case the screen does not offer reports screen-slot-unresolved.</summary>
-    /// <proves>litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source</proves>
-    [Fact]
-    public void ModeNamingAnUnofferedUseCaseReportsSlotUnresolved()
-    {
-        using var temp = TestCli.Temp("ui-blueprint-modes");
-        var model = BaseModel(temp.Path);
-        var offered = AddCommands(model, temp.Path, "offered", 1);
-        var unoffered = AddCommands(model, temp.Path, "unoffered", 1);
-        model.Records.Add(Screen(
-            "screen/app.expense-decision", "WorkPage", offered, GroupsJson(Mode("Decide", unoffered))));
-
-        var finding = Assert.Single(WithCode(model, "screen-slot-unresolved"));
-
-        Assert.Contains("does not offer", finding.Message, StringComparison.Ordinal);
-        Assert.Contains("use-case/lending.unoffered-1", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Three default groups beside one finance group report no navigation finding.</summary>
@@ -255,7 +207,7 @@ public sealed class UiBlueprintModeAndDetailLevelTests
             Group("Daily work", null, "Loan list")));
         model.Records.Add(Rec(
             "screen", "screen/app.loans",
-            """{"route":"/loans","job":"The reader handles one loan.","pageType":"ListPage","states":[{"name":"Ready","shows":"The loan is ready."},{"name":"Nightly","shows":"The nightly figures.","detailLevel":"nightly"}]}""",
+            """{"route":"/loans","job":"The reader handles one loan.","states":[{"name":"Ready","shows":"The loan is ready."},{"name":"Nightly","shows":"The nightly figures.","detailLevel":"nightly"}]}""",
             temp.Path));
 
         var finding = Assert.Single(WithCode(model, "detail-level-unknown"));
@@ -353,19 +305,13 @@ public sealed class UiBlueprintModeAndDetailLevelTests
         return model;
     }
 
-    static Record Screen(string id, string pageType, IReadOnlyList<string> offers, string? modes = null)
+    static Record Screen(string id, IReadOnlyList<string> offers, string? modes = null)
     {
-        var slots = pageType switch
-        {
-            "WorkPage" => "{\"decision\":" + (modes ?? "[]") + "}",
-            "RecordPage" => "{\"modes\":" + (modes ?? "[]") + "}",
-            _ => modes is null ? "{}" : "{\"modes\":" + modes + "}",
-        };
         var fields = "{\"entryPoint\":\"entry-point/app\",\"route\":\"/loans\",\"offers\":"
             + JsonSerializer.Serialize(offers)
-            + ",\"job\":\"The reader handles one loan.\",\"pageType\":" + JsonSerializer.Serialize(pageType)
+            + ",\"job\":\"The reader handles one loan.\""
             + ",\"states\":[{\"name\":\"Ready\",\"shows\":\"The loan is ready.\"}]"
-            + ",\"slots\":" + slots + "}";
+            + (modes is null ? "}" : ",\"modes\":" + modes + "}");
 
         return Rec("screen", id, fields, "");
     }

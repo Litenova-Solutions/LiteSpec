@@ -108,7 +108,7 @@ public sealed class UiDetailLevelStepTests
             root));
         model.Records.Add(Rec(
             "screen", "screen/app.loans",
-            "{\"route\":\"" + loansRoute + "\",\"job\":\"The employee watches each loan.\",\"pageType\":\"ListPage\","
+            "{\"route\":\"" + loansRoute + "\",\"job\":\"The employee watches each loan.\","
             + "\"offers\":[\"use-case/lending.list-loans\"],"
             + "\"serves\":[\"step/lending.watch-loans\"],"
             + "\"states\":[{\"name\":\"Ready\",\"shows\":\"The loans are ready.\"}]"
@@ -126,7 +126,7 @@ public sealed class UiDetailLevelStepTests
 
         model.Records.Add(Rec(
             "screen", "screen/app.ledger",
-            "{\"route\":\"/ledger\",\"job\":\"Finance reviews the batch.\",\"pageType\":\"RecordPage\","
+            "{\"route\":\"/ledger\",\"job\":\"Finance reviews the batch.\","
             + "\"offers\":[\"use-case/lending.review-ledger\"],"
             + "\"serves\":[" + ledgerServes + "],"
             + "\"states\":[{\"name\":\"Ready\",\"shows\":\"The batch is ready.\"}]}",

@@ -5,8 +5,6 @@ using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
-using LiteSpec.Cli.Model.Ui;
-using LiteSpec.Cli.Sync.Screens;
 using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Sync;
@@ -14,7 +12,7 @@ namespace LiteSpec.Cli.Sync;
 /// <summary>
 ///     The files <c>litespec sync</c> writes: the C# data files every configured .NET target
 ///     renders in memory from the built model, the TypeScript files every frontend with
-///     a client receives beside its client, and the generated routes, navigation and tokens
+///     a client receives beside its client, and the navigation and screen contracts
 ///     of every Svelte frontend. The command and the sync-drift check share this
 ///     plan, so the check reports exactly what the command would write.
 /// </summary>
@@ -35,13 +33,7 @@ static class SyncPlan
     /// <param name="Files">The rendered files in target then module order.</param>
     /// <param name="Deletions">The replaced files that exist on disk, in the order of the files that replace them.</param>
     /// <param name="Errors">The target errors, one per invalid target, in target order.</param>
-    /// <param name="ScreenErrors">The screens whose generated route cannot render from their records, each with its reason, in route order; every other file still renders.</param>
-    public sealed record Plan(IReadOnlyList<SyncedFile> Files, IReadOnlyList<DeletedFile> Deletions, IReadOnlyList<string> Errors, IReadOnlyList<ScreenError> ScreenErrors);
-
-    /// <summary>One screen whose generated route cannot render from its records.</summary>
-    /// <param name="Screen">The screen record.</param>
-    /// <param name="Message">Why the route cannot render, naming the screen and the slot.</param>
-    public sealed record ScreenError(Record Screen, string Message);
+    public sealed record Plan(IReadOnlyList<SyncedFile> Files, IReadOnlyList<DeletedFile> Deletions, IReadOnlyList<string> Errors);
 
     /// <summary>Renders every configured target and every frontend client in memory from the built model.</summary>
     /// <param name="model">The built project model the files render from.</param>
@@ -50,7 +42,6 @@ static class SyncPlan
     {
         var files = new List<SyncedFile>();
         var errors = new List<string>();
-        var screenErrors = new List<ScreenError>();
 
         foreach (var target in model.Config.Sync)
         {
@@ -70,9 +61,9 @@ static class SyncPlan
         }
 
         files.AddRange(RenderFrontends(model));
-        files.AddRange(RenderBrowserFrontends(model, screenErrors));
+        files.AddRange(RenderBrowserFrontends(model));
 
-        return new Plan(files, DeletionsOf(files), errors, screenErrors);
+        return new Plan(files, DeletionsOf(files), errors);
     }
 
     /// <summary>Whether the target names a supported kind and stack combination.</summary>
@@ -183,11 +174,10 @@ static class SyncPlan
         return files;
     }
 
-    /// <summary>Renders the generated files of every Svelte frontend: the standard routes, the navigation and the tokens.</summary>
+    /// <summary>Renders the navigation of every Svelte frontend: the groups, levels and storage of its entry points.</summary>
     /// <param name="model">The built project model holding the screens and entry points.</param>
-    /// <param name="screenErrors">The list that receives each screen whose route cannot render.</param>
-    /// <returns>The rendered files in frontend then route order.</returns>
-    private static List<SyncedFile> RenderBrowserFrontends(ProjectModel model, List<ScreenError> screenErrors)
+    /// <returns>The rendered files in frontend order.</returns>
+    private static List<SyncedFile> RenderBrowserFrontends(ProjectModel model)
     {
         var files = new List<SyncedFile>();
 
@@ -198,29 +188,32 @@ static class SyncPlan
                 continue;
             }
 
-            files.AddRange(RenderRoutes(model, frontend, screenErrors));
             files.Add(new SyncedFile(
                 Path.Combine(frontend.FrameRoot, "navigation.generated.ts"),
                 RenderNavigation(model, frontend)));
-            files.Add(new SyncedFile(
-                Path.Combine(frontend.FrameRoot, "tokens.generated.css"),
-                RenderTokens(model)));
+
+            var contracts = ScreenContracts(model, frontend);
+
+            if (contracts.Count > 0)
+            {
+                files.Add(new SyncedFile(
+                    Path.Combine(frontend.FrameRoot, "screen-contracts.generated.ts"),
+                    ScreenContractsRenderer.RenderTypeScript(contracts)));
+            }
         }
 
         return files;
     }
 
-    /// <summary>Renders one route file pair per generated screen of a frontend.</summary>
-    /// <param name="model">The built project model holding the screen records.</param>
-    /// <param name="frontend">The frontend the routes belong to.</param>
-    /// <param name="screenErrors">The list that receives each screen whose route cannot render; the other screens still render.</param>
-    /// <returns>The rendered files in route then screen order.</returns>
-    private static List<SyncedFile> RenderRoutes(ProjectModel model, FrontendConfig frontend, List<ScreenError> screenErrors)
+    /// <summary>Every screen contract of one frontend: the screens of its entry points with their offers, permissions and targets.</summary>
+    /// <param name="model">The built project model holding the screen and use case records.</param>
+    /// <param name="frontend">The frontend whose screens the contracts cover.</param>
+    /// <returns>The contracts in route then identifier order.</returns>
+    private static List<ScreenContractsRenderer.ScreenContract> ScreenContracts(ProjectModel model, FrontendConfig frontend)
     {
-        var files = new List<SyncedFile>();
-        var types = PageTypeCatalog.ForProject(model.Config);
+        var contracts = new List<ScreenContractsRenderer.ScreenContract>();
         var entryPoints = new HashSet<string>(FrontendRecords.EntryPointsOf(model, frontend), StringComparer.Ordinal);
-        var seen = new Dictionary<string, string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var screen in model.Records
             .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
@@ -237,50 +230,55 @@ static class SyncPlan
                 continue;
             }
 
-            if (screen.Field(RecordFields.PageType) is not { Length: > 0 } pageType)
+            if (!seen.Add(screen.Id))
             {
                 continue;
             }
 
-            if (!types.TryGetValue(pageType, out var definition) || !definition.Generated)
+            var offers = screen.Ids(RecordFields.Offers)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .ToList();
+            var permissions = new SortedSet<string>(StringComparer.Ordinal);
+
+            foreach (var offered in offers)
             {
-                continue;
+                if (model.ById.TryGetValue(offered, out var useCase)
+                    && UseCaseQueries.GrantedPermission(useCase) is { } grant)
+                {
+                    permissions.Add(grant);
+                }
             }
 
-            if (ScreenRouteRenderers.For(pageType) is not { } renderer)
+            var leadsTo = new List<ScreenContractsRenderer.LeadsToTarget>();
+
+            foreach (var target in screen.Ids(RecordFields.LeadsTo)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(id => id, StringComparer.Ordinal))
             {
-                throw new InvalidOperationException(
-                    $"Screen '{screen.Id}' fills generated page type '{pageType}' with no route renderer.");
+                var targetRoute = model.ById.TryGetValue(target, out var reached)
+                    ? reached.Field(RecordFields.Route)
+                    : null;
+
+                leadsTo.Add(new ScreenContractsRenderer.LeadsToTarget(target, targetRoute));
             }
 
-            if (seen.TryGetValue(route, out var first))
-            {
-                throw new InvalidOperationException(
-                    $"Screens '{first}' and '{screen.Id}' share route '{route}'; each generated screen needs its own route.");
-            }
-
-            seen[route] = screen.Id;
-
-            GeneratedRoute rendered;
-
-            try
-            {
-                rendered = renderer.Render(screen, model, definition, FrontendInfo.From(frontend));
-            }
-            catch (InvalidOperationException exception)
-            {
-                screenErrors.Add(new ScreenError(screen, exception.Message));
-                continue;
-            }
-
-            files.Add(new SyncedFile(rendered.SvelteAbsolutePath(frontend.Path), rendered.Svelte));
-            files.Add(new SyncedFile(rendered.TypeScriptAbsolutePath(frontend.Path), rendered.TypeScript));
+            contracts.Add(new ScreenContractsRenderer.ScreenContract(
+                screen.Id,
+                route,
+                screen.Field(ArchetypeField) ?? "",
+                offers,
+                [.. permissions],
+                leadsTo));
         }
 
-        return files;
+        return contracts;
     }
 
-    /// <summary>Renders the navigation of one frontend: the groups, levels, storage and density of its entry points.</summary>
+    /// <summary>The screen field holding the advisory intent family.</summary>
+    private const string ArchetypeField = "archetype";
+
+    /// <summary>Renders the navigation of one frontend: the groups, levels and storage of its entry points.</summary>
     /// <param name="model">The built project model holding the entry point and screen records.</param>
     /// <param name="frontend">The frontend the navigation belongs to.</param>
     /// <returns>The navigation file text with LF line endings.</returns>
@@ -290,7 +288,6 @@ static class SyncPlan
         var levels = new List<NavigationRenderer.DetailLevel>();
         var seenLevels = new HashSet<string>(StringComparer.Ordinal);
         string? storage = null;
-        string? density = null;
 
         foreach (var point in FrontendRecords.EntryPointsOf(model, frontend))
         {
@@ -322,10 +319,9 @@ static class SyncPlan
             }
 
             storage ??= JsonString(entry.Raw, "detailLevelStorage");
-            density ??= JsonString(entry.Raw, "density");
         }
 
-        return NavigationRenderer.RenderTypeScript(groups, levels, storage, density);
+        return NavigationRenderer.RenderTypeScript(groups, levels, storage);
     }
 
     /// <summary>The navigation groups one entry point declares, with each item href resolved from its screen route.</summary>
@@ -362,7 +358,7 @@ static class SyncPlan
                         && ItemHrefOf(item, model) is { Length: > 0 } href)
                     {
                         items.Add(new NavigationRenderer.NavigationItem(
-                            label, href, JsonString(item, "detailLevel")));
+                            label, href, JsonString(item, "detailLevel"), JsonString(item, "icon")));
                     }
                 }
             }
@@ -389,144 +385,6 @@ static class SyncPlan
 
         return JsonString(item, "route");
     }
-
-    /// <summary>Renders the tokens of one project: the resolved roles of the DTCG file the design contract names.</summary>
-    /// <param name="model">The built project model holding the consumer root.</param>
-    /// <returns>The tokens file text with LF line endings; the header alone when no tokens file resolves.</returns>
-    private static string RenderTokens(ProjectModel model)
-    {
-        if (TokensFileOf(model) is not { } file)
-        {
-            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
-        }
-
-        string text;
-
-        try
-        {
-            text = File.ReadAllText(file);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
-        }
-
-        JsonText root;
-
-        try
-        {
-            root = JsonText.Parse(text);
-        }
-        catch (JsonTextException)
-        {
-            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
-        }
-
-        if (root.Kind != JsonKind.Object)
-        {
-            return TokensCssRenderer.RenderCss(new TokensCssRenderer.TokenSchemes([], []));
-        }
-
-        return TokensCssRenderer.RenderCss(TokensCssRenderer.ReadSchemes(root));
-    }
-
-    /// <summary>The token file the design contract names, or null when no contract names one that exists.</summary>
-    /// <param name="model">The loaded project model that holds the consumer root.</param>
-    /// <returns>The absolute token file path, or null.</returns>
-    private static string? TokensFileOf(ProjectModel model)
-    {
-        try
-        {
-            var projectFile = ConsumerRoot.ProjectFile(model.Config.Root);
-
-            if (!File.Exists(projectFile))
-            {
-                return null;
-            }
-
-            var project = YamlText.Parse(File.ReadAllText(projectFile));
-            var contract = ChildOf(ChildOf(ChildOf(project, "ui"), "package"), "designContract")?.GetString();
-
-            if (contract is not { Length: > 0 })
-            {
-                return null;
-            }
-
-            var contractFile = Combine(model.Config.Root, contract);
-
-            if (!File.Exists(contractFile) || MetadataOf(contractFile) is not { } metadata)
-            {
-                return null;
-            }
-
-            var tokens = ChildOf(metadata, "tokens")?.GetString();
-
-            if (tokens is not { Length: > 0 })
-            {
-                return null;
-            }
-
-            var file = Combine(model.Config.Root, tokens);
-
-            if (File.Exists(file))
-            {
-                return file;
-            }
-
-            var beside = Combine(Path.GetDirectoryName(contractFile) ?? model.Config.Root, tokens);
-
-            return File.Exists(beside) ? beside : null;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonTextException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>The metadata block opening a design contract, or null when it carries none.</summary>
-    /// <param name="contractFile">The absolute design contract path.</param>
-    /// <returns>The parsed metadata, or null.</returns>
-    private static JsonText? MetadataOf(string contractFile)
-    {
-        string raw;
-
-        try
-        {
-            raw = File.ReadAllText(contractFile);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-
-        if (!raw.StartsWith("---", StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        var end = raw.IndexOf("\n---", 3, StringComparison.Ordinal);
-
-        if (end < 0)
-        {
-            return null;
-        }
-
-        try
-        {
-            return YamlText.Parse(raw.Substring(3, end - 3).Trim('\r', '\n'));
-        }
-        catch (JsonTextException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>The named child of a JSON object, or null when the value is no object or holds no such child.</summary>
-    /// <param name="value">The value whose child is read, or null.</param>
-    /// <param name="name">The child name.</param>
-    /// <returns>The child, or null.</returns>
-    private static JsonText? ChildOf(JsonText? value, string name) =>
-        value is { Kind: JsonKind.Object } && value.TryGetProperty(name, out var child) ? child : null;
 
     /// <summary>The string a JSON object holds under a key, or null.</summary>
     /// <param name="node">The object holding the key.</param>

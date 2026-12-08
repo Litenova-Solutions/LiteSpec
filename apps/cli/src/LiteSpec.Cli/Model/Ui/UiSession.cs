@@ -99,8 +99,6 @@ sealed class UiSession
         var skipped = frontends.Where(frontend => JsonRead.Truthy(JsonRead.Child(frontend, "platform")) && PlatformOf(frontend) is not "svelte").ToList();
         var checkedCount = 0;
 
-        const string packagePlatform = "svelte";
-
         var uiWaivers = ReadUiWaivers();
         Waivers = uiWaivers;
 
@@ -207,22 +205,6 @@ sealed class UiSession
                     }
                 }
 
-                if (JsonRead.Truthy(JsonRead.Child(package, "designContract")))
-                {
-                    new DesignContractChecks(this).ValidateDesignContract(package, packagePlatform, projectFile);
-                }
-
-                var tokens = JsonRead.Child(package, "tokens");
-                if (tokens.Node is JsonValue tokensValue && tokensValue.TryGetValue<string>(out var tokensRelative) && FileWalk.Exists(FilePath(tokensRelative)))
-                {
-                    new StylesheetChecks(this).ValidateGlobalCss(FilePath(tokensRelative), packagePlatform);
-                }
-
-                if (tokens.Node is JsonValue sheetValue && sheetValue.TryGetValue<string>(out var sheetRelative) && sheetRelative.Length > 0)
-                {
-                    new StylesheetChecks(this).ValidateSharedStylesheets(packageRoot, FilePath(sheetRelative), packagePlatform);
-                }
-
                 var name = JsonRead.Child(package, "name");
                 var path = JsonRead.Child(package, "path");
                 packageSummary = new UiSharedPackage(name.Found, name.Node, path.Found, path.Node, exports);
@@ -255,11 +237,6 @@ sealed class UiSession
                 {
                     Add("ui-frontend-invalid", $"{label}: globalCss path does not exist '{JsonRead.Show(globalCss)}'", projectFile);
                 }
-                else if (hasPkg)
-                {
-                    var packagePath = JsonRead.Child(pkg, "path");
-                    new StylesheetChecks(this).ValidateFrontendStylesheet(stylesheet, packagePath.Node is JsonValue packageValue && packageValue.TryGetValue<string>(out var packageRelative) && packageRelative.Length > 0 ? FilePath(packageRelative) : null, pkg, PlatformOf(frontend)!);
-                }
             }
 
             if (frontendRoot is not null)
@@ -275,9 +252,7 @@ sealed class UiSession
                     : null;
 
                 new I18nDictionaryChecks(this).ValidateDictionaries(label, frontendRoot, entryPointId);
-                new CopyCasingChecks(this).ValidateCasing(label, frontendRoot, entryPointId);
                 new RouteCoverageChecks(this).ValidateRouteSuites(label, frontendRoot, platform, entryPointId, routeSuitePath);
-                new RoutePageTypeChecks(this).ValidatePageTypes(label, frontendRoot, platform, entryPointId);
             }
         }
 
@@ -405,24 +380,6 @@ sealed class UiSession
         return found;
     }
 
-    /// <summary>Reads a shipped release file, such as a schema, from the shared parse, reporting a parse failure as a finding.</summary>
-    /// <param name="file">The release file to read.</param>
-    /// <param name="code">The finding code a parse failure reports.</param>
-    /// <returns>The parsed file, or null when it does not parse.</returns>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A release file that does not parse is reported as a finding, as ReadData reports a consumer file.")]
-    public JsonNode? ReadRelease(string file, string code)
-    {
-        try
-        {
-            return ReleaseText.Read(file);
-        }
-        catch (Exception cause)
-        {
-            Add(code, $"cannot parse YAML or JSON ({cause.Message})", file);
-            return null;
-        }
-    }
-
     /// <summary>
     ///     Reads and parses a YAML or JSON data file, recording a finding when it cannot be parsed.
     /// </summary>
@@ -529,83 +486,4 @@ sealed class UiSession
     /// <returns>The full path.</returns>
     public string FilePath(string relative) => Path.GetFullPath(Path.Combine(Root, relative));
 
-    // A value read against one of the shipped schemas. The keyword gate runs first,
-    // so a schema carrying a keyword outside the draft 2020-12 vocabulary fails
-    // rather than passing unread.
-    /// <summary>
-    ///     Validates one value against a shipped schema.
-    /// </summary>
-    /// <param name="schemaName">The schema file name.</param>
-    /// <param name="value">The value to validate.</param>
-    /// <param name="label">The validated file, relative to the consumer root.</param>
-    /// <param name="provisionId">The provision the findings cite.</param>
-    /// <param name="code">The finding code.</param>
-    /// <returns>True when the value is valid.</returns>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "SchemaCheck records any failure of schema validation as a finding for the value, so an unsupported schema or malformed value reports instead of crashing validation.")]
-    public bool SchemaCheck(string schemaName, JsonNode? value, string label, string provisionId, string code)
-    {
-        var file = LiteSpecHome.PathTo($"schemas/{schemaName}");
-        if (!File.Exists(file))
-        {
-            Add(code, $"schema '{schemaName}' is missing from the LiteSpec release", FilePath(label));
-            return false;
-        }
-
-        var schema = ReadRelease(file, code);
-        if (schema is null)
-        {
-            return false;
-        }
-
-        var problems = new List<string>();
-        JsonSchema.UnsupportedKeywords(schema, schemaName, "#", (_, _, _, message) => problems.Add(message));
-        try
-        {
-            JsonSchema.Validate(value, schema, schema, label, problems);
-        }
-        catch (Exception cause)
-        {
-            problems.Add($"{label}: {cause.Message}");
-        }
-
-        foreach (var problem in problems)
-        {
-            var prefix = label + ": ";
-            var message = problem.StartsWith(prefix, StringComparison.Ordinal) ? problem[prefix.Length..] : problem;
-            Add(code, $"[{provisionId}] {message}", FilePath(label));
-        }
-
-        return problems.Count == 0;
-    }
-
-    /// <summary>
-    ///     The metadata block of a Markdown file, or null when it carries none.
-    /// </summary>
-    /// <param name="file">The Markdown file.</param>
-    /// <returns>The parsed metadata, or null.</returns>
-    public JsonNode? ParseMetadata(string file)
-    {
-        var raw = File.ReadAllText(file);
-        if (!raw.StartsWith("---", StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        var end = raw.IndexOf("\n---", 3, StringComparison.Ordinal);
-        if (end < 0)
-        {
-            Add("ui-design-contract-invalid", "unterminated metadata block", file);
-            return null;
-        }
-
-        try
-        {
-            return RecordFile.NodeOf(YamlText.Parse(raw.Substring(3, end - 3).Trim('\r', '\n')));
-        }
-        catch (JsonTextException cause)
-        {
-            Add("ui-design-contract-invalid", $"metadata is not YAML ({cause.Message})", file);
-            return null;
-        }
-    }
 }

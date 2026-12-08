@@ -20,7 +20,7 @@ public sealed class FrontendRecordsTests
         // The fixture holds no proof records, so the proof union is LiteSpec's frontend provisions.
         var text = File.ReadAllText(web);
 
-        Assert.Contains("  | \"litespec/core/ui-verification#run-geometry-sensors-on-every-route\"", text);
+        Assert.Contains("  | \"litespec/core/ui-verification#run-route-health-on-every-route\"", text);
         Assert.Equal(
             // The tool writes the file with LF; the raw literal takes the test file's line ending.
             ExpectedUnion.ReplaceLineEndings("\n") + "\n",

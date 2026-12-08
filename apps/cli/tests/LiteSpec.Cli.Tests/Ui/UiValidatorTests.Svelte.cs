@@ -19,10 +19,10 @@ public sealed partial class UiValidatorTests
             "second general-purpose visual dependency 'flowbite-svelte' requires an exception");
     }
 
-    /// <summary>A Svelte Package Validates As Tokens Only.</summary>
+    /// <summary>A Svelte Package Validates Cleanly.</summary>
     /// <proves>litespec/packs/svelte/ui-package#build-pages-from-locked-primitives</proves>
     [Fact]
-    public void ASveltePackageValidatesAsTokensOnly()
+    public void ASveltePackageValidatesCleanly()
     {
         using var fixture = UiFixture.Create();
         fixture.AsSvelte();

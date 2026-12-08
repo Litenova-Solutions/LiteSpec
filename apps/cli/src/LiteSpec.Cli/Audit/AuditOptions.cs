@@ -12,15 +12,12 @@ namespace LiteSpec.Cli.Audit;
 /// <param name="StorageState">The Playwright storage state for signed-in pages, or null.</param>
 /// <param name="Out">The folder receiving the screenshots and the JSON report.</param>
 /// <param name="FailOn">When the audit exits 1: blocking for any finding, none to always pass.</param>
-/// <param name="PrimarySelector">The CSS selector marking the primary action.</param>
 /// <param name="Browser">The browser executable, or null for the installed Chrome, Edge, or Chromium.</param>
 /// <param name="Root">The --root value, or null for the working directory.</param>
 /// <param name="States">The session states to audit in (anonymous, authenticated, no-workspace), or null when --states was omitted.</param>
 /// <param name="DefaultLanguage">The default BCP 47 language tag declared on the entry point, or null.</param>
-/// <param name="PageTypesByRoute">Declared screen page types keyed by route path, or null.</param>
 /// <param name="LanguagesByRoute">Declared default entry-point language tags keyed by route path, or null.</param>
 /// <param name="Policy">The resolved UI policy the browser passes to the audit script, or null for the script defaults.</param>
-/// <param name="Sensors">The sensor set to run: consumer or gallery.</param>
 sealed record AuditOptions(
     string BaseUrl,
     string? RoutesFile,
@@ -29,15 +26,12 @@ sealed record AuditOptions(
     string? StorageState,
     string Out,
     string FailOn,
-    string PrimarySelector,
     string? Browser,
     string? Root,
     IReadOnlyList<string>? States = null,
     string? DefaultLanguage = null,
-    IReadOnlyDictionary<string, string>? PageTypesByRoute = null,
     IReadOnlyDictionary<string, string>? LanguagesByRoute = null,
-    JsonObject? Policy = null,
-    string Sensors = AuditOptions.DefaultSensors)
+    JsonObject? Policy = null)
 {
     /// <summary>The viewport widths the audit uses when --widths is absent: phone, laptop and wide.</summary>
     internal const string DefaultWidths = "390,1440,2560";
@@ -48,45 +42,8 @@ sealed record AuditOptions(
     /// <summary>How the audit exits when --fail-on is absent: 1 on any finding.</summary>
     internal const string DefaultFailOn = "blocking";
 
-    /// <summary>The CSS selector the audit reads the primary action with when --primary-selector is absent.</summary>
-    internal const string DefaultPrimarySelector = "[data-variant=primary]";
-
     /// <summary>The folder the audit writes into when --out is absent, under the working directory.</summary>
     internal const string DefaultOut = "ui-audit";
-
-    /// <summary>The sensor set the audit runs when --sensors is absent: the consumer set the specification names.</summary>
-    internal const string DefaultSensors = "consumer";
-
-    /// <summary>The sensor set running every sensor against the package gallery.</summary>
-    internal const string GallerySensors = "gallery";
-
-    /// <summary>Gets the sensors running in the consumer set: exactly the sensors the specification names, physics, content and axe-core.</summary>
-    internal static IReadOnlySet<string> ConsumerSensors { get; } = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "overlap",
-        "buttonContrast",
-        "routeStability",
-        "rawIdentifierLeak",
-        "navigationFocusContinuity",
-        "casingConsistency",
-        "textWrapsPerCharacter",
-        "repeatedStatusText",
-        "visibleFocus",
-        "axeCore",
-    };
-
-    /// <summary>Whether the sensor set runs the sensor: the gallery set runs every sensor, any other set only its consumer members.</summary>
-    /// <param name="sensor">The sensor name.</param>
-    /// <param name="sensors">The sensor set, or null for the default consumer set.</param>
-    /// <returns>True when the set runs the sensor.</returns>
-    internal static bool SensorRunsInSet(string sensor, string? sensors) =>
-        string.Equals(sensors ?? DefaultSensors, GallerySensors, StringComparison.Ordinal) || ConsumerSensors.Contains(sensor);
-
-    /// <summary>Whether a sensor runs in the consumer set.</summary>
-    /// <param name="sensor">The sensor name.</param>
-    /// <returns>True when the consumer set runs the sensor.</returns>
-    internal static bool IsConsumerSensor(string sensor) =>
-        ConsumerSensors.Contains(sensor);
 
     /// <summary>Parses the audit options, in usage order.</summary>
     /// <param name="parsed">The parsed command arguments.</param>
@@ -127,13 +84,6 @@ sealed record AuditOptions(
             return (null, statesError);
         }
 
-        var (sensors, sensorsError) = ParseSensors(parsed.Value("--sensors"));
-
-        if (sensorsError is not null)
-        {
-            return (null, sensorsError);
-        }
-
         var routesFile = parsed.Value("--routes");
 
         if (routesFile is not null && routesFile.Length == 0)
@@ -155,13 +105,6 @@ sealed record AuditOptions(
             return (null, $"Unknown fail-on '{failOn}'. Use blocking or none.");
         }
 
-        var primarySelector = parsed.Value("--primary-selector") ?? DefaultPrimarySelector;
-
-        if (primarySelector.Length == 0)
-        {
-            return (null, "Option --primary-selector needs a value.");
-        }
-
         var browser = parsed.Value("--browser");
 
         if (browser is not null && browser.Length == 0)
@@ -177,11 +120,9 @@ sealed record AuditOptions(
             storageState,
             parsed.Value("--out") ?? DefaultOut,
             failOn,
-            primarySelector,
             browser,
             parsed.Value("--root"),
-            states,
-            Sensors: sensors), null);
+            states), null);
     }
 
     /// <summary>Parses the --widths comma list into viewport widths.</summary>
@@ -270,25 +211,5 @@ sealed record AuditOptions(
         }
 
         return (states, null);
-    }
-
-    /// <summary>Parses the --sensors value into the audited sensor set.</summary>
-    /// <param name="raw">The option value, or null when --sensors was omitted.</param>
-    /// <returns>The sensor set and any usage error.</returns>
-    internal static (string Sensors, string? Error) ParseSensors(string? raw)
-    {
-        if (raw is null)
-        {
-            return (DefaultSensors, null);
-        }
-
-        if (raw.Length == 0)
-        {
-            return (DefaultSensors, "Option --sensors needs a value.");
-        }
-
-        return raw is "consumer" or "gallery"
-            ? (raw, null)
-            : (DefaultSensors, $"Unknown sensor set '{raw}'. Use consumer or gallery.");
     }
 }

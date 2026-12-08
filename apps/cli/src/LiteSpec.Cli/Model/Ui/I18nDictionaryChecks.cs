@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
-using LiteSpec.Cli.Model.Screens;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 
@@ -121,7 +120,6 @@ sealed class I18nDictionaryChecks
         }
 
         CheckKeyParity(label, declaredLanguages, localeFiles, parsedByLocale, allKeys);
-        CheckScreenMetricsKeys(label, config, read.Records, entryPointId, declaredLanguages, localeFiles, parsedByLocale, allKeys);
         CheckWidenedKeyTypes(label, frontendRoot, i18nRoot);
 
         if (allKeys.Count > 0)
@@ -366,137 +364,6 @@ sealed class I18nDictionaryChecks
                 }
             }
         }
-    }
-
-    /// <summary>Reports screen metric labels the dictionaries miss: every <c>screens.&lt;name&gt;.metrics.&lt;field&gt;</c> key a frontend screen declares in its slots.</summary>
-    /// <param name="label">The frontend label.</param>
-    /// <param name="config">The consumer configuration.</param>
-    /// <param name="records">Every loaded record.</param>
-    /// <param name="entryPointId">The declared entry point on the frontend, or null.</param>
-    /// <param name="declaredLanguages">The declared entry-point languages.</param>
-    /// <param name="localeFiles">The discovered locale files.</param>
-    /// <param name="parsedByLocale">The parsed keys per locale.</param>
-    /// <param name="allKeys">The union of keys across all locales.</param>
-    void CheckScreenMetricsKeys(
-        string label,
-        ConsumerConfig config,
-        IReadOnlyList<Record> records,
-        string? entryPointId,
-        IReadOnlyList<string> declaredLanguages,
-        Dictionary<string, List<string>> localeFiles,
-        Dictionary<string, HashSet<string>> parsedByLocale,
-        HashSet<string> allKeys)
-    {
-        // A generated home route reads each metric label from screen.metrics.<field>,
-        // which the dictionaries carry as screens.<name>.metrics.<field>. A key one
-        // locale already holds is parity's to report, so this check reports only the
-        // keys no locale holds, before a new route fails the type check instead.
-        foreach (var screen in ScreensOf(config, records, entryPointId))
-        {
-            var name = ScreenNameOf(screen.Id);
-
-            foreach (var field in MetricsFieldsOf(screen).OrderBy(value => value, StringComparer.Ordinal))
-            {
-                var key = $"screens.{name}.metrics.{field}";
-
-                if (allKeys.Contains(key))
-                {
-                    continue;
-                }
-
-                foreach (var locale in declaredLanguages)
-                {
-                    if (!parsedByLocale.ContainsKey(locale) || !localeFiles.TryGetValue(locale, out var files) || files.Count == 0)
-                    {
-                        continue;
-                    }
-
-                    session.Add(
-                        "ui-i18n-key-missing",
-                        $"[litespec/packs/svelte/structure#group-the-web-frame-by-capability] {label}: locale '{locale}' is missing translation key '{key}' for screen '{screen.Id}'",
-                        files[0]);
-                }
-            }
-        }
-    }
-
-    /// <summary>Collects all written screen records belonging to the frontend.</summary>
-    /// <param name="config">The consumer configuration.</param>
-    /// <param name="records">Every loaded record.</param>
-    /// <param name="entryPointId">The declared entry point on the frontend, or null.</param>
-    /// <returns>The frontend's screen records in identifier order.</returns>
-    static List<Record> ScreensOf(ConsumerConfig config, IReadOnlyList<Record> records, string? entryPointId)
-    {
-        HashSet<string> entryPoints;
-
-        if (entryPointId is { Length: > 0 })
-        {
-            entryPoints = new HashSet<string>(StringComparer.Ordinal) { entryPointId };
-        }
-        else
-        {
-            var claimedElsewhere = new HashSet<string>(
-                config.Frontends
-                    .Select(candidate => candidate.EntryPoint)
-                    .OfType<string>()
-                    .Where(id => id.Length > 0),
-                StringComparer.Ordinal);
-
-            entryPoints = records
-                .Where(record => record.Type == RecordTypes.EntryPoint
-                    && string.Equals(record.Field(RecordFields.Kind), "browser", StringComparison.Ordinal)
-                    && !claimedElsewhere.Contains(record.Id))
-                .Select(record => record.Id)
-                .ToHashSet(StringComparer.Ordinal);
-        }
-
-        return
-        [
-            .. records
-                .Where(record => !record.Derived
-                    && !record.IsEntry
-                    && record.Type == RecordTypes.Screen
-                    && FrontendRecords.EntryPointOf(record) is { } owner
-                    && entryPoints.Contains(owner))
-                .OrderBy(record => record.Id, StringComparer.Ordinal),
-        ];
-    }
-
-    /// <summary>The screen name: the part of the screen id after the last dot, which the dictionary keys carry.</summary>
-    /// <param name="id">The screen record id, such as screen/library-app.home.</param>
-    /// <returns>The name part, such as home.</returns>
-    static string ScreenNameOf(string id) =>
-        id.LastIndexOf('.') >= 0 ? id[(id.LastIndexOf('.') + 1)..] : id;
-
-    /// <summary>The metric fields one screen declares in its slots.</summary>
-    /// <param name="screen">The screen record holding the slots.</param>
-    /// <returns>The metric field names in declaration order, each once.</returns>
-    static List<string> MetricsFieldsOf(Record screen)
-    {
-        var fields = new List<string>();
-
-        if (screen.Raw.ValueKind != JsonValueKind.Object
-            || !screen.Raw.TryGetProperty(RecordFields.Slots, out var slots)
-            || slots.ValueKind != JsonValueKind.Object
-            || !slots.TryGetProperty("metrics", out var metrics)
-            || metrics.ValueKind != JsonValueKind.Array)
-        {
-            return fields;
-        }
-
-        foreach (var entry in metrics.EnumerateArray())
-        {
-            if (entry.ValueKind == JsonValueKind.Object
-                && entry.TryGetProperty(RecordFields.Field, out var field)
-                && field.ValueKind == JsonValueKind.String
-                && field.GetString() is { Length: > 0 } name
-                && !fields.Contains(name, StringComparer.Ordinal))
-            {
-                fields.Add(name);
-            }
-        }
-
-        return fields;
     }
 
     /// <summary>Parses a single JSON, TypeScript, or JavaScript dictionary file for leaf keys and duplicate keys.</summary>

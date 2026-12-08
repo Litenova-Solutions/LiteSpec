@@ -1,19 +1,16 @@
-using LiteSpec.Cli.Review;
-
 namespace LiteSpec.Cli.Audit;
 
-/// <summary>The <c>litespec ui</c> command: the rendered-page audit and the review packet of changed routes.</summary>
+/// <summary>The <c>litespec ui</c> command: the rendered-page health audit.</summary>
 /// <follows>litespec/core/release#report-verification-exactly</follows>
 static class UiCommand
 {
     /// <summary>The usage text for the ui command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--primary-selector <css>] [--sensors consumer|gallery] [--browser <path>] [--help]
-               litespec ui review --since <base> [--root <folder>]
+        Usage: litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--browser <path>] [--help]
                litespec ui --help
 
         Audits the rendered pages in a browser: visits each route at each
-        width in each scheme, runs one audit script after load, and writes a
+        width in each scheme, runs one health script after load, and writes a
         screenshot per page with a JSON report. Without --routes, the routes
         come from the screen records, skipping routes with parameters.
 
@@ -26,9 +23,6 @@ static class UiCommand
           --storage-state     A Playwright storage state file for signed-in pages.
           --out               The folder receiving the screenshots and audit.json. Defaults to ui-audit in the working directory.
           --fail-on           One of blocking or none. Defaults to blocking: exit 1 on any finding.
-          --primary-selector  The CSS selector marking the primary action. Defaults to [data-variant=primary].
-          --sensors           The sensor set: consumer, the checks on a product's own pages, or gallery,
-                              which adds the drawing checks for the shared package gallery. Defaults to consumer.
           --browser           The browser to audit with. Defaults to the installed Chrome, Edge, or Chromium, in that order.
           --help              Print this text and exit.
 
@@ -50,11 +44,6 @@ static class UiCommand
         {
             CliHost.Out.WriteLine(Usage);
             return 0;
-        }
-
-        if (args[0] == "review")
-        {
-            return UiReviewCommand.Run(args[1..]);
         }
 
         if (args[0] != "audit")

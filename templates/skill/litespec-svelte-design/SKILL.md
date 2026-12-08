@@ -34,8 +34,8 @@ A contract object binds the screen id, the route path, typed href builders for t
 The Claimwick expense list builds its row links and its compose link from the contract, so a renamed route parameter breaks `svelte-check` at compile time instead of at runtime:
 
 ```ts
-import { expenseList, expenseDetail, submitExpense } from "$lib/app/contracts/screen-contracts.generated";
-const href = expenseDetail.href({ expenseId });
+import { screens } from "#lib/app/screen-contracts.generated.ts";
+const href = screens["screen/claimwick.expense-detail"].href({ expenseId });
 ```
 
 A route never hard-codes a sibling path, never parses a route parameter by hand, and never guards a permission the contract does not name.

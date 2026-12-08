@@ -1,12 +1,7 @@
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Audit;
-using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
-using LiteSpec.Cli.Model.Records;
-using LiteSpec.Cli.Tests.Model;
-using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
-using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Audit;
 
@@ -18,127 +13,71 @@ public sealed class AuditPolicyTests
     [Fact(DisplayName = "sensor set off reads off in levels and never blocks")]
     public void SensorSetOffReadsOffInLevels()
     {
+        var probe = Load(string.Empty).UiVerification.Checks.Keys.First();
+        var tail = $"ui:\n  verification:\n    checks:\n      {probe}: off\n";
         using var temp = TestCli.Temp("audit-policy-off");
         Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec"));
         File.WriteAllText(
             Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            "schemaVersion: 1\nproject:\n  name: Claimwick\nsize: small\nshape: server\nui:\n  verification:\n    checks:\n      casingConsistency: off\n");
+            "schemaVersion: 1\nproject:\n  name: Claimwick\nsize: small\nshape: server\n" + tail);
         var config = ConsumerConfig.Load(temp.Path);
         var policy = AuditPolicy.Build(config);
 
-        Assert.Equal("off", policy["levels"]!["casingConsistency"]!.GetValue<string>());
-        Assert.False(AuditCheckResult.IsBlocking(config, "casingConsistency"));
-        Assert.True(AuditCheckResult.IsBlocking(config, "headerAnatomy"));
+        Assert.Equal("off", policy["levels"]![probe]!.GetValue<string>());
+        Assert.False(AuditCheckResult.IsBlocking(config, probe));
         Assert.True(AuditCheckResult.IsBlocking(config, null));
     }
 
-    /// <summary>The policy carries no drawing vocabulary: destructive tone is fixed by the package, so stated verbs never reach the script.</summary>
+    /// <summary>The policy carries the sensor levels: no drawing, copy, or page vocabulary reaches the script.</summary>
     /// <proves>litespec/core/ui-verification#read-ui-settings-from-the-project-file</proves>
-    [Fact(DisplayName = "policy carries no drawing vocabulary")]
-    public void PolicyCarriesNoDrawingVocabulary()
+    [Fact(DisplayName = "policy carries the sensor levels and no drawing vocabulary")]
+    public void PolicyCarriesSensorLevelsAndNoDrawingVocabulary()
+    {
+        var policy = Build(string.Empty);
+
+        Assert.True(policy.ContainsKey("levels"), "levels");
+
+        foreach (var drawing in new[] { "actions", "copy", "breadcrumbs", "preset", "motion", "surfaces", "header", "overlays", "selectors" })
+        {
+            Assert.False(policy.ContainsKey(drawing), drawing);
+        }
+    }
+
+    /// <summary>A drawing setting the package fixes never reaches the policy, even when the project file states one.</summary>
+    /// <proves>litespec/core/ui-verification#read-ui-settings-from-the-project-file</proves>
+    [Fact(DisplayName = "drawing settings never reach the policy")]
+    public void DrawingSettingsNeverReachPolicy()
     {
         var policy = Build("ui:\n  actions:\n    destructiveVerbs: [purge]\n    destructiveSelector: '[data-tone]'\n");
 
         Assert.False(policy.ContainsKey("actions"), "actions");
     }
 
-    /// <summary>Stated copy casing and acronyms reach the policy with null role overrides.</summary>
+    /// <summary>The policy levels mirror the resolved configuration checks for every sensor.</summary>
     /// <proves>litespec/core/ui-verification#read-ui-settings-from-the-project-file</proves>
-    [Fact(DisplayName = "stated copy casing and acronyms reach the policy")]
-    public void StatedCopyReachesPolicy()
+    [Fact(DisplayName = "policy levels mirror the resolved configuration checks")]
+    public void PolicyLevelsMirrorConfigurationChecks()
     {
-        var policy = Build("ui:\n  copy:\n    casing: sentence-case\n    buttons: title-case\n    acronyms: [PDF]\n");
+        var config = Load(string.Empty);
+        var policy = AuditPolicy.Build(config);
 
-        Assert.Equal("sentence-case", policy["copy"]!["casing"]!.GetValue<string>());
-        Assert.Equal("title-case", policy["copy"]!["buttons"]!.GetValue<string>());
-        Assert.True(policy["copy"]!.AsObject().ContainsKey("headings"));
-        Assert.Null(policy["copy"]!["headings"]);
-        Assert.Equal(["PDF"], policy["copy"]!["acronyms"]!.AsArray().Select(node => node!.GetValue<string>()));
-    }
+        Assert.Equal(config.UiVerification.Checks.Count, policy["levels"]!.AsObject().Count);
 
-    /// <summary>Breadcrumb settings reach the policy, and a drawing setting the package fixes never does, even when the project file states one.</summary>
-    /// <proves>litespec/core/ui-verification#read-ui-settings-from-the-project-file</proves>
-    [Fact(DisplayName = "breadcrumb settings reach the policy and drawing settings never do")]
-    public void BreadcrumbSettingsReachPolicyAndDrawingSettingsNeverDo()
-    {
-        var policy = Build("ui:\n  breadcrumbs:\n    mode: section-only\n    includeActiveTab: false\n");
-
-        Assert.Equal("section-only", policy["breadcrumbs"]!["mode"]!.GetValue<string>());
-        Assert.False(policy["breadcrumbs"]!["includeActiveTab"]!.GetValue<bool>());
-
-        foreach (var drawing in new[] { "preset", "motion", "surfaces", "header", "overlays", "selectors" })
+        foreach (var pair in config.UiVerification.Checks)
         {
-            Assert.False(policy.ContainsKey(drawing), drawing);
+            Assert.Equal(pair.Value, policy["levels"]![pair.Key]!.GetValue<string>());
         }
-    }
-
-    /// <summary>Cast party and person names merge into properNouns intact and audit.js matches multi-word phrases without leaking standalone words.</summary>
-    /// <proves>litespec/core/ui-content#use-consistent-copy-casing</proves>
-    [Fact(DisplayName = "cast names merge intact into properNouns and phrase-aware casing keeps standalone words strict")]
-    public void CastProperNounsMatchPhrasesWithoutSplittingWords()
-    {
-        using var temp = TestCli.Temp("audit-policy-cast");
-        Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec"));
-        File.WriteAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            "schemaVersion: 1\nproject:\n  name: Claimwick\nsize: small\nshape: server\nui:\n  copy:\n    casing: sentence-case\n    properNouns: [Claimwick]\n");
-        var config = ConsumerConfig.Load(temp.Path);
-        var records = new[]
-        {
-            TestModel.Record("party", "party/claimwick-finance", "/project/.litespec/cast.yaml", """{"name":"Claimwick Finance","uses":"product","description":"Finance."}"""),
-            TestModel.Record("person", "person/ava-patel", "/project/.litespec/cast.yaml", """{"name":"Ava Patel","actor":"actor/employee","does":"Submits."}"""),
-        };
-
-        var policy = AuditPolicy.Build(config, records);
-        var nouns = policy["copy"]!["properNouns"]!.AsArray().Select(node => node!.GetValue<string>()).ToList();
-
-        Assert.Equal(["Claimwick", "Ava Patel", "Claimwick Finance"], nouns);
-
-        // Execute the embedded audit.js casing check logic against the serialized policy in Node.
-        using var stream = typeof(AuditCommand).Assembly.GetManifestResourceStream("LiteSpec.Audit.audit.js")!;
-        using var reader = new StreamReader(stream);
-        var auditScript = reader.ReadToEnd();
-
-        var startMarker = "// Sensor casingConsistency:";
-        var endMarker = "const casingTargets = [];";
-        var start = auditScript.IndexOf(startMarker, StringComparison.Ordinal);
-        var end = auditScript.IndexOf(endMarker, start, StringComparison.Ordinal);
-        Assert.True(start >= 0 && end > start, "casingConsistency block found in audit.js");
-        var snippet = auditScript[start..end];
-
-        var runner = $$"""
-            const policy = {{policy.ToJsonString()}};
-            const copy = policy.copy || {};
-            const copyAcronyms = Array.isArray(copy.acronyms) ? copy.acronyms : [];
-            const copyProperNouns = Array.isArray(copy.properNouns) ? copy.properNouns : [];
-            const copyLocales = copy.locales && typeof copy.locales === 'object' ? copy.locales : {};
-            const sensorOn = () => true;
-            const document = { documentElement: { getAttribute: () => 'en' } };
-            {{snippet}}
-            const results = {
-              claimwickFinance: sentenceCaseInvalid('Invoice from Claimwick Finance'),
-              avaPatel: sentenceCaseInvalid('Assigned to Ava Patel'),
-              openFinanceSettings: sentenceCaseInvalid('Open Finance Settings'),
-            };
-            process.stdout.write(JSON.stringify(results));
-            }
-            """;
-
-        var scriptFile = Path.Combine(temp.Path, "check-casing.js");
-        File.WriteAllText(scriptFile, runner);
-        var run = ProcessRunner.Capture("node", [scriptFile], temp.Path, TimeSpan.FromSeconds(15));
-
-        Assert.Equal(0, run.Status);
-        var parsed = JsonNode.Parse(run.Stdout)!.AsObject();
-        Assert.False(parsed["claimwickFinance"]!.GetValue<bool>());
-        Assert.False(parsed["avaPatel"]!.GetValue<bool>());
-        Assert.True(parsed["openFinanceSettings"]!.GetValue<bool>());
     }
 
     /// <summary>Builds the policy for a consumer declaration holding the given top-level YAML.</summary>
     /// <param name="tail">The YAML appended after a minimal project head.</param>
     /// <returns>The built policy object.</returns>
-    static JsonObject Build(string tail)
+    static JsonObject Build(string tail) => AuditPolicy.Build(Load(tail));
+
+    /// <summary>Loads the consumer configuration for a consumer declaration holding the given top-level YAML.</summary>
+    /// <param name="tail">The YAML appended after a minimal project head.</param>
+    /// <returns>The loaded configuration.</returns>
+    static ConsumerConfig Load(string tail)
     {
         using var temp = TestCli.Temp("audit-policy");
         Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec"));
@@ -146,6 +85,6 @@ public sealed class AuditPolicyTests
             Path.Combine(temp.Path, ".litespec", "project.yaml"),
             "schemaVersion: 1\nproject:\n  name: Claimwick\nsize: small\nshape: server\n" + tail);
 
-        return AuditPolicy.Build(ConsumerConfig.Load(temp.Path));
+        return ConsumerConfig.Load(temp.Path);
     }
 }

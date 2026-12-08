@@ -9,7 +9,7 @@ namespace LiteSpec.Cli.Tests.Audit;
 public sealed class UiAuditCheckResultTests
 {
     /// <summary>An audit with no findings writes a passing route-suite check result and exits zero.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "an audit with no findings writes a passing route-suite check result and exits zero")]
     public void AuditWithNoFindingsWritesPassingResult()
     {
@@ -39,7 +39,7 @@ public sealed class UiAuditCheckResultTests
     }
 
     /// <summary>An audit with --states forwards the states and writes state-scoped audit output.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "an audit with --states forwards the states and writes state-scoped audit output")]
     public void AuditWithStatesForwardsStatesAndWritesReport()
     {
@@ -52,7 +52,7 @@ public sealed class UiAuditCheckResultTests
         TestRecords.Write(
             consumer.Path,
             ".litespec/behavior/entry-points/library-app/screens/library-app.loan-list/library-app.loan-list.yaml",
-            """{"type":"screen","id":"screen/library-app.loan-list","title":"Loan List","summary":"Lists active loans.","route":"/loans","pageType":"ListPage","job":"Find an active loan.","offers":[],"leadsTo":[]}""");
+            """{"type":"screen","id":"screen/library-app.loan-list","title":"Loan List","summary":"Lists active loans.","route":"/loans","job":"Find an active loan.","offers":[],"leadsTo":[]}""");
 
         AuditOptions? captured = null;
         AuditBrowser.Runner = (options, _, _, _) =>
@@ -76,7 +76,6 @@ public sealed class UiAuditCheckResultTests
             Assert.NotNull(captured);
             Assert.Equal(["anonymous", "authenticated"], captured!.States);
             Assert.Equal("nl", captured.DefaultLanguage);
-            Assert.Equal("ListPage", captured.PageTypesByRoute!["/loans"]);
 
             var report = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(outDir, "audit.json")))!;
             Assert.Equal(["anonymous", "authenticated"], report["states"]!.AsArray().Select(node => node!.GetValue<string>()));
@@ -96,7 +95,7 @@ public sealed class UiAuditCheckResultTests
     }
 
     /// <summary>An audit with findings writes a failing route-suite check result and exits one.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "an audit with findings writes a failing route-suite check result and exits one")]
     public void AuditWithFindingsWritesFailingResult()
     {
@@ -104,7 +103,7 @@ public sealed class UiAuditCheckResultTests
         Assert.Equal(0, TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path).Status);
         var routes = WriteRoutes(consumer.Path);
         AuditBrowser.Runner = (_, _, _, _) => Task.FromResult<AuditBrowser.Run?>(new AuditBrowser.Run(
-            [new AuditRawFinding("text-code-invalid", "main", "The page shows the code 'null'.", "/expenses", "light", 390)],
+            [new AuditRawFinding("raw-text-leak", "main", "The page shows raw text 'undefined'.", "/expenses", "light", 390)],
             ["expenses--light--390.png"]));
 
         try
@@ -126,7 +125,7 @@ public sealed class UiAuditCheckResultTests
     }
 
     /// <summary>An audit with findings and fail-on none still writes a failing route-suite check result and exits zero.</summary>
-    /// <proves>litespec/core/ui-verification#run-geometry-sensors-on-every-route</proves>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "an audit with findings and fail-on none still writes a failing route-suite check result and exits zero")]
     public void AuditWithFindingsAndFailOnNoneWritesFailingResult()
     {
@@ -134,7 +133,7 @@ public sealed class UiAuditCheckResultTests
         Assert.Equal(0, TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path).Status);
         var routes = WriteRoutes(consumer.Path);
         AuditBrowser.Runner = (_, _, _, _) => Task.FromResult<AuditBrowser.Run?>(new AuditBrowser.Run(
-            [new AuditRawFinding("text-code-invalid", "main", "The page shows the code 'null'.", "/expenses", "light", 390)],
+            [new AuditRawFinding("raw-text-leak", "main", "The page shows raw text 'undefined'.", "/expenses", "light", 390)],
             ["expenses--light--390.png"]));
 
         try

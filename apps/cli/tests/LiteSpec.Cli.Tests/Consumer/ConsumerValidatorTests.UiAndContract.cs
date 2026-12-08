@@ -58,14 +58,10 @@ public sealed partial class ConsumerValidatorTests
             {
                 ["name"] = "fixture-ui",
                 ["path"] = "packages/ui",
-                ["tokens"] = "packages/ui/tokens.css",
-                ["designContract"] = "packages/ui/DESIGN.md",
                 ["publicExports"] = new JsonArray("fixture-ui"),
             } };
         });
         ConsumerFixture.WriteFile(folder.Path, "apps/web/package.json", "{}\n");
-        ConsumerFixture.WriteFile(folder.Path, "packages/ui/tokens.css", string.Empty);
-        ConsumerFixture.WriteFile(folder.Path, "packages/ui/DESIGN.md", "# Design\n");
         AssertProblem(RunConsumer(folder.Path), "controlled UI:");
     }
 
@@ -169,10 +165,10 @@ public sealed partial class ConsumerValidatorTests
         AssertClean(RunConsumer(folder.Path));
     }
 
-    /// <summary>Valid style, areas and components pass the design contract.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#declare-one-visual-reference</proves>
-    [Fact(DisplayName = "valid style, areas and components pass the design contract")]
-    public void ValidStyleAreasAndComponentsPassTheDesignContract()
+    /// <summary>Controlled frontend with inline UI primitives and no shared UI package passes cleanly.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry</proves>
+    [Fact(DisplayName = "controlled frontend without a shared package passes cleanly")]
+    public void ControlledFrontendWithoutSharedPackagePassesCleanly()
     {
         using var folder = ConsumerFixture.Create();
         ConsumerFixture.MutateProject(folder.Path, project =>
@@ -184,98 +180,16 @@ public sealed partial class ConsumerValidatorTests
                     ["name"] = "web",
                     ["path"] = "apps/web",
                     ["platform"] = "svelte",
-                    ["ui"] = new JsonObject { ["profile"] = "application-balanced" },
+                    ["ui"] = new JsonObject
+                    {
+                        ["profile"] = "application-balanced",
+                        ["globalCss"] = "apps/web/src/app.css",
+                    },
                 });
-            project["ui"] = new JsonObject { ["package"] = new JsonObject
-            {
-                ["name"] = "fixture-ui",
-                ["path"] = "packages/ui",
-                ["tokens"] = "packages/ui/tokens.css",
-                ["designContract"] = "packages/ui/DESIGN.md",
-                ["publicExports"] = new JsonArray("fixture-ui"),
-            } };
         });
         ConsumerFixture.WriteFile(folder.Path, "apps/web/package.json", "{}\n");
-        ConsumerFixture.WriteFile(folder.Path, "packages/ui/tokens.css", string.Empty);
-        ConsumerFixture.WriteFile(folder.Path, "packages/ui/fixtures/expense-card.visual.svelte", "<svg></svg>\n");
-        var meta = ConsumerFixture.Meta("""{"schemaVersion":2,"package":"fixture-ui","pageTypes":{"list":"ListPage"},"tokens":"tokens.css","style":{"preset":"bordered","primary":"ink","radius":"standard","density":"application-balanced"},"areas":{"orders":{"slot":1,"label":"Orders"},"billing":{"slot":2,"label":"Billing"},"archive":{"slot":"neutral","label":"Archive"},"later":{"slot":"neutral"}},"components":[{"name":"ExpenseCard","job":"Shows one expense.","fixture":"fixtures/expense-card.visual.svelte"},{"name":"ExpenseList","job":"Lists expenses."}]}""");
-        ConsumerFixture.WriteFile(folder.Path, "packages/ui/DESIGN.md", ConsumerFixture.Page(meta, DesignContractBody()));
-        AssertAbsent(RunConsumer(folder.Path), "ui-design-contract-invalid");
+        ConsumerFixture.WriteFile(folder.Path, "apps/web/src/app.css", "@import \"tailwindcss\";\n");
+        AssertAbsent(RunConsumer(folder.Path), "project-invalid");
     }
-
-    /// <summary>Duplicate registered component name fails the design contract.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#declare-one-visual-reference</proves>
-    [Fact(DisplayName = "duplicate registered component name fails the design contract")]
-    public void DuplicateRegisteredComponentNameFailsTheDesignContract()
-    {
-        using var folder = ConsumerFixture.Create();
-        ConsumerFixture.MutateProject(folder.Path, project =>
-        {
-            project["stacks"] = new JsonArray("dotnet", "svelte");
-            project["frontends"] = new JsonArray(
-                new JsonObject
-                {
-                    ["name"] = "web",
-                    ["path"] = "apps/web",
-                    ["platform"] = "svelte",
-                    ["ui"] = new JsonObject { ["profile"] = "application-balanced" },
-                });
-            project["ui"] = new JsonObject { ["package"] = new JsonObject
-            {
-                ["name"] = "fixture-ui",
-                ["path"] = "packages/ui",
-                ["tokens"] = "packages/ui/tokens.css",
-                ["designContract"] = "packages/ui/DESIGN.md",
-                ["publicExports"] = new JsonArray("fixture-ui"),
-            } };
-        });
-        ConsumerFixture.WriteFile(folder.Path, "apps/web/package.json", "{}\n");
-        ConsumerFixture.WriteFile(folder.Path, "packages/ui/tokens.css", string.Empty);
-        var meta = ConsumerFixture.Meta("""{"schemaVersion":2,"package":"fixture-ui","pageTypes":{"list":"ListPage"},"tokens":"tokens.css","style":{"preset":"bordered","primary":"ink"},"areas":{"orders":{"slot":1},"billing":{"slot":2}},"components":[{"name":"ExpenseCard","job":"Shows one expense."},{"name":"ExpenseCard","job":"Shows the same expense again."}]}""");
-        ConsumerFixture.WriteFile(folder.Path, "packages/ui/DESIGN.md", ConsumerFixture.Page(meta, DesignContractBody()));
-        var result = RunConsumer(folder.Path);
-        AssertProblem(result, "ui-design-contract-invalid");
-        AssertProblem(result, "duplicate registered component 'ExpenseCard'");
-    }
-
-    /// <summary>Duplicate numeric area slot fails the design contract.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#declare-one-visual-reference</proves>
-    [Fact(DisplayName = "duplicate numeric area slot fails the design contract")]
-    public void DuplicateNumericAreaSlotFailsTheDesignContract()
-    {
-        using var folder = ConsumerFixture.Create();
-        ConsumerFixture.MutateProject(folder.Path, project =>
-        {
-            project["stacks"] = new JsonArray("dotnet", "svelte");
-            project["frontends"] = new JsonArray(
-                new JsonObject
-                {
-                    ["name"] = "web",
-                    ["path"] = "apps/web",
-                    ["platform"] = "svelte",
-                    ["ui"] = new JsonObject { ["profile"] = "application-balanced" },
-                });
-            project["ui"] = new JsonObject { ["package"] = new JsonObject
-            {
-                ["name"] = "fixture-ui",
-                ["path"] = "packages/ui",
-                ["tokens"] = "packages/ui/tokens.css",
-                ["designContract"] = "packages/ui/DESIGN.md",
-                ["publicExports"] = new JsonArray("fixture-ui"),
-            } };
-        });
-        ConsumerFixture.WriteFile(folder.Path, "apps/web/package.json", "{}\n");
-        ConsumerFixture.WriteFile(folder.Path, "packages/ui/tokens.css", string.Empty);
-        var meta = ConsumerFixture.Meta("""{"schemaVersion":2,"package":"fixture-ui","pageTypes":{"list":"ListPage"},"tokens":"tokens.css","style":{"preset":"bordered"},"areas":{"orders":{"slot":1},"billing":{"slot":1},"archive":{"slot":"neutral"},"later":{"slot":"neutral"}},"components":[{"name":"ExpenseCard","job":"Shows one expense."},{"name":"ExpenseList","job":"Lists expenses."}]}""");
-        ConsumerFixture.WriteFile(folder.Path, "packages/ui/DESIGN.md", ConsumerFixture.Page(meta, DesignContractBody()));
-        var result = RunConsumer(folder.Path);
-        AssertProblem(result, "ui-design-contract-invalid");
-        AssertProblem(result, "duplicate area slot '1'");
-    }
-
-    /// <summary>The body a valid design contract carries: the six required sections.</summary>
-    /// <returns>The design contract body text.</returns>
-    static string DesignContractBody() =>
-        "# Design\n\n## Baseline\n\nThe package follows the calm business reference.\n\n## Tokens\n\nTokens live in the token file.\n\n## Page Types\n\nThe list page type shows expenses.\n\n## Vocabulary\n\nExpense means one claim.\n\n## Motion\n\nDialogs animate on tokens.\n\n## Browser Support\n\nThe package supports modern browsers.\n";
 
 }

@@ -21,14 +21,14 @@ public sealed class ProofTargetTests
             Config = ConsumerConfig.Load(temp.Path),
             Provisions = new HashSet<string>(StringComparer.Ordinal)
             {
-                "litespec/core/ui-verification#run-geometry-sensors-on-every-route",
+                "litespec/core/ui-verification#run-route-health-on-every-route",
                 "litespec/core/backend-persistence#commit-each-command-pipeline-once",
             },
         };
 
         var targets = FrontendRecords.ProofTargetIds(model);
 
-        Assert.Contains("litespec/core/ui-verification#run-geometry-sensors-on-every-route", targets);
+        Assert.Contains("litespec/core/ui-verification#run-route-health-on-every-route", targets);
         Assert.DoesNotContain("litespec/core/backend-persistence#commit-each-command-pipeline-once", targets);
     }
 }
