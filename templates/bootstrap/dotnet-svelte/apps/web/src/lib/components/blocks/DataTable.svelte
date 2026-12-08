@@ -6,7 +6,12 @@
     type ColumnDef,
     type SortingState,
   } from '@tanstack/table-core';
-  import { ArrowDown, ArrowUp, ArrowUpDown, Inbox, LoaderCircle, MoreHorizontal } from '@lucide/svelte';
+  import ArrowDown from '@lucide/svelte/icons/arrow-down';
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
+  import Inbox from '@lucide/svelte/icons/inbox';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
   import { cn } from '#lib/utils.js';
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Checkbox from '#lib/components/ui/checkbox/index.js';
@@ -190,14 +195,21 @@
   }
 </script>
 
-<div class={cn('w-full', className)}>
+<div class={cn('w-full min-w-0', className)}>
   {#if selectable && bulkBar !== undefined && selectedIds.length > 0}
     {@render bulkBar(selectedIds, clearSelection)}
   {/if}
-  <div class="rounded-lg border bg-card overflow-x-auto" tabindex="0">
+  <!-- Keyboard-scrollable region required by WCAG scrollable-region-focusable -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div
+    class="relative rounded-lg border bg-card overflow-x-auto"
+    role="region"
+    aria-label={caption ?? 'Data table'}
+    tabindex="0"
+  >
     <table data-slot="table" class="w-full caption-bottom text-sm">
       {#if caption !== undefined}
-        <Table.Caption>{caption}</Table.Caption>
+        <Table.Caption class="sr-only">{caption}</Table.Caption>
       {/if}
       <Table.Header>
         <Table.Row>
@@ -308,17 +320,24 @@
                     column.cellClass,
                   )}
                 >
-                  {#if column.cell !== undefined}
+                  {#if columnIndex === 0 && linkHref !== null && linkHref !== undefined}
+                    {#if column.cell !== undefined}
+                      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
+                      <a href={linkHref} class="block hover:underline focus-visible:underline">
+                        {@render column.cell(row.original)}
+                      </a>
+                    {:else}
+                      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
+                      <a href={linkHref} class="font-medium hover:underline focus-visible:underline">
+                        {formatCellText(
+                          column.accessor === undefined
+                            ? defaultField(row.original, column.id)
+                            : column.accessor(row.original),
+                        )}
+                      </a>
+                    {/if}
+                  {:else if column.cell !== undefined}
                     {@render column.cell(row.original)}
-                  {:else if columnIndex === 0 && linkHref !== null && linkHref !== undefined}
-                    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
-                    <a href={linkHref} class="font-medium hover:underline focus-visible:underline">
-                      {formatCellText(
-                        column.accessor === undefined
-                          ? defaultField(row.original, column.id)
-                          : column.accessor(row.original),
-                      )}
-                    </a>
                   {:else}
                     {formatCellText(
                       column.accessor === undefined
@@ -335,6 +354,9 @@
                     <Button.Root
                       variant="ghost"
                       size="sm"
+                      class={action.destructive === true
+                        ? 'text-destructive hover:bg-destructive/10 hover:text-destructive'
+                        : undefined}
                       href={action.href}
                       disabled={action.disabled}
                       onclick={action.onSelect === undefined
@@ -376,26 +398,17 @@
             </Table.Row>
           {/each}
         {/if}
-        {#if !loading && hasMore}
-          <Table.Row>
-            <Table.Cell colspan={columnCount}>
-              <div class="flex justify-center py-2">
-                <Button.Root
-                  variant="outline"
-                  size="sm"
-                  disabled={loadingMore}
-                  onclick={() => onLoadMore?.()}
-                >
-                  {#if loadingMore}
-                    <LoaderCircle class="animate-spin" aria-hidden="true" />
-                  {/if}
-                  {loadMoreLabel}
-                </Button.Root>
-              </div>
-            </Table.Cell>
-          </Table.Row>
-        {/if}
       </Table.Body>
     </table>
   </div>
+  {#if !loading && hasMore}
+    <div class="mt-3 flex justify-center">
+      <Button.Root variant="outline" size="sm" disabled={loadingMore} onclick={() => onLoadMore?.()}>
+        {#if loadingMore}
+          <LoaderCircle class="animate-spin" aria-hidden="true" />
+        {/if}
+        {loadMoreLabel}
+      </Button.Root>
+    </div>
+  {/if}
 </div>

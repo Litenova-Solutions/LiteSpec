@@ -9,7 +9,7 @@
       "title": "LiteSpec Sidebar App Shell",
       "description": "Responsive sidebar application shell with breadcrumbs, keyboard palette trigger, mode-watcher theme toggle, skip link, and navigation badges.",
       "dependencies": ["@lucide/svelte", "mode-watcher"],
-      "registryDependencies": ["sidebar", "breadcrumb", "button", "separator", "badge"],
+      "registryDependencies": ["sidebar", "breadcrumb", "button", "separator", "badge", "kbd"],
       "files": [
         {
           "path": "registry/blocks/AppShell.svelte",

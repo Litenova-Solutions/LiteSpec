@@ -32,6 +32,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Kbd } from '#lib/components/ui/kbd/index.js';
 	import { mode, toggleMode } from 'mode-watcher';
 	import type { Snippet } from 'svelte';
 	import HouseIcon from '@lucide/svelte/icons/house';
@@ -92,6 +93,7 @@
 		children,
 		skipToContentLabel = 'Skip to main content',
 		openPaletteLabel = 'Search',
+		openPaletteHint = 'Ctrl K',
 		onOpenPalette,
 		showThemeToggle = true,
 		toggleThemeLabel = 'Toggle theme'
@@ -107,6 +109,7 @@
 		children: Snippet;
 		skipToContentLabel?: string;
 		openPaletteLabel?: string;
+		openPaletteHint?: string;
 		onOpenPalette?: () => void;
 		showThemeToggle?: boolean;
 		toggleThemeLabel?: string;
@@ -159,7 +162,7 @@
 	>
 		{skipToContentLabel}
 	</a>
-	<Sidebar.Root>
+	<Sidebar.Root collapsible="icon">
 		<Sidebar.Header>
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
 			<a href={brandHref} class="flex h-8 items-center px-2 text-sm font-semibold">
@@ -177,14 +180,16 @@
 				</Sidebar.Group>
 			{/each}
 		</Sidebar.Content>
-		{#if navigation.footerItems != null && navigation.footerItems.length > 0}
+		{#if (navigation.footerItems != null && navigation.footerItems.length > 0) || sidebarFooter != null}
 			<Sidebar.Footer>
-				{@render navList(navigation.footerItems)}
+				{#if navigation.footerItems != null && navigation.footerItems.length > 0}
+					{@render navList(navigation.footerItems)}
+				{/if}
+				{@render sidebarFooter?.()}
 			</Sidebar.Footer>
 		{/if}
-		{@render sidebarFooter?.()}
 	</Sidebar.Root>
-	<div class="flex min-w-0 flex-1 flex-col">
+	<Sidebar.Inset class="min-w-0">
 		<header
 			class="bg-background sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b px-4"
 		>
@@ -192,13 +197,13 @@
 			<Separator orientation="vertical" class="h-4" />
 			{#if breadcrumbs.length > 0}
 				<Breadcrumb.Root class="min-w-0">
-					<Breadcrumb.List>
+					<Breadcrumb.List class="flex-nowrap overflow-hidden">
 						{#each breadcrumbs as crumb, index (crumb.label + index)}
-							<Breadcrumb.Item>
+							<Breadcrumb.Item class="truncate">
 								{#if crumb.href != null && index < breadcrumbs.length - 1}
-									<Breadcrumb.Link href={crumb.href}>{crumb.label}</Breadcrumb.Link>
+									<Breadcrumb.Link href={crumb.href} class="truncate">{crumb.label}</Breadcrumb.Link>
 								{:else}
-									<Breadcrumb.Page>{crumb.label}</Breadcrumb.Page>
+									<Breadcrumb.Page class="truncate">{crumb.label}</Breadcrumb.Page>
 								{/if}
 							</Breadcrumb.Item>
 							{#if index < breadcrumbs.length - 1}
@@ -210,9 +215,12 @@
 			{/if}
 			<div class="ml-auto flex shrink-0 items-center gap-1">
 				{#if onOpenPalette}
-					<Button variant="ghost" size="sm" onclick={onOpenPalette} aria-label={openPaletteLabel}>
+					<Button variant="ghost" size="sm" onclick={onOpenPalette} aria-label={openPaletteLabel} title={openPaletteLabel}>
 						<SearchIcon class="size-4" aria-hidden="true" />
 						<span class="hidden md:inline">{openPaletteLabel}</span>
+						{#if openPaletteHint}
+							<Kbd class="hidden sm:inline-flex">{openPaletteHint}</Kbd>
+						{/if}
 					</Button>
 				{/if}
 				{#if showThemeToggle}
@@ -232,8 +240,8 @@
 				{@render devBanner()}
 			</div>
 		{/if}
-		<main id="main-content" class="min-w-0 flex-1 p-4 md:p-6">
+		<div id="main-content" class="min-w-0 flex-1 p-4 md:p-6">
 			{@render children()}
-		</main>
-	</div>
+		</div>
+	</Sidebar.Inset>
 </Sidebar.Provider>
