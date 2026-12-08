@@ -1,0 +1,175 @@
+{
+  "$schema": "https://shadcn-svelte.com/schema/registry.json",
+  "name": "litespec",
+  "homepage": "https://litespec.dev",
+  "items": [
+    {
+      "name": "litespec-shell-sidebar",
+      "type": "registry:block",
+      "title": "LiteSpec Sidebar App Shell",
+      "description": "Responsive sidebar application shell with breadcrumbs, keyboard palette trigger, mode-watcher theme toggle, skip link, and navigation badges.",
+      "dependencies": ["@lucide/svelte", "mode-watcher"],
+      "registryDependencies": ["sidebar", "breadcrumb", "button", "separator", "badge"],
+      "files": [
+        {
+          "path": "registry/blocks/AppShell.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/AppShell.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-shell-topbar",
+      "type": "registry:block",
+      "title": "LiteSpec Topbar App Shell",
+      "description": "Minimal topbar application shell with horizontal navigation, skip link, and mode-watcher theme toggle.",
+      "dependencies": ["@lucide/svelte", "mode-watcher"],
+      "registryDependencies": ["button"],
+      "files": [
+        {
+          "path": "registry/blocks/ShellTopbar.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/ShellTopbar.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-shell-auth",
+      "type": "registry:block",
+      "title": "LiteSpec Auth Shell",
+      "description": "Centered single-card authentication layout with a single h1 heading and zero card nesting.",
+      "registryDependencies": ["card"],
+      "files": [
+        {
+          "path": "registry/blocks/ShellAuth.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/ShellAuth.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-page-frame",
+      "type": "registry:block",
+      "title": "LiteSpec Page Frame",
+      "description": "Unified single-h1 page header and state boundary (ready, loading, empty, error with traceId and retry, signedOut, noBusiness, forbidden).",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "alert", "empty", "skeleton"],
+      "files": [
+        {
+          "path": "registry/blocks/PageFrame.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/PageFrame.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-data-table",
+      "type": "registry:block",
+      "title": "LiteSpec Data Table",
+      "description": "Sortable TanStack Table Core data table with neutral tabular-nums numeric columns, first-column row links, trailing kebab row action menu, bulk selection bar, and cursor pagination.",
+      "dependencies": ["@tanstack/table-core", "@lucide/svelte"],
+      "registryDependencies": ["table", "button", "checkbox", "dropdown-menu", "empty", "skeleton"],
+      "files": [
+        {
+          "path": "registry/blocks/table-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/table-helpers.ts"
+        },
+        {
+          "path": "registry/blocks/DataTable.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/DataTable.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-filter-bar",
+      "type": "registry:component",
+      "title": "LiteSpec Filter Bar",
+      "description": "View tabs, search box, inline filters, collapsible secondary filters, and active filter reset.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["input", "button", "tabs", "collapsible", "badge"],
+      "files": [
+        {
+          "path": "registry/blocks/FilterBar.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/FilterBar.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-confirm-dialog",
+      "type": "registry:component",
+      "title": "LiteSpec Confirm Dialog",
+      "description": "Async standard and destructive confirmation dialog with pending spinner and structured API refusal alert.",
+      "registryDependencies": ["alert-dialog", "alert", "button", "spinner"],
+      "files": [
+        {
+          "path": "registry/blocks/ConfirmDialog.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/ConfirmDialog.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-status-badge",
+      "type": "registry:component",
+      "title": "LiteSpec Status Badge",
+      "description": "Exhaustive closed-state badge mapping semantic tones to consistent icons and Tailwind token variants.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["badge"],
+      "files": [
+        {
+          "path": "registry/blocks/StatusBadge.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/StatusBadge.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-combobox",
+      "type": "registry:component",
+      "title": "LiteSpec Combobox",
+      "description": "Searchable grouped combobox built on Popover and Command with optional right-aligned monospace codes.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["popover", "command", "button"],
+      "files": [
+        {
+          "path": "registry/blocks/Combobox.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/Combobox.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-date-picker",
+      "type": "registry:component",
+      "title": "LiteSpec Date Picker",
+      "description": "ISO YYYY-MM-DD date picker built on Popover, Calendar, and @internationalized/date.",
+      "dependencies": ["@internationalized/date", "@lucide/svelte"],
+      "registryDependencies": ["popover", "calendar", "button"],
+      "files": [
+        {
+          "path": "registry/blocks/DatePicker.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/DatePicker.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-chart-card",
+      "type": "registry:component",
+      "title": "LiteSpec Chart Card",
+      "description": "Card wrapping upstream shadcn-svelte Chart and LayerChart with loading, empty, and accessible HTML table fallback views.",
+      "dependencies": ["layerchart", "@lucide/svelte"],
+      "registryDependencies": ["card", "chart", "button", "table", "empty", "skeleton"],
+      "files": [
+        {
+          "path": "registry/blocks/ChartCard.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/ChartCard.svelte"
+        }
+      ]
+    }
+  ]
+}

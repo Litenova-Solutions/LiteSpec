@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
-# Packs the two npm packages at one version into a folder, so the dev feed can
-# keep them as a workflow artifact and the release can publish them.
+# Packs the npm lint plugin package at one version into a folder, so the dev
+# feed can keep it as a workflow artifact and the release can publish it.
 #
 #   .github/scripts/npm-pack.sh <out-dir> [<version>]
 #
-# The folder receives litespec-ui-svelte-<version>.tgz and
-# litespec-eslint-plugin-<version>.tgz. With no version, the manifest version
-# is packed. The dev feed passes its dev version and the release its package
-# version, so a candidate carries its -rc.<n> suffix.
-#
-# The script needs Node.js and pnpm. It writes the version into both
-# package.json files and packs both packages; the UI package builds in its prepack.
+# The folder receives litespec-eslint-plugin-<version>.tgz. With no version,
+# the manifest version is packed. The dev feed passes its dev version and the
+# release its package version, so a candidate carries its -rc.<n> suffix.
 set -euo pipefail
 
 . "$(dirname "$0")/lib.sh"
@@ -43,13 +39,8 @@ stamp_version() {
 mkdir -p "$out"
 out_abs="$(cd "$out" && pwd)"
 
-stamp_version "$repository/apps/ui-svelte/package.json" "$version"
 stamp_version "$repository/apps/eslint-plugin/package.json" "$version"
-
-# The UI package builds into dist, which the repository ignores; its prepack
-# script builds it during the pack. The lint plugin ships its sources.
-pnpm --dir "$repository/apps/ui-svelte" pack --pack-destination "$out_abs"
 pnpm --dir "$repository/apps/eslint-plugin" pack --pack-destination "$out_abs"
 
-echo "Packed the npm packages at $version:"
+echo "Packed the npm package at $version:"
 ls "$out_abs"/*.tgz

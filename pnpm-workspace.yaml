@@ -2,8 +2,6 @@ packages:
   - apps/site
   - apps/cli/book
   - apps/cli/fe-reader
-  - apps/ui-svelte
-  - apps/ui-svelte/gallery
   - apps/eslint-plugin
 
 # The versions the packages share. A package names one with "catalog:" and holds no version of its own.

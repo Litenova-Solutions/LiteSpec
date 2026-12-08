@@ -220,7 +220,7 @@ jobs:
       # registry flag overrides it. npm refuses a prerelease version without a
       # tag, and a candidate must never become latest, so a candidate publishes
       # under next and a release under latest.
-      - name: Publish both npm packages with provenance
+      - name: Publish the npm lint plugin with provenance
         env:
           PACKAGE_VERSION: ${{ needs.version.outputs.package_version }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
@@ -229,7 +229,6 @@ jobs:
           tag=latest
           if [ "$PRERELEASE" = "true" ]; then tag=next; fi
           printf '//registry.npmjs.org/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > ~/.npmrc
-          npm publish "./npm-packages/litespec-ui-svelte-$PACKAGE_VERSION.tgz" --provenance --access public --tag "$tag"
           npm publish "./npm-packages/litespec-eslint-plugin-$PACKAGE_VERSION.tgz" --provenance --access public --tag "$tag"
 
   github-release:

@@ -1,0 +1,169 @@
+<script lang="ts">
+  import { BarChart, LineChart } from 'layerchart';
+  import { ChartColumn, Inbox, Table2 } from '@lucide/svelte';
+  import * as Button from '#lib/components/ui/button/index.js';
+  import * as Card from '#lib/components/ui/card/index.js';
+  import * as Chart from '#lib/components/ui/chart/index.js';
+  import * as Empty from '#lib/components/ui/empty/index.js';
+  import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+  import * as Table from '#lib/components/ui/table/index.js';
+  import { formatCellText, type ChartSeries } from './table-helpers.js';
+  import type { ChartConfig } from '#lib/components/ui/chart/index.js';
+
+  let {
+    title,
+    description = undefined,
+    series,
+    data,
+    xKey,
+    xLabel = undefined,
+    formatValue = (value: number) => value.toLocaleString('en-US'),
+    chartType = 'bar',
+    loading = false,
+    emptyText = 'No data yet',
+    chartViewLabel = 'Chart view',
+    tableViewLabel = 'Table view',
+    class: className = '',
+  }: {
+    title: string;
+    description?: string | undefined;
+    series: readonly ChartSeries[];
+    data: readonly Record<string, string | number>[];
+    xKey: string;
+    xLabel?: string | undefined;
+    formatValue?: ((value: number) => string) | undefined;
+    chartType?: 'bar' | 'line' | undefined;
+    loading?: boolean | undefined;
+    emptyText?: string | undefined;
+    chartViewLabel?: string | undefined;
+    tableViewLabel?: string | undefined;
+    class?: string | undefined;
+  } = $props();
+
+  const paletteSize = 5;
+
+  function seriesColor(index: number, colorVar?: string): string {
+    if (colorVar !== undefined) return colorVar;
+    return `var(--color-chart-${(index % paletteSize) + 1})`;
+  }
+
+  function toChartNumber(value: string | number | undefined): number {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+    if (typeof value === 'string') {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return 0;
+  }
+
+  let view = $state<'chart' | 'table'>('chart');
+
+  function toggleView(): void {
+    view = view === 'chart' ? 'table' : 'chart';
+  }
+
+  const chartConfig = $derived<ChartConfig>(
+    Object.fromEntries(
+      series.map((entry, index) => [
+        entry.key,
+        { label: entry.label, color: seriesColor(index, entry.colorVar) },
+      ]),
+    ),
+  );
+
+  const layerSeries = $derived(
+    series.map((entry) => ({
+      key: entry.key,
+      label: entry.label,
+      value: (row: Record<string, string | number>) => toChartNumber(row[entry.key]),
+      color: seriesColor(series.findIndex((item) => item.key === entry.key), entry.colorVar),
+    })),
+  );
+
+  const yKey = $derived(series.length > 0 && series[0] !== undefined ? series[0].key : xKey);
+  const xHeader = $derived(xLabel ?? xKey);
+  const isEmpty = $derived(data.length === 0);
+</script>
+
+<Card.Root class={className}>
+  <Card.Header>
+    <div class="flex items-start justify-between gap-2">
+      <div class="flex flex-col gap-1">
+        <Card.Title>{title}</Card.Title>
+        {#if description !== undefined}
+          <Card.Description>{description}</Card.Description>
+        {/if}
+      </div>
+      {#if !loading && !isEmpty}
+        <Button.Root
+          variant="ghost"
+          size="sm"
+          onclick={toggleView}
+          aria-pressed={view === 'table'}
+          aria-label={view === 'chart' ? tableViewLabel : chartViewLabel}
+        >
+          {#if view === 'chart'}
+            <Table2 class="size-4" aria-hidden="true" />
+            <span>{tableViewLabel}</span>
+          {:else}
+            <ChartColumn class="size-4" aria-hidden="true" />
+            <span>{chartViewLabel}</span>
+          {/if}
+        </Button.Root>
+      {/if}
+    </div>
+  </Card.Header>
+  <Card.Content>
+    {#if loading}
+      <Skeleton class="h-64 w-full" aria-hidden="true" />
+    {:else if isEmpty}
+      <Empty.Root>
+        <Empty.Header>
+          <Empty.Media variant="icon">
+            <Inbox class="size-4" aria-hidden="true" />
+          </Empty.Media>
+          <Empty.Title>{emptyText}</Empty.Title>
+        </Empty.Header>
+      </Empty.Root>
+    {:else if view === 'table'}
+      <Table.Root>
+        <Table.Header>
+          <Table.Row>
+            <Table.Head>{xHeader}</Table.Head>
+            {#each series as entry (entry.key)}
+              <Table.Head class="text-right">{entry.label}</Table.Head>
+            {/each}
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {#each data as row, rowIndex (rowIndex)}
+            <Table.Row>
+              <Table.Cell>{formatCellText(row[xKey])}</Table.Cell>
+              {#each series as entry (entry.key)}
+                <Table.Cell class="text-right tabular-nums">
+                  {formatValue(toChartNumber(row[entry.key]))}
+                </Table.Cell>
+              {/each}
+            </Table.Row>
+          {/each}
+        </Table.Body>
+      </Table.Root>
+    {:else}
+      <Chart.Container config={chartConfig} class="h-64 w-full">
+        {#if chartType === 'line'}
+          <LineChart data={[...data]} x={xKey} y={yKey} series={layerSeries}>
+            {#snippet tooltip()}
+              <Chart.Tooltip />
+            {/snippet}
+          </LineChart>
+        {:else}
+          <BarChart data={[...data]} x={xKey} y={yKey} series={layerSeries}>
+            {#snippet tooltip()}
+              <Chart.Tooltip />
+            {/snippet}
+          </BarChart>
+        {/if}
+      </Chart.Container>
+    {/if}
+  </Card.Content>
+</Card.Root>
