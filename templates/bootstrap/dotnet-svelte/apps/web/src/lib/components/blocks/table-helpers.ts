@@ -1,10 +1,13 @@
 import type { Snippet } from 'svelte';
 
-/** Ledger rows sit on the page surface; framed rows sit in a bordered panel. */
-export type DataTableSurface = 'ledger' | 'framed';
+/**
+ * Ledger rows sit on the page surface between hairlines; framed rows sit
+ * in a bordered panel; plain rows sit on the page with no framing.
+ */
+export type DataTableSurface = 'ledger' | 'framed' | 'plain';
 
-/** Compact density tightens row padding for dense lists. */
-export type DataTableDensity = 'compact' | 'default';
+/** Compact density tightens row padding; comfortable density loosens it. */
+export type DataTableDensity = 'compact' | 'default' | 'comfortable';
 
 /**
  * How eagerly a column shows as the container grows: primary columns always
@@ -35,10 +38,10 @@ export interface DataTableColumn<T> {
   cellClass?: string;
   /** Container-size visibility tier. Defaults to primary. */
   priority?: DataTableColumnPriority;
-  /** Whether the column may be hidden through a column chooser. */
-  hideable?: boolean;
-  /** Whether the column starts hidden. */
-  defaultHidden?: boolean;
+  /** Whether the column may be hidden through a column chooser. Defaults to true. */
+  hideable?: boolean | undefined;
+  /** Whether the column starts hidden. Defaults to false. */
+  defaultHidden?: boolean | undefined;
   /**
    * Whether long plain text truncates to one line with a title. Defaults
    * to true for text cells; numeric cells never truncate. Ignored when
@@ -140,6 +143,61 @@ export function columnPriorityClass(priority?: DataTableColumnPriority): string 
   if (priority === 'secondary') return 'hidden @md:table-cell';
   if (priority === 'optional') return 'hidden @3xl:table-cell';
   return '';
+}
+
+/**
+ * Ids of columns that start hidden: declared defaultHidden and allowed to
+ * be hidden. A column declared not hideable never starts hidden. Columns
+ * appear in declaration order, each id once. No columns means no ids.
+ */
+export function defaultHiddenColumnIds<T>(columns: readonly DataTableColumn<T>[]): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const column of columns) {
+    if (column.defaultHidden === true && column.hideable !== false && !seen.has(column.id)) {
+      seen.add(column.id);
+      ids.push(column.id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Hidden column ids after toggling one column: a hidden column becomes
+ * visible and a visible column becomes hidden. The result holds each id
+ * once, in first-appearance order, and never mutates the input. Hiding is
+ * refused, leaving the cleaned current ids unchanged, when the column is
+ * unknown, when the column declares hideable false, or when hiding it
+ * would leave no visible column. Showing a hidden column is always
+ * allowed for a known column, and a column that declares hideable false
+ * counts as visible even when a stale hidden list names it.
+ */
+export function toggleHiddenColumn<T>(
+  current: readonly string[],
+  columnId: string,
+  columns: readonly DataTableColumn<T>[],
+): string[] {
+  const cleaned = [...new Set(current)];
+  const column = columns.find((candidate) => candidate.id === columnId);
+  if (column === undefined) return cleaned;
+  if (cleaned.includes(columnId)) {
+    return cleaned.filter((id) => id !== columnId);
+  }
+  if (column.hideable === false) return cleaned;
+  const hidden = new Set(cleaned);
+  const uniqueColumns: DataTableColumn<T>[] = [];
+  const seen = new Set<string>();
+  for (const candidate of columns) {
+    if (!seen.has(candidate.id)) {
+      seen.add(candidate.id);
+      uniqueColumns.push(candidate);
+    }
+  }
+  const visibleCount = uniqueColumns.filter(
+    (candidate) => candidate.hideable === false || !hidden.has(candidate.id),
+  ).length;
+  if (visibleCount <= 1) return cleaned;
+  return [...cleaned, columnId];
 }
 
 function isMissingValue(value: string | number | null | undefined): boolean {

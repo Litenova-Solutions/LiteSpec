@@ -40,6 +40,7 @@
 		primary = undefined,
 		secondary = undefined,
 		queues = undefined,
+		splitRatio = 'weighted',
 		children = undefined,
 		class: className = ''
 	}: {
@@ -74,12 +75,18 @@
 		primary?: Snippet | undefined;
 		secondary?: Snippet | undefined;
 		queues?: Snippet | undefined;
+		splitRatio?: 'weighted' | 'equal' | undefined;
 		children?: Snippet | undefined;
 		class?: string | undefined;
 	} = $props();
 
 	const hasAttention = $derived(
 		(attentionItems !== undefined && attentionItems.length > 0) || attentionAction !== undefined
+	);
+	const splitClass = $derived(
+		splitRatio === 'equal'
+			? '@2xl:grid-cols-2'
+			: '@2xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]'
 	);
 </script>
 
@@ -129,7 +136,7 @@
 				/>
 			{/if}
 			{#if primary !== undefined && secondary !== undefined}
-				<div class="grid min-w-0 gap-5 @lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+				<div class={cn('grid min-w-0 gap-6', splitClass)}>
 					<div class="min-w-0">
 						{@render primary()}
 					</div>

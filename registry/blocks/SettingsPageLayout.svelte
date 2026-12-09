@@ -44,6 +44,7 @@
 		activeId = $bindable(''),
 		onSelect = undefined,
 		navLabel = 'Settings sections',
+		mobileNav = 'pills',
 		dirty = false,
 		saving = false,
 		unsavedLabel = 'You have unsaved changes.',
@@ -79,6 +80,7 @@
 		activeId?: string | undefined;
 		onSelect?: ((id: string) => void) | undefined;
 		navLabel?: string | undefined;
+		mobileNav?: 'pills' | 'select' | undefined;
 		dirty?: boolean | undefined;
 		saving?: boolean | undefined;
 		unsavedLabel?: string | undefined;
@@ -111,6 +113,14 @@
 			'flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
 			isActive
 				? 'bg-muted font-medium text-foreground'
+				: 'text-muted-foreground hover:bg-muted hover:text-foreground'
+		);
+
+	const pillItemClass = (isActive: boolean): string =>
+		cn(
+			'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+			isActive
+				? 'bg-secondary text-secondary-foreground'
 				: 'text-muted-foreground hover:bg-muted hover:text-foreground'
 		);
 </script>
@@ -156,19 +166,65 @@
 	>
 		<div class="grid items-start gap-6 @lg:grid-cols-[13rem_minmax(0,1fr)]">
 			<div class="min-w-0">
-				<div class="flex flex-col gap-1.5 @lg:hidden">
-					<Label for={sectionSelectId}>{navLabel}</Label>
-					<Select.Root type="single" value={selectValue} onValueChange={handleSelectChange}>
-						<Select.Trigger id={sectionSelectId} class="w-full">
-							<Select.Value />
-						</Select.Trigger>
-						<Select.Content>
+				{#if mobileNav === 'select'}
+					<div class="flex flex-col gap-1.5 @lg:hidden">
+						<Label for={sectionSelectId}>{navLabel}</Label>
+						<Select.Root type="single" value={selectValue} onValueChange={handleSelectChange}>
+							<Select.Trigger id={sectionSelectId} class="w-full">
+								<Select.Value />
+							</Select.Trigger>
+							<Select.Content>
+								{#each navItems as item (item.id)}
+									<Select.Item value={item.id} label={item.label} />
+								{/each}
+							</Select.Content>
+						</Select.Root>
+					</div>
+				{:else}
+					<nav aria-label={navLabel} class="@lg:hidden">
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+						<div
+							class="flex gap-1 overflow-x-auto overflow-y-hidden pb-1"
+							role="region"
+							aria-label={navLabel}
+							tabindex="0"
+						>
 							{#each navItems as item (item.id)}
-								<Select.Item value={item.id} label={item.label} />
+								{#if item.href !== undefined}
+									<a
+										href={item.href}
+										aria-current={item.id === activeId ? 'page' : undefined}
+										class={pillItemClass(item.id === activeId)}
+										onclick={() => selectSection(item.id)}
+									>
+										<span title={item.label} class="whitespace-nowrap">{item.label}</span>
+										{#if item.badge !== undefined}
+											<span
+												class="bg-muted text-muted-foreground shrink-0 rounded-full border px-1.5 py-0.5 text-xs font-medium tabular-nums"
+												>{item.badge}</span
+											>
+										{/if}
+									</a>
+								{:else}
+									<button
+										type="button"
+										aria-current={item.id === activeId ? 'page' : undefined}
+										class={pillItemClass(item.id === activeId)}
+										onclick={() => selectSection(item.id)}
+									>
+										<span title={item.label} class="whitespace-nowrap">{item.label}</span>
+										{#if item.badge !== undefined}
+											<span
+												class="bg-muted text-muted-foreground shrink-0 rounded-full border px-1.5 py-0.5 text-xs font-medium tabular-nums"
+												>{item.badge}</span
+											>
+										{/if}
+									</button>
+								{/if}
 							{/each}
-						</Select.Content>
-					</Select.Root>
-				</div>
+						</div>
+					</nav>
+				{/if}
 				<nav aria-label={navLabel} class="hidden @lg:sticky @lg:top-4 @lg:block">
 					<ul class="space-y-1">
 						{#each navItems as item (item.id)}

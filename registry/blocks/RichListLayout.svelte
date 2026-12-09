@@ -109,7 +109,7 @@
 		{guardActionHref}
 		{guardActionLabel}
 	>
-		<div class="min-w-0 space-y-4">
+		<div class="min-w-0 space-y-6">
 			{#if metricsItems !== undefined && metricsItems.length > 0}
 				<MetricStrip items={metricsItems} density={metricsDensity} />
 			{/if}

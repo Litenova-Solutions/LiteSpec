@@ -11,6 +11,7 @@
 	// Every frame state is reachable from the buttons below. Stress only
 	// lengthens the title text and descriptions; it does not pick a state.
 	let frameState = $state<PageFrameState>('ready');
+	let frameWidth = $state<'default' | 'narrow' | 'wide'>('default');
 	let activeTab = $state('overview');
 	let status = $state('');
 
@@ -18,7 +19,16 @@
 		{ value: 'ready', label: 'Ready' },
 		{ value: 'loading', label: 'Loading' },
 		{ value: 'empty', label: 'Empty' },
-		{ value: 'error', label: 'Error' }
+		{ value: 'error', label: 'Error' },
+		{ value: 'signedOut', label: 'Signed out' },
+		{ value: 'noBusiness', label: 'No business' },
+		{ value: 'forbidden', label: 'Forbidden' }
+	];
+
+	const widthButtons: { value: 'default' | 'narrow' | 'wide'; label: string }[] = [
+		{ value: 'default', label: 'Default width' },
+		{ value: 'narrow', label: 'Narrow width' },
+		{ value: 'wide', label: 'Wide width' }
 	];
 
 	function toggleClass(active: boolean): string {
@@ -46,6 +56,18 @@
 				{button.label}
 			</button>
 		{/each}
+		<span class="flex flex-wrap items-center gap-2" role="group" aria-label="Page frame width">
+			{#each widthButtons as button (button.value)}
+				<button
+					type="button"
+					aria-pressed={frameWidth === button.value}
+					class={toggleClass(frameWidth === button.value)}
+					onclick={() => (frameWidth = button.value)}
+				>
+					{button.label}
+				</button>
+			{/each}
+		</span>
 		{#if status !== ''}
 			<span class="text-sm text-muted-foreground" aria-live="polite">{status}</span>
 		{/if}
@@ -57,6 +79,7 @@
 			? 'Progress and recent activity for this project, including every workspace and team involved in delivery.'
 			: 'Progress and recent activity for this project.'}
 		state={frameState}
+		width={frameWidth}
 		backHref="#overview"
 		backLabel="Back to overview"
 		errorMessage="The project list could not be loaded. Check your connection and try again."

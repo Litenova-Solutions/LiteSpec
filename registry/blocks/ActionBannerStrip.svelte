@@ -63,6 +63,7 @@
 		description = undefined,
 		pills = undefined,
 		actions = undefined,
+		compact = false,
 		class: className = ''
 	}: {
 		variant?: 'cta-bar' | 'inline-alert';
@@ -71,12 +72,14 @@
 		description?: string;
 		pills?: readonly ActionBannerPill[];
 		actions?: Snippet;
+		compact?: boolean;
 		class?: string;
 	} = $props();
 
 	const config = $derived(toneConfig[tone]);
 	const Icon = $derived(config.icon);
 	const hasPills = $derived(pills !== undefined && pills.length > 0);
+	const hasDescription = $derived(description !== undefined && description !== '');
 </script>
 
 {#snippet pillItem(pill: ActionBannerPill)}
@@ -88,6 +91,7 @@
 			href={pill.href}
 			class={cn(
 				'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+				compact && 'px-2 py-0.5',
 				pillConfig.tileClass
 			)}
 		>
@@ -103,6 +107,7 @@
 			onclick={() => pill.onSelect?.()}
 			class={cn(
 				'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+				compact && 'px-2 py-0.5',
 				pillConfig.tileClass
 			)}
 		>
@@ -116,6 +121,7 @@
 		<span
 			class={cn(
 				'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium',
+				compact && 'px-2 py-0.5',
 				pillConfig.tileClass
 			)}
 		>
@@ -129,27 +135,38 @@
 {/snippet}
 
 <div class={cn('@container', className)}>
-	<div class="rounded-xl border bg-card px-4 py-3.5 @md:px-5">
+	<div
+		class={cn(
+			'rounded-xl border border-border bg-card',
+			compact ? 'px-3 py-2.5 @md:px-4' : 'px-4 py-3.5 @md:px-5'
+		)}
+	>
 		{#if variant === 'cta-bar'}
-			<div class="flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between">
+			<div
+				class={cn(
+					'flex flex-col @md:flex-row @md:items-center @md:justify-between',
+					compact ? 'gap-2' : 'gap-3'
+				)}
+			>
 				<div class="flex min-w-0 items-start gap-3">
 					<span
 						class={cn(
-							'flex size-8 shrink-0 items-center justify-center rounded-lg border',
+							'mt-0.5 flex shrink-0 items-center justify-center rounded-lg border',
+							compact ? 'size-7' : 'size-8',
 							config.tileClass
 						)}
 					>
-						<Icon class="size-4" aria-hidden="true" />
+						<Icon class={compact ? 'size-3.5' : 'size-4'} aria-hidden="true" />
 					</span>
-					<div class="min-w-0">
+					<div class="min-w-0 flex-1">
 						<p class="text-sm font-semibold break-words">{title}</p>
-						{#if description !== undefined && description !== ''}
+						{#if hasDescription}
 							<p class="mt-0.5 text-xs text-muted-foreground tabular-nums break-words">
 								{description}
 							</p>
 						{/if}
 						{#if hasPills}
-							<div class="mt-2 flex flex-wrap items-center gap-1.5">
+							<div class={cn('flex flex-wrap items-center gap-1.5', compact ? 'mt-1.5' : 'mt-2')}>
 								{#each pills ?? [] as pill (pill.id)}
 									{@render pillItem(pill)}
 								{/each}
@@ -158,16 +175,33 @@
 					</div>
 				</div>
 				{#if actions !== undefined}
-					<div class="flex flex-wrap items-center gap-2 @md:shrink-0 @md:pl-4">
+					<div
+						class={cn(
+							'flex flex-wrap items-center @md:shrink-0 @md:pl-4 [&_a]:min-h-8 [&_button]:min-h-8',
+							compact ? 'gap-1.5' : 'gap-2'
+						)}
+					>
 						{@render actions()}
 					</div>
 				{/if}
 			</div>
 		{:else}
-			<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+			<div
+				class={cn(
+					'flex flex-wrap items-center',
+					compact ? 'gap-x-2 gap-y-1.5' : 'gap-x-3 gap-y-2'
+				)}
+			>
 				<div class="flex min-w-0 flex-wrap items-center gap-1.5">
 					<Icon class={cn('size-4 shrink-0', config.iconClass)} aria-hidden="true" />
-					<p class="text-xs font-medium break-words">{title}</p>
+					<p class="min-w-0 max-w-full text-xs font-medium break-words">{title}</p>
+					{#if hasDescription}
+						<p
+							class="min-w-0 max-w-full text-xs text-muted-foreground tabular-nums break-words"
+						>
+							{description}
+						</p>
+					{/if}
 					{#if hasPills}
 						{#each pills ?? [] as pill (pill.id)}
 							{@render pillItem(pill)}
@@ -175,7 +209,12 @@
 					{/if}
 				</div>
 				{#if actions !== undefined}
-					<div class="flex flex-wrap items-center gap-2 @md:ml-auto">
+					<div
+						class={cn(
+							'flex flex-wrap items-center @md:ml-auto [&_a]:min-h-8 [&_button]:min-h-8',
+							compact ? 'gap-1.5' : 'gap-2'
+						)}
+					>
 						{@render actions()}
 					</div>
 				{/if}

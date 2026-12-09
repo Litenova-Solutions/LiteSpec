@@ -115,7 +115,7 @@ test.describe("registry manifest", () => {
     await page.setViewportSize(VIEWPORTS[2]);
     const response = await page.goto("/");
     expect(response?.status(), "catalog-home-status").toBe(200);
-    await expect(page.locator("h1").first()).toHaveText("LiteSpec Component Registry");
+    await expect(page.locator("h1").first()).toHaveText("LiteSpec Block Registry");
     expect(pageErrors, "catalog-page-errors").toEqual([]);
     expect(consoleErrors, "catalog-console-errors").toEqual([]);
 
@@ -701,5 +701,550 @@ test.describe("underline tabs keyboard navigation", () => {
       "true",
     );
     await expect(tabs.nth(firstEnabled), "underline-home-focused").toBeFocused();
+  });
+});
+
+function collectPageErrors(page: Page): { pageErrors: string[]; consoleErrors: string[] } {
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(String(error)));
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  return { pageErrors, consoleErrors };
+}
+
+function expectNoCollectedErrors(
+  collected: { pageErrors: string[]; consoleErrors: string[] },
+  where: string,
+): void {
+  expect(collected.pageErrors, `page-exception-unhandled at ${where}`).toEqual([]);
+  expect(collected.consoleErrors, `console-errors at ${where}`).toEqual([]);
+}
+
+async function expectNoHorizontalOverflow(page: Page, where: string): Promise<void> {
+  const facts = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(facts.scrollWidth > facts.innerWidth, `horizontal-overflow at ${where}`).toBe(false);
+}
+
+async function expectNoBlockingViolations(page: Page, where: string): Promise<void> {
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  const blocking = results.violations
+    .filter((violation) => violation.impact === "critical" || violation.impact === "serious")
+    .map(
+      (violation) =>
+        `${violation.impact} ${violation.id} (${violation.nodes.map((node) => `${node.target.join(" ")}: ${node.failureSummary ?? ""}`).join("; ")})`,
+    );
+  expect(blocking, `page-accessibility-failed at ${where}`).toEqual([]);
+}
+
+test.describe("configurable option interaction contracts", () => {
+  for (const theme of ["light", "dark"] as const) {
+    test(`litespec-shell-sidebar toggles layout, width and palette in ${theme} mode`, async ({
+      page,
+    }) => {
+      const collected = collectPageErrors(page);
+      await gotoPreview(page, "litespec-shell-sidebar", {
+        theme,
+        stress: false,
+        viewport: VIEWPORTS[2],
+      });
+      await expect(page.getByRole("main"), `shell-main-count at ${theme} inset`).toHaveCount(1);
+
+      const summaryLink = page.getByRole("link", { name: "Summary", exact: true });
+      await expect(summaryLink, "shell-reports-initially-expanded").toBeVisible();
+      await page.getByRole("button", { name: /^Reports/ }).click();
+      await expect(summaryLink, "shell-reports-not-collapsed").toBeHidden();
+      await page.getByRole("button", { name: /^Reports/ }).click();
+      await expect(summaryLink, "shell-reports-not-re-expanded").toBeVisible();
+
+      const insetButton = page.getByRole("button", { name: "Inset", exact: true });
+      const sidebarButton = page.getByRole("button", { name: "Sidebar", exact: true });
+      await expect(insetButton, "shell-inset-not-pressed").toHaveAttribute("aria-pressed", "true");
+      await sidebarButton.click();
+      await expect(sidebarButton, "shell-sidebar-not-pressed").toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await expect(insetButton, "shell-inset-still-pressed").toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      await expect(page.getByRole("main"), `shell-main-count at ${theme} sidebar`).toHaveCount(1);
+      await expectNoBlockingViolations(page, `litespec-shell-sidebar ${theme} sidebar variant`);
+
+      await insetButton.click();
+      await expect(insetButton, "shell-inset-not-re-pressed").toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await expectNoBlockingViolations(page, `litespec-shell-sidebar ${theme} inset variant`);
+
+      const wideButton = page.getByRole("button", { name: "Wide", exact: true });
+      const defaultWidthButton = page.getByRole("button", { name: "Default", exact: true });
+      await wideButton.click();
+      await expect(wideButton, "shell-wide-not-pressed").toHaveAttribute("aria-pressed", "true");
+      await defaultWidthButton.click();
+      await expect(defaultWidthButton, "shell-wide-not-released").toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+
+      const ghostButton = page.getByRole("button", { name: "Ghost", exact: true });
+      const outlineButton = page.getByRole("button", { name: "Outline", exact: true });
+      await ghostButton.click();
+      await expect(ghostButton, "shell-ghost-palette-not-pressed").toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await page.getByRole("button", { name: "Search", exact: true }).click();
+      await expect(
+        page.getByText("Palette opened from the shell button.", { exact: true }),
+        "shell-palette-ghost-status-missing",
+      ).toBeVisible();
+      await outlineButton.click();
+      await expect(outlineButton, "shell-outline-palette-not-pressed").toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await page.getByRole("button", { name: "Search", exact: true }).click();
+      await expect(
+        page.getByText("Palette opened from the shell button.", { exact: true }),
+        "shell-palette-outline-status-missing",
+      ).toBeVisible();
+
+      expectNoCollectedErrors(collected, `litespec-shell-sidebar ${theme}`);
+    });
+  }
+
+  test("litespec-table-toolbar groups, hides a column, switches density and exports", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-table-toolbar", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await expectNoHorizontalOverflow(page, "litespec-table-toolbar at 1280px before interaction");
+
+    await page.getByRole("button", { name: /^Group by/ }).click();
+    await page.getByRole("menuitemradio", { name: "Category", exact: true }).click();
+    await expect(
+      page.getByText(/grouped by Category/),
+      "toolbar-group-summary-missing",
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Category", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("columnheader", { name: "Category", exact: true }),
+      "toolbar-category-column-still-visible",
+    ).toHaveCount(0);
+    await expect(page.getByText(/4 of 6 columns shown/), "toolbar-column-count-missing").toBeVisible();
+
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "Compact", exact: true }).click();
+    await expect(page.getByText(/Compact density/), "toolbar-compact-density-missing").toBeVisible();
+
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "Comfortable", exact: true }).click();
+    await expect(
+      page.getByText(/Comfortable density/),
+      "toolbar-comfortable-density-missing",
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Export CSV", exact: true }).click();
+    await expect(
+      page.getByText(/Exported \d+ expense rows|Export did not start/),
+      "toolbar-export-status-missing",
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-table-toolbar at 1280px after interaction");
+
+    await page.setViewportSize(VIEWPORTS[0]);
+    await expectNoHorizontalOverflow(page, "litespec-table-toolbar at 390px after interaction");
+    expectNoCollectedErrors(collected, "litespec-table-toolbar");
+  });
+
+  test("litespec-data-table toggles surface, density, columns, grouping and row click", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-data-table", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+
+    const surfaceGroup = page.getByRole("group", { name: "Table surface" });
+    const ledgerButton = surfaceGroup.getByRole("button", { name: "Ledger", exact: true });
+    const framedButton = surfaceGroup.getByRole("button", { name: "Framed", exact: true });
+    const plainButton = surfaceGroup.getByRole("button", { name: "Plain", exact: true });
+    await expect(ledgerButton, "datatable-ledger-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await framedButton.click();
+    await expect(framedButton, "datatable-framed-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await plainButton.click();
+    await expect(plainButton, "datatable-plain-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await ledgerButton.click();
+    await expect(ledgerButton, "datatable-ledger-not-re-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    const densityGroup = page.getByRole("group", { name: "Table density" });
+    const compactButton = densityGroup.getByRole("button", { name: "Compact", exact: true });
+    const defaultDensityButton = densityGroup.getByRole("button", {
+      name: "Default density",
+      exact: true,
+    });
+    const comfortableButton = densityGroup.getByRole("button", {
+      name: "Comfortable",
+      exact: true,
+    });
+    await compactButton.click();
+    await expect(compactButton, "datatable-compact-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await comfortableButton.click();
+    await expect(comfortableButton, "datatable-comfortable-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await defaultDensityButton.click();
+    await expect(defaultDensityButton, "datatable-default-density-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    const itemColumnButton = page.getByRole("button", { name: /Item: always visible/ });
+    await expect(itemColumnButton, "datatable-item-column-not-locked").toBeDisabled();
+    await page.getByRole("button", { name: "Category: Hide", exact: true }).click();
+    await expect(
+      page.getByRole("columnheader", { name: /^Category/ }),
+      "datatable-category-column-still-visible",
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("columnheader", { name: /^Item/ }),
+      "datatable-item-column-hidden",
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Category: Show", exact: true }).click();
+    await expect(
+      page.getByRole("columnheader", { name: /^Category/ }),
+      "datatable-category-column-not-restored",
+    ).toBeVisible();
+
+    await page.getByRole("cell", { name: /Quarterly report/ }).first().click();
+    await expect(
+      page.getByText("Opened Quarterly report.", { exact: true }),
+      "datatable-row-click-status-missing",
+    ).toBeVisible();
+
+    const rowsBefore = await page.locator("tbody tr").count();
+    const groupedButton = page
+      .getByRole("group", { name: "Table view state" })
+      .getByRole("button", { name: "Grouped", exact: true });
+    await groupedButton.click();
+    await expect(groupedButton, "datatable-grouped-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const rowsAfter = await page.locator("tbody tr").count();
+    expect(rowsAfter, "datatable-group-headers-missing").toBeGreaterThan(rowsBefore);
+    await expect(
+      page.getByRole("columnheader", { name: /^Item/ }),
+      "datatable-item-column-hidden-when-grouped",
+    ).toBeVisible();
+
+    expectNoCollectedErrors(collected, "litespec-data-table");
+  });
+
+  test("litespec-chart-card switches chart type, period and table view", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-chart-card", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+
+    const chartTypeGroup = page.getByRole("group", { name: "Chart type" }).first();
+    const barButton = chartTypeGroup.getByRole("button", { name: "Bar", exact: true });
+    const lineButton = chartTypeGroup.getByRole("button", { name: "Line", exact: true });
+    await expect(barButton, "chart-bar-not-pressed").toHaveAttribute("aria-pressed", "true");
+    await lineButton.click();
+    await expect(lineButton, "chart-line-not-pressed").toHaveAttribute("aria-pressed", "true");
+    await expect(barButton, "chart-bar-still-pressed").toHaveAttribute("aria-pressed", "false");
+    await barButton.click();
+    await expect(barButton, "chart-bar-not-re-pressed").toHaveAttribute("aria-pressed", "true");
+
+    const periodGroup = page.getByRole("group", { name: "Period" });
+    const threeMonthsButton = periodGroup.getByRole("button", {
+      name: "3 months",
+      exact: true,
+    });
+    const sixMonthsButton = periodGroup.getByRole("button", {
+      name: "6 months",
+      exact: true,
+    });
+    await expect(sixMonthsButton, "chart-six-months-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await threeMonthsButton.click();
+    await expect(threeMonthsButton, "chart-three-months-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await sixMonthsButton.click();
+    await expect(sixMonthsButton, "chart-six-months-not-re-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await page.getByRole("button", { name: "Table view", exact: true }).first().click();
+    await expect(page.getByRole("table").first(), "chart-table-view-missing").toBeVisible();
+    await expect(
+      page.getByRole("columnheader", { name: /Month/ }).first(),
+      "chart-table-month-header-missing",
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Chart view", exact: true }).first().click();
+    await expect(
+      page.getByRole("button", { name: "Table view", exact: true }).first(),
+      "chart-chart-view-not-restored",
+    ).toBeVisible();
+    await expect(page.locator("svg").first(), "chart-svg-missing-after-toggle").toBeVisible();
+
+    expectNoCollectedErrors(collected, "litespec-chart-card");
+  });
+
+  test("litespec-metric-strip shows a badge-only KPI and closes help with Escape", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-metric-strip", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+
+    await expect(page.getByText("Badge as the value", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Due Friday", { exact: true }),
+      "metric-badge-only-value-missing",
+    ).toBeVisible();
+    await expect(
+      page.getByText("All synced", { exact: true }),
+      "metric-badge-only-status-missing",
+    ).toBeVisible();
+    await expect(
+      page.getByText("Expense report deadline", { exact: true }).first(),
+      "metric-badge-only-label-missing",
+    ).toBeVisible();
+
+    const helpBody = page.getByText("Projects with at least one open task.", { exact: true }).first();
+    await page.getByRole("button", { name: "Explain Active projects", exact: true }).first().click();
+    await expect(helpBody, "metric-help-popover-not-open").toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(helpBody, "metric-help-popover-not-closed-by-escape").toBeHidden();
+
+    expectNoCollectedErrors(collected, "litespec-metric-strip");
+  });
+
+  test("litespec-action-banner-strip toggles Compact mode at desktop and phone widths", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-action-banner-strip", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+
+    const compactButton = page.getByRole("button", { name: "Compact", exact: true });
+    await expect(compactButton, "banner-compact-not-released").toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await compactButton.click();
+    await expect(compactButton, "banner-compact-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(
+      page.getByText("Quarterly expense report needs review", { exact: true }).first(),
+      "banner-title-missing-in-compact-mode",
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-action-banner-strip at 1280px compact");
+
+    await page.setViewportSize(VIEWPORTS[0]);
+    await expectNoHorizontalOverflow(page, "litespec-action-banner-strip at 390px compact");
+    await compactButton.click();
+    await expect(compactButton, "banner-compact-not-released-at-390px").toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await expectNoHorizontalOverflow(page, "litespec-action-banner-strip at 390px default");
+
+    expectNoCollectedErrors(collected, "litespec-action-banner-strip");
+  });
+
+  test("litespec-dashboard-layout toggles the primary and secondary split", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-dashboard-layout", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+
+    const splitGroup = page.getByRole("group", { name: "Primary and secondary split" });
+    const weightedButton = splitGroup.getByRole("button", {
+      name: "Weighted split",
+      exact: true,
+    });
+    const equalButton = splitGroup.getByRole("button", { name: "Equal split", exact: true });
+    await expect(weightedButton, "dashboard-weighted-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await equalButton.click();
+    await expect(equalButton, "dashboard-equal-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(
+      page.getByText("Showing the equal split for the chart and breakdown.", { exact: true }),
+      "dashboard-equal-split-status-missing",
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-dashboard-layout at 1280px equal");
+
+    await page.setViewportSize(VIEWPORTS[0]);
+    await weightedButton.click();
+    await expect(weightedButton, "dashboard-weighted-not-re-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(
+      page.getByText("Showing the weighted split for the chart and breakdown.", { exact: true }),
+      "dashboard-weighted-split-status-missing",
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-dashboard-layout at 390px weighted");
+    await expectNoBlockingViolations(page, "litespec-dashboard-layout at 390px");
+
+    expectNoCollectedErrors(collected, "litespec-dashboard-layout");
+  });
+
+  test("litespec-detail-page-layout toggles aside width and sticky aside", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-detail-page-layout", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+
+    const optionsGroup = page.getByRole("group", { name: "Detail layout options" });
+    const defaultAsideButton = optionsGroup.getByRole("button", {
+      name: "Default aside",
+      exact: true,
+    });
+    const wideAsideButton = optionsGroup.getByRole("button", {
+      name: "Wide aside",
+      exact: true,
+    });
+    const stickyAsideButton = optionsGroup.getByRole("button", {
+      name: "Sticky aside",
+      exact: true,
+    });
+    await expect(defaultAsideButton, "detail-default-aside-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(stickyAsideButton, "detail-sticky-aside-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await wideAsideButton.click();
+    await expect(wideAsideButton, "detail-wide-aside-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await stickyAsideButton.click();
+    await expect(stickyAsideButton, "detail-sticky-aside-not-released").toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await expect(
+      page.getByRole("complementary", { name: /Project details/ }),
+      "detail-aside-missing-at-1280px",
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-detail-page-layout at 1280px wide");
+
+    await page.setViewportSize(VIEWPORTS[0]);
+    await defaultAsideButton.click();
+    await expect(defaultAsideButton, "detail-default-aside-not-re-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await stickyAsideButton.click();
+    await expect(stickyAsideButton, "detail-sticky-aside-not-re-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expectNoHorizontalOverflow(page, "litespec-detail-page-layout at 390px");
+    await expectNoBlockingViolations(page, "litespec-detail-page-layout at 390px");
+
+    expectNoCollectedErrors(collected, "litespec-detail-page-layout");
+  });
+
+  test("litespec-settings-page-layout toggles pills and select mobile navigation", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-settings-page-layout", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+
+    const navGroup = page.getByRole("group", { name: "Mobile navigation" });
+    const pillBarButton = navGroup.getByRole("button", { name: "Pill bar", exact: true });
+    const selectMenuButton = navGroup.getByRole("button", {
+      name: "Select menu",
+      exact: true,
+    });
+    await expect(pillBarButton, "settings-pill-bar-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await selectMenuButton.click();
+    await expect(selectMenuButton, "settings-select-menu-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expectNoHorizontalOverflow(page, "litespec-settings-page-layout at 1280px select");
+
+    await page.setViewportSize(VIEWPORTS[0]);
+    await expectNoHorizontalOverflow(page, "litespec-settings-page-layout at 390px select");
+    await pillBarButton.click();
+    await expect(pillBarButton, "settings-pill-bar-not-re-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expectNoHorizontalOverflow(page, "litespec-settings-page-layout at 390px pills");
+    await expectNoBlockingViolations(page, "litespec-settings-page-layout at 390px");
+
+    expectNoCollectedErrors(collected, "litespec-settings-page-layout");
   });
 });

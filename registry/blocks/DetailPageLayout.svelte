@@ -30,6 +30,8 @@
 		guardActionLabel = 'Back to home',
 		status = undefined,
 		asideLabel = 'Details',
+		asideWidth = 'default',
+		stickyAside = true,
 		aside = undefined,
 		footer = undefined,
 		children = undefined,
@@ -58,11 +60,20 @@
 		guardActionLabel?: string | undefined;
 		status?: { label: string; tone?: StatusTone | undefined } | undefined;
 		asideLabel?: string | undefined;
+		asideWidth?: 'default' | 'wide' | undefined;
+		stickyAside?: boolean | undefined;
 		aside?: Snippet | undefined;
 		footer?: Snippet | undefined;
 		children?: Snippet | undefined;
 		class?: string | undefined;
 	} = $props();
+
+const asideGridClass = $derived(
+	asideWidth === 'wide'
+		? '@2xl:grid-cols-[minmax(0,1fr)_24rem]'
+		: '@2xl:grid-cols-[minmax(0,1fr)_20rem]'
+);
+const stickyAsideClass = $derived(stickyAside ? '@2xl:sticky @2xl:top-6' : '');
 </script>
 
 {#snippet statusBadge()}
@@ -98,11 +109,16 @@
 		{guardActionLabel}
 	>
 		{#if aside !== undefined}
-			<div class="grid items-start gap-6 @lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
+			<div
+				class={cn(
+					'grid items-start gap-6 @lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]',
+					asideGridClass
+				)}
+			>
 				<div class="min-w-0 space-y-4">
 					{@render children?.()}
 				</div>
-				<aside aria-label={asideLabel} class="min-w-0 @lg:sticky @lg:top-4">
+				<aside aria-label={asideLabel} class={cn('min-w-0 self-start', stickyAsideClass)}>
 					{@render aside()}
 				</aside>
 			</div>

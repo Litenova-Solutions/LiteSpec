@@ -6,16 +6,56 @@
 
 	let { stress = false, locale = 'en' }: DemoProps = $props();
 
+	let asideWidth = $state<'default' | 'wide'>('default');
+	let stickyAside = $state(true);
 	let status = $state('');
+
+	const asideWidthOptions: { value: 'default' | 'wide'; label: string }[] = [
+		{ value: 'default', label: 'Default aside' },
+		{ value: 'wide', label: 'Wide aside' }
+	];
+
+	function toggleClass(active: boolean): string {
+		return [
+			'inline-flex h-8 items-center rounded-md border px-2.5 text-xs font-medium',
+			active
+				? 'border-border bg-secondary text-secondary-foreground'
+				: 'border-input bg-background text-muted-foreground hover:text-foreground'
+		].join(' ');
+	}
 </script>
 
-<DetailPageLayout
-	title={stress ? 'Website redesign project for the complete workspace' : 'Website redesign project'}
+<div class="space-y-3">
+	<div class="flex flex-wrap items-center gap-2" role="group" aria-label="Detail layout options">
+		{#each asideWidthOptions as option (option.value)}
+			<button
+				type="button"
+				aria-pressed={asideWidth === option.value}
+				class={toggleClass(asideWidth === option.value)}
+				onclick={() => (asideWidth = option.value)}
+			>
+				{option.label}
+			</button>
+		{/each}
+		<button
+			type="button"
+			aria-pressed={stickyAside}
+			class={toggleClass(stickyAside)}
+			onclick={() => (stickyAside = !stickyAside)}
+		>
+			Sticky aside
+		</button>
+	</div>
+
+	<DetailPageLayout
+		title={stress ? 'Website redesign project for the complete workspace' : 'Website redesign project'}
 	description={stress
 		? 'New public website for the workspace, including content migration, design review, and launch planning for every team.'
 		: 'New public website for the workspace, including content migration and launch.'}
 	status={{ label: 'Active', tone: 'positive' }}
 	asideLabel="Project details"
+	asideWidth={asideWidth}
+	stickyAside={stickyAside}
 >
 	{#snippet actions()}
 		<Button size="sm" variant="outline" onclick={() => (status = 'Share link copied in this demo.')}>Share</Button>
@@ -91,3 +131,4 @@
 		</div>
 	{/snippet}
 </DetailPageLayout>
+</div>

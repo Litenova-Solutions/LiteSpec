@@ -206,7 +206,9 @@ function prop(name: string, type: string, required: boolean, description: string
 
 const propSummaries: Record<string, readonly PropSummary[]> = {
 	'litespec-shell-sidebar': [
-		prop('navigation', 'AppNavigation', true, 'Grouped navigation items with optional icon names and badge counts.'),
+		prop('navigation', 'AppNavigation', true, 'Grouped navigation items with optional icon names, badge counts, and collapsible children.'),
+		prop('AppNavItem.children', 'AppNavItem[]', false, 'Child items that make the navigation item collapsible.'),
+		prop('AppNavItem.defaultOpen', 'boolean', false, 'Whether a collapsible navigation item starts open.'),
 		prop('children', 'Snippet', true, 'Page content rendered inside the main landmark.'),
 		prop('brandName', 'string', false, 'Brand text shown in the sidebar header. Defaults to App.'),
 		prop('brandHref', 'string', false, 'Link target of the brand text.'),
@@ -220,7 +222,14 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('skipToContentLabel', 'string', false, 'Label of the skip link.'),
 		prop('openPaletteLabel', 'string', false, 'Label of the palette button.'),
 		prop('openPaletteHint', 'string', false, 'Hint shown beside the palette label.'),
-		prop('iconResolver', '(name: string) => Component | undefined', false, 'Custom resolver for navigation icon names.')
+		prop('iconResolver', '(name: string) => Component | undefined', false, 'Custom resolver for navigation icon names.'),
+		prop('variant', "'inset' | 'sidebar'", false, 'Main area inset beside the sidebar, or flush with it.'),
+		prop('contentWidth', "'default' | 'wide'", false, 'Wide lets the main content use the full width; default centers it at a maximum width.'),
+		prop('paletteVariant', "'outline' | 'ghost'", false, 'Styling of the palette button in the header.'),
+		prop('showBrandRow', 'boolean', false, 'Shows the brand row; shown by default when no sidebar header is given.'),
+		prop('toggleThemeLabel', 'string', false, 'Accessible label of the theme toggle.'),
+		prop('switchToLightLabel', 'string', false, 'Accessible label of the theme toggle when switching to light.'),
+		prop('switchToDarkLabel', 'string', false, 'Accessible label of the theme toggle when switching to dark.')
 	],
 	'litespec-shell-topbar': [
 		prop('children', 'Snippet', true, 'Page content rendered inside the main landmark.'),
@@ -264,15 +273,18 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 	],
 	'litespec-data-table': [
 		prop('rows', 'readonly T[]', true, 'Rows to render.'),
-		prop('columns', 'DataTableColumn<T>[]', true, 'Column definitions with accessors, alignment, priority, and summaries.'),
+		prop('columns', 'DataTableColumn<T>[]', true, 'Column definitions with accessors, alignment, priority, summaries, and hideable and defaultHidden flags.'),
+		prop('DataTableColumn.hideable', 'boolean', false, 'Whether the column can be hidden through a column chooser. Defaults to true.'),
+		prop('DataTableColumn.defaultHidden', 'boolean', false, 'Whether the column starts hidden. Defaults to false.'),
+		prop('onRowClick', '(row) => void', false, 'Called when a row is clicked.'),
 		prop('getRowId', '(row, index) => string', false, 'Stable row identifier used as the each key.'),
 		prop('rowHref', '(row) => string | null', false, 'Makes the first cell a row link when it returns a target.'),
 		prop('rowActions', '(row) => DataTableRowAction[]', false, 'Renders the trailing row action menu on every row.'),
 		prop('selectable', 'boolean', false, 'Shows row selection checkboxes.'),
 		prop('selectedIds', 'string[] (bindable)', false, 'Selected row identifiers.'),
 		prop('bulkBar', 'Snippet<[string[], () => void]>', false, 'Bar shown while rows are selected.'),
-		prop('surface', "'ledger' | 'framed'", false, 'Ledger rows sit on the page; framed rows sit in a bordered panel.'),
-		prop('density', "'compact' | 'default'", false, 'Row padding density.'),
+		prop('surface', "'ledger' | 'framed' | 'plain'", false, 'Ledger rows sit between hairlines on the page; framed rows sit in a bordered panel; plain rows sit on the page with no framing.'),
+		prop('density', "'compact' | 'default' | 'comfortable'", false, 'Row padding density; comfortable loosens padding and compact tightens it.'),
 		prop('sorting', 'DataTableSortState[]', false, 'Controlled sort state; also the initial state when uncontrolled.'),
 		prop('onSortChange', '(next) => void', false, 'Makes sorting controlled when provided.'),
 		prop('groups', 'DataTableGroup<T>[]', false, 'Grouped display rows with optional subtotal text.'),
@@ -293,7 +305,14 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('emptyAction', 'Snippet', false, 'Action offered in the empty state.'),
 		prop('actionsLabel', 'string', false, 'Accessible label of the row action menu.'),
 		prop('selectAllLabel', 'string', false, 'Accessible label of the select all checkbox.'),
-		prop('selectRowLabel', 'string', false, 'Accessible label of each row checkbox.')
+		prop('selectRowLabel', 'string', false, 'Accessible label of each row checkbox.'),
+		prop('hiddenColumns', 'readonly string[]', false, 'Ids of columns hidden through a column chooser.'),
+		prop('loadingLabel', 'string', false, 'Accessible label of the loading state.'),
+		prop('expandLabel', 'string', false, 'Accessible label of the expand row button.'),
+		prop('collapseLabel', 'string', false, 'Accessible label of the collapse row button.'),
+		prop('error', 'string | null', false, 'Error message shown with a retry action.'),
+		prop('onRetry', '() => void', false, 'Called by the retry button of the error state.'),
+		prop('retryLabel', 'string', false, 'Label of the retry button.')
 	],
 	'litespec-filter-bar': [
 		prop('search', 'string (bindable)', false, 'Search text.'),
@@ -365,12 +384,19 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('xKey', 'string', true, 'Field of each row used as the category axis.'),
 		prop('description', 'string', false, 'Supporting text under the title.'),
 		prop('xLabel', 'string', false, 'Accessible label of the category axis.'),
-		prop('chartType', "'bar' | 'line'", false, 'Chart rendering type.'),
+		prop('chartType', "'bar' | 'line' (bindable)", false, 'Chart rendering type.'),
+		prop('allowChartTypeToggle', 'boolean', false, 'Shows the bar and line toggle in the header.'),
+		prop('barLabel', 'string', false, 'Label of the bar chart type option.'),
+		prop('lineLabel', 'string', false, 'Label of the line chart type option.'),
+		prop('chartTypeGroupLabel', 'string', false, 'Accessible label of the chart type toggle group.'),
+		prop('controls', 'Snippet', false, 'Extra controls rendered in the card header.'),
+		prop('surface', "'card' | 'plain'", false, 'Bordered card, or plain content with no card chrome.'),
 		prop('formatValue', '(value) => string', false, 'Formats axis and tooltip values.'),
 		prop('locale', 'string', false, 'Locale used by the built-in number formatting.'),
 		prop('loading', 'boolean', false, 'Shows skeleton content while data loads.'),
 		prop('loadingLabel', 'string', false, 'Accessible label of the loading state.'),
 		prop('error', 'string | null', false, 'Error message shown with a retry action.'),
+		prop('errorTitle', 'string', false, 'Title of the error state.'),
 		prop('onRetry', '() => void', false, 'Called by the retry button.'),
 		prop('retryLabel', 'string', false, 'Label of the retry button.'),
 		prop('emptyText', 'string', false, 'Text shown when there is no data.'),
@@ -378,7 +404,9 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('tableViewLabel', 'string', false, 'Accessible label of the table view toggle.')
 	],
 	'litespec-table-helpers': [
-		prop('DataTableColumn', 'interface', true, 'Column definition consumed by the data table.'),
+		prop('DataTableColumn', 'interface', true, 'Column definition consumed by the data table, with hideable and defaultHidden flags.'),
+		prop('DataTableDensity', 'type', true, 'Row density values: compact, default, or comfortable.'),
+		prop('DataTableSurface', 'type', true, 'Table surface values: ledger, framed, or plain.'),
 		prop('DataTableSortState', 'interface', true, 'One active sort key in priority order.'),
 		prop('DataTableGroup', 'interface', true, 'One contiguous group of rows sharing a group key.'),
 		prop('DataTableSummaryCell', 'interface', true, 'One rendered summary cell of a table footer.'),
@@ -413,11 +441,33 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('PaginationBar.pageSize', 'number', true, 'Rows shown per page.'),
 		prop('PaginationBar.totalCount', 'number', true, 'Total matching rows.'),
 		prop('PaginationBar.onPageChange', '(pageIndex) => void', true, 'Called when the page changes.'),
-		prop('PaginationBar.onPageSizeChange', '(pageSize) => void', false, 'Called when the page size changes.')
+		prop('PaginationBar.onPageSizeChange', '(pageSize) => void', false, 'Called when the page size changes.'),
+		prop('TableViewControls.columns', 'TableViewColumn[]', false, 'Columns offered in the column chooser; each column may set hideable.'),
+		prop('TableViewControls.hiddenColumns', 'string[] (bindable)', false, 'Ids of hidden columns.'),
+		prop('TableViewControls.onHiddenColumnsChange', '(next) => void', false, 'Called when the hidden columns change.'),
+		prop('TableViewControls.density', 'DataTableDensity (bindable)', false, 'Row density: compact, default, or comfortable.'),
+		prop('TableViewControls.onDensityChange', '(next) => void', false, 'Called when the density changes.'),
+		prop('TableViewControls.showDensity', 'boolean', false, 'Shows the density choice in the view menu.'),
+		prop('TableViewControls.groupOptions', 'TableGroupOption[]', false, 'Grouping choices offered in the group menu.'),
+		prop('TableViewControls.groupBy', 'string (bindable)', false, 'Id of the active grouping, or an empty string for no grouping.'),
+		prop('TableViewControls.onGroupByChange', '(next) => void', false, 'Called when the grouping changes.'),
+		prop('TableViewControls.onExport', '() => void', false, 'Shows the export action when provided.'),
+		prop('TableViewControls.exportDisabled', 'boolean', false, 'Disables the export action.'),
+		prop('TableViewControls.groupByLabel', 'string', false, 'Label of the grouping menu.'),
+		prop('TableViewControls.noGroupLabel', 'string', false, 'Label of the no grouping choice.'),
+		prop('TableViewControls.viewLabel', 'string', false, 'Label of the view menu trigger.'),
+		prop('TableViewControls.columnsHeading', 'string', false, 'Heading of the column chooser section.'),
+		prop('TableViewControls.densityHeading', 'string', false, 'Heading of the density section.'),
+		prop('TableViewControls.densityLabels', 'Partial<Record<DataTableDensity, string>>', false, 'Localized labels for each density value.'),
+		prop('TableViewControls.resetColumnsLabel', 'string', false, 'Label of the show all columns action.'),
+		prop('TableViewControls.exportLabel', 'string', false, 'Label of the export action.'),
+		prop('TableViewControls.toolbarLabel', 'string', false, 'Accessible label of the toolbar group.')
 	],
 	'litespec-metric-strip': [
-		prop('items', 'MetricStripItem[]', true, 'Labeled metrics with pre-formatted values and optional badges.'),
+		prop('items', 'MetricStripItem[]', true, 'Labeled metrics with pre-formatted values and optional badges; value may be omitted for a badge-only metric.'),
+		prop('MetricStripItem.value', 'string', false, 'Optional metric value; omit it for a badge-only metric.'),
 		prop('density', "'kpi' | 'meta'", false, 'Value size of the strip.'),
+		prop('columns', "'auto' | 2 | 3 | 4", false, 'Fixed column count at wider sizes; auto derives the count from the item count.'),
 		prop('explainLabel', '(label) => string', false, 'Accessible label of each help button.')
 	],
 	'litespec-wizard-stepper': [
@@ -532,7 +582,8 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('title', 'string', true, 'Banner heading.'),
 		prop('description', 'string', false, 'Supporting text under the title.'),
 		prop('pills', 'ActionBannerPill[]', false, 'Counted pills that link or fire onSelect.'),
-		prop('actions', 'Snippet', false, 'Trailing actions such as a dismiss button.')
+		prop('actions', 'Snippet', false, 'Trailing actions such as a dismiss button.'),
+		prop('compact', 'boolean', false, 'Reduces banner and pill padding for a denser layout.')
 	],
 	'litespec-empty-state': [
 		prop('title', 'string', true, 'Empty state heading.'),
@@ -601,6 +652,7 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('primary', 'Snippet', false, 'Main column; paired with secondary on wide containers.'),
 		prop('secondary', 'Snippet', false, 'Side column beside primary on wide containers.'),
 		prop('queues', 'Snippet', false, 'Full-width queue content below the columns.'),
+		prop('splitRatio', "'weighted' | 'equal'", false, 'Weighted gives the primary column more width; equal splits the columns evenly.'),
 		prop('children', 'Snippet', false, 'Extra content below the queues.')
 	],
 	'litespec-wizard-page-layout': [
@@ -628,6 +680,8 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('state', 'PageFrameState', false, 'Frame state such as ready, loading, empty, or error.'),
 		prop('status', '{ label, tone }', false, 'Status badge shown beside the title.'),
 		prop('asideLabel', 'string', false, 'Accessible label of the aside.'),
+		prop('asideWidth', "'default' | 'wide'", false, 'Width of the aside column on wide containers.'),
+		prop('stickyAside', 'boolean', false, 'Pins the aside while the main content scrolls on wide containers.'),
 		prop('aside', 'Snippet', false, 'Side details column beside the main content.'),
 		prop('children', 'Snippet', false, 'Main detail content.'),
 		prop('footer', 'Snippet', false, 'Sticky footer actions below the content.'),
@@ -641,10 +695,14 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('activeId', 'string (bindable)', false, 'Id of the active settings section.'),
 		prop('onSelect', '(id) => void', false, 'Called when a section is selected.'),
 		prop('navLabel', 'string', false, 'Accessible label of the section navigation.'),
+		prop('mobileNav', "'pills' | 'select'", false, 'Section navigation on narrow containers: pills, or a select dropdown.'),
 		prop('dirty', 'boolean', false, 'Shows the unsaved changes bar.'),
 		prop('saving', 'boolean', false, 'Pending state of the save button.'),
 		prop('onSave', '() => void', false, 'Called by the save button of the unsaved bar.'),
 		prop('onDiscard', '() => void', false, 'Called by the discard button of the unsaved bar.'),
+		prop('unsavedLabel', 'string', false, 'Text of the unsaved changes bar.'),
+		prop('saveLabel', 'string', false, 'Label of the save button of the unsaved bar.'),
+		prop('discardLabel', 'string', false, 'Label of the discard button of the unsaved bar.'),
 		prop('children', 'Snippet', false, 'Fields of the active section.')
 	]
 };

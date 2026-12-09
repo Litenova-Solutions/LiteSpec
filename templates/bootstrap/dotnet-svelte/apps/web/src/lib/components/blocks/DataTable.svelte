@@ -48,6 +48,7 @@
     columns,
     getRowId = undefined,
     rowHref = undefined,
+    onRowClick = undefined,
     rowActions = undefined,
     selectable = false,
     selectedIds = $bindable<string[]>([]),
@@ -88,6 +89,7 @@
     columns: readonly DataTableColumn<T>[];
     getRowId?: ((row: T, index: number) => string) | undefined;
     rowHref?: ((row: T) => string | null | undefined) | undefined;
+    onRowClick?: ((row: T) => void) | undefined;
     rowActions?: ((row: T) => readonly DataTableRowAction[]) | undefined;
     selectable?: boolean | undefined;
     selectedIds?: string[] | undefined;
@@ -225,7 +227,27 @@
       : displayGroups.reduce((total, group) => total + group.entries.length, 0),
   );
 
-  const hiddenColumnSet = $derived(new Set(hiddenColumns ?? []));
+  const hiddenColumnSet = $derived.by(() => {
+    const requested = new Set(hiddenColumns ?? []);
+    const effective = new Set<string>();
+    for (const column of columns) {
+      if (column.hideable !== false && requested.has(column.id)) effective.add(column.id);
+    }
+    if (columns.length > 0) {
+      const unique: DataTableColumn<T>[] = [];
+      const seen = new Set<string>();
+      for (const column of columns) {
+        if (!seen.has(column.id)) {
+          seen.add(column.id);
+          unique.push(column);
+        }
+      }
+      const anyVisible = unique.some((column) => !effective.has(column.id));
+      const first = unique[0];
+      if (!anyVisible && first !== undefined) effective.delete(first.id);
+    }
+    return effective;
+  });
   const visibleColumns = $derived(
     columns.filter((column) => !hiddenColumnSet.has(column.id)),
   );
@@ -264,9 +286,28 @@
       summaryCells.length > 0 &&
       displayRowCount > 0,
   );
-  const cellPadClass = $derived(density === 'compact' ? 'py-1.5' : 'py-2.5');
+  const cellPadClass = $derived(
+    density === 'compact' ? 'py-1.5' : density === 'comfortable' ? 'py-3.5' : 'py-2.5',
+  );
   const headClass = $derived(density === 'compact' ? 'h-8' : undefined);
   const tableTextClass = $derived(density === 'compact' ? 'text-xs' : 'text-sm');
+  const surfaceClass = $derived(
+    surface === 'framed'
+      ? 'rounded-lg border border-border bg-card overflow-hidden'
+      : surface === 'plain'
+        ? ''
+        : 'border-y border-border',
+  );
+  const headerRowClass = $derived(
+    surface === 'ledger'
+      ? 'bg-muted/35 hover:bg-muted/35'
+      : surface === 'framed'
+        ? 'bg-muted/20 hover:bg-muted/20'
+        : 'hover:bg-transparent',
+  );
+  const ledgerHeadClass = $derived(
+    surface === 'ledger' ? 'h-9 text-xs font-medium text-muted-foreground' : undefined,
+  );
 
   function clearSelection(): void {
     selectedIds = [];
@@ -312,6 +353,20 @@
       ? collapsedGroupKeys.filter((entry) => entry !== key)
       : [...collapsedGroupKeys, key];
   }
+
+  function handleRowClick(event: MouseEvent, row: T): void {
+    if (onRowClick === undefined) return;
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest(
+        'a, button, input, select, textarea, [role="checkbox"], [role="menuitem"], [data-slot="checkbox"]',
+      ) !== null
+    ) {
+      return;
+    }
+    onRowClick(row);
+  }
 </script>
 
 {#snippet cellText(column: DataTableColumn<T>, row: T)}
@@ -342,7 +397,13 @@
             : firstVisibleColumn.accessor(entry.row),
         )}
   {@const rowActionLabel = `${actionsLabel}: ${firstColumnText !== '' ? firstColumnText : rowId}`}
-  <Table.Row data-state={selectedSet.has(rowId) ? 'selected' : undefined}>
+  <Table.Row
+    data-state={selectedSet.has(rowId) ? 'selected' : undefined}
+    class={onRowClick === undefined ? undefined : 'cursor-pointer'}
+    onclick={onRowClick === undefined
+      ? undefined
+      : (event: MouseEvent) => handleRowClick(event, entry.row)}
+  >
     {#if expandableRow !== undefined}
       <Table.Cell class={cn('w-8 pr-0', cellPadClass)}>
         <button
@@ -473,11 +534,7 @@
       {@render toolbar()}
     </div>
   {/if}
-  <div
-    class={surface === 'framed'
-      ? 'rounded-xl border border-border bg-card overflow-hidden'
-      : 'border-y border-border/80'}
-  >
+  <div class={surfaceClass}>
     <!-- Keyboard-scrollable region required by WCAG scrollable-region-focusable -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
@@ -502,14 +559,14 @@
         <Table.Caption class="sr-only">{caption}</Table.Caption>
       {/if}
       <Table.Header>
-        <Table.Row>
+        <Table.Row class={headerRowClass}>
           {#if expandableRow !== undefined}
-            <Table.Head class={headClass}>
+            <Table.Head class={cn(headClass, ledgerHeadClass)}>
               <span class="sr-only">{expandLabel}</span>
             </Table.Head>
           {/if}
           {#if selectable}
-            <Table.Head class={headClass}>
+            <Table.Head class={cn(headClass, ledgerHeadClass)}>
               <Checkbox.Root
                 checked={allSelected}
                 indeterminate={hasPartialSelection}
@@ -523,6 +580,7 @@
             <Table.Head
               class={cn(
                 headClass,
+                ledgerHeadClass,
                 columnPriorityClass(column.priority),
                 numericCellClass(column.numeric, column.align),
                 column.headerClass,
@@ -556,7 +614,7 @@
             </Table.Head>
           {/each}
           {#if rowActions !== undefined}
-            <Table.Head class={headClass}>
+            <Table.Head class={cn(headClass, ledgerHeadClass)}>
               <span class="sr-only">{actionsLabel}</span>
             </Table.Head>
           {/if}

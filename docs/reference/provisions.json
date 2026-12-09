@@ -14946,6 +14946,24 @@
       "example": "The Claimwick expense table puts \u0060@container\u0060 on its outer wrapper, keeps Description, Amount, and Status visible in a narrow container, and brings secondary columns back at \u0060@md:\u0060 and \u0060@lg:\u0060."
     },
     {
+      "id": "litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options",
+      "heading": "Verify Every Registry Block and Its Configurable Options",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "verify-every-registry-block-and-its-configurable-options",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec-maintain validate\u0060 confirms every registered block has a showcase demo loader and matches its starter copy, and \u0060apps/registry\u0060 runs \u0060check\u0060, \u0060test:unit\u0060, \u0060build\u0060, and \u0060test:stress\u0060 across all registered items.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "Every addition or change to a block in the Block Registry MUST ship complete with minimal stock-first consumer configuration, showcase demos exercising every supported variant, density, slot, and edge state, unit tests for pure logic, automated browser stress and accessibility checks across narrow and desktop viewports in light and dark themes, and visual review of the rendered output.",
+      "rationale": "Consumers copy registry blocks into their own apps and adapt them through their exposed variants, densities, slots, controlled state, and localized labels. Those consumer adjustment points are where layout overflow, clipping, contrast drift, and broken keyboard flows appear. Requiring every configurable option to be demonstrated, stress-tested, accessibility-checked, and visually inspected before shipping keeps the Block Registry reliable across unrelated products without untested props.",
+      "example": "Adding a density switcher and column visibility menu to \u0060DataTable\u0060 ships with updated showcase controls in \u0060apps/registry\u0060, boundary unit tests for the table helpers, Playwright stress and accessibility checks across narrow and desktop viewports in light and dark themes, synced starter copies, and visual review of screenshots before merging."
+    },
+    {
       "id": "litespec/quality/ci#check-documentation-on-every-pull-request",
       "heading": "Check Documentation on Every Pull Request",
       "page": "docs/quality/ci.md",

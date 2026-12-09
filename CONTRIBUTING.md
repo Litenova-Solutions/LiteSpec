@@ -14,6 +14,10 @@ The pull request that changes a record is its review: a reviewer reads the diff,
 
 Report a defect or propose a change through the issue forms in [.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/). State what the product does now, what it must do instead, and which record or provision decides.
 
+## Block Registry Changes
+
+Follow the [Block Registry](AGENTS.md#block-registry) rules and `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options` whenever you add or change a block in `registry/blocks/`. Use the canonical terms **Block Registry** and **registry block**, expose flexible consumer adjustments without untested props, cover every configurable variant, density, slot, and edge state in the showcase demos, unit tests, and Playwright stress and accessibility suite across narrow and desktop viewports in light and dark themes, sync any mirrored starter copies, and visually inspect the rendered screenshots before opening a pull request.
+
 ## Verification
 
 Run the checks in the Verification section of [AGENTS.md](AGENTS.md#verification) before you submit a pull request. Name each check you skipped and why in the pull request, the same way the completion report names them.

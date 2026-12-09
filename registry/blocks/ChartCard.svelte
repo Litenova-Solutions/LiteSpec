@@ -4,6 +4,7 @@
   import Inbox from '@lucide/svelte/icons/inbox';
   import Table2 from '@lucide/svelte/icons/table-2';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+  import type { Snippet } from 'svelte';
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import * as Chart from '#lib/components/ui/chart/index.js';
@@ -23,7 +24,13 @@
     xLabel = undefined,
     formatValue = undefined,
     locale = undefined,
-    chartType = 'bar',
+    chartType = $bindable<'bar' | 'line'>('bar'),
+    allowChartTypeToggle = false,
+    barLabel = 'Bar',
+    lineLabel = 'Line',
+    chartTypeGroupLabel = 'Chart type',
+    controls = undefined,
+    surface = 'card',
     loading = false,
     loadingLabel = 'Loading chart data',
     error = null,
@@ -44,6 +51,12 @@
     formatValue?: ((value: number) => string) | undefined;
     locale?: string | undefined;
     chartType?: 'bar' | 'line' | undefined;
+    allowChartTypeToggle?: boolean | undefined;
+    barLabel?: string | undefined;
+    lineLabel?: string | undefined;
+    chartTypeGroupLabel?: string | undefined;
+    controls?: Snippet | undefined;
+    surface?: 'card' | 'plain' | undefined;
     loading?: boolean | undefined;
     loadingLabel?: string | undefined;
     error?: string | null | undefined;
@@ -109,72 +122,109 @@
   const xHeader = $derived(xLabel ?? xKey);
   const isEmpty = $derived(data.length === 0);
   const hasError = $derived(error != null && error !== '');
+  const canToggle = $derived(!loading && !isEmpty && !hasError);
+  const showHeaderCluster = $derived(controls !== undefined || canToggle);
 </script>
 
-<Card.Root class={cn('@container', className)}>
-  <Card.Header>
-    <div class="flex items-start justify-between gap-2">
-      <div class="flex min-w-0 flex-col gap-1">
-        <Card.Title>{title}</Card.Title>
-        {#if description !== undefined}
-          <Card.Description>{description}</Card.Description>
-        {/if}
-      </div>
-      {#if !loading && !isEmpty && !hasError}
-        <Button.Root
-          variant="ghost"
-          size="sm"
-          onclick={toggleView}
-          aria-pressed={view === 'table'}
-          aria-label={view === 'chart' ? tableViewLabel : chartViewLabel}
-        >
-          {#if view === 'chart'}
-            <Table2 class="size-4" aria-hidden="true" />
-            <span class="hidden @md:inline">{tableViewLabel}</span>
-          {:else}
-            <ChartColumn class="size-4" aria-hidden="true" />
-            <span class="hidden @md:inline">{chartViewLabel}</span>
-          {/if}
-        </Button.Root>
+{#snippet headerRow()}
+  <div class="flex items-start justify-between gap-2">
+    <div class="flex min-w-0 flex-1 flex-col gap-1">
+      <Card.Title>{title}</Card.Title>
+      {#if description !== undefined}
+        <Card.Description>{description}</Card.Description>
       {/if}
     </div>
-  </Card.Header>
-  <Card.Content aria-busy={loading}>
-    {#if loading}
-      <div role="status">
-        <span class="sr-only">{loadingLabel}</span>
-        <Skeleton class="h-64 w-full" aria-hidden="true" />
-      </div>
-    {:else if hasError}
-      <Empty.Root>
-        <Empty.Header>
-          <Empty.Media variant="icon">
-            <TriangleAlertIcon class="size-4" aria-hidden="true" />
-          </Empty.Media>
-          <Empty.Title>{errorTitle}</Empty.Title>
-          <Empty.Description>{error}</Empty.Description>
-        </Empty.Header>
-        {#if onRetry !== undefined}
-          <Empty.Content>
-            <Button.Root variant="outline" size="sm" onclick={onRetry}>
-              {retryLabel}
-            </Button.Root>
-          </Empty.Content>
+    {#if showHeaderCluster}
+      <div class="flex flex-wrap items-center gap-1.5">
+        {#if controls !== undefined}
+          {@render controls()}
         {/if}
-      </Empty.Root>
-    {:else if isEmpty}
-      <Empty.Root>
-        <Empty.Header>
-          <Empty.Media variant="icon">
-            <Inbox class="size-4" aria-hidden="true" />
-          </Empty.Media>
-          <Empty.Title>{emptyText}</Empty.Title>
-        </Empty.Header>
-      </Empty.Root>
-    {:else if view === 'table'}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <div role="region" tabindex="0" aria-label={title} class="overflow-x-auto">
-        <Table.Root>
+        {#if allowChartTypeToggle && canToggle}
+          <div role="group" aria-label={chartTypeGroupLabel} class="flex items-center gap-1.5">
+            <Button.Root
+              variant={chartType === 'bar' ? 'secondary' : 'ghost'}
+              size="sm"
+              class="min-h-8"
+              aria-pressed={chartType === 'bar'}
+              onclick={() => (chartType = 'bar')}
+            >
+              {barLabel}
+            </Button.Root>
+            <Button.Root
+              variant={chartType === 'line' ? 'secondary' : 'ghost'}
+              size="sm"
+              class="min-h-8"
+              aria-pressed={chartType === 'line'}
+              onclick={() => (chartType = 'line')}
+            >
+              {lineLabel}
+            </Button.Root>
+          </div>
+        {/if}
+        {#if canToggle}
+          <Button.Root
+            variant="ghost"
+            size="sm"
+            class="min-h-8 shrink-0"
+            onclick={toggleView}
+            aria-pressed={view === 'table'}
+            aria-label={view === 'chart' ? tableViewLabel : chartViewLabel}
+          >
+            {#if view === 'chart'}
+              <Table2 class="size-4" aria-hidden="true" />
+              <span class="hidden @md:inline">{tableViewLabel}</span>
+            {:else}
+              <ChartColumn class="size-4" aria-hidden="true" />
+              <span class="hidden @md:inline">{chartViewLabel}</span>
+            {/if}
+          </Button.Root>
+        {/if}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet bodyContent()}
+  {#if loading}
+    <div role="status">
+      <span class="sr-only">{loadingLabel}</span>
+      <Skeleton class="h-64 w-full" aria-hidden="true" />
+    </div>
+  {:else if hasError}
+    <Empty.Root>
+      <Empty.Header>
+        <Empty.Media variant="icon">
+          <TriangleAlertIcon class="size-4" aria-hidden="true" />
+        </Empty.Media>
+        <Empty.Title>{errorTitle}</Empty.Title>
+        <Empty.Description>{error}</Empty.Description>
+      </Empty.Header>
+      {#if onRetry !== undefined}
+        <Empty.Content>
+          <Button.Root variant="outline" size="sm" class="min-h-8" onclick={onRetry}>
+            {retryLabel}
+          </Button.Root>
+        </Empty.Content>
+      {/if}
+    </Empty.Root>
+  {:else if isEmpty}
+    <Empty.Root>
+      <Empty.Header>
+        <Empty.Media variant="icon">
+          <Inbox class="size-4" aria-hidden="true" />
+        </Empty.Media>
+        <Empty.Title>{emptyText}</Empty.Title>
+      </Empty.Header>
+    </Empty.Root>
+  {:else if view === 'table'}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div
+      role="region"
+      tabindex="0"
+      aria-label={title}
+      class="overflow-x-auto overflow-y-hidden"
+    >
+      <Table.Root>
         <Table.Header>
           <Table.Row>
             <Table.Head>{xHeader}</Table.Head>
@@ -196,62 +246,79 @@
           {/each}
         </Table.Body>
       </Table.Root>
+    </div>
+  {:else}
+    {#if series.length > 1}
+      <div class="mb-3 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+        {#each series as entry (entry.key)}
+          <span class="inline-flex items-center gap-1.5">
+            <span
+              class="size-2.5 rounded-full"
+              style="background-color: {chartConfig[entry.key]?.color ?? seriesColor(series.findIndex((item) => item.key === entry.key), entry.colorVar)}"
+              aria-hidden="true"
+            ></span>
+            {entry.label}
+          </span>
+        {/each}
       </div>
-    {:else}
-      {#if series.length > 1}
-        <div class="mb-3 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-          {#each series as entry (entry.key)}
-            <span class="inline-flex items-center gap-1.5">
-              <span
-                class="size-2.5 rounded-full"
-                style="background-color: {chartConfig[entry.key]?.color ?? seriesColor(series.findIndex((item) => item.key === entry.key), entry.colorVar)}"
-                aria-hidden="true"
-              ></span>
-              {entry.label}
-            </span>
-          {/each}
-        </div>
-      {/if}
-      <Chart.Container
-        config={chartConfig}
-        class="h-64 w-full [&_.lc-axis-tick:nth-of-type(even)]:hidden @md:[&_.lc-axis-tick:nth-of-type(even)]:block"
-      >
-        {#if chartType === 'line'}
-          <LineChart
-            data={[...data]}
-            x={xKey}
-            y={yKey}
-            series={layerSeries}
-            padding={{ left: 48, right: 12, top: 8, bottom: 24 }}
-          >
-            {#snippet tooltip()}
-              <Chart.Tooltip />
-            {/snippet}
-          </LineChart>
-        {:else}
-          <BarChart
-            data={[...data]}
-            x={xKey}
-            y={yKey}
-            series={layerSeries}
-            seriesLayout={layerSeries.length > 1 ? 'group' : 'overlap'}
-            padding={{ left: 48, right: 12, top: 8, bottom: 24 }}
-            props={{
-              bars: {
-                stroke: 'none',
-                strokeWidth: 0,
-                radius: 4,
-                rounded: 'top',
-              },
-              highlight: { area: { fill: 'none' } },
-            }}
-          >
-            {#snippet tooltip()}
-              <Chart.Tooltip />
-            {/snippet}
-          </BarChart>
-        {/if}
-      </Chart.Container>
     {/if}
-  </Card.Content>
-</Card.Root>
+    <Chart.Container
+      config={chartConfig}
+      class="h-64 w-full [&_.lc-axis-tick:nth-of-type(even)]:hidden @md:[&_.lc-axis-tick:nth-of-type(even)]:block"
+    >
+      {#if chartType === 'line'}
+        <LineChart
+          data={[...data]}
+          x={xKey}
+          y={yKey}
+          series={layerSeries}
+          padding={{ left: 48, right: 12, top: 8, bottom: 24 }}
+        >
+          {#snippet tooltip()}
+            <Chart.Tooltip />
+          {/snippet}
+        </LineChart>
+      {:else}
+        <BarChart
+          data={[...data]}
+          x={xKey}
+          y={yKey}
+          series={layerSeries}
+          seriesLayout={layerSeries.length > 1 ? 'group' : 'overlap'}
+          padding={{ left: 48, right: 12, top: 8, bottom: 24 }}
+          props={{
+            bars: {
+              stroke: 'none',
+              strokeWidth: 0,
+              radius: 4,
+              rounded: 'top',
+            },
+            highlight: { area: { fill: 'none' } },
+          }}
+        >
+          {#snippet tooltip()}
+            <Chart.Tooltip />
+          {/snippet}
+        </BarChart>
+      {/if}
+    </Chart.Container>
+  {/if}
+{/snippet}
+
+{#if surface === 'plain'}
+  <section class={cn('@container space-y-3', className)}>
+    {@render headerRow()}
+    <div aria-busy={loading}>
+      {@render bodyContent()}
+    </div>
+  </section>
+{:else}
+  <Card.Root class={cn('@container', className)}>
+    <Card.Header>
+      {@render headerRow()}
+    </Card.Header>
+    <Card.Content aria-busy={loading}>
+      {@render bodyContent()}
+    </Card.Content>
+  </Card.Root>
+{/if}

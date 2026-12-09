@@ -4,7 +4,7 @@ Each provision ID resolves here to its heading, owning page, scope, record layer
 
 Run `litespec-maintain provisions` after any provision change. The repository validator fails when this page and the active standards disagree.
 
-The active release states 866 provisions in 4 groups across 5 areas.
+The active release states 867 provisions in 4 groups across 5 areas.
 
 ## Checked Share by Page
 
@@ -77,7 +77,7 @@ The active release states 866 provisions in 4 groups across 5 areas.
 | [packs/svelte/stack](../packs/svelte/stack.md) | 4 | 1 | 25% |
 | [packs/svelte/structure](../packs/svelte/structure.md) | 18 | 5 | 28% |
 | [packs/svelte/testing](../packs/svelte/testing.md) | 2 | 1 | 50% |
-| [packs/svelte/ui-package](../packs/svelte/ui-package.md) | 16 | 4 | 25% |
+| [packs/svelte/ui-package](../packs/svelte/ui-package.md) | 17 | 5 | 29% |
 | [quality/ci](../quality/ci.md) | 3 | 2 | 67% |
 | [quality/development](../quality/development.md) | 4 | 1 | 25% |
 | [quality/security](../quality/security.md) | 10 | 0 | 0% |
@@ -930,6 +930,7 @@ The active release states 866 provisions in 4 groups across 5 areas.
 | litespec/packs/svelte/ui-package#smart-default-workbench-mode-and-honest-controls | [Smart Default Workbench Mode and Honest Controls](../packs/svelte/ui-package.md#smart-default-workbench-mode-and-honest-controls) | rule | svelte | frontend-ui | route, component | implementation | no | required | guidance | Does any workbench open on a mode with no actionable target, leave mode controls visible on empty data, or ship a search or assistant input that ignores its query? Check the workbench state modules and the palette and companion components. |
 | litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing | [Solve Layout with Stock Primitives Before Customizing](../packs/svelte/ui-package.md#solve-layout-with-stock-primitives-before-customizing) | rule | svelte | frontend-ui | component, route | implementation | no | required | guidance | Did the change exhaust stock shadcn-svelte primitives, upstream layout templates, and `app.css` tokens before introducing any custom CSS or wrapper props? Check the route, block, and stylesheet diff. |
 | litespec/packs/svelte/ui-package#switch-block-layout-at-container-breakpoints | [Switch Block Layout at Container Breakpoints](../packs/svelte/ui-package.md#switch-block-layout-at-container-breakpoints) | rule | svelte | frontend-ui | component | implementation | no | required | checkable | `pnpm eslint` fails on an `@sm:` container variant in a block through `@litespec/no-sm-container-in-blocks`. |
+| litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options | [Verify Every Registry Block and Its Configurable Options](../packs/svelte/ui-package.md#verify-every-registry-block-and-its-configurable-options) | rule | svelte | frontend-ui | component | implementation | no | required | checkable | `litespec-maintain validate` confirms every registered block has a showcase demo loader and matches its starter copy, and `apps/registry` runs `check`, `test:unit`, `build`, and `test:stress` across all registered items. |
 
 ### quality
 

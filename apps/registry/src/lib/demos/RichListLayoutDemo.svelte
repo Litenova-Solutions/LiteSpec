@@ -54,7 +54,29 @@
 
 	let selected = $state<DemoRow | null>(null);
 	let drawerOpen = $state(false);
+	let frameWidth = $state<'default' | 'narrow' | 'wide'>('default');
+	let metricsDensityState = $state<'kpi' | 'meta'>('meta');
 	let status = $state('');
+
+	const widthOptions: { value: 'default' | 'narrow' | 'wide'; label: string }[] = [
+		{ value: 'default', label: 'Default width' },
+		{ value: 'narrow', label: 'Narrow width' },
+		{ value: 'wide', label: 'Wide width' }
+	];
+
+	const densityOptions: { value: 'kpi' | 'meta'; label: string }[] = [
+		{ value: 'kpi', label: 'KPI density' },
+		{ value: 'meta', label: 'Meta density' }
+	];
+
+	function toggleClass(active: boolean): string {
+		return [
+			'inline-flex h-8 items-center rounded-md border px-2.5 text-xs font-medium',
+			active
+				? 'border-border bg-secondary text-secondary-foreground'
+				: 'border-input bg-background text-muted-foreground hover:text-foreground'
+		].join(' ');
+	}
 
 	const filtered = $derived(
 		allRows.filter((row) => {
@@ -96,7 +118,8 @@
 	title={stress ? 'Workspace items for the complete reporting period' : 'Workspace items'}
 	description="A rich list page: metrics, tabs, a search toolbar, the list, pagination, and a detail drawer."
 	metricsItems={metricsItems}
-	metricsDensity="meta"
+	metricsDensity={metricsDensityState}
+	width={frameWidth}
 	pagination={{
 		pageIndex: effectivePage,
 		pageSize,
@@ -141,6 +164,30 @@
 			<p class="pb-2 text-sm text-muted-foreground" aria-live="polite">
 				{formatCountText(locale, filtered.length)} items match.
 			</p>
+			<span class="flex flex-wrap items-center gap-2" role="group" aria-label="List width">
+				{#each widthOptions as option (option.value)}
+					<button
+						type="button"
+						aria-pressed={frameWidth === option.value}
+						class={toggleClass(frameWidth === option.value)}
+						onclick={() => (frameWidth = option.value)}
+					>
+						{option.label}
+					</button>
+				{/each}
+			</span>
+			<span class="flex flex-wrap items-center gap-2" role="group" aria-label="Metrics density">
+				{#each densityOptions as option (option.value)}
+					<button
+						type="button"
+						aria-pressed={metricsDensityState === option.value}
+						class={toggleClass(metricsDensityState === option.value)}
+						onclick={() => (metricsDensityState = option.value)}
+					>
+						{option.label}
+					</button>
+				{/each}
+			</span>
 		</div>
 	{/snippet}
 

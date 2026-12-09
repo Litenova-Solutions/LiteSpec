@@ -10,7 +10,13 @@
 	let { stress = false, locale = 'en' }: DemoProps = $props();
 
 	let period = $state('quarter');
+	let splitRatio = $state<'weighted' | 'equal'>('weighted');
 	let status = $state('');
+
+	const splitOptions: { value: 'weighted' | 'equal'; label: string }[] = [
+		{ value: 'weighted', label: 'Weighted split' },
+		{ value: 'equal', label: 'Equal split' }
+	];
 
 	const periods = [
 		{ value: 'month', label: 'This month' },
@@ -79,6 +85,7 @@
 	description="Metrics, attention items, a chart, spending, and the work queue on one dashboard page."
 	{metricsItems}
 	metricsDensity="kpi"
+	splitRatio={splitRatio}
 	{attentionItems}
 	attentionAction={{
 		label: 'View all',
@@ -96,6 +103,21 @@
 					onclick={() => {
 						period = option.value;
 						status = `Showing ${option.label.toLowerCase()} figures in this demo.`;
+					}}
+				>
+					{option.label}
+				</button>
+			{/each}
+		</div>
+		<div class="flex flex-wrap items-center gap-2" role="group" aria-label="Primary and secondary split">
+			{#each splitOptions as option (option.value)}
+				<button
+					type="button"
+					aria-pressed={splitRatio === option.value}
+					class={periodToggleClass(splitRatio === option.value)}
+					onclick={() => {
+						splitRatio = option.value;
+						status = `Showing the ${option.label.toLowerCase()} for the chart and breakdown.`;
 					}}
 				>
 					{option.label}

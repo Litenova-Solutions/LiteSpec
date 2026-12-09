@@ -39,6 +39,9 @@ internal sealed class RegistryValidator
     /// <summary>The starter block copies directory, relative to the repository root.</summary>
     private const string StarterBlocksRelative = StarterWebRelative + "/src/lib/components/blocks";
 
+    /// <summary>The Block Registry Showcase demo loader map, relative to the repository root.</summary>
+    private const string ShowcaseDemosRelative = "apps/registry/src/lib/demos/index.ts";
+
     /// <summary>The consumer target prefix a registry file lands at in a consumer.</summary>
     private const string BlockTargetPrefix = "src/lib/components/blocks/";
 
@@ -131,6 +134,7 @@ internal sealed class RegistryValidator
             CheckCompleteness(registeredPaths);
             CheckItemImports(parsedItems);
             CheckStarterCopies(parsedItems);
+            CheckShowcaseCoverage(parsedItems);
         }
     }
 
@@ -598,6 +602,29 @@ internal sealed class RegistryValidator
             if (!starterCopies.ContainsKey(relative))
             {
                 add(relative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"starter block copy has no registry block in `{RegistryRelative}`; remove it or register its block");
+            }
+        }
+    }
+
+    /// <summary>Reports each registered block missing a demo loader in the Block Registry Showcase.</summary>
+    /// <param name="items">The parsed registry items.</param>
+    private void CheckShowcaseCoverage(List<RegistryItemRecord> items)
+    {
+        var demosFile = JoinRoot(Context.Root, ShowcaseDemosRelative);
+        var demosText = TryReadNormalized(demosFile);
+        if (demosText is null)
+        {
+            return;
+        }
+
+        var add = Context.Add;
+        foreach (var item in items)
+        {
+            var singleQuoted = "'" + item.Name + "'";
+            var doubleQuoted = "\"" + item.Name + "\"";
+            if (!demosText.Contains(singleQuoted, StringComparison.Ordinal) && !demosText.Contains(doubleQuoted, StringComparison.Ordinal))
+            {
+                add(ShowcaseDemosRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{item.Name}` has no showcase demo loader in `{ShowcaseDemosRelative}`");
             }
         }
     }

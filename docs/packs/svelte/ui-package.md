@@ -360,6 +360,22 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Reviewed for:** Does any block draw determinate progress with an inline width style, an unclamped value, or no accessible label? Check the progress call sites in the blocks folder.
 
+### Verify Every Registry Block and Its Configurable Options
+
+**ID:** `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Every addition or change to a block in the Block Registry MUST ship complete with minimal stock-first consumer configuration, showcase demos exercising every supported variant, density, slot, and edge state, unit tests for pure logic, automated browser stress and accessibility checks across narrow and desktop viewports in light and dark themes, and visual review of the rendered output.
+
+**Rationale:** Consumers copy registry blocks into their own apps and adapt them through their exposed variants, densities, slots, controlled state, and localized labels. Those consumer adjustment points are where layout overflow, clipping, contrast drift, and broken keyboard flows appear. Requiring every configurable option to be demonstrated, stress-tested, accessibility-checked, and visually inspected before shipping keeps the Block Registry reliable across unrelated products without untested props.
+
+**Example:** Adding a density switcher and column visibility menu to `DataTable` ships with updated showcase controls in `apps/registry`, boundary unit tests for the table helpers, Playwright stress and accessibility checks across narrow and desktop viewports in light and dark themes, synced starter copies, and visual review of screenshots before merging.
+
+**Checked by:** `litespec-maintain validate` confirms every registered block has a showcase demo loader and matches its starter copy, and `apps/registry` runs `check`, `test:unit`, `build`, and `test:stress` across all registered items.
+
 ## Conventions
 
 None.

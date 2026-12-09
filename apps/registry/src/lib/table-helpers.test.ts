@@ -3,6 +3,7 @@ import {
   columnPriorityClass,
   compareTableValues,
   computeSummaryCells,
+  defaultHiddenColumnIds,
   downloadCsv,
   escapeCsvCell,
   formatCellText,
@@ -10,6 +11,7 @@ import {
   numericCellClass,
   serializeCsv,
   sortTableRows,
+  toggleHiddenColumn,
   type CsvColumnSpec,
   type DataTableColumn,
 } from '#blocks/table-helpers.js';
@@ -443,6 +445,134 @@ describe('downloadCsv', () => {
 
     const bytes = new Uint8Array((await capturedBlob?.arrayBuffer()) ?? new ArrayBuffer(0));
     expect([...bytes]).toEqual([0xef, 0xbb, 0xbf, 0x61, 0x2c, 0x62]);
+  });
+});
+
+describe('defaultHiddenColumnIds', () => {
+  it('returns columns marked defaultHidden in declaration order', () => {
+    expect(defaultHiddenColumnIds(columns)).toEqual(['note']);
+    expect(
+      defaultHiddenColumnIds<Row>([
+        { id: 'a', header: 'A', defaultHidden: true },
+        { id: 'b', header: 'B' },
+        { id: 'c', header: 'C', defaultHidden: true, hideable: true },
+      ]),
+    ).toEqual(['a', 'c']);
+  });
+
+  it('returns no ids for no columns and for columns not marked hidden', () => {
+    expect(defaultHiddenColumnIds<Row>([])).toEqual([]);
+    expect(
+      defaultHiddenColumnIds<Row>([
+        { id: 'a', header: 'A' },
+        { id: 'b', header: 'B', defaultHidden: false },
+        { id: 'c', header: 'C', defaultHidden: undefined },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('excludes non-hideable columns even when marked defaultHidden', () => {
+    expect(
+      defaultHiddenColumnIds<Row>([
+        { id: 'locked', header: 'Locked', defaultHidden: true, hideable: false },
+        { id: 'open', header: 'Open', defaultHidden: true },
+        { id: 'plain', header: 'Plain', defaultHidden: true, hideable: undefined },
+      ]),
+    ).toEqual(['open', 'plain']);
+  });
+
+  it('lists a duplicated column id once', () => {
+    expect(
+      defaultHiddenColumnIds<Row>([
+        { id: 'note', header: 'Note', defaultHidden: true },
+        { id: 'note', header: 'Note again', defaultHidden: true },
+      ]),
+    ).toEqual(['note']);
+  });
+});
+
+describe('toggleHiddenColumn', () => {
+  it('hides a visible column and shows a hidden column again', () => {
+    expect(toggleHiddenColumn([], 'status', columns)).toEqual(['status']);
+    expect(toggleHiddenColumn(['status'], 'status', columns)).toEqual([]);
+    expect(toggleHiddenColumn(['note'], 'status', columns)).toEqual(['note', 'status']);
+    expect(toggleHiddenColumn(['note', 'status'], 'note', columns)).toEqual(['status']);
+  });
+
+  it('refuses to hide a non-hideable column', () => {
+    const locked: DataTableColumn<Row>[] = [
+      { id: 'name', header: 'Name', hideable: false },
+      { id: 'amount', header: 'Amount' },
+    ];
+    expect(toggleHiddenColumn([], 'name', locked)).toEqual([]);
+    expect(toggleHiddenColumn([], 'amount', locked)).toEqual(['amount']);
+  });
+
+  it('shows a non-hideable column named by a stale hidden list', () => {
+    const locked: DataTableColumn<Row>[] = [
+      { id: 'name', header: 'Name', hideable: false },
+      { id: 'amount', header: 'Amount' },
+    ];
+    expect(toggleHiddenColumn(['name'], 'name', locked)).toEqual([]);
+  });
+
+  it('refuses to hide the last visible column', () => {
+    const single: DataTableColumn<Row>[] = [{ id: 'only', header: 'Only' }];
+    expect(toggleHiddenColumn([], 'only', single)).toEqual([]);
+    const pair: DataTableColumn<Row>[] = [
+      { id: 'a', header: 'A' },
+      { id: 'b', header: 'B' },
+    ];
+    expect(toggleHiddenColumn(['a'], 'b', pair)).toEqual(['a']);
+    expect(toggleHiddenColumn(['a'], 'a', pair)).toEqual([]);
+  });
+
+  it('counts a non-hideable column as visible for the last-visible guard', () => {
+    const cols: DataTableColumn<Row>[] = [
+      { id: 'locked', header: 'Locked', hideable: false },
+      { id: 'a', header: 'A' },
+      { id: 'b', header: 'B' },
+    ];
+    // Locked stays visible, so hiding b after a is allowed.
+    expect(toggleHiddenColumn(['a'], 'b', cols)).toEqual(['a', 'b']);
+    // A stale entry for locked does not hide it, so locked still counts as
+    // visible and hiding b is allowed, leaving locked on screen.
+    expect(toggleHiddenColumn(['a', 'locked'], 'b', cols)).toEqual(['a', 'locked', 'b']);
+  });
+
+  it('leaves the cleaned list unchanged for an unknown column id', () => {
+    expect(toggleHiddenColumn(['status'], 'nope', columns)).toEqual(['status']);
+    expect(toggleHiddenColumn([], 'nope', columns)).toEqual([]);
+    expect(toggleHiddenColumn(['x'], 'x', [])).toEqual(['x']);
+    expect(toggleHiddenColumn([], 'x', [])).toEqual([]);
+  });
+
+  it('cleans duplicate ids in the current list without mutating it', () => {
+    const current = ['status', 'status', 'note', 'status'];
+    expect(toggleHiddenColumn(current, 'amount', columns)).toEqual(['status', 'note', 'amount']);
+    expect(toggleHiddenColumn(current, 'note', columns)).toEqual(['status']);
+    expect(toggleHiddenColumn(current, 'nope', columns)).toEqual(['status', 'note']);
+    expect(current).toEqual(['status', 'status', 'note', 'status']);
+  });
+
+  it('counts duplicated column declarations once for the last-visible guard', () => {
+    const duplicated: DataTableColumn<Row>[] = [
+      { id: 'a', header: 'A' },
+      { id: 'a', header: 'A again' },
+      { id: 'b', header: 'B' },
+    ];
+    expect(toggleHiddenColumn([], 'a', duplicated)).toEqual(['a']);
+    expect(toggleHiddenColumn(['b'], 'a', duplicated)).toEqual(['b']);
+  });
+
+  it('returns a new list and never mutates the input list', () => {
+    const current = ['status'];
+    const shown = toggleHiddenColumn(current, 'status', columns);
+    const refused = toggleHiddenColumn(current, 'nope', columns);
+    expect(shown).toEqual([]);
+    expect(refused).toEqual(['status']);
+    expect(refused).not.toBe(current);
+    expect(current).toEqual(['status']);
   });
 });
 

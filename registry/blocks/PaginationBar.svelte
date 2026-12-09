@@ -80,10 +80,10 @@
 
 <nav
   aria-label={paginationLabel}
-  class={cn('@container flex flex-wrap items-center justify-between gap-x-4 gap-y-2', className)}
+  class={cn('@container flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2', className)}
 >
-  <p role="status" aria-live="polite" class="text-sm text-muted-foreground tabular-nums">{showingText}</p>
-  <div class="flex flex-wrap items-center gap-x-3 gap-y-2 @md:justify-end">
+  <p role="status" aria-live="polite" class="min-w-0 text-sm text-muted-foreground tabular-nums">{showingText}</p>
+  <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 @md:justify-end">
     {#if onPageSizeChange !== undefined}
       <div class="flex min-w-0 items-center gap-2">
         <Label
@@ -106,11 +106,11 @@
       </div>
     {/if}
     <span class="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{pageText}</span>
-    <div class="flex items-center gap-1.5">
+    <div class="flex shrink-0 items-center gap-1.5">
       <Button.Root
         variant="outline"
         size="sm"
-        class="h-8"
+        class="h-8 min-h-8 min-w-8"
         disabled={currentPage <= 0}
         aria-label={previousLabel}
         onclick={() => onPageChange(currentPage - 1)}
@@ -121,7 +121,7 @@
       <Button.Root
         variant="outline"
         size="sm"
-        class="h-8"
+        class="h-8 min-h-8 min-w-8"
         disabled={currentPage >= pageCount - 1}
         aria-label={nextLabel}
         onclick={() => onPageChange(currentPage + 1)}

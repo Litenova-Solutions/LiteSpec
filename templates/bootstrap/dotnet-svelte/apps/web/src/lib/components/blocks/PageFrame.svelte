@@ -70,8 +70,8 @@
 		children?: Snippet;
 	} = $props();
 
-	const frameWidthClass = $derived(width === 'wide' ? 'max-w-none' : 'max-w-7xl');
-	const bodyWidthClass = $derived(width === 'narrow' ? 'max-w-3xl' : 'w-full');
+	const frameWidthClass = $derived(width === 'wide' ? 'max-w-none' : 'mx-auto max-w-7xl');
+	const bodyWidthClass = $derived(width === 'narrow' ? 'mx-auto max-w-3xl' : 'w-full');
 	const isGuard = $derived(
 		state === 'signedOut' || state === 'noBusiness' || state === 'forbidden'
 	);
@@ -83,7 +83,7 @@
 
 <div class={cn('@container w-full min-w-0', frameWidthClass)}>
 	<div
-		class="mb-4 flex flex-col gap-3 @md:flex-row @md:flex-wrap @md:items-start @md:justify-between @md:gap-4"
+		class="mb-6 flex flex-col gap-3 @md:flex-row @md:flex-wrap @md:items-start @md:justify-between @md:gap-4"
 	>
 		<div class="min-w-0 flex-1">
 			{#if backHref}
@@ -97,7 +97,7 @@
 				{@render badge?.()}
 			</div>
 			{#if description}
-				<p class="text-muted-foreground mt-1 max-w-prose text-sm">{description}</p>
+				<p class="text-muted-foreground mt-1 max-w-2xl text-sm">{description}</p>
 			{/if}
 		</div>
 		{#if state === 'ready' && actions}

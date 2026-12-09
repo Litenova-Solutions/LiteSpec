@@ -11,8 +11,23 @@
 	let { stress = false, locale = 'en' }: DemoProps = $props();
 
 	let activeId = $state('profile');
+	let mobileNav = $state<'pills' | 'select'>('pills');
 	let saving = $state(false);
 	let status = $state('');
+
+	const mobileNavOptions: { value: 'pills' | 'select'; label: string }[] = [
+		{ value: 'pills', label: 'Pill bar' },
+		{ value: 'select', label: 'Select menu' }
+	];
+
+	function toggleClass(active: boolean): string {
+		return [
+			'inline-flex h-8 items-center rounded-md border px-2.5 text-xs font-medium',
+			active
+				? 'border-border bg-secondary text-secondary-foreground'
+				: 'border-input bg-background text-muted-foreground hover:text-foreground'
+		].join(' ');
+	}
 
 	interface SettingsValues {
 		displayName: string;
@@ -74,11 +89,26 @@
 	}
 </script>
 
-<SettingsPageLayout
-	title="Workspace settings"
+<div class="space-y-3">
+	<div class="flex flex-wrap items-center gap-2" role="group" aria-label="Mobile navigation">
+		{#each mobileNavOptions as option (option.value)}
+			<button
+				type="button"
+				aria-pressed={mobileNav === option.value}
+				class={toggleClass(mobileNav === option.value)}
+				onclick={() => (mobileNav = option.value)}
+			>
+				{option.label}
+			</button>
+		{/each}
+	</div>
+
+	<SettingsPageLayout
+		title="Workspace settings"
 	description="Change a field, then save or discard from the unsaved changes bar."
 	{navItems}
 	bind:activeId
+	mobileNav={mobileNav}
 	{dirty}
 	{saving}
 	onSave={() => void save()}
@@ -147,3 +177,4 @@
 		{/if}
 	</div>
 </SettingsPageLayout>
+</div>

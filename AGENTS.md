@@ -175,6 +175,22 @@ If you see how the frame or a block could be better, finish the task on the curr
 
 Sources: `litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point`, `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`, `litespec/core/ui-ia#read-dashboard-summaries-from-module-owned-queries`, `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`, `litespec/core/ui-verification#run-route-health-on-every-route`, `litespec/core/ui-verification#render-cast-seeded-html-filmstrip`.
 
+## Block Registry
+
+Use one name everywhere: call the catalog the **Block Registry** (`registry/registry.json`, `registry/blocks/`, `litespec ui blocks`), call each catalog entry a **registry block** (or **block**), and call `apps/registry/` the **Block Registry Showcase**. Never call it "UI registry" or "Component Registry".
+
+Design every registry block to stay stock-first on shadcn-svelte primitives with minimal custom CSS while giving consumers clean, typed adjustment points for real product needs: layout and chrome variants, density, composable slots and snippets, controlled and uncontrolled state, consumer-supplied localized labels and formatters, and a root `class` merge through `cn()`. Add no untested option: every consumer-adjustable prop, variant, slot, and edge state is part of the audit surface.
+
+Every addition or change to a registry block ships complete in one change:
+
+1. **Source, manifest, and starter parity:** Update `registry/blocks/`, `registry/registry.json` (`dependencies`, `registryDependencies`, `target`), any mirrored copy under `templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/`, and the catalog table in `docs/packs/svelte/ui-package.md`. Keep zero consumer names, zero `<style>` elements, zero raw colors, zero `@sm:` container breakpoints, paired `overflow-x-auto overflow-y-hidden` (or focusable `role="region"`), and Svelte 5 reactive collections (`SvelteMap`, `SvelteSet`).
+2. **Showcase coverage:** Add or update the demo in `apps/registry/src/lib/demos/` and register its loader in `apps/registry/src/lib/demos/index.ts` and `apps/registry/src/lib/catalog.ts`, exercising every supported variant, density, slot, empty/loading/error/refusal state, and long-text stress case.
+3. **Unit tests:** Add positive, negative, and boundary Vitest cases in `apps/registry/` for every pure helper and state transition.
+4. **Browser stress and accessibility checks:** Run `apps/registry/tests/component-stress.spec.ts` across narrow (390px), tablet (768px), and desktop (1280px+) viewports in light and dark themes, verifying zero console or page errors, zero horizontal page overflow, zero serious or critical axe-core violations, keyboard navigation and focus return, and interactive coverage of every configurable mode.
+5. **Visual verification:** Inspect rendered screenshots of every new or changed block in light and dark modes at narrow and desktop widths for alignment, border symmetry, truncation, touch target sizing, and spacing.
+
+Sources: `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options`, `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source`, `litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing`, `litespec/core/authoring#use-one-term-for-one-concept`.
+
 ## The Book
 
 The book is the model made readable, so it follows LiteSpec and adds nothing of its own:
@@ -214,8 +230,12 @@ git diff --check
 pnpm install --frozen-lockfile
 pnpm --dir apps/cli/book check && pnpm --dir apps/cli/book build
 pnpm --dir apps/cli/fe-reader check
+pnpm --dir apps/eslint-plugin test
+pnpm --dir apps/registry check && pnpm --dir apps/registry test:unit && pnpm --dir apps/registry build
 pnpm --dir apps/site test && pnpm --dir apps/site build
 ```
+
+When changing any registry block, also run the Playwright stress and accessibility suite (`pnpm --dir apps/registry test:stress`) and visually inspect rendered screenshots in light and dark themes at narrow and desktop viewports.
 
 `provisions --check` fails when the provision index is stale, so run `provisions` without `--check` to write it. The pnpm lines are the web jobs CI runs; a change that passes the .NET checks and fails them is not done.
 
