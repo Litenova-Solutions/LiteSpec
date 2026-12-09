@@ -27,14 +27,20 @@ export const groups: Group[] = [
   { key: "reference", label: "Reference", icon: "book", areas: ["reference", "tools", "analyzers", "maintain"] },
 ];
 
-// The registry catalog: the built apps/registry app, published at
-// /<version>/registry/. It is not a docs page, so it holds no docs group.
-// Navigation and the sitemap name it through this entry instead.
-export const registryLabel = "Registry";
+// The Block Registry catalog and its per-block pages: built in apps/site
+// and published at /<version>/registry/, with live previews from
+// apps/registry. The catalog is not a docs page, so it holds no docs
+// group. Navigation and the sitemap name it through these entries.
+export const registryLabel = "Block Registry";
 
-/** The URL of the registry catalog: /7.0.0/registry/ */
+/** The URL of the Block Registry catalog: /7.0.0/registry/ */
 export function registryCatalogUrl(): string {
   return `/${version}/registry/`;
+}
+
+/** The URL of one registry block page: /7.0.0/registry/litespec-data-table/ */
+export function registryBlockUrl(name: string): string {
+  return `/${version}/registry/${name}/`;
 }
 
 export function groupOf(area: string): Group {

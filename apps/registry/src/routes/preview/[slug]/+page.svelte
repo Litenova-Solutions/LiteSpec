@@ -10,9 +10,12 @@
 
 	let { data }: PageProps = $props();
 
-	const theme = $derived(page.url.searchParams.get('theme') === 'dark' ? 'dark' : 'light');
-	const stress = $derived(page.url.searchParams.get('stress') === '1');
-	const locale = $derived(page.url.searchParams.get('locale') === 'nl' ? 'nl' : 'en');
+	let overrideTheme = $state<'light' | 'dark' | null>(null);
+	let overrideStress = $state<boolean | null>(null);
+	let overrideLocale = $state<'en' | 'nl' | null>(null);
+	const theme = $derived(overrideTheme ?? (page.url.searchParams.get('theme') === 'dark' ? 'dark' : 'light'));
+	const stress = $derived(overrideStress ?? (page.url.searchParams.get('stress') === '1'));
+	const locale = $derived(overrideLocale ?? (page.url.searchParams.get('locale') === 'nl' ? 'nl' : 'en'));
 	// Read on the client only: reading search params during prerendering
 	// throws, and the width only narrows the standalone page anyway.
 	let widthParam = $state<string | null>(null);
@@ -70,9 +73,36 @@
 	onMount(() => {
 		isStandalone = window.parent === window;
 		widthParam = new URLSearchParams(window.location.search).get('width');
+		function handleMessage(event: MessageEvent): void {
+			if (window.location.origin !== 'null' && event.origin !== window.location.origin) return;
+			const payload: unknown = event.data;
+			if (typeof payload !== 'object' || payload === null) return;
+			const message = payload as {
+				type?: unknown;
+				theme?: unknown;
+				stress?: unknown;
+				locale?: unknown;
+			};
+			if (message.type !== 'litespec-preview-state') return;
+			if (message.theme === 'light' || message.theme === 'dark') {
+				overrideTheme = message.theme;
+			}
+			if (typeof message.stress === 'boolean') {
+				overrideStress = message.stress;
+			}
+			if (message.locale === 'en' || message.locale === 'nl') {
+				overrideLocale = message.locale;
+			}
+		}
+		window.addEventListener('message', handleMessage);
+		if (window.parent !== window) {
+			window.parent.postMessage({ type: 'litespec-preview-ready', slug: data.slug }, '*');
+		}
 		if (!hasDemo(data.slug)) {
 			loadFailed = true;
-			return;
+			return () => {
+				window.removeEventListener('message', handleMessage);
+			};
 		}
 		let cancelled = false;
 		loadDemo(data.slug)
@@ -89,6 +119,7 @@
 			});
 		return () => {
 			cancelled = true;
+			window.removeEventListener('message', handleMessage);
 		};
 	});
 
@@ -102,9 +133,10 @@
 	});
 
 	$effect(() => {
-		// Re-report after the demo mounts or the stress/locale inputs change
-		// the rendered height without resizing the observed root.
+		// Re-report after the demo mounts or the theme/stress/locale inputs
+		// change the rendered height without resizing the observed root.
 		void Demo;
+		void theme;
 		void stress;
 		void locale;
 		reportHeight();

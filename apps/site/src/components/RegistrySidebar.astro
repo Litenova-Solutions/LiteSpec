@@ -1,0 +1,105 @@
+---
+// Left rail of the Block Registry pages: every block grouped by category, in
+// catalog order. It renders once: an inline sticky column on desktop, and the
+// same markup as a native dialog drawer on narrow viewports, opened from the
+// Browse blocks button each page writes. The filter narrows links by block
+// title or slug; Esc and the close button close the drawer.
+import type { BlockCategory } from "../lib/block-registry";
+import { version } from "../lib/spec";
+import Icon from "./Icon.astro";
+
+interface Props {
+  categories: BlockCategory[];
+  /** The slug of the block this page shows, or undefined on the catalog index. */
+  currentSlug?: string;
+  totalCount: number;
+}
+
+const { categories, currentSlug, totalCount } = Astro.props;
+const indexUrl = `/${version}/registry/`;
+---
+
+<dialog class="side-dialog reg-drawer" id="registry-drawer" aria-label="Block Registry" closedby="any">
+  <div class="drawer-head">
+    <button type="button" class="btn btn-ghost btn-icon" command="close" commandfor="registry-drawer" aria-label="Close"><Icon name="close" /></button>
+  </div>
+  <div class="reg-side-filter">
+    <input type="search" data-registry-filter placeholder="Filter blocks" aria-label="Filter blocks" autocomplete="off" />
+  </div>
+  <nav class="side" aria-label="Block Registry">
+    <div class="group">
+      <a
+        class:list={["group-h", { on: currentSlug === undefined }]}
+        href={indexUrl}
+        aria-current={currentSlug === undefined ? "page" : undefined}
+      >
+        <Icon name="layout" />All Blocks<span class="reg-count">{totalCount}</span>
+      </a>
+    </div>
+    {
+      categories.map((category) => {
+        const open = currentSlug === undefined || category.items.some((item) => item.name === currentSlug);
+        return (
+          <details class="group" {...(open ? { open: true } : {})}>
+            <summary class="group-h collapse">
+              {category.label}<span class="reg-count">{category.items.length}</span><Icon name="chevron" class="icon chev" />
+            </summary>
+            <div class="tree">
+              {category.items.map((item) => (
+                <a
+                  class:list={[{ on: item.name === currentSlug }]}
+                  href={item.pageUrl}
+                  aria-current={item.name === currentSlug ? "page" : undefined}
+                  data-search={`${item.title} ${item.name}`.toLowerCase()}
+                >
+                  {item.title}
+                </a>
+              ))}
+            </div>
+          </details>
+        );
+      })
+    }
+  </nav>
+  <script is:inline>
+    (function () {
+      var dialog = document.getElementById("registry-drawer");
+      if (!(dialog instanceof HTMLDialogElement)) return;
+      var on = dialog.querySelector("a.on");
+      if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
+      // closedby="any" closes a modal on a click outside it; a browser without it keeps the listener.
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        dialog.addEventListener("click", function (event) {
+          if (event.target === dialog) dialog.close();
+        });
+      }
+      var input = dialog.querySelector("[data-registry-filter]");
+      if (!(input instanceof HTMLInputElement)) return;
+      var saved = null;
+      input.addEventListener("input", function () {
+        var query = input.value.trim().toLowerCase();
+        if (saved === null && query !== "") {
+          saved = Array.prototype.map.call(dialog.querySelectorAll("details.group"), function (d) {
+            return d.open;
+          });
+        }
+        var links = dialog.querySelectorAll(".tree a");
+        Array.prototype.forEach.call(links, function (link) {
+          var haystack = link.getAttribute("data-search") || link.textContent || "";
+          link.hidden = query !== "" && haystack.toLowerCase().indexOf(query) < 0;
+        });
+        Array.prototype.forEach.call(dialog.querySelectorAll("details.group"), function (d) {
+          var match = d.querySelector("a:not([hidden])");
+          d.hidden = query !== "" && !match;
+          if (query !== "" && match) d.open = true;
+        });
+        if (query === "" && saved !== null) {
+          Array.prototype.forEach.call(dialog.querySelectorAll("details.group"), function (d, i) {
+            d.open = !!saved[i];
+          });
+          saved = null;
+        }
+      });
+    })();
+  </script>
+</dialog>

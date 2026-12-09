@@ -6,8 +6,9 @@
 // the content type.
 import path from "node:path";
 import { AGENT_PROTOCOL_PLACEHOLDERS, siteDefaultValues } from "./agent-protocol.ts";
-import { groups } from "./areas.ts";
+import { groups, registryCatalogUrl } from "./areas.ts";
 import { SITE_ORIGIN } from "./origin.ts";
+import { registryIndexUrl } from "./registry.ts";
 import {
   appliedPages,
   backendStacks,
@@ -169,6 +170,13 @@ export function versionLlmsText(): string {
     }
     lines.push("");
   }
+  lines.push(
+    "## Block Registry",
+    "",
+    `- [Block Registry Catalog](${absoluteUrl(registryCatalogUrl())}): Interactive previews, source code, props, and install commands for every Svelte registry block.`,
+    `- [Block Registry Index](${absoluteUrl(registryIndexUrl())}): Machine-readable JSON index of every registry block and helper for \`shadcn-svelte\` and \`litespec ui blocks\`.`,
+    "",
+  );
   const records = pages.filter((page) => page.area === "intent");
   if (records.length > 0) {
     lines.push("## Research and Decisions", "");
@@ -307,6 +315,17 @@ export function selectionLlmsText(selection: Selection): string {
     lines.push(`- [${page?.title ?? id}](${absoluteUrl(layerUrl(`ext/${id}`))})`);
   }
   lines.push("");
+  if (selection.stacks.includes("svelte")) {
+    lines.push(
+      "## Block Registry",
+      "",
+      `- [Block Registry Catalog](${absoluteUrl(registryCatalogUrl())}): Previews, source, props, and install commands.`,
+      `- [Block Registry Index](${absoluteUrl(registryIndexUrl())}): Machine-readable JSON index.`,
+      "",
+      "Install a block offline with `litespec ui blocks add <name>`, or fetch its JSON document from the index.",
+      "",
+    );
+  }
   lines.push(
     "## How to Read This",
     "",

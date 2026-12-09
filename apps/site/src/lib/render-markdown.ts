@@ -3,12 +3,14 @@
 // The pipeline is: createMarkdownProcessor from @astrojs/markdown-remark with
 // no syntax highlighting and no smart quotes, then post-processing that keeps
 // the site and the standard in agreement: heading ids come from the same slug
-// the CLI uses, relative links between docs pages become site URLs,
+// the CLI uses, relative links between docs pages become site URLs, inline
+// code naming a registry block becomes a link to its Block Registry page,
 // and each provision heading gains its card, badges and ID.
 import { createMarkdownProcessor, type MarkdownRenderer } from "@astrojs/markdown-remark";
 import path from "node:path";
 import { escape } from "./html";
-import { pageByFile, pageUrl, slug, type Page } from "./spec";
+import { pageByFile, pageUrl, slug, version, type Page } from "./spec";
+import { loadRegistry } from "./registry";
 import { paths } from "./icons";
 import { decorateCodeBlocks } from "./code-blocks";
 import { inlineDiagrams } from "./diagrams";
@@ -113,6 +115,40 @@ function rewriteLinks(html: string, page: Page): string {
     if (!found) return match;
     return `<a href="${escape(pageUrl(found) + anchor)}">`;
   });
+}
+
+let registryItemNames: Set<string> | null = null;
+
+// The names of the registry blocks the Block Registry publishes, read once
+// from registry/registry.json. An unreadable registry links nothing, so a
+// docs page still renders.
+function loadRegistryItemNames(): Set<string> {
+  if (registryItemNames === null) {
+    try {
+      registryItemNames = new Set(loadRegistry().items.map((item) => item.name));
+    } catch {
+      registryItemNames = new Set();
+    }
+  }
+  return registryItemNames;
+}
+
+// Links an inline code slug that names a registry block to its Block
+// Registry page, so a docs row naming a block leads to the block page. Code
+// listings and existing links keep their text: only the parts outside them
+// change.
+function linkRegistryBlocks(html: string): string {
+  const names = loadRegistryItemNames();
+  if (names.size === 0) return html;
+  return html
+    .split(/(<pre\b[^>]*>[\s\S]*?<\/pre>|<a\b[^>]*>[\s\S]*?<\/a>)/g)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part.replace(/<code>(litespec-[a-z0-9-]+)<\/code>/g, (match, slugName: string) =>
+            names.has(slugName) ? `<a href="/${version}/registry/${slugName}/"><code>${slugName}</code></a>` : match),
+    )
+    .join("");
 }
 
 // The labels a provision paragraph can open with. A rule or convention card
@@ -409,6 +445,7 @@ export async function renderPage(page: Page): Promise<RenderedPage> {
   html = styleTables(html);
   html = decorateCodeBlocks(html);
   html = wrapProvisions(html, page);
+  html = linkRegistryBlocks(html);
   const { intro, body } = splitIntro(html);
   // The Stack and Concern lines sit between the title and the lead paragraphs,
   // so they are split from the start of the introduction.
@@ -422,5 +459,5 @@ export async function renderFragment(page: Page, markdown: string): Promise<stri
   if (markdown === "") return "";
   const { code } = await (await renderer()).render(markdown);
   const withoutParagraph = code.replace(/^\s*<p>([\s\S]*?)<\/p>\s*$/g, "$1").trim();
-  return rewriteLinks(withoutParagraph, page);
+  return linkRegistryBlocks(rewriteLinks(withoutParagraph, page));
 }

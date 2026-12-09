@@ -17,10 +17,20 @@ const latestRedirects = {
     "astro:build:done": ({ dir }) => {
       fs.writeFileSync(new URL("_redirects", dir), `/latest  /${version}/learn/  302\n/latest/*  /${version}/:splat  302\n/${version}/  /${version}/learn/  301\n`);
       const registryBuild = path.join(root, "apps", "registry", "build");
-      if (fs.existsSync(registryBuild)) {
-        const dest = path.join(fileURLToPath(dir), version, "registry");
-        fs.rmSync(dest, { recursive: true, force: true });
-        fs.cpSync(registryBuild, dest, { recursive: true });
+      const dest = path.join(fileURLToPath(dir), version, "registry");
+      // Copy only the Block Registry Showcase preview engine output. Astro owns
+      // the registry index and preview pages at this destination, so copying
+      // the whole showcase build would overwrite them.
+      for (const name of ["preview", "_app"]) {
+        const source = path.join(registryBuild, name);
+        if (!fs.existsSync(source)) {
+          throw new Error(
+            `The Block Registry Showcase build is missing ${source}. Run pnpm run build:site, or build apps/registry with PUBLIC_REGISTRY_BASE=/${version}/registry first.`,
+          );
+        }
+        const target = path.join(dest, name);
+        fs.mkdirSync(target, { recursive: true });
+        fs.cpSync(source, target, { recursive: true });
       }
     },
   },

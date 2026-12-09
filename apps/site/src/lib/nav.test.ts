@@ -233,7 +233,7 @@ describe("readingTime", () => {
 
 describe("registry catalog navigation", () => {
   it("names the catalog at the version registry URL", () => {
-    assert.strictEqual(registryLabel, "Registry");
+    assert.strictEqual(registryLabel, "Block Registry");
     assert.strictEqual(registryCatalogUrl(), `/${version}/registry/`);
   });
 

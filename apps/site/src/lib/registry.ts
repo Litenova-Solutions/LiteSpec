@@ -1,9 +1,10 @@
-// The component registry the site publishes: registry/registry.json and the
+// The Block Registry the site publishes: registry/registry.json and the
 // files each item names, read from the repository root at build time. The
 // endpoints under pages/[version]/r/ stay thin: they pick a builder here and
 // write its JSON, so the per-item shape and the index cannot disagree.
 import fs from "node:fs";
 import path from "node:path";
+import { SITE_ORIGIN } from "./origin.ts";
 import { root, version } from "./spec.ts";
 
 /** The schema URL every per-item registry document declares. */
@@ -201,11 +202,30 @@ export function registryIndexUrl(forVersion: string = version): string {
 }
 
 /**
+ * One registry dependency as an installer resolves it: a dependency that
+ * names a Block Registry item becomes the absolute URL of its document for
+ * the release, and any other dependency stays unchanged so upstream
+ * registry block names and already-qualified URLs pass through as written.
+ */
+export function resolveRegistryDependency(
+  dep: string,
+  internalNames: ReadonlySet<string>,
+  forVersion: string = version,
+): string {
+  return internalNames.has(dep) ? `${SITE_ORIGIN}${registryItemUrl(dep, forVersion)}` : dep;
+}
+
+/**
  * One item as its published document: the item fields with both dependency
  * lists stated (empty when the item names none) and every file content
  * inlined through the reader.
  */
-export function buildRegistryItem(item: RegistryItem, readContent: (filePath: string) => string): RegistryItemJson {
+export function buildRegistryItem(
+  item: RegistryItem,
+  readContent: (filePath: string) => string,
+  options?: { internalNames?: ReadonlySet<string>; forVersion?: string },
+): RegistryItemJson {
+  const internalNames = options?.internalNames;
   return {
     $schema: registryItemSchema,
     name: item.name,
@@ -213,7 +233,11 @@ export function buildRegistryItem(item: RegistryItem, readContent: (filePath: st
     title: item.title,
     description: item.description,
     dependencies: item.dependencies ?? [],
-    registryDependencies: item.registryDependencies ?? [],
+    registryDependencies: internalNames
+      ? (item.registryDependencies ?? []).map((dep) =>
+          resolveRegistryDependency(dep, internalNames, options?.forVersion ?? version),
+        )
+      : (item.registryDependencies ?? []),
     files: item.files.map((file) => ({
       path: file.path,
       type: file.type,
@@ -224,9 +248,16 @@ export function buildRegistryItem(item: RegistryItem, readContent: (filePath: st
 }
 
 /** The published document of one named item from the repository root, or undefined for an unknown name. */
-export function loadRegistryItem(name: string, rootDir: string = root): RegistryItemJson | undefined {
-  const item = registryItemByName(loadRegistry(rootDir), name);
-  return item ? buildRegistryItem(item, (filePath) => readRegistryFile(filePath, rootDir)) : undefined;
+export function loadRegistryItem(
+  name: string,
+  rootDir: string = root,
+  forVersion: string = version,
+): RegistryItemJson | undefined {
+  const registry = loadRegistry(rootDir);
+  const item = registryItemByName(registry, name);
+  if (!item) return undefined;
+  const internalNames = new Set(registry.items.map((entry) => entry.name));
+  return buildRegistryItem(item, (filePath) => readRegistryFile(filePath, rootDir), { internalNames, forVersion });
 }
 
 /** The registry index: every item in registry order with the URL of its document. */

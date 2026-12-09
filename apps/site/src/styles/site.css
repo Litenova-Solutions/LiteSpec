@@ -218,7 +218,9 @@ a, button, summary, .btn { transition: color .12s, background-color .12s, border
 
 @media (max-width: 1020px) {
   .site-top .wrap { gap: var(--space-4); }
-  .site-nav { gap: var(--space-4); }
+  .site-nav { display: none; }
+  .site-agents { display: none; }
+  .site-menu { display: block; }
 }
 
 @media (max-width: 760px) {
@@ -227,9 +229,6 @@ a, button, summary, .btn { transition: color .12s, background-color .12s, border
   .site-foot .wrap { padding-top: var(--space-4); padding-bottom: var(--space-4); }
   .site-foot .spacer { flex-basis: 100%; height: 0; margin-inline-start: 0; }
   .wrap { padding: 0 var(--gutter); }
-  .site-nav { display: none; }
-  .site-agents { display: none; }
-  .site-menu { display: block; }
 }
 
 /* Wide screens: the frame widens and the type grows one step, as on the

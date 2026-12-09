@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "LiteSpec interactive component registry showcase and CI verification harness for registry/blocks.",
+  "description": "LiteSpec Block Registry interactive preview engine and CI verification harness for registry/blocks.",
   "imports": {
     "#lib/*": "./src/lib/*",
     "#blocks/*": "../../registry/blocks/*"

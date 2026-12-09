@@ -1,0 +1,216 @@
+---
+// The Block Registry catalog: every registry block grouped by category, with a
+// compact install strip, category jump pills, a live filter, and one card per
+// block linking to its page. The catalog comes from lib/block-registry.ts, so
+// the cards, the sidebar and the per-block pages cannot disagree.
+import Base from "../../../layouts/Base.astro";
+import Icon from "../../../components/Icon.astro";
+import RegistrySidebar from "../../../components/RegistrySidebar.astro";
+import "../../../styles/docs.css";
+import "../../../styles/code.css";
+import "../../../styles/registry.css";
+import { loadBlockCatalog, type BlockCatalogEntry } from "../../../lib/block-registry";
+import { breadcrumbs, pageTitle, webPage } from "../../../lib/seo";
+import { version } from "../../../lib/spec";
+
+export function getStaticPaths() {
+  return [{ params: { version } }];
+}
+
+export const prerender = true;
+
+const catalog = loadBlockCatalog();
+const { categories, items } = catalog;
+const path = `/${version}/registry/`;
+const title = pageTitle("Block Registry");
+const description = `Browse ${items.length} copy-in Svelte 5 registry blocks and helpers in ${categories.length} categories, built on shadcn-svelte primitives, with live previews, source code, and install commands.`;
+
+const cliCommand = "dotnet litespec ui blocks add <name>";
+const shadcnCommand = `npx shadcn-svelte@latest add https://litespec.dev/${version}/r/<name>.json`;
+const registriesSnippet = [
+  "{",
+  '  "registries": {',
+  `    "@litespec": "https://litespec.dev/${version}/r/{name}.json"`,
+  "  }",
+  "}",
+].join("\n");
+
+/** The short badge label of a block type, such as block, component or lib. */
+function typeShort(type: string): string {
+  if (type === "registry:block") return "block";
+  if (type === "registry:component") return "component";
+  if (type === "registry:lib") return "lib";
+  return type.replace(/^registry:/, "");
+}
+
+/** A count with its noun, singular only for one. */
+function counted(count: number, one: string, many: string): string {
+  return count === 1 ? `1 ${one}` : `${count} ${many}`;
+}
+
+/** The dependency summary of a card: primitives always, blocks only when present. */
+function dependencySummary(item: BlockCatalogEntry): string {
+  const parts = [counted(item.primitiveDependencies.length, "primitive", "primitives")];
+  if (item.internalDependencies.length > 0) {
+    parts.push(counted(item.internalDependencies.length, "block", "blocks"));
+  }
+  return parts.join(", ");
+}
+---
+
+<Base
+  title={title}
+  description={description}
+  active="registry"
+  jsonLd={[
+    webPage({ title: "Block Registry", description, path }),
+    breadcrumbs([
+      { name: "LiteSpec", path: "/" },
+      { name: "Block Registry", path },
+    ]),
+  ]}
+>
+  <div class="reg-layout" id="all">
+    <RegistrySidebar categories={categories} totalCount={items.length} />
+    <article class="content">
+      <button type="button" class="btn btn-outline btn-sm docs-browse-btn" data-open-registry data-pagefind-ignore>Browse blocks</button>
+      <script is:inline>
+        (function () {
+          var button = document.querySelector("[data-open-registry]");
+          var dialog = document.getElementById("registry-drawer");
+          if (!(button instanceof HTMLButtonElement) || !(dialog instanceof HTMLDialogElement)) return;
+          button.addEventListener("click", function () {
+            dialog.showModal();
+            var filter = dialog.querySelector("[data-registry-filter]");
+            if (filter instanceof HTMLInputElement) filter.focus();
+          });
+        })();
+      </script>
+      <div class="docs-body" data-pagefind-body data-pagefind-meta="group:Block Registry">
+        <h1 data-pagefind-meta="title:Block Registry">Block Registry</h1>
+        <p class="page-intro">
+          {items.length} copy-in Svelte 5 blocks and helpers in {categories.length} categories, built on
+          shadcn-svelte primitives. Pick a block to see its live preview, copy its source, and install it with one
+          command.
+        </p>
+
+        <section class="reg-quick" aria-labelledby="quick-install-heading">
+          <h2 class="reg-quick-title" id="quick-install-heading">Quick Install</h2>
+          <div class="reg-install-row">
+            <span class="reg-install-label">LiteSpec CLI</span>
+            <pre class="reg-cmd" tabindex="0"><code>{cliCommand}</code></pre>
+            <button type="button" class="btn btn-outline btn-sm reg-copy-btn" data-copy={cliCommand} data-pagefind-ignore aria-label="Copy LiteSpec CLI command">
+              <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <div class="reg-install-row">
+            <span class="reg-install-label">shadcn-svelte</span>
+            <pre class="reg-cmd" tabindex="0"><code>{shadcnCommand}</code></pre>
+            <button type="button" class="btn btn-outline btn-sm reg-copy-btn" data-copy={shadcnCommand} data-pagefind-ignore aria-label="Copy shadcn-svelte command">
+              <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <details class="reg-snippet">
+            <summary>components.json registry entry</summary>
+            <div class="reg-snippet-head">
+              <code>@litespec</code>
+              <button type="button" class="btn btn-outline btn-sm reg-copy-btn" data-copy={registriesSnippet} data-pagefind-ignore aria-label="Copy components.json registry entry">
+                <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
+              </button>
+            </div>
+            <pre class="reg-snippet-body"><code>{registriesSnippet}</code></pre>
+            <p class="reg-results">
+              Raw registry index: <a href={`/${version}/r/index.json`}><code>/{version}/r/index.json</code></a>
+            </p>
+          </details>
+        </section>
+
+        <div class="reg-toolbar">
+          <ul class="reg-pills" aria-label="Block categories">
+            <li><a href="#all">All</a></li>
+            {
+              categories.map((category) => (
+                <li>
+                  <a href={`#${category.id}`}>{category.label}</a>
+                </li>
+              ))
+            }
+          </ul>
+          <label class="reg-search">
+            <span class="visually-hidden">Filter blocks</span>
+            <input type="search" data-catalog-search placeholder="Filter blocks" aria-label="Filter blocks" autocomplete="off" />
+          </label>
+        </div>
+        <p class="reg-results" data-catalog-results aria-live="polite" hidden></p>
+
+        {
+          categories.map((category) => (
+            <section class="reg-section" id={category.id} aria-labelledby={`${category.id}-heading`}>
+              <div class="reg-section-head">
+                <h2 class="reg-section-title" id={`${category.id}-heading`}>
+                  {category.label}
+                </h2>
+                <span class="badge">{category.items.length}</span>
+              </div>
+              <div class="reg-grid">
+                {category.items.map((item) => (
+                  <a
+                    class="reg-card"
+                    href={item.pageUrl}
+                    data-search={`${item.title} ${item.name} ${item.description} ${category.label}`.toLowerCase()}
+                  >
+                    <span class="reg-card-head">
+                      <span class="reg-card-title">{item.title}</span>
+                      <span class="badge reg-type">{typeShort(item.type)}</span>
+                    </span>
+                    <code class="reg-card-slug">{item.name}</code>
+                    <span class="reg-card-desc">{item.description}</span>
+                    <span class="reg-card-foot">
+                      <span>{counted(item.files.length, "file", "files")}</span>
+                      <span>{dependencySummary(item)}</span>
+                      <span class="reg-card-cta">
+                        Inspect block<Icon name="arrow" class="icon-sm" />
+                      </span>
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </section>
+          ))
+        }
+      </div>
+      <script is:inline>
+        (function () {
+          var input = document.querySelector("[data-catalog-search]");
+          if (!(input instanceof HTMLInputElement)) return;
+          var results = document.querySelector("[data-catalog-results]");
+          var cards = Array.prototype.slice.call(document.querySelectorAll(".reg-card"));
+          var sections = Array.prototype.slice.call(document.querySelectorAll(".reg-section"));
+          input.addEventListener("input", function () {
+            var query = input.value.trim().toLowerCase();
+            var shown = 0;
+            cards.forEach(function (card) {
+              var haystack = card.getAttribute("data-search") || "";
+              var match = query === "" || haystack.indexOf(query) >= 0;
+              card.hidden = !match;
+              if (match) shown++;
+            });
+            sections.forEach(function (section) {
+              var any = section.querySelector(".reg-card:not([hidden])");
+              section.hidden = !any;
+            });
+            if (results instanceof HTMLElement) {
+              if (query === "") {
+                results.hidden = true;
+                results.textContent = "";
+              } else {
+                results.hidden = false;
+                results.textContent = shown + " of " + cards.length + " blocks";
+              }
+            }
+          });
+        })();
+      </script>
+    </article>
+  </div>
+</Base>

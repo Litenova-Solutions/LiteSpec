@@ -1,0 +1,921 @@
+@layer base, components, pages;
+
+@layer pages {
+/* Block Registry pages: the catalog index and the per-block pages. The layout
+   borrows the docs frame from docs.css (the two-column grid, the sticky rail
+   dialog, the content column and the pager) and adds the catalog grid, the
+   install strips, the preview and code workbench, and the props table. Every
+   color is a token from site.css; no raw color stands here. */
+
+.reg-layout {
+  --side: 272px;
+  flex: 1;
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr);
+  background: linear-gradient(var(--border), var(--border)) calc(var(--side) - 1px) 0 / 1px 100% no-repeat;
+  min-width: 0;
+}
+
+/* The rail filter sits above the tree on every viewport: on desktop the rail is
+   an inline sticky column, and on a narrow viewport the same dialog opens as a
+   drawer with the filter pinned above the scrolling tree. */
+.reg-drawer .drawer-head {
+  justify-content: flex-end;
+}
+
+.reg-side-filter {
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.reg-side-filter input {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+.reg-drawer a[hidden],
+.reg-drawer details[hidden] {
+  display: none;
+}
+
+.group-h.on {
+  background: var(--accent-subtle);
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.reg-count {
+  margin-inline-start: auto;
+  font-family: var(--mono);
+  font-size: 0.65625rem;
+  font-weight: 500;
+  color: var(--muted-fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.group-h .reg-count + .chev {
+  margin-inline-start: var(--space-1);
+}
+
+/* Breadcrumbs: the same reading as the docs crumb, scoped to these pages. */
+.crumbs {
+  font-size: 0.8125rem;
+  color: var(--muted-fg);
+}
+
+.crumbs ol {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.crumbs li {
+  display: inline-flex;
+  align-items: center;
+}
+
+.crumbs li + li::before {
+  content: "/";
+  color: var(--rail);
+  margin: 0 var(--gap-inline);
+}
+
+.crumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.crumbs a:hover {
+  color: var(--fg);
+}
+
+.crumbs .crumb-current {
+  color: var(--fg);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* Section headings of the per-block page and the catalog categories. */
+.reg-section-title {
+  font-size: calc(var(--text) * 1.15);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0 0 var(--space-heading);
+}
+
+.reg-section-block {
+  margin-top: var(--space-section);
+}
+
+/* The catalog index: the quick install strip, the jump pills and filter, and
+   one card grid per category. */
+.reg-quick {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted-strong);
+  padding: var(--pad-box-y) var(--pad-box-x);
+  margin: var(--space-5) 0;
+}
+
+.reg-quick-title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin: 0 0 var(--space-2);
+}
+
+.reg-install-row {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--gap-inline) var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.reg-install-row + .reg-install-row {
+  border-top: 1px solid var(--border);
+}
+
+.reg-install-label {
+  flex: none;
+  width: 11rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding-top: var(--space-1);
+}
+
+.reg-cmd {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+.reg-cmd code {
+  overflow-wrap: anywhere;
+}
+
+.reg-copy-btn {
+  flex: none;
+  color: var(--muted-fg);
+}
+
+.reg-copy-btn:hover {
+  color: var(--fg);
+}
+
+.reg-copy-btn[data-copied],
+.reg-copy-btn[data-copied] .copy-label {
+  color: var(--accent-text);
+}
+
+.reg-snippet {
+  margin-top: var(--space-3);
+}
+
+.reg-snippet > summary {
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: var(--space-1) 0;
+}
+
+.reg-snippet-body {
+  margin: var(--space-2) 0 0;
+  padding: var(--pad-box-y) var(--pad-box-x);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.reg-snippet-body code {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.reg-snippet-head {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-inline);
+  margin-top: var(--space-2);
+}
+
+.reg-snippet-head code {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.reg-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-stack) var(--space-4);
+  margin: var(--space-5) 0 var(--space-2);
+}
+
+.reg-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-inline);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reg-pills a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted-fg);
+  white-space: nowrap;
+}
+
+.reg-pills a:hover {
+  color: var(--fg);
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.reg-search {
+  flex: 1;
+  min-width: min(100%, 14rem);
+  max-width: 22rem;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-inline);
+  margin-inline-start: auto;
+}
+
+.reg-search input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.reg-results {
+  font-size: 0.8125rem;
+  color: var(--muted-fg);
+  margin: var(--space-2) 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.reg-section {
+  margin-top: var(--space-section);
+  scroll-margin-block: calc(var(--top) + var(--space-4));
+}
+
+.reg-section[hidden],
+.reg-card[hidden] {
+  display: none;
+}
+
+.reg-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-inline);
+}
+
+.reg-section-head .reg-section-title {
+  margin-bottom: 0;
+}
+
+.reg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: var(--gap-cards);
+  margin-top: var(--space-heading);
+}
+
+.reg-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--pad-card-y) var(--pad-card-x);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  transition: border-color .15s, background-color .15s;
+}
+
+.reg-card:hover {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.reg-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-inline);
+}
+
+.reg-card-title {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.reg-type {
+  margin-inline-start: auto;
+  background: var(--accent-subtle);
+  border-color: var(--rule-bd);
+  color: var(--rule-fg);
+}
+
+.reg-card-slug {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--muted-fg);
+  overflow-wrap: anywhere;
+}
+
+.reg-card-desc {
+  font-size: 0.875rem;
+  color: var(--fg-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.reg-card-foot {
+  margin-top: auto;
+  padding-top: var(--space-2);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-size: 0.75rem;
+  color: var(--muted-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.reg-card-cta {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-inline);
+  font-weight: 500;
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+
+/* The per-block page header: the slug line under the title. */
+.reg-slugline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-inline);
+  margin-bottom: var(--space-3);
+}
+
+.reg-slugline code {
+  font-size: 0.875rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.reg-lead-link {
+  color: var(--accent-text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.reg-lead-link:hover {
+  text-decoration: underline;
+}
+
+/* The preview and code workbench: one bordered panel whose top bar switches
+   between the live preview and the highlighted source. Without script both
+   panels stand one under the other; the script hides the inactive panel. */
+.reg-workbench {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  margin: var(--space-6) 0;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.reg-workbench-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-stack) var(--space-3);
+  padding: var(--pad-box-y) var(--pad-box-x);
+  background: var(--muted-strong);
+  border-bottom: 1px solid var(--border);
+}
+
+.reg-tabs {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.reg-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-inline);
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-fg);
+  font: 500 0.8125rem var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.reg-tab:hover {
+  color: var(--fg);
+}
+
+.reg-tab[aria-selected="true"] {
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.reg-tab-count {
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  color: var(--muted-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.reg-controls {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-inline);
+}
+
+.reg-toggle[aria-pressed="true"] {
+  background: var(--accent-subtle);
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+.reg-segmented {
+  display: inline-flex;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.reg-segmented button {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--muted-fg);
+  font: 500 0.8125rem var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.reg-segmented button + button {
+  border-inline-start: 1px solid var(--border);
+}
+
+.reg-segmented button:hover {
+  color: var(--fg);
+}
+
+.reg-segmented button[aria-pressed="true"] {
+  background: var(--accent-subtle);
+  color: var(--fg);
+}
+
+.reg-preview {
+  background: var(--muted);
+  padding: var(--space-6) var(--space-4);
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.reg-frame {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.reg-frame[data-viewport="tablet"] {
+  max-width: 768px;
+}
+
+.reg-frame[data-viewport="phone"] {
+  max-width: 390px;
+}
+
+.reg-iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: var(--bg);
+}
+
+.reg-workbench [hidden],
+.reg-panel[hidden],
+.reg-file-panel[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reg-frame {
+    transition: max-width .22s ease;
+  }
+}
+
+/* The code panel: file tabs when a block ships more than one file, a header
+   naming the target path with its copy button, and the highlighted source. */
+.reg-code {
+  background: var(--code-bg);
+  min-width: 0;
+}
+
+.reg-file-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--pad-box-x);
+  background: var(--muted-strong);
+  border-bottom: 1px solid var(--border);
+}
+
+.reg-file-tab {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
+.reg-file-head {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-inline);
+  padding: var(--space-2) var(--pad-box-x);
+  background: var(--muted-strong);
+  border-bottom: 1px solid var(--border);
+}
+
+.reg-file-head code {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.75rem;
+  color: var(--muted-fg);
+  overflow-wrap: anywhere;
+}
+
+.reg-code-body {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.reg-code-body .code-block {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--code-bg);
+  overflow: hidden;
+}
+
+.reg-code-body pre.astro-code {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--code-bg);
+  padding: var(--pad-box-y) var(--pad-box-x);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-x: auto;
+  max-width: 100%;
+  tab-size: 4;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.reg-code-body pre.astro-code code {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  font-size: inherit;
+}
+
+.reg-code-body .astro-code,
+.reg-code-body .astro-code span {
+  color: light-dark(var(--shiki-light), var(--shiki-dark));
+}
+
+/* The install strip of a block page: the three commands always stand visible,
+   with the components.json registry entry one disclosure below them. */
+.reg-install {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--pad-card-y) var(--pad-card-x);
+}
+
+.reg-install .reg-snippet {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-2);
+}
+
+/* Dependencies and files: dependency links and mono badges, then the target
+   paths an installer writes. */
+.reg-deps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-5) var(--space-8);
+}
+
+.reg-deps h3 {
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin: 0 0 var(--space-2);
+}
+
+.reg-dep-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gap-inline);
+}
+
+.reg-dep-link {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-inline);
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.reg-dep-link:hover {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.reg-dep-link code {
+  font-size: 0.75rem;
+  color: var(--muted-fg);
+}
+
+.reg-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-inline);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reg-tags .kbd {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.reg-none {
+  font-size: 0.875rem;
+  color: var(--muted-fg);
+  margin: 0;
+}
+
+.reg-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.reg-files code {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+/* Governing standards: one row per standard page, title over its note. */
+.reg-standards-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+
+.reg-standards-list a {
+  display: block;
+  padding: var(--space-3) var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.reg-standards-list a:hover .reg-standard-title {
+  color: var(--accent-text);
+}
+
+.reg-standard-title {
+  display: block;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.reg-standard-note {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--muted-fg);
+  margin-top: var(--space-1);
+}
+
+/* Props and exports: a focusable scroll region holding the table, so a wide
+   type never widens the page. */
+.reg-api-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.reg-api table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.reg-api thead th {
+  background: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted-fg);
+  text-align: start;
+  white-space: nowrap;
+  padding: var(--pad-box-y) var(--pad-box-x);
+  border-bottom: 1px solid var(--border);
+}
+
+.reg-api tbody td {
+  padding: var(--pad-box-y) var(--pad-box-x);
+  vertical-align: top;
+  min-width: 12ch;
+}
+
+.reg-api tbody tr + tr td {
+  border-top: 1px solid var(--border);
+}
+
+.reg-api-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-inline);
+}
+
+.reg-api-name code {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.reg-api-kind {
+  font-size: 0.75rem;
+  color: var(--muted-fg);
+}
+
+.reg-source-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.65625rem;
+  color: var(--muted-fg);
+  white-space: nowrap;
+}
+
+.reg-api td code {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.reg-api-type code {
+  white-space: normal;
+}
+
+@media (max-width: 1180px) {
+  .reg-layout {
+    --side: 260px;
+    grid-template-columns: var(--side) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .reg-layout {
+    grid-template-columns: minmax(0, 1fr);
+    background: none;
+  }
+
+  .reg-search {
+    margin-inline-start: 0;
+    max-width: none;
+  }
+
+  .reg-controls {
+    margin-inline-start: 0;
+  }
+
+  .reg-preview {
+    padding: var(--space-4) var(--space-3);
+  }
+
+  .reg-install-label {
+    width: auto;
+    flex-basis: 100%;
+    padding-top: 0;
+  }
+
+  .reg-cmd {
+    min-width: 0;
+    flex-basis: calc(100% - 40px);
+  }
+}
+
+@media (min-width: 100rem) {
+  .reg-layout {
+    --side: 296px;
+  }
+
+  .reg-card-title {
+    font-size: 1.0625rem;
+  }
+
+  .reg-api table {
+    font-size: 0.9375rem;
+  }
+}
+}

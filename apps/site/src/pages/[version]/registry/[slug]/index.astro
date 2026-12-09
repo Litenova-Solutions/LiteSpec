@@ -1,0 +1,620 @@
+---
+// One page per registry block: breadcrumbs, the live preview and source code
+// workbench, the install commands, its dependencies and files, its props and
+// exports, the standards that govern it, and the previous and next block. The
+// source files are highlighted at build time, and the preview runs in an
+// iframe that this page drives with postMessage state, so the page stays
+// complete static HTML with or without script.
+import Base from "../../../../layouts/Base.astro";
+import Icon from "../../../../components/Icon.astro";
+import RegistrySidebar from "../../../../components/RegistrySidebar.astro";
+import "../../../../styles/docs.css";
+import "../../../../styles/code.css";
+import "../../../../styles/registry.css";
+import {
+  loadBlockCatalog,
+  renderBlockFiles,
+  type BlockCatalogEntry,
+} from "../../../../lib/block-registry";
+import { breadcrumbs, pageTitle, webPage } from "../../../../lib/seo";
+import { version } from "../../../../lib/spec";
+
+export function getStaticPaths() {
+  return loadBlockCatalog().items.map((item) => ({
+    params: { version, slug: item.name },
+    props: { item },
+  }));
+}
+
+export const prerender = true;
+
+interface Props {
+  item: BlockCatalogEntry;
+}
+
+const { item } = Astro.props as Props;
+const catalog = loadBlockCatalog();
+const renderedFiles = await renderBlockFiles(item);
+const multiFile = renderedFiles.length > 1;
+
+const cliCommand = `dotnet litespec ui blocks add ${item.name}`;
+const shadcnUrlCommand = `npx shadcn-svelte@latest add ${item.absoluteJsonUrl}`;
+const shadcnNamespacedCommand = `npx shadcn-svelte@latest add @litespec/${item.name}`;
+const registriesSnippet = [
+  "{",
+  '  "registries": {',
+  `    "@litespec": "${item.absoluteJsonUrl}"`,
+  "  }",
+  "}",
+].join("\n");
+const previewSrc = `${item.previewUrl}?theme=light&stress=0&locale=en`;
+
+/** The badge label of a block type on its page. */
+function typeLabel(type: string): string {
+  if (type === "registry:block") return "Block";
+  if (type === "registry:component") return "Component";
+  if (type === "registry:lib") return "Library";
+  const short = type.replace(/^registry:/, "");
+  return short === "" ? type : short.charAt(0).toUpperCase() + short.slice(1);
+}
+
+const categoryUrl = `/${version}/registry/#${item.categoryId}`;
+---
+
+<Base
+  title={pageTitle(item.title, "Block Registry")}
+  description={item.description}
+  active="registry"
+  jsonLd={[
+    webPage({ title: item.title, description: item.description, path: item.pageUrl }),
+    breadcrumbs([
+      { name: "LiteSpec", path: "/" },
+      { name: "Block Registry", path: `/${version}/registry/` },
+      { name: item.categoryLabel, path: categoryUrl },
+      { name: item.title, path: item.pageUrl },
+    ]),
+  ]}
+>
+  <div class="reg-layout">
+    <RegistrySidebar categories={catalog.categories} currentSlug={item.name} totalCount={catalog.items.length} />
+    <article class="content">
+      <button type="button" class="btn btn-outline btn-sm docs-browse-btn" data-open-registry data-pagefind-ignore>Browse blocks</button>
+      <script is:inline>
+        (function () {
+          var button = document.querySelector("[data-open-registry]");
+          var dialog = document.getElementById("registry-drawer");
+          if (!(button instanceof HTMLButtonElement) || !(dialog instanceof HTMLDialogElement)) return;
+          button.addEventListener("click", function () {
+            dialog.showModal();
+            var filter = dialog.querySelector("[data-registry-filter]");
+            if (filter instanceof HTMLInputElement) filter.focus();
+          });
+        })();
+      </script>
+      <div class="docs-body" data-pagefind-body data-pagefind-meta="group:Block Registry">
+        <nav class="crumbs" aria-label="Breadcrumb" data-pagefind-ignore>
+          <ol>
+            <li><a href={`/${version}/registry/`}>Block Registry</a></li>
+            <li><a href={categoryUrl}>{item.categoryLabel}</a></li>
+            <li><span class="crumb-current" aria-current="page">{item.title}</span></li>
+          </ol>
+        </nav>
+        <h1 data-pagefind-meta={`title:${item.title}`}>
+          {item.title} <span class="badge reg-type">{typeLabel(item.type)}</span>
+        </h1>
+        <p class="reg-slugline">
+          <code>{item.name}</code>
+          <button type="button" class="btn btn-outline btn-sm reg-copy-btn" data-copy={item.name} data-pagefind-ignore aria-label={`Copy slug ${item.name}`}>
+            <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
+          </button>
+        </p>
+        <p class="page-intro">
+          {item.description}{" "}
+          <a class="reg-lead-link" href={item.jsonUrl}>View registry JSON</a>
+        </p>
+
+        <section class="reg-workbench" aria-label="Preview and code">
+          <div class="reg-workbench-bar" data-pagefind-ignore>
+            <div class="reg-tabs" role="tablist" aria-label="Preview or code">
+              <button
+                type="button"
+                class="reg-tab"
+                role="tab"
+                id="reg-tab-preview"
+                aria-selected="true"
+                aria-controls="reg-panel-preview"
+                data-reg-tab="preview"
+              >
+                <Icon name="eye" class="icon-sm" />Preview
+              </button>
+              <button
+                type="button"
+                class="reg-tab"
+                role="tab"
+                id="reg-tab-code"
+                aria-selected="false"
+                aria-controls="reg-panel-code"
+                data-reg-tab="code"
+              >
+                <Icon name="code" class="icon-sm" />Code<span class="reg-tab-count">
+                  {renderedFiles.length} {renderedFiles.length === 1 ? "file" : "files"}
+                </span>
+              </button>
+            </div>
+            <div class="reg-controls" id="reg-preview-controls">
+              <div class="reg-segmented" role="group" aria-label="Preview viewport">
+                <button type="button" data-viewport="desktop" aria-pressed="true">Desktop</button>
+                <button type="button" data-viewport="tablet" aria-pressed="false">Tablet</button>
+                <button type="button" data-viewport="phone" aria-pressed="false">Phone</button>
+              </div>
+              <button
+                type="button"
+                class="btn btn-outline btn-sm reg-toggle"
+                id="reg-stress-toggle"
+                aria-pressed="false"
+                aria-label="Normal preview, toggle stress mode"
+                title="Stress test"
+              >
+                <span id="reg-stress-label">Normal</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-outline btn-sm reg-toggle"
+                id="reg-locale-toggle"
+                aria-pressed="false"
+                aria-label="EN preview language"
+                title="Preview language"
+              >
+                <span id="reg-locale-label">EN</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-outline btn-sm reg-toggle"
+                id="reg-theme-toggle"
+                aria-pressed="false"
+                aria-label="Preview theme: Light"
+                title="Preview theme follows the site theme until changed"
+              >
+                <span id="reg-theme-label">Light</span>
+              </button>
+              <a class="btn btn-outline btn-sm" href={item.previewUrl} target="_blank" rel="noopener">
+                Open preview<Icon name="expand" class="icon-sm" />
+              </a>
+            </div>
+          </div>
+
+          <div class="reg-preview reg-panel" role="tabpanel" id="reg-panel-preview" aria-labelledby="reg-tab-preview">
+            <div class="reg-frame" id="reg-frame" data-viewport="desktop">
+              <iframe
+                src={previewSrc}
+                title={`${item.title} live preview`}
+                class="reg-iframe"
+                id="reg-iframe"
+                data-slug={item.name}
+                data-viewport-shaped={item.viewportShaped ? "1" : "0"}
+                style={item.viewportShaped ? "height: 640px;" : "height: 360px;"}
+              ></iframe>
+            </div>
+          </div>
+
+          <div class="reg-code reg-panel" role="tabpanel" id="reg-panel-code" aria-labelledby="reg-tab-code" data-pagefind-ignore>
+            {
+              multiFile && (
+                <div class="reg-file-tabs" role="tablist" aria-label="Block files">
+                  {renderedFiles.map((file, index) => (
+                    <button
+                      type="button"
+                      class="reg-tab reg-file-tab"
+                      role="tab"
+                      id={`reg-file-tab-${index}`}
+                      aria-selected={index === 0 ? "true" : "false"}
+                      aria-controls={`reg-file-panel-${index}`}
+                      data-reg-file-tab={index}
+                    >
+                      {file.fileName}
+                    </button>
+                  ))}
+                </div>
+              )
+            }
+            <div class="reg-code-panels">
+              {
+                renderedFiles.map((file, index) => (
+                  <div
+                    class="reg-file-panel"
+                    role={multiFile ? "tabpanel" : undefined}
+                    id={`reg-file-panel-${index}`}
+                    aria-labelledby={multiFile ? `reg-file-tab-${index}` : undefined}
+                    data-reg-file-panel={index}
+                  >
+                    <div class="reg-file-head">
+                      <code>{file.target || file.path}</code>
+                      <button
+                        type="button"
+                        class="btn btn-outline btn-sm reg-copy-btn"
+                        data-copy={file.source}
+                        data-pagefind-ignore
+                        aria-label={`Copy ${file.fileName}`}
+                      >
+                        <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
+                      </button>
+                    </div>
+                    <div class="reg-code-body" set:html={file.html} />
+                  </div>
+                ))
+              }
+            </div>
+          </div>
+        </section>
+
+        <section class="reg-install reg-section-block" aria-labelledby="install-heading">
+          <h2 class="reg-section-title" id="install-heading">Install</h2>
+          <div class="reg-install-row">
+            <span class="reg-install-label">LiteSpec CLI</span>
+            <pre class="reg-cmd" tabindex="0"><code>{cliCommand}</code></pre>
+            <button type="button" class="btn btn-outline btn-sm reg-copy-btn" data-copy={cliCommand} data-pagefind-ignore aria-label="Copy LiteSpec CLI command">
+              <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <div class="reg-install-row">
+            <span class="reg-install-label">shadcn-svelte URL</span>
+            <pre class="reg-cmd" tabindex="0"><code>{shadcnUrlCommand}</code></pre>
+            <button type="button" class="btn btn-outline btn-sm reg-copy-btn" data-copy={shadcnUrlCommand} data-pagefind-ignore aria-label="Copy shadcn-svelte URL command">
+              <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <div class="reg-install-row">
+            <span class="reg-install-label">shadcn-svelte namespaced</span>
+            <pre class="reg-cmd" tabindex="0"><code>{shadcnNamespacedCommand}</code></pre>
+            <button type="button" class="btn btn-outline btn-sm reg-copy-btn" data-copy={shadcnNamespacedCommand} data-pagefind-ignore aria-label="Copy shadcn-svelte namespaced command">
+              <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <details class="reg-snippet">
+            <summary>components.json registry entry</summary>
+            <div class="reg-snippet-head">
+              <code>@litespec</code>
+              <button type="button" class="btn btn-outline btn-sm reg-copy-btn" data-copy={registriesSnippet} data-pagefind-ignore aria-label="Copy components.json registry entry">
+                <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
+              </button>
+            </div>
+            <pre class="reg-snippet-body"><code>{registriesSnippet}</code></pre>
+          </details>
+        </section>
+
+        <section class="reg-deps reg-section-block" aria-labelledby="deps-heading">
+          <h2 class="reg-section-title" id="deps-heading">Dependencies and Files</h2>
+          <div class="reg-deps-grid">
+            <div>
+              <h3>Block Registry Dependencies</h3>
+              {
+                item.internalDependencies.length > 0 ? (
+                  <ul class="reg-dep-links">
+                    {item.internalDependencies.map((dep) => (
+                      <li>
+                        <a class="reg-dep-link" href={dep.pageUrl}>
+                          {dep.title}<code>{dep.name}</code>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p class="reg-none">None.</p>
+                )
+              }
+            </div>
+            <div>
+              <h3>Upstream Primitives</h3>
+              {
+                item.primitiveDependencies.length > 0 ? (
+                  <ul class="reg-tags">
+                    {item.primitiveDependencies.map((dep) => (
+                      <li>
+                        <code class="kbd">{dep}</code>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p class="reg-none">None.</p>
+                )
+              }
+            </div>
+            <div>
+              <h3>npm Packages</h3>
+              {
+                item.npmDependencies.length > 0 ? (
+                  <ul class="reg-tags">
+                    {item.npmDependencies.map((dep) => (
+                      <li>
+                        <code class="kbd">{dep}</code>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p class="reg-none">None.</p>
+                )
+              }
+            </div>
+            <div>
+              <h3>Target files</h3>
+              <ul class="reg-files">
+                {item.files.map((file) => (
+                  <li>
+                    <code>{file.target || file.path}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="reg-api reg-section-block" aria-labelledby="api-heading">
+          <h2 class="reg-section-title" id="api-heading">Props and Exports</h2>
+          {
+            item.api.length > 0 ? (
+              <div class="table-wrap reg-api-wrap" role="region" tabindex="0" aria-label="Props and exports">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Name</th>
+                      <th scope="col">Type</th>
+                      <th scope="col">Default</th>
+                      <th scope="col">Description</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {item.api.map((entry) => (
+                      <tr>
+                        <td>
+                          <span class="reg-api-name">
+                            <code>{entry.name}</code>
+                            {entry.kind !== "prop" && <span class="reg-api-kind">{entry.kind}</span>}
+                            {entry.required && <span class="badge badge-warn">required</span>}
+                            {multiFile && <span class="reg-source-chip">{entry.sourceFile}</span>}
+                          </span>
+                        </td>
+                        <td class="reg-api-type">{entry.type !== "" ? <code>{entry.type}</code> : "-"}</td>
+                        <td>{entry.defaultValue !== undefined ? <code>{entry.defaultValue}</code> : "-"}</td>
+                        <td>{entry.description !== "" ? entry.description : "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p class="reg-none">This block declares no props or exports.</p>
+            )
+          }
+        </section>
+
+        <section class="reg-standards reg-section-block" aria-labelledby="standards-heading">
+          <h2 class="reg-section-title" id="standards-heading">Governing Standards</h2>
+          <ul class="reg-standards-list">
+            {item.standards.map((standard) => (
+              <li>
+                <a href={standard.href}>
+                  <span class="reg-standard-title">{standard.title}</span>
+                  <span class="reg-standard-note">{standard.note}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      <nav class="pager" aria-label="Block navigation" data-pagefind-ignore>
+        {
+          item.prev && (
+            <a class="pager-prev" href={item.prev.pageUrl}>
+              <small>
+                <Icon name="arrow-left" class="icon-sm" />Previous
+              </small>
+              <b>{item.prev.title}</b>
+            </a>
+          )
+        }
+        {
+          item.next && (
+            <a class="pager-next" href={item.next.pageUrl}>
+              <small>
+                Next<Icon name="arrow" class="icon-sm" />
+              </small>
+              <b>{item.next.title}</b>
+            </a>
+          )
+        }
+      </nav>
+    </article>
+  </div>
+  <script is:inline>
+    (function () {
+      var workbench = document.querySelector(".reg-workbench");
+      var iframe = document.getElementById("reg-iframe");
+      if (!(workbench instanceof HTMLElement) || !(iframe instanceof HTMLIFrameElement)) return;
+      var frame = document.getElementById("reg-frame");
+      var controls = document.getElementById("reg-preview-controls");
+      var previewPanel = document.getElementById("reg-panel-preview");
+      var codePanel = document.getElementById("reg-panel-code");
+      var slug = iframe.getAttribute("data-slug") || "";
+      var origin = "*";
+      try {
+        origin = new URL(iframe.src, window.location.href).origin;
+      } catch (err) {
+        origin = "*";
+      }
+      if (origin === "null") origin = "*";
+
+      var stress = false;
+      var locale = "en";
+      var manualTheme = false;
+
+      function siteTheme() {
+        var attr = document.documentElement.getAttribute("data-theme");
+        if (attr === "light" || attr === "dark") return attr;
+        try {
+          var stored = window.localStorage.getItem("litespec-theme");
+          if (stored === "light" || stored === "dark") return stored;
+        } catch (err) {
+          /* a blocked store keeps the system theme */
+        }
+        return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+
+      var theme = siteTheme();
+
+      function label(id, text) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = text;
+      }
+
+      function reflectTheme() {
+        label("reg-theme-label", theme === "dark" ? "Dark" : "Light");
+        var button = document.getElementById("reg-theme-toggle");
+        if (button) {
+          button.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
+          button.setAttribute("aria-label", "Preview theme: " + (theme === "dark" ? "Dark" : "Light"));
+        }
+      }
+
+      function pushState() {
+        var win = iframe.contentWindow;
+        if (!win) return;
+        win.postMessage(
+          { type: "litespec-preview-state", theme: theme, stress: stress, locale: locale },
+          origin
+        );
+      }
+
+      window.addEventListener("message", function (event) {
+        if (event.source !== iframe.contentWindow) return;
+        if (origin !== "*" && event.origin !== origin) return;
+        var payload = event.data;
+        if (typeof payload !== "object" || payload === null) return;
+        if (payload.slug !== slug) return;
+        if (payload.type === "litespec-preview-height") {
+          var height = payload.height;
+          if (typeof height === "number" && isFinite(height) && height > 0) {
+            iframe.style.height = height + "px";
+          }
+        } else if (payload.type === "litespec-preview-ready") {
+          pushState();
+        }
+      });
+
+      iframe.addEventListener("load", pushState);
+
+      var themeObserver = new MutationObserver(function () {
+        if (manualTheme) return;
+        theme = siteTheme();
+        reflectTheme();
+        pushState();
+      });
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+      var scheme = window.matchMedia("(prefers-color-scheme: dark)");
+      if (scheme && typeof scheme.addEventListener === "function") {
+        scheme.addEventListener("change", function () {
+          if (manualTheme) return;
+          theme = siteTheme();
+          reflectTheme();
+          pushState();
+        });
+      }
+
+      window.addEventListener("storage", function (event) {
+        if (event.key !== "litespec-theme" || manualTheme) return;
+        theme = siteTheme();
+        reflectTheme();
+        pushState();
+      });
+
+      function activate(name) {
+        var tabs = workbench.querySelectorAll("[data-reg-tab]");
+        Array.prototype.forEach.call(tabs, function (tab) {
+          var selected = tab.getAttribute("data-reg-tab") === name;
+          tab.setAttribute("aria-selected", selected ? "true" : "false");
+        });
+        if (previewPanel instanceof HTMLElement) previewPanel.hidden = name !== "preview";
+        if (codePanel instanceof HTMLElement) codePanel.hidden = name !== "code";
+        if (controls instanceof HTMLElement) controls.hidden = name !== "preview";
+      }
+
+      var modeTabs = workbench.querySelectorAll("[data-reg-tab]");
+      Array.prototype.forEach.call(modeTabs, function (tab) {
+        tab.addEventListener("click", function () {
+          activate(tab.getAttribute("data-reg-tab") || "preview");
+        });
+      });
+
+      var viewportButtons = workbench.querySelectorAll("button[data-viewport]");
+      Array.prototype.forEach.call(viewportButtons, function (button) {
+        button.addEventListener("click", function () {
+          var value = button.getAttribute("data-viewport") || "desktop";
+          Array.prototype.forEach.call(viewportButtons, function (other) {
+            other.setAttribute("aria-pressed", other === button ? "true" : "false");
+          });
+          if (frame instanceof HTMLElement) frame.setAttribute("data-viewport", value);
+        });
+      });
+
+      var stressButton = document.getElementById("reg-stress-toggle");
+      if (stressButton instanceof HTMLButtonElement) {
+        stressButton.addEventListener("click", function () {
+          stress = !stress;
+          stressButton.setAttribute("aria-pressed", stress ? "true" : "false");
+          stressButton.setAttribute("aria-label", stress ? "Stress preview active" : "Normal preview, toggle stress mode");
+          label("reg-stress-label", stress ? "Stress" : "Normal");
+          pushState();
+        });
+      }
+
+      var localeButton = document.getElementById("reg-locale-toggle");
+      if (localeButton instanceof HTMLButtonElement) {
+        localeButton.addEventListener("click", function () {
+          locale = locale === "nl" ? "en" : "nl";
+          localeButton.setAttribute("aria-pressed", locale === "nl" ? "true" : "false");
+          localeButton.setAttribute(
+            "aria-label",
+            (locale === "nl" ? "NL" : "EN") + " preview language"
+          );
+          label("reg-locale-label", locale === "nl" ? "NL" : "EN");
+          pushState();
+        });
+      }
+
+      var themeButton = document.getElementById("reg-theme-toggle");
+      if (themeButton instanceof HTMLButtonElement) {
+        themeButton.addEventListener("click", function () {
+          manualTheme = true;
+          theme = theme === "dark" ? "light" : "dark";
+          reflectTheme();
+          pushState();
+        });
+      }
+
+      var fileTabs = workbench.querySelectorAll("[data-reg-file-tab]");
+      var filePanels = workbench.querySelectorAll("[data-reg-file-panel]");
+      function activateFile(index) {
+        Array.prototype.forEach.call(fileTabs, function (tab) {
+          var selected = tab.getAttribute("data-reg-file-tab") === String(index);
+          tab.setAttribute("aria-selected", selected ? "true" : "false");
+        });
+        Array.prototype.forEach.call(filePanels, function (panel) {
+          if (panel instanceof HTMLElement) {
+            panel.hidden = panel.getAttribute("data-reg-file-panel") !== String(index);
+          }
+        });
+      }
+      Array.prototype.forEach.call(fileTabs, function (tab) {
+        tab.addEventListener("click", function () {
+          activateFile(Number(tab.getAttribute("data-reg-file-tab") || "0"));
+        });
+      });
+
+      reflectTheme();
+      activate("preview");
+      if (fileTabs.length > 0) activateFile(0);
+      pushState();
+    })();
+  </script>
+</Base>

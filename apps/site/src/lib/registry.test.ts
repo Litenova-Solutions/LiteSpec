@@ -1,4 +1,4 @@
-// Tests for the published component registry: the per-item document shape with
+// Tests for the published Block Registry: the per-item document shape with
 // inlined file contents, the index and its URLs, the registry file checks, and
 // the real registry/registry.json read from the repository root.
 import { describe, it } from "node:test";
@@ -17,9 +17,11 @@ import {
   registryIndexUrl,
   registryItemSchema,
   registryItemUrl,
+  resolveRegistryDependency,
   resolveRegistryFile,
   type RegistryItem,
 } from "./registry.ts";
+import { SITE_ORIGIN } from "./origin.ts";
 import { root, version } from "./spec.ts";
 
 const exampleItem = (overrides: Partial<RegistryItem> = {}): RegistryItem => ({
@@ -99,11 +101,95 @@ describe("buildRegistryItem", () => {
     assert.strictEqual("target" in doc.files[0], false);
   });
 
+  it("rewrites Block Registry dependencies to absolute URLs and keeps upstream names bare", () => {
+    const internalNames = new Set(["litespec-table-helpers", "litespec-status-badge"]);
+    const doc = buildRegistryItem(
+      exampleItem({
+        registryDependencies: ["table", "button", "kbd", "litespec-table-helpers", "litespec-status-badge"],
+      }),
+      readContent,
+      { internalNames, forVersion: "9.9.9" },
+    );
+    assert.deepStrictEqual(doc.registryDependencies, [
+      "table",
+      "button",
+      "kbd",
+      "https://litespec.dev/9.9.9/r/litespec-table-helpers.json",
+      "https://litespec.dev/9.9.9/r/litespec-status-badge.json",
+    ]);
+  });
+
+  it("uses the manifest version when rewriting without an explicit version", () => {
+    const doc = buildRegistryItem(
+      exampleItem({ registryDependencies: ["litespec-table-helpers", "button"] }),
+      readContent,
+      { internalNames: new Set(["litespec-table-helpers"]) },
+    );
+    assert.deepStrictEqual(doc.registryDependencies, [
+      `${SITE_ORIGIN}/${version}/r/litespec-table-helpers.json`,
+      "button",
+    ]);
+  });
+
+  it("keeps dependency names as written when no internal names are given", () => {
+    const item = exampleItem({ registryDependencies: ["litespec-table-helpers", "button"] });
+    assert.deepStrictEqual(buildRegistryItem(item, readContent).registryDependencies, [
+      "litespec-table-helpers",
+      "button",
+    ]);
+    assert.deepStrictEqual(buildRegistryItem(item, readContent, {}).registryDependencies, [
+      "litespec-table-helpers",
+      "button",
+    ]);
+    assert.deepStrictEqual(
+      buildRegistryItem(item, readContent, { internalNames: new Set() }).registryDependencies,
+      ["litespec-table-helpers", "button"],
+    );
+  });
+
   it("fails when a named file cannot be read", () => {
     assert.throws(
       () => buildRegistryItem(exampleItem({ files: [{ path: "registry/blocks/Gone.svelte", type: "registry:block" }] }), readContent),
       /missing registry\/blocks\/Gone\.svelte/,
     );
+  });
+});
+
+describe("resolveRegistryDependency", () => {
+  const internalNames = new Set(["litespec-table-helpers", "litespec-status-badge"]);
+
+  it("rewrites a Block Registry item name to its absolute document URL for the release", () => {
+    assert.strictEqual(
+      resolveRegistryDependency("litespec-table-helpers", internalNames, "9.9.9"),
+      "https://litespec.dev/9.9.9/r/litespec-table-helpers.json",
+    );
+    assert.strictEqual(
+      resolveRegistryDependency("litespec-status-badge", internalNames, "9.9.9"),
+      `${SITE_ORIGIN}/9.9.9/r/litespec-status-badge.json`,
+    );
+  });
+
+  it("defaults to the manifest version", () => {
+    assert.strictEqual(
+      resolveRegistryDependency("litespec-table-helpers", internalNames),
+      `https://litespec.dev/${version}/r/litespec-table-helpers.json`,
+    );
+  });
+
+  it("keeps upstream registry block names unchanged", () => {
+    for (const dep of ["button", "table", "kbd", "checkbox", "dropdown-menu", "empty", "skeleton"]) {
+      assert.strictEqual(resolveRegistryDependency(dep, internalNames, "9.9.9"), dep, dep);
+    }
+  });
+
+  it("keeps an already-qualified URL unchanged", () => {
+    const qualified = "https://litespec.dev/9.9.9/r/litespec-table-helpers.json";
+    assert.strictEqual(resolveRegistryDependency(qualified, internalNames, "9.9.9"), qualified);
+  });
+
+  it("keeps every name unchanged for an empty set of internal names", () => {
+    assert.strictEqual(resolveRegistryDependency("litespec-table-helpers", new Set(), "9.9.9"), "litespec-table-helpers");
+    assert.strictEqual(resolveRegistryDependency("button", new Set(), "9.9.9"), "button");
   });
 });
 
@@ -230,5 +316,52 @@ describe("the registry on disk", () => {
       registry.items.map((item) => `/${version}/r/${item.name}.json`),
     );
     assert.strictEqual(readRegistryFile("registry/registry.json"), fs.readFileSync(path.join(root, "registry/registry.json"), "utf8"));
+  });
+
+  it("rewrites Block Registry dependencies in real items to absolute URLs and keeps upstream names bare", () => {
+    const dataTable = loadRegistryItem("litespec-data-table");
+    assert.ok(dataTable, "litespec-data-table");
+    assert.ok(
+      dataTable.registryDependencies.includes(`https://litespec.dev/${version}/r/litespec-table-helpers.json`),
+      dataTable.registryDependencies.join(", "),
+    );
+    assert.strictEqual(dataTable.registryDependencies.includes("litespec-table-helpers"), false);
+    assert.strictEqual(dataTable.registryDependencies.includes("litespec-status-badge"), false);
+    for (const dep of ["button", "checkbox", "dropdown-menu", "empty", "skeleton", "table"]) {
+      assert.ok(dataTable.registryDependencies.includes(dep), dep);
+    }
+
+    const metricStrip = loadRegistryItem("litespec-metric-strip");
+    assert.ok(metricStrip, "litespec-metric-strip");
+    assert.ok(
+      metricStrip.registryDependencies.includes(`https://litespec.dev/${version}/r/litespec-status-badge.json`),
+      metricStrip.registryDependencies.join(", "),
+    );
+    assert.strictEqual(metricStrip.registryDependencies.includes("litespec-status-badge"), false);
+    assert.ok(metricStrip.registryDependencies.includes("button"));
+    assert.ok(metricStrip.registryDependencies.includes("popover"));
+
+    const dataTableForVersion = loadRegistryItem("litespec-data-table", root, "9.9.9");
+    assert.ok(dataTableForVersion, "litespec-data-table");
+    assert.ok(
+      dataTableForVersion.registryDependencies.includes("https://litespec.dev/9.9.9/r/litespec-table-helpers.json"),
+      dataTableForVersion.registryDependencies.join(", "),
+    );
+  });
+
+  it("rewrites every internal dependency on disk and keeps every other dependency as written", () => {
+    const registry = loadRegistry();
+    const internalNames = new Set(registry.items.map((entry) => entry.name));
+    for (const item of registry.items) {
+      const doc = loadRegistryItem(item.name);
+      assert.ok(doc, item.name);
+      assert.deepStrictEqual(
+        doc.registryDependencies,
+        (item.registryDependencies ?? []).map((dep) =>
+          internalNames.has(dep) ? `${SITE_ORIGIN}/${version}/r/${dep}.json` : dep,
+        ),
+        item.name,
+      );
+    }
   });
 });
