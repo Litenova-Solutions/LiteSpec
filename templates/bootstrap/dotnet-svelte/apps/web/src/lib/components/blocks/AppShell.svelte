@@ -148,13 +148,13 @@
 							{#if ItemIcon}
 								<ItemIcon class="size-4 shrink-0" aria-hidden="true" />
 							{/if}
-							<span class="truncate">{item.label}</span>
-							{#if item.badgeCount != null}
+							<span class="min-w-0 truncate" title={item.label}>{item.label}</span>
+							{#if item.badgeCount != null && item.badgeCount > 0}
 								<Badge
 									variant={item.attention ? 'destructive' : 'secondary'}
-									class="ml-auto group-data-[collapsible=icon]:sr-only"
+									class="ml-auto tabular-nums group-data-[collapsible=icon]:sr-only"
 								>
-									{item.badgeCount}
+									{item.badgeCount > 99 ? '99+' : String(item.badgeCount)}
 								</Badge>
 							{:else if item.attention}
 								<span
@@ -173,28 +173,34 @@
 <Sidebar.Provider>
 	<a
 		href="#main-content"
-		class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-sm focus:text-foreground"
+		class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-sm focus:text-foreground focus:shadow-sm"
 	>
 		{skipToContentLabel}
 	</a>
 	<Sidebar.Root collapsible="icon">
 		<Sidebar.Header>
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
-			<a href={brandHref} class="flex h-8 items-center px-2 text-sm font-semibold">
-				{brandName}
+			<a
+				href={brandHref}
+				title={brandName}
+				class="flex h-8 min-w-0 items-center truncate px-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+			>
+				<span class="min-w-0 truncate group-data-[collapsible=icon]:hidden">{brandName}</span>
 			</a>
 			{@render sidebarHeader?.()}
 		</Sidebar.Header>
-		<Sidebar.Content>
-			{#each navigation.groups as group (group.id ?? group.label)}
-				<Sidebar.Group>
-					<Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
-					<Sidebar.GroupContent>
-						{@render navList(group.items)}
-					</Sidebar.GroupContent>
-				</Sidebar.Group>
-			{/each}
-		</Sidebar.Content>
+		{#if navigation.groups.length > 0}
+			<Sidebar.Content>
+				{#each navigation.groups as group (group.id ?? group.label)}
+					<Sidebar.Group>
+						<Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
+						<Sidebar.GroupContent>
+							{@render navList(group.items)}
+						</Sidebar.GroupContent>
+					</Sidebar.Group>
+				{/each}
+			</Sidebar.Content>
+		{/if}
 		{#if (navigation.footerItems != null && navigation.footerItems.length > 0) || sidebarFooter != null}
 			<Sidebar.Footer>
 				{#if navigation.footerItems != null && navigation.footerItems.length > 0}

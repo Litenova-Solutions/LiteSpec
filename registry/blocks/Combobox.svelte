@@ -10,7 +10,6 @@
 </script>
 
 <script lang="ts">
-	import { useId } from 'bits-ui';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import * as Command from '#lib/components/ui/command/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -33,6 +32,7 @@
 		id,
 		ariaLabel,
 		ariaInvalid,
+		error = null,
 		onValueChange,
 		class: className
 	}: {
@@ -49,30 +49,32 @@
 		id?: string;
 		ariaLabel?: string;
 		ariaInvalid?: boolean;
+		error?: string | null | undefined;
 		onValueChange?: (value: string) => void;
 		class?: string;
 	} = $props();
 
-	const listboxId = useId();
+	const uid = $props.id();
+	const listboxId = `${uid}-listbox`;
 
 	let open = $state(false);
 	let triggerRef = $state<HTMLElement | null>(null);
 
 	const selected = $derived(options.find((option) => option.value === value));
 
-	const showClear = $derived(clearable && !disabled && value !== '');
+	const showClear = $derived(clearable && !disabled && !loading && value !== '');
 
 	const grouped = $derived.by(() => {
-		const groups: { key: string | undefined; options: ComboboxOption[] }[] = [];
+		const groups = new Map<string | undefined, { key: string | undefined; options: ComboboxOption[] }>();
 		for (const option of options) {
-			const existing = groups.find((group) => group.key === option.group);
+			const existing = groups.get(option.group);
 			if (existing) {
 				existing.options.push(option);
 			} else {
-				groups.push({ key: option.group, options: [option] });
+				groups.set(option.group, { key: option.group, options: [option] });
 			}
 		}
-		return groups;
+		return [...groups.values()];
 	});
 
 	function handleSelect(next: string): void {
@@ -89,14 +91,14 @@
 	}
 </script>
 
-<div class="@container flex w-full min-w-0 items-center gap-1">
+<div class="@container flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-background">
 	<Popover.Root bind:open>
 		<Popover.Trigger>
 			{#snippet child({ props })}
 				<Button
 					{...props}
 					bind:ref={triggerRef}
-					variant="outline"
+					variant="ghost"
 					role="combobox"
 					aria-label={ariaLabel ?? placeholder}
 					aria-expanded={open}
@@ -106,7 +108,7 @@
 					{id}
 					aria-invalid={ariaInvalid}
 					{disabled}
-					class={cn('w-full min-w-0 flex-1 shrink justify-between', className)}
+					class={cn('h-9 w-full min-w-0 flex-1 shrink justify-between rounded-r-none', className)}
 				>
 					<span
 						class={cn('min-w-0 flex-1 truncate text-left', selected == null && 'text-muted-foreground')}
@@ -126,9 +128,11 @@
 		</Popover.Trigger>
 		<Popover.Content class="w-(--bits-popover-anchor-width) min-w-56 p-0" align="start">
 			<Command.Root>
-				<Command.Input placeholder={searchPlaceholder} disabled={loading} />
+				<Command.Input placeholder={searchPlaceholder} />
 				<Command.List id={listboxId} aria-busy={loading}>
-					{#if loading}
+					{#if error != null && error !== ''}
+						<div class="px-3 py-6 text-sm text-destructive" role="alert">{error}</div>
+					{:else if loading}
 						<div
 							class="flex items-center gap-2 px-3 py-6 text-sm text-muted-foreground"
 							role="status"
@@ -151,9 +155,16 @@
 										data-checked={option.value === value}
 										onSelect={() => handleSelect(option.value)}
 									>
-										<span class="min-w-0 flex-1 truncate" title={option.label}>{option.label}</span>
+										<span class="min-w-0 flex-1">
+											<span class="block truncate" title={option.label}>{option.label}</span>
+											{#if option.description}
+												<span class="block truncate text-xs text-muted-foreground" title={option.description}>
+													{option.description}
+												</span>
+											{/if}
+										</span>
 										{#if option.code}
-											<span class="ml-auto font-mono text-xs text-muted-foreground">
+											<span class="ml-auto max-w-24 truncate font-mono text-xs text-muted-foreground" title={option.code}>
 												{option.code}
 											</span>
 										{/if}
@@ -169,11 +180,11 @@
 	{#if showClear}
 		<Button
 			variant="ghost"
-			size="icon-sm"
+			size="icon-lg"
 			aria-label={clearLabel}
 			title={clearLabel}
 			onclick={handleClear}
-			class="shrink-0"
+			class="h-9 shrink-0 rounded-l-none"
 		>
 			<XIcon class="size-4" aria-hidden="true" />
 		</Button>

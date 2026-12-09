@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-	import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import CircleIcon from '@lucide/svelte/icons/circle';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
@@ -13,19 +13,28 @@
 
 	type StatusIcon = typeof CircleIcon;
 
-	const toneConfig: Record<
-		StatusTone,
-		{ variant: BadgeVariant; className: string; icon: StatusIcon }
-	> = {
-		neutral: { variant: 'outline', className: 'text-muted-foreground', icon: CircleIcon },
-		positive: { variant: 'secondary', className: '', icon: CircleCheckIcon },
+	const toneConfig: Record<StatusTone, { className: string; icon: StatusIcon }> = {
+		neutral: {
+			className: 'border-status-neutral-border bg-status-neutral-bg text-status-neutral-fg',
+			icon: CircleIcon
+		},
+		positive: {
+			className: 'border-status-positive-border bg-status-positive-bg text-status-positive-fg',
+			icon: CircleCheckIcon
+		},
 		caution: {
-			variant: 'outline',
-			className: 'border-border bg-accent text-accent-foreground',
+			className: 'border-status-caution-border bg-status-caution-bg text-status-caution-fg',
 			icon: TriangleAlertIcon
 		},
-		destructive: { variant: 'destructive', className: '', icon: CircleXIcon },
-		info: { variant: 'outline', className: 'text-foreground', icon: InfoIcon }
+		destructive: {
+			className:
+				'border-status-destructive-border bg-status-destructive-bg text-status-destructive-fg',
+			icon: CircleXIcon
+		},
+		info: {
+			className: 'border-status-info-border bg-status-info-bg text-status-info-fg',
+			icon: InfoIcon
+		}
 	};
 
 	let {
@@ -44,7 +53,7 @@
 </script>
 
 <Badge
-	variant={toneConfig[tone].variant}
+	variant="outline"
 	title={truncateLabel ? label : undefined}
 	class={cn(
 		'shrink max-w-full min-w-0',
@@ -55,7 +64,7 @@
 >
 	{@const Icon = toneConfig[tone].icon}
 	{#if showIcon}
-		<Icon class="size-3 shrink-0" aria-hidden="true" />
+		<Icon class="size-3.5 shrink-0" aria-hidden="true" />
 	{/if}
 	{#if truncateLabel}
 		<span class="min-w-0 truncate">{label}</span>

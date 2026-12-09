@@ -19,30 +19,46 @@ The application stylesheet defines the light and dark OKLCH palette with one inl
 
 Only a block that owns stateful behavior or a strict cross-screen invariant earns a place beside the primitives, and each block carries one named job. The table below names each block with its registry item and its job, and the LiteSpec registry publishes copy-in source for the same set at `registry/registry.json` so a team starts from proven code and owns the copy after it lands. The registry also ships the pure table helpers as `litespec-table-helpers` and the client table query beside the blocks, and blocks that sort, group, summarize, or page loaded rows share those helpers instead of each writing its own copy.
 
-| Block | Registry item | One job |
-|:---|:---|:---|
-| AppShell | `litespec-shell-sidebar` | Sidebar shell with breadcrumbs, switcher, palette trigger, theme toggle, and skip link |
-| ShellTopbar | `litespec-shell-topbar` | Topbar shell with horizontal navigation, skip link, and theme toggle |
-| ShellAuth | `litespec-shell-auth` | Centered single-card sign-in layout with one heading and zero card nesting |
-| PageFrame | `litespec-page-frame` | Single heading page frame with subtitle, actions, and every state branch |
-| DataTable | `litespec-data-table` | Sortable table with row links, kebab menus, selection bar, grouping, summaries, and loading and error states |
-| FilterBar | `litespec-filter-bar` | Search and filter toggles with collapsible extras, active filter chips, and reset |
-| Table Toolbar | `litespec-table-toolbar` | Facet popover, range popover, active filter chips, and pagination bar for table screens |
-| ConfirmDialog | `litespec-confirm-dialog` | Standard and destructive confirmation dialog with pending state and refusal display |
-| StatusBadge | `litespec-status-badge` | Closed state to badge mapping with one icon per state |
-| Combobox | `litespec-combobox` | Searchable grouped list built on popover and command primitives |
-| DatePicker | `litespec-date-picker` | Date choice built on popover and calendar primitives |
-| ChartCard | `litespec-chart-card` | Chart wrapper with loading and error states and a table fallback toggle |
-| MetricStrip | `litespec-metric-strip` | Strip of key figures, any count, with optional links, badges, and help |
-| WizardStepper | `litespec-wizard-stepper` | Step sequence with an explicit finished state and a progress announcement |
-| ReadinessChecklist | `litespec-readiness-checklist` | Checklist with a progress bar, step states, and an optional dismiss action |
-| AttentionChips | `litespec-attention-chips` | Count chips that link to the records needing attention |
-| BreakdownList | `litespec-breakdown-list` | Amount breakdown as bars, a stacked share, or a variance against a prior figure |
-| QueueList | `litespec-queue-list` | Sectioned or tabbed work queues with per-section loading, empty, and error states |
-| CompanionSheet | `litespec-companion-sheet` | Assistant sheet with messages, starter prompts, and stop and reset controls |
-| Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers shared by the table blocks |
+| Group | Block | Registry item | One job |
+|:---|:---|:---|:---|
+| Application Shells | AppShell | `litespec-shell-sidebar` | Sidebar shell with breadcrumbs, switcher, palette trigger, theme toggle, and skip link |
+| Application Shells | ShellTopbar | `litespec-shell-topbar` | Topbar shell with horizontal navigation, skip link, and theme toggle |
+| Application Shells | ShellAuth | `litespec-shell-auth` | Centered single-card sign-in layout with one heading and zero card nesting |
+| Page Layouts | PageFrame | `litespec-page-frame` | Single heading page frame with subtitle, actions, and every state branch |
+| Page Layouts | RichListLayout | `litespec-rich-list-layout` | Rich list page layout with metric, toolbar, content, and pagination slots inside PageFrame |
+| Page Layouts | MasterDetailLayout | `litespec-master-detail-layout` | Master-detail page layout with list and detail slots and a narrow list-detail switch inside PageFrame |
+| Page Layouts | DashboardLayout | `litespec-dashboard-layout` | Dashboard page layout with metric, banner, attention, and content slots inside PageFrame |
+| Page Layouts | WizardPageLayout | `litespec-wizard-page-layout` | Wizard page layout with step indicator, readiness checklist, and footer actions inside PageFrame |
+| Page Layouts | DetailPageLayout | `litespec-detail-page-layout` | Detail page layout with status badge, aside, and footer slots inside PageFrame |
+| Page Layouts | SettingsPageLayout | `litespec-settings-page-layout` | Settings page layout with section navigation rail and save and discard controls inside PageFrame |
+| Page Layouts | UnderlineTabs | `litespec-underline-tabs` | Underline tab strip with optional counts and link or button items for page sections |
+| Data Display | DataTable | `litespec-data-table` | Sortable table with row links, kebab menus, selection bar, grouping, summaries, and loading and error states |
+| Data Display | ChartCard | `litespec-chart-card` | Chart wrapper with loading and error states and a table fallback toggle |
+| Data Display | MetricStrip | `litespec-metric-strip` | Strip of key figures, any count, with optional links, badges, and help |
+| Data Display | BreakdownList | `litespec-breakdown-list` | Amount breakdown as bars, a stacked share, or a variance against a prior figure |
+| Data Display | QueueList | `litespec-queue-list` | Sectioned or tabbed work queues with per-section loading, empty, and error states |
+| Data Display | EmptyState | `litespec-empty-state` | Standalone empty state with density variants, optional icon and description, and an actions slot |
+| Data Display | StatusBadge | `litespec-status-badge` | Closed state to badge mapping with one icon per state |
+| Filters and Pagination | FilterBar | `litespec-filter-bar` | Search and filter toggles with collapsible extras, active filter chips, and reset |
+| Filters and Pagination | Table Toolbar | `litespec-table-toolbar` | Facet popover, range popover, active filter chips, and pagination bar for table screens |
+| Input Controls | Combobox | `litespec-combobox` | Searchable grouped list built on popover and command primitives |
+| Input Controls | MultiSelectCombobox | `litespec-multi-select-combobox` | Multi-select grouped list with removable badges, built on popover and command primitives |
+| Input Controls | DatePicker | `litespec-date-picker` | Date choice built on popover and calendar primitives |
+| Input Controls | DateRangePicker | `litespec-date-range-picker` | Date range choice with presets and a clear control, built on popover and range-calendar primitives |
+| Input Controls | DateInput | `litespec-date-input` | Editable date entry with typed validation and a popover calendar, built on popover and calendar primitives |
+| Overlays and Commands | ConfirmDialog | `litespec-confirm-dialog` | Standard and destructive confirmation dialog with pending state and refusal display |
+| Overlays and Commands | CompanionSheet | `litespec-companion-sheet` | Assistant sheet with messages, starter prompts, and stop and reset controls |
+| Overlays and Commands | CommandPalette | `litespec-command-palette` | Searchable command palette with grouped and recent items, shortcuts, and badges |
+| Overlays and Commands | DetailDrawer | `litespec-detail-drawer` | Detail drawer with title, optional status badge, sized panel, and close control, built on the sheet primitive |
+| Workflow and Feedback | WizardStepper | `litespec-wizard-stepper` | Step sequence with an explicit finished state and a progress announcement |
+| Workflow and Feedback | ReadinessChecklist | `litespec-readiness-checklist` | Checklist with a progress bar, step states, and an optional dismiss action |
+| Workflow and Feedback | AttentionChips | `litespec-attention-chips` | Count chips that link to the records needing attention |
+| Workflow and Feedback | ActionBannerStrip | `litespec-action-banner-strip` | Tonal banner strip with title, optional description, and action pills or actions |
+| Headless Library | Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers shared by the table blocks |
 
-The table above names each block with the behavior that earns its place. A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
+The table above names each block with the behavior that earns its place, grouped by the job a route reaches for first. The date and combobox variants stay separate blocks because each owns a different value shape and interaction: DatePicker chooses one date from a calendar, DateRangePicker chooses a start and end with presets, DateInput accepts typed entry with validation, Combobox chooses one grouped value, and MultiSelectCombobox chooses many values shown as removable badges.
+
+The six generic page layouts (RichListLayout, MasterDetailLayout, DashboardLayout, WizardPageLayout, DetailPageLayout, and SettingsPageLayout) compose PageFrame with named slots, so a route fills slots instead of hand-drawing the page frame again. A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
 
 ### How Blocks Adapt to Their Container
 

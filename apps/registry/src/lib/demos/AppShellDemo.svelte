@@ -5,6 +5,8 @@
 
 	let { stress = false }: DemoProps = $props();
 
+	let paletteStatus = $state('');
+
 	const navigation: AppNavigation = $derived({
 		groups: [
 			{
@@ -37,19 +39,59 @@
 <AppShell
 	{navigation}
 	breadcrumbs={stress
-		? [{ label: 'Home', href: '#' }, { label: 'Projects', href: '#' }, { label: 'Overview of the complete workspace with a very long name' }]
-		: [{ label: 'Home', href: '#' }, { label: 'Overview' }]}
+		? [
+				{ label: 'Home', href: '#overview' },
+				{ label: 'Projects', href: '#projects' },
+				{ label: 'Overview of the complete workspace with a very long name' }
+			]
+		: [{ label: 'Home', href: '#overview' }, { label: 'Overview' }]}
 	brandName="Registry App"
-	brandHref="#"
+	brandHref="#overview"
+	onOpenPalette={() => (paletteStatus = 'Palette opened from the shell button.')}
 >
-	<div class="space-y-3 p-6">
-		<h2 class="text-lg font-semibold tracking-tight">Overview</h2>
-		<p class="max-w-prose text-sm text-muted-foreground">
-			This preview renders the real sidebar application shell inside the showcase frame. Resize the frame to the tablet or phone width to
-			see the sidebar collapse and the breadcrumb trail shorten.
-		</p>
-		<p class="max-w-prose text-sm text-muted-foreground">
-			Navigation badges, the palette trigger, and the theme toggle are part of the block itself.
-		</p>
+	<div class="space-y-6 p-6">
+		<section id="overview" class="space-y-2">
+			<h2 class="text-lg font-semibold tracking-tight">Overview</h2>
+			<p class="max-w-prose text-sm text-muted-foreground">
+				This preview renders the real sidebar application shell inside the showcase frame. Resize the frame to the tablet or
+				phone width to see the sidebar collapse and the breadcrumb trail shorten.
+			</p>
+			{#if paletteStatus !== ''}
+				<p class="text-sm" aria-live="polite">{paletteStatus}</p>
+			{/if}
+			<ul class="list-disc space-y-1 pl-5 text-sm">
+				<li>Draft the quarterly plan</li>
+				<li>Review the open tasks</li>
+				<li>Publish the summary</li>
+			</ul>
+		</section>
+		<section id="inbox" class="space-y-2">
+			<h3 class="text-base font-semibold tracking-tight">Inbox</h3>
+			<p class="max-w-prose text-sm text-muted-foreground">
+				Unread messages that need a reply today appear here. The attention badge in the sidebar counts them.
+			</p>
+		</section>
+		<section id="projects" class="space-y-2">
+			<h3 class="text-base font-semibold tracking-tight">Projects</h3>
+			<p class="max-w-prose text-sm text-muted-foreground">
+				Active projects across every workspace, with their latest activity.
+			</p>
+		</section>
+		<section id="reports" class="space-y-2">
+			<h3 class="text-base font-semibold tracking-tight">Reports</h3>
+			<p class="max-w-prose text-sm text-muted-foreground">Saved reports and scheduled summaries.</p>
+		</section>
+		<section id="documents" class="space-y-2">
+			<h3 class="text-base font-semibold tracking-tight">Documents</h3>
+			<p class="max-w-prose text-sm text-muted-foreground">Documents shared with the workspace.</p>
+		</section>
+		<section id="team" class="space-y-2">
+			<h3 class="text-base font-semibold tracking-tight">Team</h3>
+			<p class="max-w-prose text-sm text-muted-foreground">Workspace members and their roles.</p>
+		</section>
+		<section id="settings" class="space-y-2">
+			<h3 class="text-base font-semibold tracking-tight">Settings</h3>
+			<p class="max-w-prose text-sm text-muted-foreground">Workspace settings and preferences.</p>
+		</section>
 	</div>
 </AppShell>

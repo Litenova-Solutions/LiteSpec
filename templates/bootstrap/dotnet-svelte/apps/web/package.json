@@ -25,7 +25,7 @@
     "@tanstack/table-core": "8.x",
     "bits-ui": "2.x",
     "clsx": "2.x",
-    "layerchart": "2.x",
+    "layerchart": "^2.16.0",
     "mode-watcher": "1.x",
     "svelte": "5.x",
     "tailwind-merge": "3.x",

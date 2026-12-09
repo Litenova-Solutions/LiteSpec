@@ -49,9 +49,29 @@
 		}
 	}
 
+	const uid = $props.id();
+
 	const selected = $derived(toDateValue(value));
 	const minDate = $derived(toDateValue(minValue));
 	const maxDate = $derived(toDateValue(maxValue));
+
+	const isInvalid = $derived.by(() => {
+		if (value === '') {
+			return false;
+		}
+		if (selected == null) {
+			return true;
+		}
+		const iso = selected.toString();
+		if (minDate !== undefined && iso < minDate.toString()) {
+			return true;
+		}
+		if (maxDate !== undefined && iso > maxDate.toString()) {
+			return true;
+		}
+		return false;
+	});
+	const effectiveAriaInvalid = $derived(ariaInvalid === true || isInvalid);
 
 	const calendarPlaceholder = $derived(
 		selected ?? (defaultMonthIso !== undefined ? toDateValue(defaultMonthIso) : undefined)
@@ -65,7 +85,7 @@
 				)
 	);
 
-	const showClear = $derived(clearable && !disabled && selected != null);
+	const showClear = $derived(clearable && !disabled && value !== '');
 
 	function handleSelect(next: DateValue | undefined): void {
 		if (next == null) return;
@@ -83,20 +103,20 @@
 	}
 </script>
 
-<div class="@container flex w-full min-w-0 items-center gap-1">
+<div class="@container flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-background">
 	<Popover.Root bind:open>
 		<Popover.Trigger>
 			{#snippet child({ props })}
 				<Button
 					{...props}
 					bind:ref={triggerRef}
-					variant="outline"
-					{id}
-					aria-invalid={ariaInvalid}
+					variant="ghost"
+					id={id ?? uid}
+					aria-invalid={effectiveAriaInvalid ? true : undefined}
 					title={formatted === '' ? undefined : formatted}
 					{disabled}
 					class={cn(
-						'min-w-0 flex-1 shrink justify-start text-left font-normal',
+						'h-9 min-w-0 flex-1 shrink justify-start rounded-r-none text-left font-normal',
 						selected == null && 'text-muted-foreground',
 						className
 					)}
@@ -106,7 +126,7 @@
 				</Button>
 			{/snippet}
 		</Popover.Trigger>
-		<Popover.Content class="w-auto p-0" align="start">
+		<Popover.Content class="w-auto max-w-[calc(100vw-2rem)] p-0" align="start">
 			<Calendar
 				type="single"
 				value={selected}
@@ -123,11 +143,11 @@
 	{#if showClear}
 		<Button
 			variant="ghost"
-			size="icon-sm"
+			size="icon-lg"
 			aria-label={clearLabel}
 			title={clearLabel}
 			onclick={handleClear}
-			class="shrink-0"
+			class="h-9 shrink-0 rounded-l-none"
 		>
 			<XIcon class="size-4" aria-hidden="true" />
 		</Button>

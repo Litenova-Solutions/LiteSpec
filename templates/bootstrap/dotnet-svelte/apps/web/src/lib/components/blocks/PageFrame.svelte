@@ -81,9 +81,9 @@
 	);
 </script>
 
-<div class={cn('w-full min-w-0', frameWidthClass)}>
+<div class={cn('@container w-full min-w-0', frameWidthClass)}>
 	<div
-		class="mb-4 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-start md:justify-between md:gap-4"
+		class="mb-4 flex flex-col gap-3 @md:flex-row @md:flex-wrap @md:items-start @md:justify-between @md:gap-4"
 	>
 		<div class="min-w-0 flex-1">
 			{#if backHref}
@@ -102,7 +102,7 @@
 		</div>
 		{#if state === 'ready' && actions}
 			<div
-				class="flex max-w-full min-w-0 flex-wrap items-center gap-2 [&>*]:min-h-10 sm:[&>*]:min-h-9"
+				class="flex max-w-full min-w-0 flex-wrap items-center gap-2 [&>button]:min-h-10 [&>a]:min-h-10 @md:[&>button]:min-h-8 @md:[&>a]:min-h-8"
 			>
 				{@render actions()}
 			</div>
@@ -142,7 +142,7 @@
 						<Alert.Description>
 							{#if errorMessage != null && errorMessage !== ''}{errorMessage}{/if}
 							{#if errorTraceId != null && errorTraceId !== ''}
-								<span class="mt-1 block font-mono text-xs">Trace ID: {errorTraceId}</span>
+								<span class="mt-1 block break-all font-mono text-xs">Trace ID: {errorTraceId}</span>
 							{/if}
 						</Alert.Description>
 					{/if}

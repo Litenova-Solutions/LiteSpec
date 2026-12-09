@@ -39,6 +39,17 @@ export interface DataTableColumn<T> {
   hideable?: boolean;
   /** Whether the column starts hidden. */
   defaultHidden?: boolean;
+  /**
+   * Whether long plain text truncates to one line with a title. Defaults
+   * to true for text cells; numeric cells never truncate. Ignored when
+   * wrap is true.
+   */
+  truncate?: boolean;
+  /**
+   * Whether long plain text wraps onto multiple lines instead of
+   * truncating. Wins over truncate.
+   */
+  wrap?: boolean;
   /** Numeric contribution of a row to the column summary total. */
   summaryValue?: (row: T) => number;
   /** Formats the summary total for display. Defaults to the plain number. */
@@ -113,9 +124,11 @@ export function formatCellText(value: string | number | null | undefined): strin
   return String(value);
 }
 
-/** Right alignment with tabular numerals for numeric columns. */
+/** Right alignment with tabular numerals and no wrapping for numeric columns. */
 export function numericCellClass(numeric?: boolean, align?: 'left' | 'right'): string {
-  return numeric === true || align === 'right' ? 'text-right tabular-nums' : '';
+  return numeric === true || align === 'right'
+    ? 'text-right tabular-nums whitespace-nowrap pr-5'
+    : '';
 }
 
 /**
@@ -133,11 +146,17 @@ function isMissingValue(value: string | number | null | undefined): boolean {
   return value === null || value === undefined || (typeof value === 'number' && Number.isNaN(value));
 }
 
+/** Locale-aware text comparison with natural numeric order. */
+const tableValueCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+});
+
 /**
  * Compare two cell values for ascending order. Missing values (null,
  * undefined, NaN) compare equal to each other and sort after every present
- * value. Two numbers compare numerically; anything else compares as text
- * by code point, matching the data table cell comparator.
+ * value. Two numbers compare numerically; anything else compares as
+ * locale-collated text with natural numeric order.
  */
 export function compareTableValues(
   a: string | number | null | undefined,
@@ -152,10 +171,7 @@ export function compareTableValues(
     if (a === b) return 0;
     return a < b ? -1 : 1;
   }
-  const aText = String(a);
-  const bText = String(b);
-  if (aText === bText) return 0;
-  return aText < bText ? -1 : 1;
+  return tableValueCollator.compare(String(a), String(b));
 }
 
 function readRowField(row: unknown, id: string): unknown {
@@ -268,11 +284,14 @@ export function groupTableRows<T>(
   });
 }
 
+/** Locale formatter for default summary totals. */
+const summaryNumberFormat = new Intl.NumberFormat(undefined);
+
 /**
  * Compute one summary cell per column that declares a summaryValue, in
  * column order. The total is the sum over the given rows (zero for no
- * rows), formatted with summaryFormat when present, else as the plain
- * number. Columns without a summaryValue produce no cell.
+ * rows), formatted with summaryFormat when present, else as a
+ * locale-formatted number. Columns without a summaryValue produce no cell.
  */
 export function computeSummaryCells<T>(
   rows: readonly T[],
@@ -285,7 +304,10 @@ export function computeSummaryCells<T>(
     for (const row of rows) total += column.summaryValue(row);
     cells.push({
       columnId: column.id,
-      text: column.summaryFormat !== undefined ? column.summaryFormat(total) : String(total),
+      text:
+        column.summaryFormat !== undefined
+          ? column.summaryFormat(total)
+          : summaryNumberFormat.format(total),
     });
   }
   return cells;
@@ -342,11 +364,12 @@ export function serializeCsv<T>(
  * mark (unless it already starts with one) so spreadsheet tools detect
  * the encoding, then it is saved through a Blob object URL and a
  * temporary download link, which is removed and its object URL revoked
- * after the click. Outside a browser document this is a no-op.
+ * after the click. Outside a browser document this is a no-op. Returns
+ * true when the download ran and false when it did not.
  */
-export function downloadCsv(filename: string, csvContent: string): void {
-  if (typeof document === 'undefined' || document.body === null) return;
-  if (typeof URL === 'undefined' || typeof Blob === 'undefined') return;
+export function downloadCsv(filename: string, csvContent: string): boolean {
+  if (typeof document === 'undefined' || document.body === null) return false;
+  if (typeof URL === 'undefined' || typeof Blob === 'undefined') return false;
   const content = csvContent.charCodeAt(0) === 0xfeff ? csvContent : `\uFEFF${csvContent}`;
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -357,4 +380,5 @@ export function downloadCsv(filename: string, csvContent: string): void {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+  return true;
 }

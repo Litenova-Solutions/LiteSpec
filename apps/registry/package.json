@@ -24,7 +24,7 @@
     "@tanstack/table-core": "8.21.3",
     "bits-ui": "2.20.3",
     "clsx": "2.1.1",
-    "layerchart": "2.0.0",
+    "layerchart": "2.16.0",
     "mode-watcher": "1.1.0",
     "svelte": "catalog:",
     "svelte-sonner": "1.2.0",

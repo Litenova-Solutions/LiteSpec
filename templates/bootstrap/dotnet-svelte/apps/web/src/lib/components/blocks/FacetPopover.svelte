@@ -63,17 +63,22 @@
   }
 </script>
 
-<div class={cn('@container inline-flex', className)}>
+<div class={cn('inline-flex', className)}>
   <Popover.Root bind:open>
     <Popover.Trigger>
       {#snippet child({ props })}
-        <Button.Root {...props} variant="outline" size="sm" class="gap-1.5">
+        <Button.Root {...props} variant="outline" size="sm" class="h-8 gap-1.5 border-dashed px-2.5 text-xs">
           <span class="min-w-0 truncate">{title}</span>
           {#if selected.length > 0}
-            <Badge variant="secondary">{selected.length}</Badge>
+            <Badge variant="secondary" class="tabular-nums">
+              {selected.length > 99 ? '99+' : selected.length}
+            </Badge>
           {/if}
           <ChevronDown
-            class={cn('size-4 shrink-0 transition-transform', open ? 'rotate-180' : undefined)}
+            class={cn(
+              'size-4 shrink-0 transition-transform motion-reduce:transition-none',
+              open ? 'rotate-180' : undefined,
+            )}
             aria-hidden="true"
           />
         </Button.Root>
@@ -90,32 +95,34 @@
             </Button.Root>
           {/if}
         </div>
-        <div class="relative">
-          <Search
-            class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            bind:value={query}
-            placeholder={searchPlaceholder}
-            aria-label={searchPlaceholder}
-            class="pl-9"
-          />
-        </div>
+        {#if options.length > 0}
+          <div class="relative">
+            <Search
+              class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              bind:value={query}
+              placeholder={searchPlaceholder}
+              aria-label={searchPlaceholder}
+              class="h-8 pl-9"
+            />
+          </div>
+        {/if}
         {#if visibleOptions.length === 0}
           <p class="px-1 py-2 text-sm text-muted-foreground">{emptyLabel}</p>
         {:else}
           <ul class="flex max-h-64 flex-col gap-1 overflow-y-auto pr-1">
             {#each visibleOptions as option (option.value)}
-              <li class="flex items-center gap-2 rounded-md px-1 py-1.5 hover:bg-accent">
+              <li class="flex min-h-10 items-center gap-2 rounded-md px-1 py-1.5 hover:bg-accent @md:min-h-8">
                 <Checkbox.Root
                   id={optionId(option.value)}
                   checked={selected.includes(option.value)}
                   onCheckedChange={(checked) => toggleOption(option.value, checked)}
                 />
                 <Label for={optionId(option.value)} class="min-w-0 flex-1 cursor-pointer font-normal">
-                  <span class="truncate">{option.label}</span>
+                  <span class="truncate" title={option.label}>{option.label}</span>
                 </Label>
                 {#if option.count !== undefined}
                   <span class="shrink-0 text-xs text-muted-foreground tabular-nums">{option.count}</span>

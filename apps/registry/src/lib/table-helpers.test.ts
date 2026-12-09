@@ -80,10 +80,15 @@ describe('formatCellText', () => {
 });
 
 describe('numericCellClass', () => {
-  it('marks numeric and right-aligned columns', () => {
-    expect(numericCellClass(true)).toBe('text-right tabular-nums');
-    expect(numericCellClass(false, 'right')).toBe('text-right tabular-nums');
-    expect(numericCellClass(undefined, 'right')).toBe('text-right tabular-nums');
+  it('marks numeric and right-aligned columns without wrapping', () => {
+    expect(numericCellClass(true)).toBe('text-right tabular-nums whitespace-nowrap pr-5');
+    expect(numericCellClass(false, 'right')).toBe(
+      'text-right tabular-nums whitespace-nowrap pr-5',
+    );
+    expect(numericCellClass(undefined, 'right')).toBe(
+      'text-right tabular-nums whitespace-nowrap pr-5',
+    );
+    expect(numericCellClass(true)).toContain('whitespace-nowrap');
   });
 
   it('leaves plain columns unmarked', () => {
@@ -91,6 +96,24 @@ describe('numericCellClass', () => {
     expect(numericCellClass(false, 'left')).toBe('');
   });
 });
+
+describe('DataTableColumn text flags', () => {
+    it('carries per-column truncate and wrap flags', () => {
+      const flagged: DataTableColumn<Row>[] = [
+        { id: 'name', header: 'Name', accessor: (row) => row.name, truncate: false },
+        { id: 'category', header: 'Category', accessor: (row) => row.category, wrap: true },
+        {
+          id: 'status',
+          header: 'Status',
+          accessor: (row) => row.status,
+          truncate: true,
+          wrap: false,
+        },
+      ];
+      expect(flagged.map((column) => column.truncate)).toEqual([false, undefined, true]);
+      expect(flagged.map((column) => column.wrap)).toEqual([undefined, true, false]);
+    });
+  });
 
 describe('columnPriorityClass', () => {
   it('maps each priority to its container visibility class', () => {
@@ -109,11 +132,17 @@ describe('compareTableValues', () => {
     expect(compareTableValues(-1, 0)).toBeLessThan(0);
   });
 
-  it('compares text by code point', () => {
+  it('compares text with locale collation and natural numeric order', () => {
     expect(compareTableValues('apple', 'banana')).toBeLessThan(0);
     expect(compareTableValues('banana', 'apple')).toBeGreaterThan(0);
     expect(compareTableValues('same', 'same')).toBe(0);
-    expect(compareTableValues('10', '2')).toBeLessThan(0);
+    // Numeric collation orders embedded numbers by value, not by code point.
+    expect(compareTableValues('10', '2')).toBeGreaterThan(0);
+    expect(compareTableValues('item2', 'item10')).toBeLessThan(0);
+    expect(compareTableValues('item10', 'item2')).toBeGreaterThan(0);
+    // Base sensitivity ignores case differences.
+    expect(compareTableValues('alpha', 'Alpha')).toBe(0);
+    expect(compareTableValues('Alpha', 'alpha')).toBe(0);
   });
 
   it('sorts missing values after present values and compares them equal', () => {
@@ -255,6 +284,25 @@ describe('computeSummaryCells', () => {
     ]);
   });
 
+  it('formats default totals with locale grouping instead of raw text', () => {
+    const grouped: DataTableColumn<Row>[] = [
+      {
+        id: 'amount',
+        header: 'Amount',
+        accessor: (row) => row.amount,
+        summaryValue: (row) => row.amount ?? 0,
+      },
+    ];
+    const bigRows: Row[] = [
+      { id: 'big', name: 'Big', category: 'goods', status: 'paid', amount: 1234567 },
+    ];
+    const cells = computeSummaryCells(bigRows, grouped);
+    expect(cells).toEqual([
+      { columnId: 'amount', text: new Intl.NumberFormat(undefined).format(1234567) },
+    ]);
+    expect(cells[0]?.text).not.toBe('1234567');
+  });
+
   it('totals zero for no rows and emits no cells without summary columns', () => {
     expect(computeSummaryCells([], columns)).toEqual([
       { columnId: 'amount', text: 'total:0' },
@@ -333,8 +381,9 @@ describe('downloadCsv', () => {
     vi.unstubAllGlobals();
   });
 
-  it('is a no-op without a document', () => {
+  it('is a no-op without a document and reports false', () => {
     expect(() => downloadCsv('rows.csv', 'a,b')).not.toThrow();
+    expect(downloadCsv('rows.csv', 'a,b')).toBe(false);
   });
 
   it('saves BOM-prefixed CSV through a Blob URL and revokes it', async () => {
@@ -359,7 +408,7 @@ describe('downloadCsv', () => {
     });
     vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
 
-    downloadCsv('rows.csv', 'a,b\r\n1,2');
+    expect(downloadCsv('rows.csv', 'a,b\r\n1,2')).toBe(true);
 
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(capturedBlob?.type).toBe('text/csv;charset=utf-8;');
@@ -390,7 +439,7 @@ describe('downloadCsv', () => {
       revokeObjectURL: vi.fn(),
     });
 
-    downloadCsv('rows.csv', '\uFEFFa,b');
+    expect(downloadCsv('rows.csv', '\uFEFFa,b')).toBe(true);
 
     const bytes = new Uint8Array((await capturedBlob?.arrayBuffer()) ?? new ArrayBuffer(0));
     expect([...bytes]).toEqual([0xef, 0xbb, 0xbf, 0x61, 0x2c, 0x62]);
@@ -610,6 +659,40 @@ describe('createClientTableQuery', () => {
     expect(query.hiddenColumnIds).toEqual([]);
     query.toggleHiddenColumn('status');
     expect(query.hiddenColumnIds).toEqual(['status']);
+  });
+
+  it('reports one page with no rows, matching PaginationBar', () => {
+    const query = makeQuery();
+    query.search = 'no-such-row';
+    expect(query.totalCount).toBe(0);
+    expect(query.pageCount).toBe(1);
+    expect(query.currentPageIndex).toBe(0);
+    expect(query.pagedRows).toEqual([]);
+  });
+
+  it('drives DataTable hiddenColumns from hiddenColumnIds', () => {
+    const query = makeQuery();
+    expect(query.hiddenColumnIds).toEqual(['note']);
+    const visible = columns.filter(
+      (column) => !query.hiddenColumnIds.includes(column.id),
+    );
+    expect(visible.map((column) => column.id)).toEqual([
+      'name',
+      'category',
+      'status',
+      'amount',
+    ]);
+    query.toggleHiddenColumn('note');
+    query.toggleHiddenColumn('status');
+    const visibleAfter = columns.filter(
+      (column) => !query.hiddenColumnIds.includes(column.id),
+    );
+    expect(visibleAfter.map((column) => column.id)).toEqual([
+      'name',
+      'category',
+      'amount',
+      'note',
+    ]);
   });
 
   it('recomputes when a rows getter source changes', () => {

@@ -143,6 +143,16 @@ public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
     /// <returns>True for a repository, session, mediator, read context, rulebook, or port.</returns>
     private static bool IsServiceDependency(ITypeSymbol type)
     {
+        if (type is IArrayTypeSymbol array)
+        {
+            return IsServiceDependency(array.ElementType);
+        }
+
+        if (type is IPointerTypeSymbol pointer)
+        {
+            return IsServiceDependency(pointer.PointedAtType);
+        }
+
         if (type.Name.EndsWith("Repository", StringComparison.Ordinal)
             || type.Name.EndsWith("Session", StringComparison.Ordinal)
             || type.Name.EndsWith("Mediator", StringComparison.Ordinal)
@@ -163,7 +173,8 @@ public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
             }
         }
 
-        return type.ContainingNamespace.ToDisplayString().Split('.').Contains("Ports");
+        return type.ContainingNamespace is { } containingNamespace
+            && containingNamespace.ToDisplayString().Split('.').Contains("Ports");
     }
 
     /// <summary>Returns the i type symbol.</summary>

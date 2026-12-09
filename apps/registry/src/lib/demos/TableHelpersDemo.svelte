@@ -6,10 +6,10 @@
 		sortTableRows,
 		type DataTableColumn
 	} from '#blocks/table-helpers.js';
-	import { formatAmountText } from '#lib/catalog.js';
+	import { formatAmountText, formatCountText } from '#lib/catalog.js';
 	import type { DemoProps } from './types.js';
 
-	let { locale = 'en' }: DemoProps = $props();
+	let { stress = false, locale = 'en' }: DemoProps = $props();
 
 	interface DemoRow {
 		id: string;
@@ -17,13 +17,28 @@
 		amount: number;
 	}
 
-	const rows: DemoRow[] = [
-		{ id: 'r1', name: 'Quarterly report', amount: 1240.5 },
-		{ id: 'r2', name: 'Team offsite', amount: 860 },
-		{ id: 'r3', name: 'Software licences', amount: 432.99 }
-	];
+	// Stress expands the row set, so the sorted table, the total, and the
+	// serialized CSV all grow together.
+	const rows: DemoRow[] = $derived(
+		stress
+			? [
+					{ id: 'r1', name: 'Quarterly report', amount: 1240.5 },
+					{ id: 'r2', name: 'Team offsite', amount: 860 },
+					{ id: 'r3', name: 'Software licences', amount: 432.99 },
+					{ id: 'r4', name: 'Office supplies', amount: 148.25 },
+					{ id: 'r5', name: 'Travel to client site', amount: 612.4 },
+					{ id: 'r6', name: 'Website maintenance', amount: 980 },
+					{ id: 'r7', name: 'Conference tickets', amount: 2150 },
+					{ id: 'r8', name: 'Hardware replacement', amount: 1899.99 }
+				]
+			: [
+					{ id: 'r1', name: 'Quarterly report', amount: 1240.5 },
+					{ id: 'r2', name: 'Team offsite', amount: 860 },
+					{ id: 'r3', name: 'Software licences', amount: 432.99 }
+				]
+	);
 
-	const columns: DataTableColumn<DemoRow>[] = [
+	const columns: DataTableColumn<DemoRow>[] = $derived([
 		{ id: 'name', header: 'Item', accessor: (row) => row.name },
 		{
 			id: 'amount',
@@ -34,16 +49,20 @@
 			summaryValue: (row) => row.amount,
 			summaryFormat: (total) => formatAmountText(locale, total)
 		}
-	];
-
-	const sortedRows = sortTableRows(rows, columns, [{ id: 'amount', desc: true }]);
-	const summaryCells = computeSummaryCells(rows, columns);
-	const totalText = summaryCells.find((cell) => cell.columnId === 'amount')?.text ?? '';
-
-	const csvText = serializeCsv(sortedRows, [
-		{ header: 'Item', value: (row) => row.name },
-		{ header: 'Amount', value: (row) => row.amount }
 	]);
+
+	const sortedRows = $derived(sortTableRows(rows, columns, [{ id: 'amount', desc: true }]));
+	const summaryCells = $derived(computeSummaryCells(rows, columns));
+	const totalText = $derived(
+		summaryCells.find((cell) => cell.columnId === 'amount')?.text ?? ''
+	);
+
+	const csvText = $derived(
+		serializeCsv(sortedRows, [
+			{ header: 'Item', value: (row) => row.name },
+			{ header: 'Amount', value: (row) => row.amount }
+		])
+	);
 
 	const helperNames = [
 		'formatCellText',
@@ -64,8 +83,8 @@
 	<div>
 		<h2 class="text-base font-semibold tracking-tight">Shared table types and functions</h2>
 		<p class="mt-1 max-w-prose text-sm text-muted-foreground">
-			This library item has no visual block of its own. The preview below sorts sample rows with its helpers and shows the CSV it
-			serializes.
+			This library item has no visual block of its own. The preview below sorts {formatCountText(locale, rows.length)}
+			sample rows with its helpers and shows the CSV it serializes.
 		</p>
 	</div>
 
@@ -101,5 +120,7 @@
 		</table>
 	</div>
 
-	<pre class="rounded-lg border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap break-all">{csvText}</pre>
+	<div class="overflow-x-auto rounded-lg border bg-muted/40">
+		<pre class="p-3 font-mono text-xs whitespace-pre">{csvText}</pre>
+	</div>
 </div>

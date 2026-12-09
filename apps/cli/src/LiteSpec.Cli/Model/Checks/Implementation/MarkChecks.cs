@@ -896,6 +896,14 @@ internal static class MarkChecks
 
             foreach (var entry in entries)
             {
+                // A use case the entry point's companion panel invokes needs no
+                // screen call: the companion stands beside every screen of the shell.
+                if (model.ById.TryGetValue(entry, out var point)
+                    && string.Equals(point.CompanionUseCase(), useCase.Id, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 // Per frontend: the frontends serving this entry point are those
                 // holding a route for a screen of it. When none is known, the
                 // project-wide screen set decides, as before.

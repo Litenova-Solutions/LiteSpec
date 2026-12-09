@@ -183,6 +183,26 @@ sealed class Record : IRecordFields
         return ids;
     }
 
+    /// <summary>
+    ///     The use case the entry point's companion panel invokes for the whole shell
+    ///     (<c>companion.useCase</c>), or null when the entry point offers no companion use case.
+    /// </summary>
+    /// <returns>The companion use case identifier, or null when none is named.</returns>
+    public string? CompanionUseCase()
+    {
+        if (Type != RecordTypes.EntryPoint
+            || Raw.ValueKind != JsonValueKind.Object
+            || !Raw.TryGetProperty("companion", out var companion)
+            || companion.ValueKind != JsonValueKind.Object
+            || !companion.TryGetProperty(RecordFields.UseCase, out var useCase)
+            || useCase.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        return useCase.GetString();
+    }
+
     /// <summary>The flow's step targets: the step id of each step, in step order.</summary>
     /// <returns>The step targets of the flow, or an empty list for any other record type.</returns>
     public IReadOnlyList<string> StepIds()

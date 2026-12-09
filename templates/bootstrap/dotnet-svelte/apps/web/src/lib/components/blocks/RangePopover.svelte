@@ -19,6 +19,8 @@
     onClear = undefined,
     minLabel = 'Min',
     maxLabel = 'Max',
+    fromLabel = 'From',
+    upToLabel = 'Up to',
     applyLabel = 'Apply',
     clearLabel = 'Clear',
     invalidLabel = 'Enter a valid number.',
@@ -33,6 +35,8 @@
     onClear?: (() => void) | undefined;
     minLabel?: string | undefined;
     maxLabel?: string | undefined;
+    fromLabel?: string | undefined;
+    upToLabel?: string | undefined;
     applyLabel?: string | undefined;
     clearLabel?: string | undefined;
     invalidLabel?: string | undefined;
@@ -44,9 +48,23 @@
   const maxId = `${uid}-max`;
   const errorId = `${uid}-error`;
   let open = $state(false);
+  let validated = $state(false);
+
+  $effect(() => {
+    if (open) validated = false;
+  });
+
+  function normalizeBound(raw: string): string {
+    const text = raw.trim().replace(/\s/g, '');
+    if (text === '') return '';
+    if (text.includes(',') && text.includes('.')) {
+      return text.replace(/\./g, '').replace(',', '.');
+    }
+    return text.replace(',', '.');
+  }
 
   function parseBound(raw: string): number | null | undefined {
-    const text = raw.trim();
+    const text = normalizeBound(raw);
     if (text === '') return undefined;
     const value = Number(text);
     return Number.isFinite(value) ? value : null;
@@ -62,10 +80,30 @@
       : false,
   );
   const invalid = $derived(minInvalid || maxInvalid || orderInvalid);
+  const showError = $derived(validated && invalid);
+  const minShowError = $derived(validated && (minInvalid || orderInvalid));
+  const maxShowError = $derived(validated && (maxInvalid || orderInvalid));
   const hasRange = $derived(min.trim() !== '' || max.trim() !== '');
 
+  const badgeText = $derived.by(() => {
+    const minText = normalizeBound(min);
+    const maxText = normalizeBound(max);
+    const suffix = unit !== undefined ? ` ${unit}` : '';
+    if (minText !== '' && maxText !== '') return `${minText}${suffix} - ${maxText}${suffix}`;
+    if (minText !== '') return `${fromLabel} ${minText}${suffix}`;
+    if (maxText !== '') return `${upToLabel} ${maxText}${suffix}`;
+    return '';
+  });
+
+  function markValidated(): void {
+    validated = true;
+  }
+
   function applyRange(): void {
+    validated = true;
     if (invalid) return;
+    min = normalizeBound(min);
+    max = normalizeBound(max);
     onApply?.(min, max);
     open = false;
   }
@@ -73,35 +111,40 @@
   function clearRange(): void {
     min = '';
     max = '';
+    validated = false;
     onClear?.();
     open = false;
   }
 
-  function applyPreset(preset: RangePreset): void {
+  function stagePreset(preset: RangePreset): void {
     min = preset.min === undefined ? '' : String(preset.min);
     max = preset.max === undefined ? '' : String(preset.max);
-    onApply?.(min, max);
-    open = false;
+    validated = false;
+  }
+
+  function isPresetStaged(preset: RangePreset): boolean {
+    const presetMin = preset.min === undefined ? '' : String(preset.min);
+    const presetMax = preset.max === undefined ? '' : String(preset.max);
+    return normalizeBound(min) === normalizeBound(presetMin) && normalizeBound(max) === normalizeBound(presetMax);
   }
 </script>
 
-<div class={cn('@container inline-flex', className)}>
+<div class={cn('inline-flex', className)}>
   <Popover.Root bind:open>
     <Popover.Trigger>
       {#snippet child({ props })}
-        <Button.Root {...props} variant="outline" size="sm" class="gap-1.5">
+        <Button.Root {...props} variant="outline" size="sm" class="h-8 gap-1.5 border-dashed px-2.5 text-xs">
           <span class="min-w-0 truncate">{title}</span>
           {#if hasRange}
             <Badge variant="secondary">
-              <span class="tabular-nums">
-                {min.trim() !== '' ? min.trim() : '...'}{unit !== undefined ? ` ${unit}` : ''} - {max.trim() !== ''
-                  ? max.trim()
-                  : '...'}{unit !== undefined ? ` ${unit}` : ''}
-              </span>
+              <span class="max-w-36 truncate tabular-nums" title={badgeText}>{badgeText}</span>
             </Badge>
           {/if}
           <ChevronDown
-            class={cn('size-4 shrink-0 transition-transform', open ? 'rotate-180' : undefined)}
+            class={cn(
+              'size-4 shrink-0 transition-transform motion-reduce:transition-none',
+              open ? 'rotate-180' : undefined,
+            )}
             aria-hidden="true"
           />
         </Button.Root>
@@ -113,7 +156,13 @@
         {#if presets !== undefined && presets.length > 0}
           <div class="flex flex-wrap gap-1.5">
             {#each presets as preset (preset.label)}
-              <Button.Root variant="outline" size="sm" onclick={() => applyPreset(preset)}>
+              <Button.Root
+                variant="outline"
+                size="sm"
+                class="h-8"
+                aria-pressed={isPresetStaged(preset)}
+                onclick={() => stagePreset(preset)}
+              >
                 {preset.label}
               </Button.Root>
             {/each}
@@ -127,9 +176,10 @@
               type="text"
               inputmode="decimal"
               bind:value={min}
-              aria-invalid={minInvalid || orderInvalid ? true : undefined}
-              aria-describedby={invalid ? errorId : undefined}
-              class="tabular-nums"
+              onblur={markValidated}
+              aria-invalid={minShowError ? true : undefined}
+              aria-describedby={showError ? errorId : undefined}
+              class="h-8 tabular-nums"
             />
           </div>
           <div class="flex min-w-0 flex-col gap-1.5">
@@ -139,21 +189,22 @@
               type="text"
               inputmode="decimal"
               bind:value={max}
-              aria-invalid={maxInvalid || orderInvalid ? true : undefined}
-              aria-describedby={invalid ? errorId : undefined}
-              class="tabular-nums"
+              onblur={markValidated}
+              aria-invalid={maxShowError ? true : undefined}
+              aria-describedby={showError ? errorId : undefined}
+              class="h-8 tabular-nums"
             />
           </div>
         </div>
-        {#if invalid}
+        {#if showError}
           <p id={errorId} role="alert" class="text-sm text-destructive">{invalidLabel}</p>
         {/if}
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <Button.Root variant="ghost" size="sm" disabled={!hasRange} onclick={clearRange}>
+          <Button.Root variant="ghost" size="sm" class="h-8" disabled={!hasRange} onclick={clearRange}>
             <X class="size-4" aria-hidden="true" />
             <span>{clearLabel}</span>
           </Button.Root>
-          <Button.Root size="sm" disabled={invalid} onclick={applyRange}>
+          <Button.Root size="sm" class="h-8" disabled={showError} onclick={applyRange}>
             {applyLabel}
           </Button.Root>
         </div>

@@ -223,6 +223,28 @@ public sealed class PureApplicationMapperAnalyzerTests
             }
             """, path: "Shop.Spending/Application/Source.cs");
 
+    /// <summary>LS2049 accepts array parameters and an array result in a mappings class.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2049 accepts array parameters and an array result in a mappings class")]
+    public Task AcceptsArrayParametersAndAnArrayResultInAMappingsClass() =>
+        Verify.AnalyzerAsync<PureApplicationMapperAnalyzer>("""
+            using System;
+
+            namespace Shop.Loans;
+
+            public sealed record ReadLoanQueryResult(int[] Lengths);
+
+            internal static class ReadLoanMappings
+            {
+                public static ReadLoanQueryResult ToResult(byte[] bytes, string[] labels) =>
+                    new([bytes.Length, labels.Length]);
+
+                public static int[] ToLengths(byte[] bytes) =>
+                    [bytes.Length];
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
     /// <summary>LS2049 stays silent outside Application.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#project-queries-directly</proves>

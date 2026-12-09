@@ -27,7 +27,7 @@
 	const stateConfig: Record<ReadinessStepState, { className: string; icon: StepIcon }> = {
 		done: { className: 'text-primary', icon: CircleCheckIcon },
 		todo: { className: 'text-muted-foreground', icon: CircleIcon },
-		blocked: { className: 'text-foreground', icon: TriangleAlertIcon }
+		blocked: { className: 'text-status-caution-fg', icon: TriangleAlertIcon }
 	};
 
 	let {
@@ -43,6 +43,7 @@
 		doneLabel = 'Done',
 		todoLabel = 'To do',
 		blockedLabel = 'Blocked',
+		emptyText = 'No steps yet.',
 		class: className = ''
 	}: {
 		title: string;
@@ -57,6 +58,7 @@
 		doneLabel?: string | undefined;
 		todoLabel?: string | undefined;
 		blockedLabel?: string | undefined;
+		emptyText?: string | undefined;
 		class?: string | undefined;
 	} = $props();
 
@@ -79,7 +81,7 @@
 		<div class="flex items-start justify-between gap-3">
 			<div class="flex min-w-0 flex-col gap-1">
 				<Card.Title>{title}</Card.Title>
-				<Card.Description>{progressLabel}</Card.Description>
+				{#if !loading}<Card.Description>{progressLabel}</Card.Description>{/if}
 			</div>
 			{#if onDismiss !== undefined && !loading}
 				<Button.Root
@@ -114,7 +116,7 @@
 					{@const Icon = config.icon}
 					<li class="flex min-w-0 items-start gap-2.5 py-1.5">
 						<Icon class={cn('mt-0.5 size-4 shrink-0', config.className)} aria-hidden="true" />
-						<div class="flex min-w-0 flex-1 items-start justify-between gap-3">
+						<div class="flex min-w-0 flex-1 flex-col items-start justify-between gap-2 @md:flex-row @md:gap-3">
 							<div class="min-w-0">
 								{#if step.href !== undefined && step.actionLabel === undefined}
 									<a
@@ -131,11 +133,11 @@
 									</span>
 								{/if}
 								{#if step.detail !== undefined}
-									<p class="text-sm text-muted-foreground">{step.detail}</p>
+									<p class="text-xs break-words text-muted-foreground [overflow-wrap:anywhere]">{step.detail}</p>
 								{/if}
 							</div>
 							{#if step.href !== undefined && step.actionLabel !== undefined}
-								<Button.Root variant="link" size="sm" href={step.href} class="shrink-0">
+								<Button.Root variant="link" size="sm" href={step.href} class="shrink-0 self-start">
 									{step.actionLabel}
 								</Button.Root>
 							{/if}
@@ -143,6 +145,8 @@
 					</li>
 				{/each}
 			</ul>
+		{:else}
+			<p class="text-sm text-muted-foreground">{emptyText}</p>
 		{/if}
 	</Card.Content>
 </Card.Root>

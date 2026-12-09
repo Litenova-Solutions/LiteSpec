@@ -29,6 +29,7 @@
     clearSearchLabel = 'Clear search',
     tabsAriaLabel = undefined,
     resultCountText = undefined,
+    busy = false,
     class: className = '',
   }: {
     search?: string | undefined;
@@ -48,6 +49,7 @@
     clearSearchLabel?: string | undefined;
     tabsAriaLabel?: string | undefined;
     resultCountText?: string | undefined;
+    busy?: boolean | undefined;
     class?: string | undefined;
   } = $props();
 
@@ -63,7 +65,7 @@
   }
 </script>
 
-<div class={cn('@container flex flex-wrap items-center gap-2', className)}>
+<div aria-busy={busy || undefined} class={cn('@container flex flex-wrap items-center gap-2', className)}>
   {#if tabs !== undefined && tabs.length > 0}
     <div
       role="group"
@@ -77,36 +79,39 @@
           aria-pressed={activeTab === tab.value}
           onclick={() => selectTab(tab.value)}
           class={cn(
+            'h-8',
             activeTab === tab.value
               ? 'bg-background text-foreground shadow-sm hover:bg-background'
               : 'text-muted-foreground',
           )}
         >
           <span>{tab.label}</span>
-          {#if tab.count !== undefined}
-            <Badge variant="secondary">{tab.count}</Badge>
+          {#if tab.countText !== undefined || tab.count !== undefined}
+            <Badge variant="secondary" class="tabular-nums">{tab.countText ?? tab.count}</Badge>
           {/if}
         </Button.Root>
       {/each}
     </div>
   {/if}
   {#if showSearch}
-    <div class="relative w-full @md:w-72">
+    <div class="relative min-w-0 flex-1 @md:flex-none">
       <Search
         class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
         aria-hidden="true"
       />
       <Input
-        type="search"
+        type="text"
         bind:value={search}
         placeholder={searchPlaceholder}
-        class="w-full @md:w-72 pr-8 pl-9"
+        disabled={busy}
+        class="h-8 w-full pr-12 pl-9 @md:w-72"
         aria-label={searchAriaLabel ?? searchPlaceholder}
       />
       {#if search.length > 0}
         <button
           type="button"
-          class="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground"
+          disabled={busy}
+          class="absolute top-1/2 right-1.5 inline-flex min-h-10 min-w-10 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @md:min-h-6 @md:min-w-6"
           onclick={clearSearch}
           aria-label={clearSearchLabel}
         >
@@ -120,11 +125,14 @@
   {/if}
   {#if secondaryFilters !== undefined}
     <Collapsible.Root bind:open={secondaryOpen} class="contents">
-      <Collapsible.Trigger class={cn(Button.buttonVariants({ variant: 'outline', size: 'sm' }))}>
+      <Collapsible.Trigger class={cn(Button.buttonVariants({ variant: 'outline', size: 'sm' }), 'h-8')}>
         <SlidersHorizontal class="size-4" aria-hidden="true" />
         <span>{moreFiltersLabel}</span>
         <ChevronDown
-          class={cn('size-4 transition-transform', secondaryOpen ? 'rotate-180' : undefined)}
+          class={cn(
+            'size-4 transition-transform motion-reduce:transition-none',
+            secondaryOpen ? 'rotate-180' : undefined,
+          )}
           aria-hidden="true"
         />
       </Collapsible.Trigger>
@@ -134,13 +142,15 @@
     </Collapsible.Root>
   {/if}
   {#if hasActiveFilters}
-    <Button.Root variant="ghost" size="sm" onclick={() => onReset?.()}>
+    <Button.Root variant="ghost" size="sm" class="h-8" onclick={() => onReset?.()}>
       <X class="size-4" aria-hidden="true" />
       <span>{resetLabel}</span>
     </Button.Root>
   {/if}
   {#if resultCountText !== undefined}
-    <span class="text-sm text-muted-foreground tabular-nums">{resultCountText}</span>
+    <span role="status" aria-live="polite" class="text-sm text-muted-foreground tabular-nums">
+      {resultCountText}
+    </span>
   {/if}
   {#if trailing !== undefined}
     {@render trailing()}

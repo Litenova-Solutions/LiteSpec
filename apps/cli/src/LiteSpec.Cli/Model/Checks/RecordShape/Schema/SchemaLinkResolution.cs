@@ -90,6 +90,20 @@ internal static class SchemaLinkResolution
         }
 
         if (record.Type == RecordTypes.EntryPoint
+            && record.CompanionUseCase() is { } companionUseCase)
+        {
+            // The companion panel invokes its named use case for the whole shell, and nothing else.
+            if (!model.ById.TryGetValue(Identifiers.BaseId(companionUseCase), out var companionRecord))
+            {
+                findings.Add(new Finding("reference-unknown", $"Entry point '{record.Id}' companion invokes '{companionUseCase}', which no record holds.", record.File, record.Line, SubjectOf(record)));
+            }
+            else if (companionRecord.Type != RecordTypes.UseCase)
+            {
+                findings.Add(new Finding("record-invalid", $"Entry point '{record.Id}' companion invokes '{companionUseCase}', which is a {companionRecord.Type}, not a use case.", record.File, record.Line, SubjectOf(record)));
+            }
+        }
+
+        if (record.Type == RecordTypes.EntryPoint
             && record.Raw.TryGetProperty(RecordFields.ServedContent, out var served)
             && served.ValueKind == JsonValueKind.Array)
         {

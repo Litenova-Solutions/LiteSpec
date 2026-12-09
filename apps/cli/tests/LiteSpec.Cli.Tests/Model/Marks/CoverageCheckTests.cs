@@ -113,6 +113,28 @@ public sealed class CoverageCheckTests
         Assert.Empty(findings);
     }
 
+    /// <summary>Companion Use Case Needs No Screen Call.</summary>
+    /// <proves>litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark</proves>
+    [Fact]
+    public void CompanionUseCaseNeedsNoScreenCall()
+    {
+        using var temp = WriteCompanionConsumer("use-case/lending.borrow-copy");
+        var findings = MarksFixture.WithCode(MarksFixture.Check(temp.Path), "use-case-unreached");
+
+        Assert.Empty(findings);
+    }
+
+    /// <summary>Unknown Companion Use Case Reports Reference Unknown.</summary>
+    /// <proves>litespec/core/model#write-links-on-the-record-that-points</proves>
+    [Fact]
+    public void UnknownCompanionUseCaseReportsReferenceUnknown()
+    {
+        using var temp = WriteCompanionConsumer("use-case/lending.ask-the-companion");
+        var findings = MarksFixture.WithCode(MarksFixture.Check(temp.Path), "reference-unknown");
+
+        Assert.Contains(findings, finding => finding.Subject == "entry-point/library-app" && finding.Message.Contains("companion invokes", StringComparison.Ordinal));
+    }
+
     /// <summary>Use Case Mark Outside Pipeline Still Reports Endpoint Missing.</summary>
     /// <proves>litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark</proves>
     [Fact]
@@ -458,6 +480,93 @@ public sealed class CoverageCheckTests
                         await commands.SendAsync(new CompleteSignInCommand(ticket.Subject), cancellationToken);
                     }
                 }
+                """);
+            return temp;
+        }
+        catch
+        {
+            temp.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Writes a consumer where the browser entry point's companion panel names the given use case identifier, and no screen offers the borrow-copy use case.</summary>
+    /// <param name="companionUseCase">The identifier the entry point's companion panel names.</param>
+    /// <returns>The temporary folder holding the consumer.</returns>
+    static TempFolder WriteCompanionConsumer(string companionUseCase)
+    {
+        var temp = TestCli.Temp("marks");
+
+        try
+        {
+            Write(temp.Path, ".litespec/project.yaml", """
+                schemaVersion: 1
+                project:
+                  name: Marks Fixture
+                size: small
+                shape: server
+                stacks:
+                - dotnet
+                layers:
+                  intent: litespec
+                  behavior: litespec
+                  implementation: litespec
+                  proof: litespec
+                reviewedLiteSpecVersion: 7.0.0
+                paths:
+                  docs: .litespec
+                  behaviorDocs: .litespec/behavior
+                  glossary: .litespec/glossary.yaml
+                  testRoots:
+                  - apps/api/tests
+                stackConfig:
+                  dotnet:
+                    modules: apps/api/src/Modules/Library.Lending
+                frontends: []
+                """);
+            Write(temp.Path, ".litespec/glossary.yaml", """
+                schemaVersion: 2
+                terms: []
+                mannered: []
+                """);
+            Write(temp.Path, ".litespec/behavior/entry-points/library-app/entry-point.yaml", $$"""
+                type: entry-point
+                id: entry-point/library-app
+                title: Library app
+                kind: browser
+                authentication:
+                - session
+                audience:
+                - actor/reader
+                companion:
+                  title: Assistant
+                  useCase: {{companionUseCase}}
+                """);
+            TestRecords.Explain(temp.Path, ".litespec/behavior/entry-points/library-app/entry-point.md", """
+                # Library app
+
+                The library app serves each signed-in reader, with its companion panel beside every screen.
+                """);
+            Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/use-cases/borrow-copy/borrow-copy.yaml", """
+                type: use-case
+                id: use-case/lending.borrow-copy
+                title: Borrow copy
+                kind: command
+                via:
+                - entry-point/library-app
+                steps:
+                - statement: The reader sends the copy to borrow.
+                - statement: Lending lends the copy and raises the borrowed event.
+                results:
+                - id: result/borrow-copy.borrowed
+                  title: Borrowed
+                  outcome: success
+                  meaning: The copy is lent.
+                """);
+            TestRecords.Explain(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/use-cases/borrow-copy/borrow-copy.md", """
+                # Borrow copy
+
+                A reader borrows a copy.
                 """);
             return temp;
         }

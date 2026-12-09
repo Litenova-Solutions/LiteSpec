@@ -219,6 +219,21 @@ public sealed partial class StandardsValidatorTests
         },
         []);
 
+    /// <summary>Block file importing a later file of a multi-file peer registry item it declares.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block file importing a later file of a multi-file peer item it declares")]
+    public void BlockFileImportingLaterFileOfMultiFilePeerItem() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
+            StandardsFixture.Write(root, "registry/blocks/Widget.svelte", "<div>Sample widget.</div>\n");
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport type { helperText } from './Widget.svelte';\n</script>\n\n<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(
+                RegistryItem("litespec-helper", "[" + RegistryFile("registry/blocks/helper.ts", "src/lib/components/blocks/helper.ts") + ", " + RegistryFile("registry/blocks/Widget.svelte", "src/lib/components/blocks/Widget.svelte") + "]"),
+                RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", registryDependencies: """["litespec-helper"]""")));
+        },
+        []);
+
     /// <summary>Block file importing a peer registry item it does not declare.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
     [Fact(DisplayName = "block file importing a peer registry item it does not declare")]

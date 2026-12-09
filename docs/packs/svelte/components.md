@@ -29,6 +29,10 @@ A reusable block puts `@container` on its outer wrapper and switches at `@md:` o
 
 A trigger that governs its own panel is a tab: tabs carry `variant="line"` and each trigger owns one content panel. A selection that only filters rows or switches one view has no panel, so it renders as toggle buttons with `aria-pressed` inside a `role="group"`. The Claimwick expense list filters through pressed toggles, while a tabbed queue renders one panel per section trigger.
 
+### How Page Layouts and Tab Strips Compose
+
+Page layouts compose PageFrame with named slots for metrics, toolbars, content, pagination, aside, and footer actions, so a route fills slots and passes typed props instead of hand-drawing a page frame or a pagination bar. UnderlineTabs renders link items as plain navigation links and button items with roving tabindex, so a page section strip keeps one selected state without owning the panel content the caller renders for the selected item.
+
 ## Standards
 
 ### Keep Component Boundaries Typed

@@ -31,7 +31,7 @@
 
 <script lang="ts">
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
-  import CircleCheck from '@lucide/svelte/icons/circle-check';
+  import Inbox from '@lucide/svelte/icons/inbox';
   import MoreHorizontal from '@lucide/svelte/icons/ellipsis';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -51,6 +51,8 @@
     activeSectionId = $bindable(''),
     onSectionChange = undefined,
     actionsLabel = 'Row actions',
+    sectionsLabel = 'Sections',
+    emptyText = 'Nothing waiting in this list.',
     class: className = '',
   }: {
     title?: string | undefined;
@@ -60,6 +62,8 @@
     activeSectionId?: string | undefined;
     onSectionChange?: ((id: string) => void) | undefined;
     actionsLabel?: string | undefined;
+    sectionsLabel?: string | undefined;
+    emptyText?: string | undefined;
     class?: string | undefined;
   } = $props();
 
@@ -88,31 +92,33 @@
   }
 </script>
 
-{#snippet queueRow(item: QueueListItem)}
+{#snippet queueRow(item: QueueListItem, reserveAmountSlot: boolean, reserveActionSlot: boolean)}
   <div class="flex items-start gap-3 px-2 py-2.5 text-sm @md:items-center">
     <div class="min-w-0 flex-1 space-y-0.5">
-      <div class="flex flex-wrap items-center gap-1.5">
+      <div class="flex items-center gap-1.5">
         {#if item.kindLabel !== undefined && item.kindLabel !== ''}
-          <Badge variant="secondary" class="max-w-full shrink-0">{item.kindLabel}</Badge>
+          <Badge variant="secondary" class="max-w-40 min-w-0 shrink" title={item.kindLabel}>
+            <span class="min-w-0 truncate">{item.kindLabel}</span>
+          </Badge>
         {/if}
         {#if item.href !== undefined && item.href !== ''}
           <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
           <a
             href={item.href}
-            class="min-w-0 truncate font-medium hover:underline focus-visible:underline"
+            class="min-w-0 flex-1 truncate rounded-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             title={item.title}
           >
             {item.title}
           </a>
         {:else}
-          <span class="min-w-0 truncate font-medium" title={item.title}>{item.title}</span>
+          <span class="min-w-0 flex-1 truncate font-medium" title={item.title}>{item.title}</span>
         {/if}
         {#if item.status !== undefined}
           <StatusBadge label={item.status.label} tone={item.status.tone} />
         {/if}
       </div>
       {#if item.subtitle !== undefined && item.subtitle !== ''}
-        <p class="line-clamp-2 text-sm break-words text-muted-foreground">{item.subtitle}</p>
+        <p class="line-clamp-2 text-xs break-words text-muted-foreground">{item.subtitle}</p>
       {/if}
       {#if item.meta !== undefined && item.meta !== ''}
         <p
@@ -123,59 +129,63 @@
         </p>
       {/if}
     </div>
-    {#if item.amountText !== undefined && item.amountText !== ''}
-      <div class="max-w-40 min-w-0 shrink-0 @md:max-w-none">
-        <span class="text-base font-medium tabular-nums break-words @md:text-sm">
-          {item.amountText}
-        </span>
+    {#if reserveAmountSlot}
+      <div class="w-28 shrink-0 text-right @md:w-36">
+        {#if item.amountText !== undefined && item.amountText !== ''}
+          <span class="text-sm font-medium tabular-nums whitespace-nowrap">
+            {item.amountText}
+          </span>
+        {/if}
       </div>
     {/if}
-    {#if item.actions !== undefined && item.actions.length > 0}
-      {@const actions = item.actions}
-      <div class="shrink-0 self-center">
-        {#if actions.length === 1 && actions[0] !== undefined}
-          {@const action = actions[0]}
-          <Button.Root
-            variant="ghost"
-            size="sm"
-            class={action.destructive === true
-              ? 'text-destructive hover:bg-destructive/10 hover:text-destructive'
-              : undefined}
-            href={action.href}
-            disabled={action.disabled}
-            onclick={action.onSelect === undefined
-              ? undefined
-              : () => action.onSelect?.()}
-          >
-            {action.label}
-          </Button.Root>
-        {:else}
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger
-              class={cn(Button.buttonVariants({ variant: 'ghost', size: 'icon-sm' }))}
-              aria-label={actionsLabel}
+    {#if reserveActionSlot}
+      <div class="flex w-14 shrink-0 items-center justify-end self-center">
+        {#if item.actions !== undefined && item.actions.length > 0}
+          {@const actions = item.actions}
+          {#if actions.length === 1 && actions[0] !== undefined}
+            {@const action = actions[0]}
+            <Button.Root
+              variant="ghost"
+              size="sm"
+              class={action.destructive === true
+                ? 'text-destructive hover:bg-destructive/10 hover:text-destructive'
+                : undefined}
+              href={action.href}
+              disabled={action.disabled}
+              onclick={action.onSelect === undefined
+                ? undefined
+                : () => action.onSelect?.()}
             >
-              <MoreHorizontal class="size-4" aria-hidden="true" />
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end">
-              {#each actions as action, actionIndex (actionIndex)}
-                <DropdownMenu.Item
-                  variant={action.destructive ? 'destructive' : 'default'}
-                  disabled={action.disabled}
-                  onclick={action.onSelect === undefined
-                    ? undefined
-                    : () => action.onSelect?.()}
-                >
-                  {#if action.href !== undefined}
-                    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
-                    <a href={action.href}>{action.label}</a>
-                  {:else}
-                    {action.label}
-                  {/if}
-                </DropdownMenu.Item>
-              {/each}
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
+              {action.label}
+            </Button.Root>
+          {:else}
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger
+                class={cn(Button.buttonVariants({ variant: 'ghost', size: 'icon-sm' }))}
+                aria-label={`${actionsLabel}: ${item.title}`}
+              >
+                <MoreHorizontal class="size-4" aria-hidden="true" />
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content align="end">
+                {#each actions as action, actionIndex (actionIndex)}
+                  <DropdownMenu.Item
+                    variant={action.destructive ? 'destructive' : 'default'}
+                    disabled={action.disabled}
+                    onclick={action.onSelect === undefined
+                      ? undefined
+                      : () => action.onSelect?.()}
+                  >
+                    {#if action.href !== undefined}
+                      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
+                      <a href={action.href}>{action.label}</a>
+                    {:else}
+                      {action.label}
+                    {/if}
+                  </DropdownMenu.Item>
+                {/each}
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
+          {/if}
         {/if}
       </div>
     {/if}
@@ -221,13 +231,19 @@
       </div>
     {:else if section.items.length === 0}
       <div class="flex items-center gap-2 border-y py-6 text-sm text-muted-foreground">
-        <CircleCheck class="size-4 shrink-0" aria-hidden="true" />
-        <p class="break-words">{section.emptyText ?? 'Nothing waiting in this list.'}</p>
+        <Inbox class="size-4 shrink-0" aria-hidden="true" />
+        <p class="break-words">{section.emptyText ?? emptyText}</p>
       </div>
     {:else}
+      {@const reserveAmountSlot = section.items.some(
+        (other) => other.amountText !== undefined && other.amountText !== '',
+      )}
+      {@const reserveActionSlot = section.items.some(
+        (other) => other.actions !== undefined && other.actions.length > 0,
+      )}
       <div class="divide-y border-y">
         {#each section.items as item (item.id)}
-          {@render queueRow(item)}
+          {@render queueRow(item, reserveAmountSlot, reserveActionSlot)}
         {/each}
       </div>
       {#if section.viewAllHref !== undefined && section.viewAllHref !== ''}
@@ -256,26 +272,38 @@
       {title}
     </svelte:element>
   {/if}
-  {#if layout === 'tabbed'}
-    {#if sections.length > 0}
-      <Tabs.Root value={effectiveActiveId} onValueChange={selectSection}>
-        <Tabs.List class="max-w-full">
+  {#if sections.length === 0}
+    <div class="flex items-center gap-2 border-y py-6 text-sm text-muted-foreground">
+      <Inbox class="size-4 shrink-0" aria-hidden="true" />
+      <p class="break-words">{emptyText}</p>
+    </div>
+  {:else if layout === 'tabbed'}
+    <Tabs.Root value={effectiveActiveId} onValueChange={selectSection}>
+      <!-- Keyboard-scrollable region required by WCAG scrollable-region-focusable -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div
+        class="max-w-full overflow-x-auto overflow-y-hidden rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        role="region"
+        tabindex="0"
+        aria-label={sectionsLabel}
+      >
+        <Tabs.List class="max-w-none">
           {#each sections as section (section.id)}
             <Tabs.Trigger value={section.id}>
               <span>{section.label}</span>
               {#if section.countText !== undefined && section.countText !== ''}
-                <Badge variant="secondary" class="tabular-nums">{section.countText}</Badge>
+                <span class="text-xs tabular-nums text-muted-foreground">{section.countText}</span>
               {/if}
             </Tabs.Trigger>
           {/each}
         </Tabs.List>
-        {#each sections as section (section.id)}
-          <Tabs.Content value={section.id}>
-            {@render sectionBody(section, false)}
-          </Tabs.Content>
-        {/each}
-      </Tabs.Root>
-    {/if}
+      </div>
+      {#each sections as section (section.id)}
+        <Tabs.Content value={section.id}>
+          {@render sectionBody(section, false)}
+        </Tabs.Content>
+      {/each}
+    </Tabs.Root>
   {:else}
     <div class="space-y-6">
       {#each sections as section (section.id)}

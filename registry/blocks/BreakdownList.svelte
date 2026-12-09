@@ -3,6 +3,7 @@
 
   export type BreakdownListVariant = 'bars' | 'stacked' | 'variance';
   export type BreakdownListHeadingLevel = 2 | 3 | 4;
+  export type BreakdownListSurface = 'card' | 'hairline';
 
   export interface BreakdownListItem {
     id: string;
@@ -19,6 +20,10 @@
 <script lang="ts">
   import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
   import Inbox from '@lucide/svelte/icons/inbox';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+  import * as Button from '#lib/components/ui/button/index.js';
+  import * as Card from '#lib/components/ui/card/index.js';
   import * as Empty from '#lib/components/ui/empty/index.js';
   import { Skeleton } from '#lib/components/ui/skeleton/index.js';
   import StatusBadge from './StatusBadge.svelte';
@@ -29,10 +34,14 @@
     subtitle = undefined,
     headingLevel = 3,
     variant = 'bars',
+    surface = 'card',
     items,
     emptyText = 'No data yet',
     loading = false,
     loadingLabel = 'Loading breakdown',
+    error = null,
+    onRetry = undefined,
+    retryLabel = 'Retry',
     priorLabel = 'Prior',
     ofTotalLabel = 'of total',
     class: className = '',
@@ -41,10 +50,14 @@
     subtitle?: string | undefined;
     headingLevel?: BreakdownListHeadingLevel | undefined;
     variant?: BreakdownListVariant | undefined;
+    surface?: BreakdownListSurface | undefined;
     items: readonly BreakdownListItem[];
     emptyText?: string | undefined;
     loading?: boolean | undefined;
     loadingLabel?: string | undefined;
+    error?: string | null | undefined;
+    onRetry?: (() => void) | undefined;
+    retryLabel?: string | undefined;
     priorLabel?: string | undefined;
     ofTotalLabel?: string | undefined;
     class?: string | undefined;
@@ -70,7 +83,7 @@
     items.reduce((sum, item) => sum + safeSharePercent(item.sharePercent), 0),
   );
 
-  function stackedWidth(value: number): number {
+  function normalizedWidth(value: number): number {
     if (totalShare === 0) return 0;
     return (safeSharePercent(value) / totalShare) * 100;
   }
@@ -79,7 +92,17 @@
     headingLevel === 2 ? 'h2' : headingLevel === 4 ? 'h4' : 'h3',
   );
   const isEmpty = $derived(items.length === 0);
+  const hasError = $derived(error != null && error !== '');
 </script>
+
+{#snippet barTrack(item: BreakdownListItem, index: number)}
+  <div class="mt-2 h-1.5 w-full rounded-full bg-muted" aria-hidden="true">
+    <div
+      class="h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
+      style={`width: ${normalizedWidth(item.sharePercent).toFixed(1)}%; background-color: ${itemColor(index, item.colorVar)}`}
+    ></div>
+  </div>
+{/snippet}
 
 {#snippet barsContent(item: BreakdownListItem, index: number)}
   <div class="flex flex-col gap-0.5 @md:flex-row @md:items-baseline @md:justify-between @md:gap-4">
@@ -89,24 +112,19 @@
       </p>
       {#if item.href !== undefined}
         <ArrowUpRight
-          class="text-muted-foreground size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+          class="text-muted-foreground size-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
           aria-hidden="true"
         />
       {/if}
     </div>
-    <p class="flex shrink-0 items-baseline justify-between gap-2 @md:justify-end">
+    <p class="ml-auto flex shrink-0 items-baseline gap-2">
       <span class="text-sm font-medium tabular-nums break-words">{item.amountText}</span>
       <span class="text-muted-foreground text-xs tabular-nums @md:text-sm">
         {shareText(item.sharePercent)}
       </span>
     </p>
   </div>
-  <div class="mt-2 h-1.5 w-full rounded-full bg-muted" aria-hidden="true">
-    <div
-      class="h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
-      style={`width: ${safeSharePercent(item.sharePercent).toFixed(1)}%; background-color: ${itemColor(index, item.colorVar)}`}
-    ></div>
-  </div>
+  {@render barTrack(item, index)}
 {/snippet}
 
 {#snippet varianceContent(item: BreakdownListItem, index: number)}
@@ -117,7 +135,7 @@
       </p>
       {#if item.href !== undefined}
         <ArrowUpRight
-          class="text-muted-foreground size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+          class="text-muted-foreground size-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
           aria-hidden="true"
         />
       {/if}
@@ -137,12 +155,7 @@
       {shareText(item.sharePercent)} {ofTotalLabel}
     </span>
   </div>
-  <div class="mt-2 h-1.5 w-full rounded-full bg-muted" aria-hidden="true">
-    <div
-      class="h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
-      style={`width: ${safeSharePercent(item.sharePercent).toFixed(1)}%; background-color: ${itemColor(index, item.colorVar)}`}
-    ></div>
-  </div>
+  {@render barTrack(item, index)}
 {/snippet}
 
 {#snippet stackedLegendContent(item: BreakdownListItem, index: number)}
@@ -162,9 +175,7 @@
   </span>
 {/snippet}
 
-<section
-  class={cn('@container min-w-0 rounded-xl border bg-card p-4 text-card-foreground @md:p-5', className)}
->
+{#snippet bodyContent()}
   {#if title !== undefined || subtitle !== undefined}
     <div class="mb-3 space-y-0.5">
       {#if title !== undefined}
@@ -185,6 +196,17 @@
         <Skeleton class="h-4 w-2/3" />
       </div>
     </div>
+  {:else if hasError}
+    <div class="flex flex-wrap items-center gap-2 py-2 text-sm" role="alert">
+      <TriangleAlert class="size-4 shrink-0 text-destructive" aria-hidden="true" />
+      <p class="min-w-0 flex-1 break-words">{error}</p>
+      {#if onRetry !== undefined}
+        <Button.Root variant="outline" size="sm" onclick={onRetry}>
+          <RefreshCw class="size-4" aria-hidden="true" />
+          <span>{retryLabel}</span>
+        </Button.Root>
+      {/if}
+    </div>
   {:else if isEmpty}
     <Empty.Root>
       <Empty.Header>
@@ -199,7 +221,7 @@
       {#each items as item, index (item.id)}
         <div
           class="h-full shrink-0 transition-[width] duration-300 motion-reduce:transition-none"
-          style={`width: ${stackedWidth(item.sharePercent).toFixed(1)}%; background-color: ${itemColor(index, item.colorVar)}`}
+          style={`width: ${normalizedWidth(item.sharePercent).toFixed(1)}%; background-color: ${itemColor(index, item.colorVar)}`}
         ></div>
       {/each}
     </div>
@@ -212,7 +234,10 @@
               class="group -mx-2 flex items-start gap-2.5 rounded-md px-2 py-1 transition-colors hover:bg-muted/50 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none"
             >
               {@render stackedLegendContent(item, index)}
-              <ArrowUpRight class="text-muted-foreground mt-1 size-3.5 shrink-0" aria-hidden="true" />
+              <ArrowUpRight
+                class="text-muted-foreground mt-1 size-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100"
+                aria-hidden="true"
+              />
             </a>
           {:else}
             <span class="flex items-start gap-2.5 -mx-2 px-2 py-1">
@@ -223,7 +248,7 @@
       {/each}
     </ul>
   {:else}
-    <ul class="divide-y border-y">
+    <ul class="divide-y divide-border">
       {#each items as item, index (item.id)}
         <li>
           {#if item.href !== undefined}
@@ -250,4 +275,20 @@
       {/each}
     </ul>
   {/if}
-</section>
+{/snippet}
+
+<div class={cn('@container min-w-0', className)}>
+  {#if surface === 'card'}
+    <Card.Root class="gap-0 py-0">
+      <div class="p-4 @md:p-5">
+        {@render bodyContent()}
+      </div>
+    </Card.Root>
+  {:else}
+    <div class="border-y border-border">
+      <div class="px-2 py-4 @md:py-5">
+        {@render bodyContent()}
+      </div>
+    </div>
+  {/if}
+</div>

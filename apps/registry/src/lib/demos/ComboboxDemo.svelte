@@ -6,6 +6,7 @@
 	let { stress = false }: DemoProps = $props();
 
 	let value = $state('alpha');
+	let loadingValue = $state('');
 
 	const options: ComboboxOption[] = $derived(
 		stress
@@ -28,7 +29,28 @@
 	);
 </script>
 
-<div class="max-w-sm space-y-2">
-	<Combobox bind:value {options} placeholder="Select a project" searchPlaceholder="Search projects" clearable />
-	<p class="text-sm text-muted-foreground">Selected value: <span class="font-mono text-foreground">{value || '(none)'}</span></p>
+<div class="max-w-sm space-y-5">
+	<div class="space-y-2">
+		<span class="text-sm font-medium">Project</span>
+		<Combobox bind:value {options} placeholder="Select a project" searchPlaceholder="Search projects" clearable />
+		<p class="text-sm text-muted-foreground">
+			Selected value: <span class="font-mono text-foreground">{value || '(none)'}</span>
+		</p>
+	</div>
+
+	<div class="space-y-2">
+		<span class="text-sm font-medium">Loading options</span>
+		<Combobox
+			bind:value={loadingValue}
+			{options}
+			placeholder="Select a project"
+			loading={true}
+			loadingLabel="Loading projects"
+		/>
+	</div>
+
+	<div class="space-y-2">
+		<span class="text-sm font-medium">Disabled</span>
+		<Combobox {options} value="alpha" placeholder="Select a project" disabled={true} />
+	</div>
 </div>

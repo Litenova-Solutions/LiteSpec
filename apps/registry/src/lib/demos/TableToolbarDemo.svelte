@@ -32,6 +32,20 @@
 				]
 	);
 
+	// The pagination total and the item count are the sum of the facet
+	// counts, so every number on this demo reconciles with the others.
+	const totalCount = $derived(facetOptions.reduce((sum, option) => sum + (option.count ?? 0), 0));
+
+	const presets = $derived([
+		{ label: `Under ${formatCountText(locale, 100)}`, max: 100 },
+		{
+			label: `${formatCountText(locale, 100)} to ${formatCountText(locale, 1000)}`,
+			min: 100,
+			max: 1000
+		},
+		{ label: `Over ${formatCountText(locale, 1000)}`, min: 1000 }
+	]);
+
 	const chips: ActiveFilterChip[] = $derived([
 		...selected.map((value) => ({
 			id: `facet-${value}`,
@@ -69,17 +83,8 @@
 			bind:selected
 			searchPlaceholder="Search statuses"
 		/>
-		<RangePopover
-			title="Amount"
-			bind:min={rangeMin}
-			bind:max={rangeMax}
-			presets={[
-				{ label: 'Under 100', max: 100 },
-				{ label: '100 to 1,000', min: 100, max: 1000 },
-				{ label: 'Over 1,000', min: 1000 }
-			]}
-		/>
-		<p class="text-sm text-muted-foreground">{formatCountText(locale, 128)} items</p>
+		<RangePopover title="Amount" bind:min={rangeMin} bind:max={rangeMax} {presets} />
+		<p class="text-sm text-muted-foreground">{formatCountText(locale, totalCount)} items</p>
 	</div>
 
 	<ActiveFilterChips {chips} onResetAll={resetAll} />
@@ -87,7 +92,7 @@
 	<PaginationBar
 		{pageIndex}
 		{pageSize}
-		totalCount={128}
+		{totalCount}
 		onPageChange={(next) => (pageIndex = next)}
 		onPageSizeChange={(next) => {
 			pageSize = next;

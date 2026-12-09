@@ -161,8 +161,11 @@ export class ClientTableQuery<T> {
   /** Number of filtered rows across all pages. */
   totalCount = $derived(this.filteredRows.length);
 
-  /** Number of pages at the current page size. Zero when no rows match. */
-  pageCount = $derived(Math.ceil(this.totalCount / this.safePageSize()));
+  /**
+   * Number of pages at the current page size. At least one page even when
+   * no rows match, matching PaginationBar.
+   */
+  pageCount = $derived(Math.max(1, Math.ceil(this.totalCount / this.safePageSize())));
 
   /**
    * pageIndex clamped into the available pages, so a filter change that
@@ -234,15 +237,21 @@ export class ClientTableQuery<T> {
   });
 
   constructor(options: ClientTableQueryOptions<T>) {
-    this.resolveRows =
-      typeof options.rows === 'function'
-        ? (options.rows as () => readonly T[])
-        : () => options.rows as readonly T[];
+    if (typeof options.rows === 'function') {
+      const rowsGetter: () => readonly T[] = options.rows;
+      this.resolveRows = rowsGetter;
+    } else {
+      const rowsValue: readonly T[] = options.rows;
+      this.resolveRows = () => rowsValue;
+    }
     const columnsOption = options.columns ?? [];
-    this.resolveColumns =
-      typeof columnsOption === 'function'
-        ? (columnsOption as () => readonly DataTableColumn<T>[])
-        : () => columnsOption as readonly DataTableColumn<T>[];
+    if (typeof columnsOption === 'function') {
+      const columnsGetter: () => readonly DataTableColumn<T>[] = columnsOption;
+      this.resolveColumns = columnsGetter;
+    } else {
+      const columnsValue: readonly DataTableColumn<T>[] = columnsOption;
+      this.resolveColumns = () => columnsValue;
+    }
     this.facetDefinitions = options.facetDefinitions ?? options.facets ?? [];
     this.searchTextFn = options.searchText;
     this.rangeValueFn = options.rangeValue;

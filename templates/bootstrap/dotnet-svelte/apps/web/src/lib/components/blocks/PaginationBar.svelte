@@ -20,6 +20,8 @@
     nextLabel = 'Next',
     rowsPerPageLabel = 'Rows per page',
     pageLabel = 'Page {page} of {pages}',
+    locale = undefined,
+    paginationLabel = 'Pagination',
     class: className = '',
   }: {
     pageIndex: number;
@@ -33,32 +35,41 @@
     nextLabel?: string | undefined;
     rowsPerPageLabel?: string | undefined;
     pageLabel?: string | undefined;
+    locale?: string | undefined;
+    paginationLabel?: string | undefined;
     class?: string | undefined;
   } = $props();
 
   const uid = $props.id();
   const pageSizeId = `${uid}-page-size`;
 
+  const numberFormatter = $derived(new Intl.NumberFormat(locale));
+  function formatCount(value: number): string {
+    return numberFormatter.format(value);
+  }
+
   const safePageSize = $derived(pageSize > 0 ? pageSize : 1);
-  const pageCount = $derived(Math.max(1, Math.ceil(Math.max(0, totalCount) / safePageSize)));
+  const pageCount = $derived(totalCount === 0 ? 1 : Math.ceil(Math.max(0, totalCount) / safePageSize));
   const currentPage = $derived(Math.min(Math.max(0, pageIndex), pageCount - 1));
   const fromRow = $derived(totalCount > 0 ? currentPage * safePageSize + 1 : 0);
   const toRow = $derived(Math.min(Math.max(0, totalCount), (currentPage + 1) * safePageSize));
 
   const showingText = $derived(
     showingLabel
-      .replaceAll('{from}', String(fromRow))
-      .replaceAll('{to}', String(toRow))
-      .replaceAll('{total}', String(Math.max(0, totalCount))),
+      .replaceAll('{from}', formatCount(fromRow))
+      .replaceAll('{to}', formatCount(toRow))
+      .replaceAll('{total}', formatCount(Math.max(0, totalCount))),
   );
   const pageText = $derived(
-    pageLabel.replaceAll('{page}', String(currentPage + 1)).replaceAll('{pages}', String(pageCount)),
+    pageLabel.replaceAll('{page}', formatCount(currentPage + 1)).replaceAll('{pages}', formatCount(pageCount)),
   );
 
   const sizeOptions = $derived.by(() => {
     const base = pageSizeOptions !== undefined && pageSizeOptions.length > 0 ? [...pageSizeOptions] : [10, 25, 50, 100];
-    if (!base.includes(safePageSize)) base.unshift(safePageSize);
-    return base;
+    const withCurrent = base.includes(safePageSize) ? base : [...base, safePageSize];
+    return [...new Set(withCurrent.filter((option) => Number.isFinite(option) && option > 0))].sort(
+      (a, b) => a - b,
+    );
   });
 
   function handlePageSizeChange(value: string): void {
@@ -67,21 +78,28 @@
   }
 </script>
 
-<div class={cn('@container flex flex-wrap items-center justify-between gap-x-4 gap-y-2', className)}>
-  <p class="text-sm text-muted-foreground tabular-nums">{showingText}</p>
+<nav
+  aria-label={paginationLabel}
+  class={cn('@container flex flex-wrap items-center justify-between gap-x-4 gap-y-2', className)}
+>
+  <p role="status" aria-live="polite" class="text-sm text-muted-foreground tabular-nums">{showingText}</p>
   <div class="flex flex-wrap items-center gap-x-3 gap-y-2 @md:justify-end">
     {#if onPageSizeChange !== undefined}
-      <div class="flex items-center gap-2">
-        <Label for={pageSizeId} class="text-sm font-normal whitespace-nowrap text-muted-foreground">
+      <div class="flex min-w-0 items-center gap-2">
+        <Label
+          for={pageSizeId}
+          title={rowsPerPageLabel}
+          class="min-w-0 truncate text-sm font-normal text-muted-foreground"
+        >
           {rowsPerPageLabel}
         </Label>
         <Select.Root type="single" value={String(safePageSize)} onValueChange={handlePageSizeChange}>
-          <Select.Trigger id={pageSizeId} size="sm" aria-label={rowsPerPageLabel} class="tabular-nums">
+          <Select.Trigger id={pageSizeId} size="sm" aria-label={rowsPerPageLabel} class="h-8 tabular-nums">
             <Select.Value />
           </Select.Trigger>
           <Select.Content>
             {#each sizeOptions as option (option)}
-              <Select.Item value={String(option)} label={String(option)} />
+              <Select.Item value={String(option)} label={formatCount(option)} />
             {/each}
           </Select.Content>
         </Select.Root>
@@ -92,6 +110,7 @@
       <Button.Root
         variant="outline"
         size="sm"
+        class="h-8"
         disabled={currentPage <= 0}
         aria-label={previousLabel}
         onclick={() => onPageChange(currentPage - 1)}
@@ -102,6 +121,7 @@
       <Button.Root
         variant="outline"
         size="sm"
+        class="h-8"
         disabled={currentPage >= pageCount - 1}
         aria-label={nextLabel}
         onclick={() => onPageChange(currentPage + 1)}
@@ -111,4 +131,4 @@
       </Button.Root>
     </div>
   </div>
-</div>
+</nav>

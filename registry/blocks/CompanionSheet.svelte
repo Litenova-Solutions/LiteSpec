@@ -158,11 +158,12 @@
 	);
 
 	const busy = $derived(pending || activeController !== undefined || hasActiveAssistantStatus);
+	const showBusyBar = $derived(busy && (!pending || hasActiveAssistantStatus));
 
 	const showComposer = $derived(allowFreeText && onAsk !== undefined);
 
 	const showStarterPrompts = $derived(
-		starterPrompts !== undefined && starterPrompts.length > 0
+		starterPrompts !== undefined && starterPrompts.length > 0 && messages.length === 0
 	);
 
 	// A scope change is a conversation boundary: abort the in-flight question
@@ -193,7 +194,9 @@
 	$effect(() => {
 		if (open && showComposer) {
 			const element = textareaEl;
-			queueMicrotask(() => element?.focus());
+			queueMicrotask(() => {
+				if (window.matchMedia('(pointer: fine)').matches) element?.focus();
+			});
 		}
 	});
 
@@ -273,13 +276,13 @@
 	<Sheet.Content
 		side="right"
 		showCloseButton={false}
-		class={cn('@container flex w-full flex-col gap-0 p-0 @md:max-w-md', className)}
+		class={cn('flex w-[calc(100vw-1.5rem)] flex-col gap-0 p-0 sm:max-w-md', className)}
 	>
-		<div class="flex min-h-0 flex-1 flex-col" data-scope-id={scopeId}>
+		<div class="@container flex min-h-0 flex-1 flex-col" data-scope-id={scopeId}>
 			<Sheet.Header class="px-4 pt-4">
 				<div class="flex items-center gap-2.5 pr-1">
 					<span
-						class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40"
+						class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40"
 						aria-hidden="true"
 					>
 						<SparklesIcon class="size-4" aria-hidden="true" />
@@ -310,9 +313,7 @@
 						{/snippet}
 					</Sheet.Close>
 				</div>
-				<Sheet.Description class={cn('break-words', subtitle === undefined && 'sr-only')}>
-					{subtitle ?? title}
-				</Sheet.Description>
+				{#if subtitle !== undefined}<Sheet.Description class="break-words">{subtitle}</Sheet.Description>{/if}
 			</Sheet.Header>
 
 			{#if showStarterPrompts || onReset !== undefined}
@@ -344,8 +345,8 @@
 								<Button
 									variant="outline"
 									size="sm"
-									class="h-auto max-w-full py-1.5 min-h-10 @md:min-h-8"
-									onclick={() => selectPrompt(prompt.prompt)}
+									class="h-auto max-w-full py-1.5 min-h-9"
+									onclick={() => selectPrompt(prompt.prompt)} title={prompt.label}
 								>
 									<span class="min-w-0 truncate">{prompt.label}</span>
 								</Button>
@@ -383,7 +384,7 @@
 								<StatusBadge label={message.badge.label} tone={message.badge.tone} />
 							{/if}
 							<p
-								class="max-w-[85%] rounded-xl rounded-br-sm bg-primary px-3 py-2 text-sm whitespace-pre-wrap break-words text-primary-foreground @md:max-w-[75%]"
+								class="max-w-[85%] rounded-lg rounded-br-sm bg-primary px-3 py-2 text-sm whitespace-pre-wrap break-words text-primary-foreground [overflow-wrap:anywhere] @md:max-w-[75%]"
 							>
 								{message.text}
 							</p>
@@ -394,13 +395,13 @@
 							aria-busy={message.status === 'pending' || message.status === 'streaming'}
 						>
 							<span
-								class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted/40"
+								class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-muted/40"
 								aria-hidden="true"
 							>
 								<SparklesIcon class="size-3.5" aria-hidden="true" />
 							</span>
 							<div
-								class="min-w-0 flex-1 rounded-xl rounded-tl-sm border border-border/70 bg-card px-3 py-2.5 text-foreground"
+								class="min-w-0 flex-1 rounded-lg rounded-tl-sm border border-border bg-card px-3 py-2.5 text-foreground"
 							>
 								<div class="flex flex-wrap items-center gap-2">
 									<p class="text-xs font-semibold">{resolvedLabels.assistantLabel}</p>
@@ -420,21 +421,21 @@
 									{/if}
 								</div>
 								{#if message.text !== ''}
-									<p class="mt-1.5 text-sm whitespace-pre-wrap break-words">{message.text}</p>
+									<p class="mt-1.5 text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{message.text}</p>
 								{/if}
 								{#if message.details !== undefined && message.details.length > 0}
-									<dl class="mt-2.5 border-t border-border/70">
+									<dl class="mt-2.5 border-t border-border">
 										{#each message.details as detail, index (detail.label + detail.value + index)}
 											<div
-												class="flex flex-col gap-y-0.5 border-b border-border/70 py-1.5 last:border-b-0 @md:flex-row @md:items-baseline @md:justify-between @md:gap-x-4"
+												class="flex items-baseline justify-between gap-4 border-b border-border py-1.5 last:border-b-0"
 											>
 												<dt
-													class="min-w-0 text-xs font-medium break-words text-muted-foreground"
+													class="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]"
 												>
 													{detail.label}
 												</dt>
 												<dd
-													class="min-w-0 text-xs font-medium break-words tabular-nums [overflow-wrap:anywhere] @md:ml-auto @md:text-right"
+													class="min-w-0 text-right text-xs font-medium tabular-nums [overflow-wrap:anywhere]"
 												>
 													{detail.value}
 												</dd>
@@ -443,7 +444,7 @@
 									</dl>
 								{/if}
 								{#if message.sources !== undefined && message.sources.length > 0}
-									<div class="mt-2.5 border-t border-border/70 pt-2.5">
+									<div class="mt-2.5 border-t border-border pt-2.5">
 										<p class="text-xs font-medium text-muted-foreground">
 											{resolvedLabels.sourcesLabel}
 										</p>
@@ -453,7 +454,7 @@
 													{#if source.href !== undefined}
 														<a
 															href={source.href}
-															class="inline-flex max-w-full min-h-9 items-center gap-1 rounded-full border border-border/70 bg-card px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none @md:min-h-8"
+															class="inline-flex max-w-full min-h-9 items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 														>
 															<span class="min-w-0 truncate">{source.label}</span>
 															{#if source.asOf !== undefined}
@@ -465,7 +466,7 @@
 														</a>
 													{:else}
 														<span
-															class="inline-flex max-w-full min-h-9 items-center gap-1 rounded-full border border-border/70 bg-card px-2.5 py-1 text-xs font-medium @md:min-h-8"
+															class="inline-flex max-w-full min-h-9 items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium"
 														>
 															<span class="min-w-0 truncate">{source.label}</span>
 															{#if source.asOf !== undefined}
@@ -481,11 +482,11 @@
 									</div>
 								{/if}
 								{#if message.actions !== undefined && message.actions.length > 0}
-									<div class="mt-2.5 flex flex-wrap gap-1.5 border-t border-border/70 pt-2.5">
+									<div class="mt-2.5 flex flex-wrap gap-1.5 border-t border-border pt-2.5">
 										{#each message.actions as action, index (action.href + action.label + index)}
 											<a
 												href={action.href}
-												class="inline-flex max-w-full min-h-9 items-center gap-1 rounded-full border border-border/70 bg-card px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none @md:min-h-8"
+												class="inline-flex max-w-full min-h-9 items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 											>
 												<span class="min-w-0 truncate">{action.label}</span>
 												<ArrowUpRightIcon class="size-3.5 shrink-0" aria-hidden="true" />
@@ -494,7 +495,7 @@
 									</div>
 								{/if}
 								{#if message.error !== undefined}
-									<div class="mt-2.5 space-y-2 border-t border-border/70 pt-2.5">
+									<div class="mt-2.5 space-y-2 border-t border-border pt-2.5">
 										<Alert.Root variant="destructive">
 											<TriangleAlertIcon class="size-4" aria-hidden="true" />
 											<Alert.Description>{message.error.message}</Alert.Description>
@@ -525,8 +526,8 @@
 				</div>
 			</div>
 
-			{#if busy}
-				<div class="flex items-center justify-between gap-2 border-t border-border/70 px-4 py-2">
+			{#if showBusyBar}
+				<div class="flex items-center justify-between gap-2 border-t border-border px-4 py-2">
 					<span class="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
 						<Spinner class="size-3.5 shrink-0" aria-hidden="true" />
 						<span class="truncate">{resolvedLabels.pendingLabel}</span>
@@ -541,7 +542,7 @@
 			{/if}
 
 			{#if showComposer}
-				<div class="border-t border-border/70 px-4 py-3">
+				<div class="border-t border-border px-4 py-3">
 					<form onsubmit={handleSubmit} class="flex items-end gap-2">
 						<Textarea
 							bind:value={draft}
@@ -571,7 +572,7 @@
 			{/if}
 
 			{#if footer !== undefined}
-				<div class="border-t border-border/70 px-4 py-3">
+				<div class="border-t border-border px-4 py-3">
 					{@render footer()}
 				</div>
 			{/if}

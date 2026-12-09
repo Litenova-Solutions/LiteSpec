@@ -1,7 +1,6 @@
 <script lang="ts">
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import type { Snippet } from 'svelte';
@@ -33,23 +32,29 @@
 	let internalPending = $state(false);
 	const isPending = $derived(pending || internalPending);
 
-	let staleError = $state<string | null>(null);
+	let attempts = $state(0);
+	let attemptsAtOpen = $state(0);
+	let errorAtOpen = $state<string | null>(null);
 	let wasOpen = $state(false);
 
 	$effect(() => {
 		if (open && !wasOpen) {
-			staleError = error;
+			attemptsAtOpen = attempts;
+			errorAtOpen = error;
 		}
 		wasOpen = open;
 	});
 
 	const shownError = $derived(
-		error != null && error !== '' && error !== staleError ? error : null
+		error != null && error !== '' && (attempts > attemptsAtOpen || error !== errorAtOpen)
+			? error
+			: null
 	);
 
 	async function handleConfirm(event: MouseEvent): Promise<void> {
 		event.preventDefault();
 		if (isPending) return;
+		attempts += 1;
 		internalPending = true;
 		try {
 			await onConfirm();
@@ -74,7 +79,7 @@
 			<AlertDialog.Title>{title}</AlertDialog.Title>
 			<AlertDialog.Description>{description}</AlertDialog.Description>
 		</AlertDialog.Header>
-		{@render children?.()}
+		{#if children}<div class="max-h-[60vh] overflow-y-auto">{@render children()}</div>{/if}
 		{#if shownError != null}
 			<Alert.Root variant="destructive">
 				<TriangleAlertIcon class="size-4" aria-hidden="true" />
@@ -82,30 +87,16 @@
 			</Alert.Root>
 		{/if}
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel disabled={isPending}>
-				{#snippet child({ props })}
-					<Button {...props} variant="outline" disabled={isPending}>
-						{cancelLabel}
-					</Button>
-				{/snippet}
-			</AlertDialog.Cancel>
+			<AlertDialog.Cancel variant="outline" disabled={isPending}>{cancelLabel}</AlertDialog.Cancel>
 			<AlertDialog.Action
 				variant={variant === 'destructive' ? 'destructive' : 'default'}
 				disabled={isPending}
+				onclick={(event) => void handleConfirm(event)}
 			>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant={variant === 'destructive' ? 'destructive' : 'default'}
-						disabled={isPending}
-						onclick={(event) => void handleConfirm(event)}
-					>
-						{#if isPending}
-							<Spinner class="size-4" aria-hidden="true" />
-						{/if}
-						{confirmLabel}
-					</Button>
-				{/snippet}
+				{#if isPending}
+					<Spinner class="size-4 motion-reduce:animate-none" aria-hidden="true" />
+				{/if}
+				{confirmLabel}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
