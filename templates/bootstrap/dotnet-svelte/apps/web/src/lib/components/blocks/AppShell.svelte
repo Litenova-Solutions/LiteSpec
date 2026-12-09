@@ -327,17 +327,17 @@
 						title={openPaletteLabel}
 					>
 						<SearchIcon class="size-4" aria-hidden="true" />
-						<span class="hidden @md:inline">{openPaletteLabel}</span>
+						<span class="hidden @xl:inline">{openPaletteLabel}</span>
 						{#if openPaletteHint}
-							<Kbd class="hidden @md:inline-flex">{openPaletteHint}</Kbd>
+							<Kbd class="hidden @xl:inline-flex">{openPaletteHint}</Kbd>
 						{/if}
 					</Button>
 				{:else}
 					<Button variant="ghost" size="sm" onclick={onOpenPalette} aria-label={openPaletteLabel} title={openPaletteLabel}>
 						<SearchIcon class="size-4" aria-hidden="true" />
-						<span class="hidden @md:inline">{openPaletteLabel}</span>
+						<span class="hidden @xl:inline">{openPaletteLabel}</span>
 						{#if openPaletteHint}
-							<Kbd class="hidden @md:inline-flex">{openPaletteHint}</Kbd>
+							<Kbd class="hidden @xl:inline-flex">{openPaletteHint}</Kbd>
 						{/if}
 					</Button>
 				{/if}
