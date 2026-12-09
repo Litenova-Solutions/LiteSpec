@@ -1,7 +1,7 @@
 <script lang="ts" module>
-	import type { StatusTone } from './StatusBadge.svelte';
+	import type { StatusTone as BadgeStatusTone } from './StatusBadge.svelte';
 
-	export type { StatusTone };
+	export type StatusTone = BadgeStatusTone;
 
 	export interface ActionBannerPill {
 		id: string;

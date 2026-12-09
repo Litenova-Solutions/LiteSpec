@@ -1,12 +1,11 @@
+import { SvelteSet } from 'svelte/reactivity';
 import {
   computeSummaryCells,
   groupTableRows,
   sortTableRows,
   type DataTableColumn,
   type DataTableDensity,
-  type DataTableGroup,
   type DataTableSortState,
-  type DataTableSummaryCell,
 } from './table-helpers.js';
 
 /** One facet filter definition: the values a row carries for a facet id. */
@@ -292,7 +291,7 @@ export class ClientTableQuery<T> {
     const counts: Record<string, number> = {};
     if (!this.hasFacet(facetId)) return counts;
     for (const row of this.computeFilteredRows(facetId)) {
-      for (const value of new Set(this.rowFacetValues(facetId, row))) {
+      for (const value of new SvelteSet(this.rowFacetValues(facetId, row))) {
         counts[value] = (counts[value] ?? 0) + 1;
       }
     }

@@ -19,6 +19,7 @@
 	import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { cn } from '#lib/utils.js';
 
 	let {
@@ -85,7 +86,7 @@
 	);
 
 	const grouped = $derived.by(() => {
-		const groups = new Map<string | undefined, MultiSelectOption[]>();
+		const groups = new SvelteMap<string | undefined, MultiSelectOption[]>();
 		for (const option of options) {
 			const existing = groups.get(option.group);
 			if (existing) {

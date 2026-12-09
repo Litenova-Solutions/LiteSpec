@@ -16,6 +16,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Command from '#lib/components/ui/command/index.js';
 	import { Kbd, KbdGroup } from '#lib/components/ui/kbd/index.js';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { cn } from '#lib/utils.js';
 
 	let {
@@ -69,9 +70,9 @@
 	}
 
 	const grouped = $derived.by((): PaletteGroup[] => {
-		const byId = new Map(items.map((item) => [item.id, item] as const));
+		const byId = new SvelteMap(items.map((item) => [item.id, item] as const));
 		const recentEntries: PaletteEntry[] = [];
-		const seenRecent = new Set<string>();
+		const seenRecent = new SvelteSet<string>();
 		for (const id of recentIds ?? []) {
 			const item = byId.get(id);
 			if (item !== undefined && !seenRecent.has(id)) {
@@ -80,7 +81,7 @@
 			}
 		}
 
-		const groups = new Map<string, PaletteEntry[]>();
+		const groups = new SvelteMap<string, PaletteEntry[]>();
 		for (const item of items) {
 			const label =
 				item.group !== undefined && item.group.trim() !== '' ? item.group : defaultGroupLabel;

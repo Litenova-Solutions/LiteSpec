@@ -16,6 +16,7 @@
 	import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { SvelteMap } from 'svelte/reactivity';
 	import { cn } from '#lib/utils.js';
 
 	let {
@@ -65,7 +66,7 @@
 	const showClear = $derived(clearable && !disabled && !loading && value !== '');
 
 	const grouped = $derived.by(() => {
-		const groups = new Map<string | undefined, { key: string | undefined; options: ComboboxOption[] }>();
+		const groups = new SvelteMap<string | undefined, { key: string | undefined; options: ComboboxOption[] }>();
 		for (const option of options) {
 			const existing = groups.get(option.group);
 			if (existing) {

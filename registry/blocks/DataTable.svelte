@@ -8,6 +8,7 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import MoreHorizontal from '@lucide/svelte/icons/ellipsis';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+  import { SvelteMap } from 'svelte/reactivity';
   import { cn } from '#lib/utils.js';
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Checkbox from '#lib/components/ui/checkbox/index.js';
@@ -162,7 +163,7 @@
     source: readonly T[],
     sorted: readonly T[],
   ): RowEntry[] {
-    const queues = new Map<unknown, number[]>();
+    const queues = new SvelteMap<unknown, number[]>();
     source.forEach((row, index) => {
       const queue = queues.get(row);
       if (queue === undefined) queues.set(row, [index]);
