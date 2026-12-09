@@ -145,7 +145,7 @@
       <div class={cn('grid gap-4', gridClass, className)}>
         {#each items as item (item.id)}
           <Card.Root class="min-w-0">
-            <Card.Header class="flex flex-row items-start justify-between gap-2 space-y-0 pb-2">
+            <Card.Header class="flex flex-row items-start justify-between gap-2">
               <Card.Title
                 class="line-clamp-2 min-w-0 flex-1 text-sm font-medium break-words text-muted-foreground"
                 title={item.label}
@@ -154,15 +154,13 @@
               </Card.Title>
               {@render helpControl(item, 'end', 'size-7 shrink-0')}
             </Card.Header>
-            <Card.Content>
-              <div class="min-w-0">
-                {@render metricValue(item)}
-                {#if item.badge !== undefined && item.value !== undefined}
-                  <div class="mt-2">
-                    <StatusBadge label={item.badge.label} tone={item.badge.tone} />
-                  </div>
-                {/if}
-              </div>
+            <Card.Content class="min-w-0">
+              {@render metricValue(item)}
+              {#if item.badge !== undefined && item.value !== undefined}
+                <div class="mt-2">
+                  <StatusBadge label={item.badge.label} tone={item.badge.tone} />
+                </div>
+              {/if}
             </Card.Content>
           </Card.Root>
         {/each}

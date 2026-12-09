@@ -34,6 +34,7 @@
 		ariaLabel,
 		ariaInvalid,
 		error = null,
+		size = 'default',
 		onValueChange,
 		class: className
 	}: {
@@ -51,6 +52,7 @@
 		ariaLabel?: string;
 		ariaInvalid?: boolean;
 		error?: string | null | undefined;
+		size?: 'default' | 'sm';
 		onValueChange?: (value: string) => void;
 		class?: string;
 	} = $props();
@@ -92,7 +94,12 @@
 	}
 </script>
 
-<div class="@container flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-background">
+<div
+	class={cn(
+		'@container flex w-full min-w-0 items-center rounded-md border border-input bg-background',
+		size === 'sm' ? 'h-8' : 'h-9'
+	)}
+>
 	<Popover.Root bind:open>
 		<Popover.Trigger>
 			{#snippet child({ props })}
@@ -110,7 +117,8 @@
 					aria-invalid={ariaInvalid}
 					{disabled}
 					class={cn(
-						'h-9 w-full min-w-0 flex-1 shrink justify-between',
+						'w-full min-w-0 flex-1 shrink justify-between',
+						size === 'sm' ? 'h-8 px-2.5 text-xs' : 'h-9',
 						showClear && 'rounded-r-none',
 						className
 					)}
@@ -188,13 +196,13 @@
 	{#if showClear}
 		<Button
 			variant="ghost"
-			size="icon-lg"
+			size={size === 'sm' ? 'icon-sm' : 'icon-lg'}
 			aria-label={clearLabel}
 			title={clearLabel}
 			onclick={handleClear}
-			class="h-9 shrink-0 rounded-l-none"
+			class={cn('shrink-0 rounded-l-none', size === 'sm' ? 'h-8' : 'h-9')}
 		>
-			<XIcon class="size-4" aria-hidden="true" />
+			<XIcon class={size === 'sm' ? 'size-3.5' : 'size-4'} aria-hidden="true" />
 		</Button>
 	{/if}
 </div>

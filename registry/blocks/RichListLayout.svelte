@@ -9,6 +9,8 @@
 		showingLabel?: string | undefined;
 		previousLabel?: string | undefined;
 		nextLabel?: string | undefined;
+		firstLabel?: string | undefined;
+		lastLabel?: string | undefined;
 		rowsPerPageLabel?: string | undefined;
 		pageLabel?: string | undefined;
 	}
@@ -154,6 +156,8 @@
 					showingLabel={pagination.showingLabel}
 					previousLabel={pagination.previousLabel}
 					nextLabel={pagination.nextLabel}
+					firstLabel={pagination.firstLabel}
+					lastLabel={pagination.lastLabel}
 					rowsPerPageLabel={pagination.rowsPerPageLabel}
 					pageLabel={pagination.pageLabel}
 				/>

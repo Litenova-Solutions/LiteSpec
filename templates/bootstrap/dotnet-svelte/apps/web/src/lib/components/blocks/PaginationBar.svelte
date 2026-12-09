@@ -1,6 +1,8 @@
 <script lang="ts">
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import ChevronsLeft from '@lucide/svelte/icons/chevrons-left';
+  import ChevronsRight from '@lucide/svelte/icons/chevrons-right';
   import { cn } from '#lib/utils.js';
   import * as Button from '#lib/components/ui/button/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
@@ -18,6 +20,8 @@
     showingLabel = 'Showing {from} to {to} of {total}',
     previousLabel = 'Previous',
     nextLabel = 'Next',
+    firstLabel = 'First page',
+    lastLabel = 'Last page',
     rowsPerPageLabel = 'Rows per page',
     pageLabel = 'Page {page} of {pages}',
     locale = undefined,
@@ -33,6 +37,8 @@
     showingLabel?: string | undefined;
     previousLabel?: string | undefined;
     nextLabel?: string | undefined;
+    firstLabel?: string | undefined;
+    lastLabel?: string | undefined;
     rowsPerPageLabel?: string | undefined;
     pageLabel?: string | undefined;
     locale?: string | undefined;
@@ -80,21 +86,21 @@
 
 <nav
   aria-label={paginationLabel}
-  class={cn('@container flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2', className)}
+  class={cn('@container flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs', className)}
 >
-  <p role="status" aria-live="polite" class="min-w-0 text-sm text-muted-foreground tabular-nums">{showingText}</p>
-  <div class="flex w-full min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2 @md:w-auto">
+  <p role="status" aria-live="polite" class="min-w-0 text-xs text-muted-foreground tabular-nums">{showingText}</p>
+  <div class="flex w-full min-w-0 flex-wrap items-center justify-end gap-2.5 @md:w-auto @md:gap-4">
     {#if onPageSizeChange !== undefined}
       <div class="flex min-w-0 items-center gap-2">
         <Label
           for={pageSizeId}
           title={rowsPerPageLabel}
-          class="min-w-0 truncate text-sm font-normal text-muted-foreground"
+          class="hidden @md:inline text-xs font-normal text-muted-foreground"
         >
           {rowsPerPageLabel}
         </Label>
         <Select.Root type="single" value={String(safePageSize)} onValueChange={handlePageSizeChange}>
-          <Select.Trigger id={pageSizeId} size="sm" aria-label={rowsPerPageLabel} class="h-8 tabular-nums">
+          <Select.Trigger id={pageSizeId} size="sm" aria-label={rowsPerPageLabel} class="h-8 w-16 text-xs tabular-nums">
             <Select.Value />
           </Select.Trigger>
           <Select.Content>
@@ -105,29 +111,45 @@
         </Select.Root>
       </div>
     {/if}
-    <span class="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{pageText}</span>
-    <div class="flex shrink-0 items-center gap-1.5">
+    <span class="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{pageText}</span>
+    <div class="flex shrink-0 items-center gap-1">
       <Button.Root
         variant="outline"
-        size="sm"
-        class="h-8 min-h-8 min-w-8"
+        size="icon-sm"
+        class="hidden @md:inline-flex"
+        disabled={currentPage <= 0}
+        aria-label={firstLabel}
+        onclick={() => onPageChange(0)}
+      >
+        <ChevronsLeft class="size-3.5" aria-hidden="true" />
+      </Button.Root>
+      <Button.Root
+        variant="outline"
+        size="icon-sm"
         disabled={currentPage <= 0}
         aria-label={previousLabel}
         onclick={() => onPageChange(currentPage - 1)}
       >
-        <ChevronLeft class="size-4" aria-hidden="true" />
-        <span class="hidden @md:inline">{previousLabel}</span>
+        <ChevronLeft class="size-3.5" aria-hidden="true" />
       </Button.Root>
       <Button.Root
         variant="outline"
-        size="sm"
-        class="h-8 min-h-8 min-w-8"
+        size="icon-sm"
         disabled={currentPage >= pageCount - 1}
         aria-label={nextLabel}
         onclick={() => onPageChange(currentPage + 1)}
       >
-        <span class="hidden @md:inline">{nextLabel}</span>
-        <ChevronRight class="size-4" aria-hidden="true" />
+        <ChevronRight class="size-3.5" aria-hidden="true" />
+      </Button.Root>
+      <Button.Root
+        variant="outline"
+        size="icon-sm"
+        class="hidden @md:inline-flex"
+        disabled={currentPage >= pageCount - 1}
+        aria-label={lastLabel}
+        onclick={() => onPageChange(pageCount - 1)}
+      >
+        <ChevronsRight class="size-3.5" aria-hidden="true" />
       </Button.Root>
     </div>
   </div>

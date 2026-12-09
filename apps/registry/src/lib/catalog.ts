@@ -367,6 +367,7 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('loading', 'boolean', false, 'Loading state of the trigger.'),
 		prop('loadingLabel', 'string', false, 'Label shown while loading.'),
 		prop('disabled', 'boolean', false, 'Disables the combobox.'),
+		prop('size', "'default' | 'sm'", false, 'Trigger height: default (36px) for forms or sm (32px) for filter bars.'),
 		prop('onValueChange', '(value) => void', false, 'Called when the selection changes.')
 	],
 	'litespec-date-picker': [
@@ -446,6 +447,8 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('PaginationBar.totalCount', 'number', true, 'Total matching rows.'),
 		prop('PaginationBar.onPageChange', '(pageIndex) => void', true, 'Called when the page changes.'),
 		prop('PaginationBar.onPageSizeChange', '(pageSize) => void', false, 'Called when the page size changes.'),
+		prop('PaginationBar.firstLabel', 'string', false, 'Accessible label of the first page button.'),
+		prop('PaginationBar.lastLabel', 'string', false, 'Accessible label of the last page button.'),
 		prop('TableViewControls.columns', 'TableViewColumn[]', false, 'Columns offered in the column chooser; each column may set hideable.'),
 		prop('TableViewControls.hiddenColumns', 'string[] (bindable)', false, 'Ids of hidden columns.'),
 		prop('TableViewControls.onHiddenColumnsChange', '(next) => void', false, 'Called when the hidden columns change.'),

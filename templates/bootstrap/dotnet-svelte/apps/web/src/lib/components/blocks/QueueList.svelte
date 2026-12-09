@@ -386,7 +386,7 @@
 {/snippet}
 
 {#if variant === 'card'}
-  <Card.Root class={cn('@container min-w-0', className)}>
+  <Card.Root class={cn('@container min-w-0 pb-0', className)}>
     {#if (title !== undefined && title !== '') ||
       (description !== undefined && description !== '') ||
       (headerBadge !== undefined && headerBadge !== '')}

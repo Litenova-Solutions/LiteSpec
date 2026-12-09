@@ -1,9 +1,9 @@
 <script lang="ts" generics="T">
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
-  import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
   import Inbox from '@lucide/svelte/icons/inbox';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import MoreHorizontal from '@lucide/svelte/icons/ellipsis';
@@ -288,31 +288,23 @@
       displayRowCount > 0,
   );
   const cellPadClass = $derived(
-    density === 'compact' ? 'py-1.5' : density === 'comfortable' ? 'py-3.5' : 'py-2.5',
+    density === 'compact' ? 'py-2' : density === 'comfortable' ? 'py-4' : 'py-3',
   );
-  const headClass = $derived(density === 'compact' ? 'h-8' : undefined);
+  const headClass = $derived(density === 'compact' ? 'h-8' : 'h-9');
   const tableTextClass = $derived(density === 'compact' ? 'text-xs' : 'text-sm');
   const surfaceClass = $derived(
     surface === 'framed'
-      ? 'rounded-lg border border-border bg-card overflow-hidden'
+      ? 'rounded-lg border border-border/80 bg-card overflow-hidden'
       : surface === 'plain'
         ? ''
-        : 'border-y border-border',
+        : 'border-y border-border/70',
   );
   const headerRowClass = $derived(
-    surface === 'ledger'
-      ? 'bg-muted/35 hover:bg-muted/35'
-      : surface === 'framed'
-        ? 'bg-muted/20 hover:bg-muted/20'
-        : 'hover:bg-transparent',
+    surface === 'framed'
+      ? 'border-border/70 bg-muted/20 hover:bg-muted/20'
+      : 'border-border/80 bg-transparent hover:bg-transparent',
   );
-  const ledgerHeadClass = $derived(
-    surface === 'ledger'
-      ? density === 'compact'
-        ? 'text-xs font-medium text-muted-foreground'
-        : 'h-9 text-xs font-medium text-muted-foreground'
-      : undefined,
-  );
+  const headTextClass = 'text-xs font-medium text-muted-foreground';
 
   function clearSelection(): void {
     selectedIds = [];
@@ -404,7 +396,10 @@
   {@const rowActionLabel = `${actionsLabel}: ${firstColumnText !== '' ? firstColumnText : rowId}`}
   <Table.Row
     data-state={selectedSet.has(rowId) ? 'selected' : undefined}
-    class={onRowClick === undefined ? undefined : 'cursor-pointer'}
+    class={cn(
+      'border-border/60 hover:bg-muted/35 data-[state=selected]:bg-muted/55',
+      onRowClick !== undefined && 'cursor-pointer',
+    )}
     onclick={onRowClick === undefined
       ? undefined
       : (event: MouseEvent) => handleRowClick(event, entry.row)}
@@ -566,12 +561,12 @@
       <Table.Header>
         <Table.Row class={headerRowClass}>
           {#if expandableRow !== undefined}
-            <Table.Head class={cn('w-14 px-1 @md:w-11', headClass, ledgerHeadClass)}>
+            <Table.Head class={cn('w-14 px-1 @md:w-11', headClass, headTextClass)}>
               <span class="sr-only">{expandLabel}</span>
             </Table.Head>
           {/if}
           {#if selectable}
-            <Table.Head class={cn(headClass, ledgerHeadClass)}>
+            <Table.Head class={cn(headClass, headTextClass)}>
               <Checkbox.Root
                 checked={allSelected}
                 indeterminate={hasPartialSelection}
@@ -585,7 +580,7 @@
             <Table.Head
               class={cn(
                 headClass,
-                ledgerHeadClass,
+                headTextClass,
                 columnPriorityClass(column.priority),
                 numericCellClass(column.numeric, column.align),
                 column.headerClass,
@@ -601,16 +596,24 @@
               {#if column.sortable === true}
                 <button
                   type="button"
-                  class="focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2 inline-flex items-center gap-1 rounded-sm hover:text-foreground"
+                  class={cn(
+                    'group hover:text-foreground focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2 inline-flex items-center gap-1 rounded-sm font-medium transition-colors',
+                    (column.numeric === true || column.align === 'right') &&
+                      'ml-auto flex-row-reverse',
+                    direction !== null && 'text-foreground',
+                  )}
                   onclick={() => toggleSort(column.id)}
                 >
                   <span>{column.header}</span>
                   {#if direction === 'asc'}
-                    <ArrowUp class="size-3.5" aria-hidden="true" />
+                    <ArrowUp class="text-primary size-3.5" aria-hidden="true" />
                   {:else if direction === 'desc'}
-                    <ArrowDown class="size-3.5" aria-hidden="true" />
+                    <ArrowDown class="text-primary size-3.5" aria-hidden="true" />
                   {:else}
-                    <ArrowUpDown class="size-3.5 opacity-60" aria-hidden="true" />
+                    <ChevronsUpDown
+                      class="size-3.5 opacity-30 transition-opacity group-hover:opacity-85 group-focus-visible:opacity-85"
+                      aria-hidden="true"
+                    />
                   {/if}
                 </button>
               {:else}
@@ -619,7 +622,7 @@
             </Table.Head>
           {/each}
           {#if rowActions !== undefined}
-            <Table.Head class={cn(headClass, ledgerHeadClass)}>
+            <Table.Head class={cn(headClass, headTextClass)}>
               <span class="sr-only">{actionsLabel}</span>
             </Table.Head>
           {/if}
@@ -698,7 +701,7 @@
         {:else if displayGroups !== undefined}
           {#each displayGroups as group (group.key)}
             {@const collapsed = collapsedGroupKeys.includes(group.key)}
-            <Table.Row class="bg-muted/30 hover:bg-muted/30">
+            <Table.Row class="bg-muted/30 hover:bg-muted/45 border-border/60">
               <Table.Cell colspan={columnCount} class="p-0">
                 <button
                   type="button"
@@ -738,7 +741,7 @@
       </Table.Body>
       {#if hasSummaryFooter}
         <Table.Footer>
-          <Table.Row class="bg-muted/25 hover:bg-muted/25 font-medium">
+          <Table.Row class="border-border/70 bg-muted/25 hover:bg-muted/25 font-medium">
             {#if expandableRow !== undefined}
               <Table.Cell class={cn('w-14 px-1 @md:w-11', cellPadClass)}></Table.Cell>
             {/if}

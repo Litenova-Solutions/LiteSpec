@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import CirclePlus from '@lucide/svelte/icons/circle-plus';
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
   import { cn } from '#lib/utils.js';
@@ -67,20 +67,15 @@
   <Popover.Root bind:open>
     <Popover.Trigger>
       {#snippet child({ props })}
-        <Button.Root {...props} variant="outline" size="sm" class="h-8 shrink min-w-0 max-w-full gap-1.5 border-dashed px-2.5 text-xs">
+        <Button.Root {...props} variant="outline" size="sm" class="h-8 shrink min-w-0 max-w-full gap-1.5 border-dashed px-2 text-xs">
+          <CirclePlus class="size-3.5 shrink-0" aria-hidden="true" />
           <span class="min-w-0 truncate">{title}</span>
           {#if selected.length > 0}
-            <Badge variant="secondary" class="tabular-nums">
+            <span class="bg-border mx-0.5 h-3.5 w-px shrink-0" aria-hidden="true"></span>
+            <Badge variant="secondary" class="rounded-sm px-1.5 font-normal tabular-nums">
               {selected.length > 99 ? '99+' : selected.length}
             </Badge>
           {/if}
-          <ChevronDown
-            class={cn(
-              'size-4 shrink-0 transition-transform motion-reduce:transition-none',
-              open ? 'rotate-180' : undefined,
-            )}
-            aria-hidden="true"
-          />
         </Button.Root>
       {/snippet}
     </Popover.Trigger>

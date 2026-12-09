@@ -95,9 +95,9 @@
     </div>
   {/if}
   {#if showSearch}
-    <div class="relative h-10 w-full @md:h-8 @md:w-72">
+    <div class="relative h-8 w-full @md:w-64">
       <Search
-        class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
         aria-hidden="true"
       />
       <Input
@@ -105,18 +105,18 @@
         bind:value={search}
         placeholder={searchPlaceholder}
         disabled={busy}
-        class="h-10 w-full @md:h-8 pr-12 pl-9 [&::-webkit-search-cancel-button]:hidden"
+        class="h-8 w-full pr-8 pl-8 text-sm [&::-webkit-search-cancel-button]:hidden"
         aria-label={searchAriaLabel ?? searchPlaceholder}
       />
       {#if search.length > 0}
         <button
           type="button"
           disabled={busy}
-          class="absolute top-1/2 right-1.5 inline-flex min-h-10 min-w-10 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @md:min-h-6 @md:min-w-6"
+          class="absolute top-1/2 right-1 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           onclick={clearSearch}
           aria-label={clearSearchLabel}
         >
-          <X class="size-4" aria-hidden="true" />
+          <X class="size-3.5" aria-hidden="true" />
         </button>
       {/if}
     </div>
@@ -126,12 +126,12 @@
   {/if}
   {#if secondaryFilters !== undefined}
     <Collapsible.Root bind:open={secondaryOpen} class="contents">
-      <Collapsible.Trigger disabled={busy} class={cn(Button.buttonVariants({ variant: 'outline', size: 'sm' }), 'h-8')}>
-        <SlidersHorizontal class="size-4" aria-hidden="true" />
+      <Collapsible.Trigger disabled={busy} class={cn(Button.buttonVariants({ variant: 'outline', size: 'sm' }), 'h-8 gap-1.5 text-xs')}>
+        <SlidersHorizontal class="size-3.5" aria-hidden="true" />
         <span>{moreFiltersLabel}</span>
         <ChevronDown
           class={cn(
-            'size-4 transition-transform motion-reduce:transition-none',
+            'size-3.5 transition-transform motion-reduce:transition-none',
             secondaryOpen ? 'rotate-180' : undefined,
           )}
           aria-hidden="true"
@@ -143,8 +143,14 @@
     </Collapsible.Root>
   {/if}
   {#if hasActiveFilters}
-    <Button.Root variant="ghost" size="sm" class="h-8" disabled={busy} onclick={() => onReset?.()}>
-      <X class="size-4" aria-hidden="true" />
+    <Button.Root
+      variant="ghost"
+      size="sm"
+      class="h-8 gap-1.5 text-xs"
+      disabled={busy}
+      onclick={() => onReset?.()}
+    >
+      <X class="size-3.5" aria-hidden="true" />
       <span>{resetLabel}</span>
     </Button.Root>
   {/if}
@@ -154,6 +160,8 @@
     </span>
   {/if}
   {#if trailing !== undefined}
-    {@render trailing()}
+    <div class="ml-auto flex flex-wrap items-center gap-2">
+      {@render trailing()}
+    </div>
   {/if}
 </div>

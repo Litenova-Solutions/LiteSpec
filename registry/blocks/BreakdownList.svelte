@@ -279,10 +279,10 @@
 
 <div class={cn('@container min-w-0', className)}>
   {#if surface === 'card'}
-    <Card.Root class="gap-0 py-0">
-      <div class="p-4">
+    <Card.Root>
+      <Card.Content>
         {@render bodyContent()}
-      </div>
+      </Card.Content>
     </Card.Root>
   {:else}
     <div class="border-y border-border">
