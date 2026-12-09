@@ -8,7 +8,7 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import MoreHorizontal from '@lucide/svelte/icons/ellipsis';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
-  import { SvelteMap } from 'svelte/reactivity';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { cn } from '#lib/utils.js';
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Checkbox from '#lib/components/ui/checkbox/index.js';
@@ -228,14 +228,14 @@
   );
 
   const hiddenColumnSet = $derived.by(() => {
-    const requested = new Set(hiddenColumns ?? []);
-    const effective = new Set<string>();
+    const requested = new SvelteSet(hiddenColumns ?? []);
+    const effective = new SvelteSet<string>();
     for (const column of columns) {
       if (column.hideable !== false && requested.has(column.id)) effective.add(column.id);
     }
     if (columns.length > 0) {
       const unique: DataTableColumn<T>[] = [];
-      const seen = new Set<string>();
+      const seen = new SvelteSet<string>();
       for (const column of columns) {
         if (!seen.has(column.id)) {
           seen.add(column.id);
