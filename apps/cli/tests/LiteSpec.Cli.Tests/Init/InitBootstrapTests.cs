@@ -28,6 +28,7 @@ public sealed class InitBootstrapTests
         Assert.DoesNotContain("__PROJECT__", readme, StringComparison.Ordinal);
         Assert.DoesNotContain("__NAMESPACE__", readme, StringComparison.Ordinal);
         Assert.DoesNotContain("__SCOPE__", readme, StringComparison.Ordinal);
+        Assert.DoesNotContain("__LITESPEC_VERSION__", readme, StringComparison.Ordinal);
         var kernel = Path.Combine(consumer.Path, "src", "TeamExpenses.Kernel", "Kernel.cs");
         Assert.True(File.Exists(kernel));
         Assert.False(Directory.Exists(Path.Combine(consumer.Path, "src", "__NAMESPACE__.Kernel")));
@@ -220,7 +221,7 @@ public sealed class InitBootstrapTests
         Directory.CreateDirectory(Path.Combine(starter, ".litespec"));
         File.WriteAllText(
             Path.Combine(starter, "README.md"),
-            "# __PROJECT__\n\nNamespace __NAMESPACE__ serves scope __SCOPE__.\n");
+            "# __PROJECT__\n\nNamespace __NAMESPACE__ serves scope __SCOPE__ on LiteSpec __LITESPEC_VERSION__.\n");
         File.WriteAllText(Path.Combine(starter, "notes.txt"), "Starter notes.\n");
         File.WriteAllText(
             Path.Combine(starter, "src", "__NAMESPACE__.Kernel", "Kernel.cs"),

@@ -409,7 +409,7 @@ static class InitCommand
 
                 // A template file ending in .template, such as a project file, is written without the suffix,
                 // so the release tree holds no file a build tool would treat as its own project.
-                var filledRelative = FillBootstrapText(relative, name, namespaceName, scopeName);
+                var filledRelative = FillBootstrapText(relative, name, namespaceName, scopeName, version);
                 filledRelative = filledRelative.EndsWith(TemplateSuffix, StringComparison.Ordinal) ? filledRelative[..^TemplateSuffix.Length] : filledRelative;
                 bootstrapPlan.Add((relative, Path.Combine(root, filledRelative), bytes));
             }
@@ -430,7 +430,7 @@ static class InitCommand
 
                 try
                 {
-                    overlayNode = RecordText.Parse(FillBootstrapText(overlayText, name, namespaceName, scopeName), yaml: true);
+                    overlayNode = RecordText.Parse(FillBootstrapText(overlayText, name, namespaceName, scopeName, version), yaml: true);
                 }
                 catch (JsonTextException exception)
                 {
@@ -483,7 +483,7 @@ static class InitCommand
 
                     if (TryDecodeText(bytes, out var decoded))
                     {
-                        File.WriteAllText(destination, FillBootstrapText(decoded, name, namespaceName, scopeName));
+                        File.WriteAllText(destination, FillBootstrapText(decoded, name, namespaceName, scopeName, version));
                     }
                     else
                     {
@@ -929,16 +929,18 @@ static class InitCommand
     /// <summary>The days a fresh starter's gap waiver holds: the time a new project has to run its gates and record the first passing proofs.</summary>
     const int StarterGapDays = 90;
 
-    /// <summary>Replaces the four bootstrap tokens in starter text or a starter path segment.</summary>
+    /// <summary>Replaces the bootstrap tokens in starter text or a starter path segment.</summary>
     /// <param name="text">The template text holding the tokens.</param>
     /// <param name="projectName">The value for <c>__PROJECT__</c>.</param>
     /// <param name="namespaceName">The value for <c>__NAMESPACE__</c>.</param>
     /// <param name="scopeName">The value for <c>__SCOPE__</c>.</param>
+    /// <param name="version">The LiteSpec package version for <c>__LITESPEC_VERSION__</c>, including any candidate suffix.</param>
     /// <returns>The text with every token filled; <c>__GAP_EXPIRES_ON__</c> becomes the date <see cref="StarterGapDays"/> days after today.</returns>
-    static string FillBootstrapText(string text, string projectName, string namespaceName, string scopeName) =>
+    static string FillBootstrapText(string text, string projectName, string namespaceName, string scopeName, string version) =>
         text.Replace("__PROJECT__", projectName, StringComparison.Ordinal)
             .Replace("__NAMESPACE__", namespaceName, StringComparison.Ordinal)
             .Replace("__SCOPE__", scopeName, StringComparison.Ordinal)
+            .Replace("__LITESPEC_VERSION__", version, StringComparison.Ordinal)
             .Replace("__GAP_EXPIRES_ON__", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(StarterGapDays).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
     /// <summary>Decodes starter bytes as text unless they are binary.</summary>

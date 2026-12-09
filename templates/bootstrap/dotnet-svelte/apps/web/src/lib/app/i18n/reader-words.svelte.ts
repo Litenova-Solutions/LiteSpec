@@ -6,7 +6,9 @@
 import { words as englishWords } from "./en.ts";
 import { words as dutchWords } from "./nl.ts";
 
-export type ReaderWords = typeof englishWords;
+type WidenStrings<T> = T extends string ? string : { readonly [K in keyof T]: WidenStrings<T[K]> };
+
+export type ReaderWords = WidenStrings<typeof englishWords>;
 
 const dictionaries = { en: englishWords, nl: dutchWords } satisfies Record<string, ReaderWords>;
 

@@ -11,10 +11,10 @@
   import StatusBadge from "#lib/components/blocks/StatusBadge.svelte";
   import {
     listCheckInsQueryOptions,
+    SignInRequiredError,
     toListCheckInsRows,
   } from "#lib/modules/health/index.ts";
   import type { ListCheckInsRow } from "#lib/modules/health/index.ts";
-  import { SignInRequiredError } from "#lib/modules/health/sign-in-required.ts";
   import { screens } from "#lib/app/screen-contracts.generated.ts";
   import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
 

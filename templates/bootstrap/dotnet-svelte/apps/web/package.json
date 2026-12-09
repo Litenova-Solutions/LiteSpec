@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.x",
-    "@litespec/eslint-plugin": "7.0.0",
+    "@litespec/eslint-plugin": "__LITESPEC_VERSION__",
     "@playwright/test": "1.x",
     "@sveltejs/adapter-node": "6.x",
     "@sveltejs/kit": "3.x",

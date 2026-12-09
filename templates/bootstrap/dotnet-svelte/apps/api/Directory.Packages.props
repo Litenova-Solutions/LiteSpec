@@ -43,6 +43,6 @@
     <PackageVersion Include="LiteBus.Queries.Abstractions" Version="8.0.0-preview.9" />
     <PackageVersion Include="LiteBus.Storage.PostgreSql" Version="8.0.0-preview.9" />
     <!-- The gate supplies LiteSpec.Analyzers from a local feed; no project restores it from nuget.org. -->
-    <PackageVersion Include="LiteSpec.Analyzers" Version="7.0.0" />
+    <PackageVersion Include="LiteSpec.Analyzers" Version="__LITESPEC_VERSION__" />
   </ItemGroup>
 </Project>

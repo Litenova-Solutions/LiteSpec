@@ -10,9 +10,9 @@
   import StatusBadge from "#lib/components/blocks/StatusBadge.svelte";
   import {
     readCheckInQueryOptions,
+    SignInRequiredError,
     toReadCheckInRecord,
   } from "#lib/modules/health/index.ts";
-  import { SignInRequiredError } from "#lib/modules/health/sign-in-required.ts";
   import { screens } from "#lib/app/screen-contracts.generated.ts";
   import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
   import type { PageProps } from "./$types";

@@ -54,7 +54,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - A command handler loads, calls one act and stages; it sends no command, query or event. LS2021 reports a mediator held by a type that is no endpoint, event handler or job, and LS2022 reports an event published by user code: only the pipeline publishes, staging each declared module event and integration event in the same commit.
 - Domain holds state records for each aggregate lifecycle, closed sets as record hierarchies with stable codes, typed version 7 identifiers, domain exceptions for refused rules, and immutable domain facts. LS1018 reports a static helper class in Domain; only a class whose members are all extension methods is allowed. LS1019 reports an asynchronous member in Domain; only a repository interface declares asynchronous members. LS2041 reports a closed-set code compared or held as a string literal; its code fix replaces the literal with the typed case or its `CodeValue` constant so a renamed code fails the build.
 - A result is named after its use case and message kind: the result of a `{UseCase}Command` is `{UseCase}CommandResult`, and of a `{UseCase}Query` is `{UseCase}QueryResult`. LS2042 reports a result named otherwise, including a framework type. The submit expense command returns `SubmitExpenseCommandResult`.
-- The `LiteSpec.Analyzers` package ships 70 diagnostics. Added: LS1018, LS1019, LS2022, LS2025, LS2028, LS2041 and LS2042. Changed: LS1001, LS1014, LS2007, LS2014, LS2018, LS2019, LS2021, LS2038, LS2039 and LS2040. Removed: LS2017. Code fixes ship beside the rules they correct: closed-set code literals (LS2041), floating point in exact quantities (LS1008), async names (LS3001), cancellation token position (LS3002), internal sealed implementation types (LS2001), unsealed concrete and state types (LS1004, LS3004), partial declarations, mark style, and hand-written runtime values.
+- The `LiteSpec.Analyzers` package ships 100 active diagnostics. Added: LS1018, LS1019, LS1022, LS1023, LS1024, LS2022, LS2025, LS2028, LS2041 through LS2053, and LS3006 through LS3008. Changed: LS1001, LS1014, LS2007, LS2014, LS2018, LS2019, LS2021, LS2038, LS2039 and LS2040. Removed: LS2017, LS5001, LS5002, LS5007 and LS5008. Code fixes ship beside the rules they correct: closed-set code literals (LS2041), floating point in exact quantities (LS1008), async names (LS3001), cancellation token position (LS3002), internal sealed implementation types (LS2001), unsealed concrete and state types (LS1004, LS3004), partial declarations, mark style, and hand-written runtime values.
 - Finding codes merge and move with the model: `generated-drift` is now `sync-drift`; `atomic-group-*` is now `atomicity-*`; `constituent-parent-missing` is now `part-parent-missing`; `notification-sender-missing` is now `notification-effect-missing`; `permission-orphaned` and `role-orphaned` are now `permission-unused` and `role-unused`; `integration-event-field-uncarried` is now `event-field-uncarried`; `knowledge-reference-invalid` is now `rulebook-reference-invalid`; `knowledge-set-missing` is now `variant-set-missing`; `knowledge-variation-undeclared` is now `rulebook-variation-undeclared`; and the six `reference-data-*` codes are now `rule-table-*`. Removed: `decision-decides-duplicate`, `async-settles-missing`, `constraint-effect-unlisted` and `constraint-effect-uncited`.
 - Parity checks compare code and contracts with the records: `audit-missing`, `tenant-reason-missing`, `refusal-catalog-drift`, `policy-undeclared`, `frontend-refusal-unknown`, `frontend-permission-unknown`, `openapi-contract-drift`, `operation-use-case-drift`, `client-drift`, `definition-drift`, `contract-break`, `screen-command-limit`, `screen-section-limit`, `route-line-limit`, `mcp-tool-unmounted`, and `analyzer-lowering-unrecorded`.
 
@@ -76,7 +76,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - `litespec verify` runs every scenario probe against the running product: `probe-failed` for a wrong status, refusal or field, and `probe-unreachable` when the host or sign-in is not reached. With `--adversarial` it replays probes with no session (`access-limit-failed` on a 2xx reply), five at once for write commands with idempotency (`idempotency-failed` on a 5xx reply or two differing 2xx replies), and with swapped or oversized input (`input-handling-failed` on a 5xx reply, `input-validation-failed` on a 2xx reply to a swapped type).
 - `litespec verify persistence-compat` checks that stored snapshots still read: `snapshot-read-failed` on a line that no longer reads, and `snapshot-missing` when a release folder holds none. `litespec verify production-smoke` boots the production containers, polls the health path for up to 120 seconds, and requests each smoke path: `production-readiness-failed`, `path-failed`, and `stub-adapter-shown` for a readiness body listing a stand-in.
 - The project file holds the `verify` block naming base URL, sign-in requests, values, headers, `valuesFrom`, the persistence harness and production, and the `tenancy` block stating why one deployment serves many customers.
-- `litespec audit semantic` maps changed files to the use cases they touch and writes one review packet per use case, reporting `code-unimplemented` on changed lines holding stub markers. `litespec docs` reviews changed docs and records and re-renders book pages of changed records; `litespec ui audit` visits each route of the running application and runs geometry sensors, while `litespec ui review --since <ref>` pairs changed routes with their golden baseline PNGs in a review packet.
+- `litespec audit semantic` maps changed files to the use cases they touch and writes one review packet per use case, reporting `code-unimplemented` on changed lines holding stub markers. `litespec docs` reviews changed docs and records and re-renders book pages of changed records; `litespec ui audit` visits each route of the running application across configured widths, color schemes, and auth states, runs geometry and health sensors, and writes screenshots with `audit.json`; `litespec ui blocks` lists, copies, and diffs the bundled Svelte registry blocks offline.
 - Screens name one job and one page type, offer at most four commands outside a hub, and stay within the route line limit. Passing probes, token-limit checks, and `litespec ui audit` (`route-suite`) count as proof beside tests. Decision 0124, Organize UI Around Jobs and Visual Verification, records why.
 
 ### Part I: Presets, the Book and Publishing
@@ -94,46 +94,14 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - The marker header applies to cookie-authenticated writes only; Bearer, OAuth protocol and signed webhook endpoints pass without it.
 - A glossary term carries `plainLabels` per language for non-specialist screens, and the wording-alias check accepts them.
 - A rule-table row carries `citation`, `sourceUrl` and `explanations` per language; `rule-table-explanation-language-missing` reports a row that leaves out a language an entry point declares for a screen reading the table (`litespec/core/rulebooks#localize-explained-rule-table-rows`).
-- A generated route reads its words in the reader's language: it takes `readerWords()` once and derives the screen dictionary from `words.current`, so one route serves every language an entry point declares, and `ui-i18n-key-unknown` checks keys read under `current` (`litespec/packs/svelte/data#read-route-words-in-the-readers-language`).
-- `ListPage` gains an `export` region, as `ReportPage` has, so a list such as the library product's loan list can export the loans of a period. The region holds `export`: a query the reader saves, which a generated route runs through the module helper `<useCase>Download`, or a command that records the export, which it runs through `<useCase>Command` and then reads the list again. A generated list route supplies the export inputs from a route parameter, a filter or range value, the idempotency key, or a query input the module helper fills; sync fails on an input none of them supplies.
-- A generated route type-checks against the module helpers it calls. A `HomePage` or `ReportPage` metric or chart series whose query output is money passes the amount and currency to the package, which shows it with `Money`; a chart category reads as text. A `ListPage` filter on a date input renders a date field, and one on a list input whose items hold one choice field renders a select of those choices. A `FormPage` loader passes route parameters by name and navigates through `resolve()`, and a form with no fields declares no draft.
-- An entry point names in `session.holds` the aggregates whose chosen record its session keeps, such as the branch a librarian works at in the library product. A generated route leaves each command input identifying one of them to the module helper, which reads it from the session, as it does an input the screen query also takes.
-- A generated record route reads a command input its loaded record holds as a top-level field from that record, and runs the command only once the record has loaded, so a command that confirms the version of the figures the reader saw takes it from the record.
-- A generated form draws a boolean command input as a checkbox that holds a boolean and a date input as a date field, and a generated route reads the labels of a `lines` region from `screen.lines.<field>` in the screen dictionary: `title`, `add`, `remove` and one `columns.<column>` key per column.
-- A generated settings route writes each group as the object the package `SettingsPage` takes, with `rowKey`, `rowHref`, `command`, `state`, `errorText` and `onRetry` as properties.
-- A generated form holds its variant choice in `chosenVariant`, so a variant field named `kind` keeps one state of its own.
-- `@litespec/ui-svelte` ships `workList` and `columnsGroup`, which check one home work list or one settings columns group against its own row type; `HomePage` and `SettingsPage` take the checked tables, so one page holds tables over different rows. A generated home or settings route builds each table with them.
-- A generated form with a `load` prefills only the fields the loaded record outputs; a field the record does not output, such as a new booking date asked beside a loaded counterparty, starts empty.
-- A generated home route reads its dictionary labels from camelCase keys, `screen.workLists.<list>` and `screen.onboarding.steps.<step>`, like every other region.
-- A locale dictionary folder may hold one `screens/` folder with one dictionary file per screen record beside its module and frame area files; any other subfolder of a locale, or of `screens/`, still reports `code-placement-drift` (`litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale`).
-- A settings columns group may name `list`, the list output of its query whose rows the columns show, so one query with several list outputs fills one columns group per list, each with its own row type, row mapper and row key; `litespec sync` refuses a `list` the query does not output and a `list` on a fields group.
-- A generated route creates an idempotency key input with the random source only when no route parameter, field, screen query input, session-held record or loaded record field supplies it, so a key input the loaded record holds (a version or a reopen count) carries the value the person saw.
-- The translation key check skips a TypeScript `satisfies` or `as` operator and the type after it, so a dictionary object that ends in `satisfies Record<string, Words>` adds no `satisfies`, `Record` or type-name key to its locale.
-- `LS3006` counts a constructor as a dependency constructor when every parameter is a service: an interface, or a class that is not a record, a string, or a collection. A handler that injects a concrete Domain service or an abstract clock stays under `LS2043`'s dependency budget instead of the five-parameter value budget.
-- `LS3006`, `LS3007` and `LS3008` ignore an external system's wire types in a `Models/` folder below an Infrastructure adapter or protocol folder, since the external format sets their fields. A card feed transaction with eight columns keeps its eight positional fields.
-- The analyzer package keeps `LS3006`, `LS3007` and `LS3008` out of a project's warnings-as-errors promotion, as it keeps the traceability rules. The parameter budgets report at warning severity as review signals, so a project that treats warnings as errors still sees them on every build without failing it.
-- `LS2043` leaves an `IAuditScope` parameter out of a handler's dependency budget, as it leaves `IExecutionContext` and `IParsedMessage` out. The audit pre-handler opens the scope for each message, so a Claimwick submit handler with six business dependencies and the audit scope stays within the budget.
-- A generated route passes a route parameter to a command input as `page.params.<name> ?? ""`, and a row address parameter reads the row field that names it with or without its identifier suffix, so `{statement}` reads `statementId`.
-- `litespec sync` writes every route it can render and reports each screen whose route cannot render from its records with its file and reason, exiting 1, instead of stopping the whole run at the first such screen; `model check` reports each one as `sync-drift` on the screen record.
-- A generated `SettingsPage` route reads its facets from the entry point section holding the screen, in `sections` where a multi-facet area keeps its sub-navigation, and then in the `navigation` groups. `@litespec/ui-svelte` ships `CustomPage`, the frame a custom screen composes its regions in, with the page heading, lead sentence, actions and declared width, and `data-page-type="custom"` on its root; `route-page-type-drift` accepts a custom route whose root is `CustomPage` or a component its custom regions name, and its message names that remedy.
-- The `@litespec/eslint-plugin` layout and arbitrary value rules read a template string only in a class position, so a route id passed to `resolve()` or written in a template string is no class list.
-- `LS2019` lets a reaction or job name the `Inputs/` rows of the command or query it sends, since a message cannot be sent without them; the handler, validator and `Outputs/` rows of that use case stay private to it.
-- Closed folders, suffix/prefix enforcement, and `structure.extensions` keep module, contracts, and aggregate files strictly placed while permitting declared project-specific folders (`8cf4b856d`, `1f42345ba`).
-- Future-Driven Core (`decision/0135-future-driven-core`), `RulesDirections`, and `LS1022`--`LS1024` guide core models, stored documents, and contracts to weigh declared directions without building unrequested behavior (`5b9448b7d`).
-- Wave A1 adds `design-contract.schema.yaml`, OKLab token limits, theme axes, and `TokensCssRenderer` (`ead107b99`).
-- Wave A2+B1 updates bordered presets, uniform 1200px shell, `Answer`, `Insight`, `MetricDelta`, `@litespec/no-raw-color`, and anti-touching plus `route-geometry-drift` audit sensors (`0cd724ab0`).
+- A route reads its words in the reader's language through `readerWords()` and derives its screen dictionary from `words.current`, and `ui-i18n-key-unknown` checks keys read under `current` (`litespec/packs/svelte/data#read-route-words-in-the-readers-language`). A locale dictionary folder may hold one `screens/` folder with one dictionary file per screen record beside its module and frame area files; any other subfolder reports `code-placement-drift` (`litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale`). The translation key check skips a TypeScript `satisfies` or `as` operator and the type after it.
+- `LS3006` counts a constructor as a dependency constructor when every parameter is a service: an interface, or a class that is not a record, a string, or a collection. `LS3006`, `LS3007` and `LS3008` ignore an external system's wire types in a `Models/` folder below an Infrastructure adapter or protocol folder, and the analyzer package keeps `LS3006`, `LS3007` and `LS3008` out of warnings-as-errors promotion so parameter budgets report as warnings.
+- `LS2043` leaves an `IAuditScope` parameter out of a handler's dependency budget beside `IExecutionContext` and `IParsedMessage`. `LS2019` lets a reaction or job name the `Inputs/` rows of the command or query it sends while keeping the handler, validator and `Outputs/` rows private to that use case.
+- Closed folders, suffix/prefix rules, and `structure.extensions` keep module, contracts, and aggregate files placed while allowing declared project-specific folders. Future-Driven Core (`decision/0135-future-driven-core`), `RulesDirections`, and `LS1022` through `LS1024` guide core models, stored documents, and contracts to weigh declared directions without building unrequested behavior.
 - `paths.seeds` and `.svelte` scanning in `SeedMarkReader` let development projects and Svelte sources carry seeds marks; `litespec sync` adds `kind: cast` (`CastData.cs` under `#if DEBUG` for `.NET` and `cast.ts` for `svelte`); `AuditPolicy` merges cast party and person names into phrase-aware `properNouns` in `audit.js` without splitting multi-word names; `litespec verify` isolates sessions per probe and adds an optional `verify.cleanup` hook (`probe-cleanup-failed`); and `write-human-docs-for-the-cold-reader` uses consumer-neutral wording.
-- Placement checks read a declared aggregate or part named like a message (`*Request`) as a Domain type, count the cases of a closed set a port returns as port types, and read the use case below an aggregate folder in `Application/UseCases/` as the home of a shared Domain service consumer.
-- The model reads a module `Mcp/` folder as the Mcp layer, so an MCP tool adapter there is a technical class that carries the `implements` mark of the use case it serves, as an endpoint in `WebApi/` does.
-- `shared-type-placement-wide` leaves a Domain service that names the types of two or more aggregates in `Domain/Services/`, the one Domain folder that may build each aggregate's values and refusals, and counts the use cases a service reaches through another service that names it. Its remedy names the aggregate's Domain `UseCases/` folder for a service that holds a Domain rule.
-- A module `Domain/Services/` folder holds files plus one level of PascalCase concept folders, like `Values/` and `Exceptions/`, so a module past 12 shared services groups them by the concept they compute. LS1014 reads the method inputs of services in a concept folder that declares its own namespace.
-- A team may approve one offline visual mockup before the golden screens (Stage 1.5), and the Svelte pack documents `CommandPalette`, `ChartCard` and `RuleExplainer` as product composites.
-- `route-page-type-drift` skips the top-level Svelte `{#snippet}...{/snippet}` blocks of a hand-written route, counting nested pairs, before it reads the root component. A snippet renders nothing where it is declared, so a route that declares its cell snippets before its page type component still composes that page type.
-- A `RecordPage` shows up to 4 related figures in `metrics`, offers up to 3 files of the record in `exports` (each an offered query that returns one file), and opens each item of a `lines` entry on the screen its `rowOpens` names, filling that screen's address from the item fields of the same name. A form field takes its choices from an offered query in `options` (`{query, list?, value, label}`) and its proposed value from one in `suggestedBy` (`{query, field}`), and a form line column takes `{field, options}`. Each such query fills its inputs by name from the page address, then the loaded record, then the form values, takes an input identifying a record the entry point's session holds from the session, as commands do, with an entry's `inputs` (and a line's `rowInputs`) mapping an input to a field of another name; it never counts toward the four offered commands, and `screen-slot-unresolved` reports a required input none of them fills or a mapping that names no input or no field. A `metrics` entry whose `field` names a list output shows the item count.
-- A list `primary` or record command runs in place when the reader only picks files and every other input comes from the page address, the loaded record, a minted key or the server: the reader picks the file, the route sends the command with the minted keys, shows the refusal, and reloads. `screen-slot-unresolved` reports a list `primary` that neither runs in place nor opens a screen in `leadsTo` offering it.
-- A `list` input or output may hold items of type `file` (`items: {type: file, contentTypes, maxSize}`), so a command that takes several uploaded files states each one as a file instead of a file name. The model check accepts a list of scalar items, such as files or text, and reports a list with no items only when the items state neither a type nor fields.
-- Each label array a generated route builds from screen labels is a `$derived` constant, so a language change re-reads every label.
-- The Svelte frontend reader records a navigation or screen link written through `resolve` from `$app/paths`: `goto(resolve('/account/preferences'))` navigates to `/account/preferences`, and `resolve('/books/invoices/[id]', { id })` links `/books/invoices/*`. A `resolve` from any other module, or with a non-literal first argument, records nothing.
+- Placement checks read a declared aggregate or part named like a message (`*Request`) as a Domain type, count the cases of a closed set a port returns as port types, read the use case below an aggregate folder in `Application/UseCases/` as the home of a shared Domain service consumer, and read a module `Mcp/` folder as the Mcp layer. `shared-type-placement-wide` leaves a Domain service spanning two or more aggregates in `Domain/Services/`, and `Domain/Services/` holds files plus one level of PascalCase concept folders with LS1014 reading their method inputs.
+- A `list` input or output may hold items of type `file` (`items: {type: file, contentTypes, maxSize}`), and the model check accepts a list of scalar items such as files or text.
+- The Svelte frontend reader records a navigation or screen link written through `resolve` from `$app/paths` when given a literal route id.
 
 ### Part K: Process Records and Tenant Erasure
 
@@ -155,10 +123,19 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - Claimwick adds the `closure` process module and its account-closure process, which erases one company's data in spending and reporting through their erase commands; its spending reminder preference carries `dataScope: account`.
 - Decision 0134, Process Record and Module Kinds, records why and reopens decision 0015.
 
+### Part L: Four-Layer Svelte UI, Block Registry, Page Layouts, and Lint Plugin
+
+- The Svelte UI stack moves to four layers: upstream shadcn-svelte v1 primitives installed inline into `src/lib/components/ui/`, copy-in registry blocks in `src/lib/components/blocks/`, product domain components in `src/lib/domain/`, and thin routes in `src/routes/`. The `@litespec/ui-svelte` wrapper package and generated Svelte route output are removed; `litespec sync` writes typed `screen-contracts.generated.ts`, navigation, permissions, refusals, capabilities, closed sets, event decisions, and cast data instead.
+- `registry/registry.json` ships 34 copy-in items covering 3 application shells (`AppShell`, `ShellTopbar`, `ShellAuth`), `PageFrame`, 6 generic page layouts (`RichListLayout`, `MasterDetailLayout`, `DashboardLayout`, `WizardPageLayout`, `DetailPageLayout`, `SettingsPageLayout`), `UnderlineTabs`, data display and workflow blocks (`DataTable`, `ChartCard`, `MetricStrip`, `BreakdownList`, `QueueList`, `EmptyState`, `StatusBadge`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `ActionBannerStrip`), filter and multi-UX input variants (`FilterBar`, `TableToolbar`, `Combobox`, `MultiSelectCombobox`, `DatePicker`, `DateRangePicker`, `DateInput`), overlays (`ConfirmDialog`, `CompanionSheet`, `CommandPalette`, `DetailDrawer`), and headless `TableHelpers` (`litespec-table-helpers`).
+- `litespec ui blocks` adds offline `list`, `add <name>`, and `diff [<name>]` commands that read the bundled registry without network access, and the standalone showcase in `apps/registry` publishes interactive previews at `/7.0.0/registry` with individual manifests at `/7.0.0/r/<name>.json`.
+- `@litespec/eslint-plugin` ships 8 rules in `configs.recommended`: `no-raw-color`, `route-imports`, `no-non-const-assertions`, `no-style-element`, `no-unpaired-overflow-x`, `no-sm-container-in-blocks`, `no-iso-date-constructor`, and `block-imports`.
+- The Svelte pack adds UX Standards covering `@container` layout adaptation without `@sm:` breakpoints, paired sideways overflow and focusable scroll regions, line tabs versus toggle button groups, stock accessible progress bars, stable shell frames, and multi-UX input variants, paired with synced consumer skills (`litespec-svelte-design`, `litespec-application-design`, `litespec-domain-design`).
+- `litespec init --bootstrap` stamps the running LiteSpec package version (including release candidate suffixes) into `apps/api/Directory.Packages.props` and `apps/web/package.json` via `__LITESPEC_VERSION__` alongside `.config/dotnet-tools.json` and `.litespec/project.yaml`, preventing `toolchain-drift` on prerelease starters.
+
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (582):
+Added (581):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -313,10 +290,8 @@ Added (582):
 - `litespec/core/concurrency#store-idempotency-state-atomically`
 - `litespec/core/designing#build-extensible-mechanisms-and-populate-values-on-demand`
 - `litespec/core/designing#change-every-instance-of-a-shape-in-one-change`
-- `litespec/core/designing#define-every-page-type-in-the-page-type-definitions`
 - `litespec/core/designing#deliver-each-record-type-complete`
 - `litespec/core/designing#give-a-record-with-its-own-reasoning-its-own-folder`
-- `litespec/core/designing#give-each-region-name-one-meaning`
 - `litespec/core/designing#give-every-type-field-and-value-a-reader`
 - `litespec/core/designing#hold-one-thing-in-each-record`
 - `litespec/core/designing#shape-each-record-type-for-its-next-field`
@@ -393,7 +368,7 @@ Added (582):
 - `litespec/core/maintaining#derive-a-general-rule-from-a-consumer-need`
 - `litespec/core/maintaining#keep-consumers-out-of-litespec`
 - `litespec/core/maintaining#model-a-reported-spec-gap-before-more-code`
-- `litespec/core/maintaining#propose-a-repeated-custom-layout-for-promotion`
+- `litespec/core/maintaining#propose-a-repeated-custom-intent-for-promotion`
 - `litespec/core/model#cite-rule-table-instead-of-literal-values`
 - `litespec/core/model#declare-cross-module-references-in-depends-on`
 - `litespec/core/model#hold-module-rules-in-rule-folders`
@@ -452,6 +427,7 @@ Added (582):
 - `litespec/core/ui-content#draw-each-series-in-its-own-color`
 - `litespec/core/ui-content#format-values-through-one-provided-locale`
 - `litespec/core/ui-content#place-help-beside-the-subject-it-explains`
+- `litespec/core/ui-content#receive-labels-and-formatted-values-from-the-caller`
 - `litespec/core/ui-content#state-each-fact-once-per-screen`
 - `litespec/core/ui-content#state-task-critical-facts-on-the-page`
 - `litespec/core/ui-content#use-consistent-copy-casing`
@@ -464,28 +440,22 @@ Added (582):
 - `litespec/core/ui-ia#follow-overview-section-list-detail-navigation`
 - `litespec/core/ui-ia#give-each-record-kind-one-detail-page`
 - `litespec/core/ui-ia#keep-required-steps-on-the-default-level`
-- `litespec/core/ui-ia#keep-route-files-small`
 - `litespec/core/ui-ia#offer-detail-in-place`
 - `litespec/core/ui-ia#read-dashboard-summaries-from-module-owned-queries`
 - `litespec/core/ui-ia#show-a-carried-document-beside-its-record`
 - `litespec/core/ui-ia#store-the-detail-level-with-the-person`
 - `litespec/core/ui-ia#use-plain-labels-on-default-level-screens`
-- `litespec/core/ui-page-types#compose-each-route-from-its-screen-page-type`
-- `litespec/core/ui-page-types#declare-each-custom-layout-where-it-belongs`
-- `litespec/core/ui-page-types#draw-each-slot-field-from-its-region-source`
-- `litespec/core/ui-page-types#fill-every-required-region`
-- `litespec/core/ui-page-types#fill-only-regions-the-page-type-defines`
-- `litespec/core/ui-page-types#keep-each-region-within-its-declared-limit`
-- `litespec/core/ui-page-types#keep-why-off-each-standard-page-type`
-- `litespec/core/ui-page-types#register-each-shared-custom-page-type-once`
-- `litespec/core/ui-page-types#resolve-every-slot-reference-against-its-source`
-- `litespec/core/ui-page-types#state-why-for-each-non-standard-page-type`
+- `litespec/core/ui-page-types#keep-screen-archetype-non-rendering`
+- `litespec/core/ui-page-types#match-archetype-to-behavioral-job`
+- `litespec/core/ui-page-types#select-one-screen-archetype`
 - `litespec/core/ui-verification#audit-each-route-in-its-application-states`
 - `litespec/core/ui-verification#match-the-default-locale-on-a-fresh-anonymous-load`
 - `litespec/core/ui-verification#read-ui-settings-from-the-project-file`
+- `litespec/core/ui-verification#render-cast-seeded-html-filmstrip`
 - `litespec/core/ui-verification#render-shared-components-with-stress-content`
-- `litespec/core/ui-verification#review-changed-routes-with-an-independent-visual-critic`
-- `litespec/core/ui-verification#run-geometry-sensors-on-every-route`
+- `litespec/core/ui-verification#run-end-to-end-flow-journeys`
+- `litespec/core/ui-verification#run-instant-static-gates`
+- `litespec/core/ui-verification#run-route-health-on-every-route`
 - `litespec/core/ui-verification#verify-interactive-overlay-dismissal`
 - `litespec/core/use-cases#bind-every-keyed-setting-in-one-marked-element`
 - `litespec/core/use-cases#carry-every-key-placeholder`
@@ -573,7 +543,7 @@ Added (582):
 - `litespec/packs/android/testing#prove-touch-and-text-accessibility-on-a-device`
 - `litespec/packs/android/testing#test-the-core-as-plain-net`
 - `litespec/packs/android/testing#try-the-release-build-on-hardware-before-publishing`
-- `litespec/packs/android/ui-primitives#compose-each-android-screen-from-one-page-type`
+- `litespec/packs/android/ui-primitives#name-one-screen-archetype-on-each-android-screen`
 - `litespec/packs/android/ui-primitives#refuse-inline-sizing-in-screens`
 - `litespec/packs/dotnet/api#bind-session-and-workspace-with-a-shared-parameter-binder`
 - `litespec/packs/dotnet/api#bind-typed-identifiers-with-parsable-routes`
@@ -667,13 +637,15 @@ Added (582):
 - `litespec/packs/dotnet/stack#write-each-mark-in-the-declared-style`
 - `litespec/packs/dotnet/workspace#exclude-development-shortcuts-from-release-builds`
 - `litespec/packs/svelte/components#enforce-trusted-types-on-raw-markup`
+- `litespec/packs/svelte/components#keep-blocks-free-of-module-and-route-imports`
 - `litespec/packs/svelte/components#keep-component-boundaries-typed`
 - `litespec/packs/svelte/components#keep-unused-variable-checks-enabled`
 - `litespec/packs/svelte/components#move-decision-logic-from-components-into-pure-modules`
-- `litespec/packs/svelte/components#name-visual-files-with-the-stack-suffix`
+- `litespec/packs/svelte/components#never-double-wrap-self-labeled-domain-inputs`
 - `litespec/packs/svelte/components#refuse-non-const-assertions-in-page-code`
+- `litespec/packs/svelte/components#render-closed-set-enums-as-localized-selects`
 - `litespec/packs/svelte/components#render-raw-html-through-the-stack-sink`
-- `litespec/packs/svelte/components#use-the-stack-class-and-style-bindings`
+- `litespec/packs/svelte/components#reserve-tabs-for-panels-and-use-toggle-buttons-for-filters`
 - `litespec/packs/svelte/data#add-the-stack-query-plugin-to-the-client-generator`
 - `litespec/packs/svelte/data#build-a-web-form-on-the-shared-form-entry-point`
 - `litespec/packs/svelte/data#derive-synced-values-from-source-state`
@@ -681,6 +653,8 @@ Added (582):
 - `litespec/packs/svelte/data#expose-generated-schemas-and-query-options-from-the-product-package`
 - `litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale`
 - `litespec/packs/svelte/data#keep-request-state-in-svelte-context`
+- `litespec/packs/svelte/data#name-every-filter-axis-in-query-keys`
+- `litespec/packs/svelte/data#page-a-list-on-the-server-or-in-the-client-never-both`
 - `litespec/packs/svelte/data#read-route-words-in-the-readers-language`
 - `litespec/packs/svelte/data#read-server-state-through-app-state-getters`
 - `litespec/packs/svelte/data#resolve-copy-through-the-stack-dictionary-library`
@@ -699,7 +673,6 @@ Added (582):
 - `litespec/packs/svelte/structure#group-the-web-frame-by-capability`
 - `litespec/packs/svelte/structure#keep-one-fixed-file-name-per-module-role`
 - `litespec/packs/svelte/structure#keep-routes-thin`
-- `litespec/packs/svelte/structure#keep-visual-files-to-svg-or-canvas-drawings`
 - `litespec/packs/svelte/structure#keep-web-layouts-error-surfaces-and-route-groups-unmarked`
 - `litespec/packs/svelte/structure#locate-the-frame-in-the-app-folder`
 - `litespec/packs/svelte/structure#mark-each-use-case-module-with-its-use-case`
@@ -714,19 +687,22 @@ Added (582):
 - `litespec/packs/svelte/structure#use-the-stack-file-extension`
 - `litespec/packs/svelte/testing#keep-web-test-mocks-to-the-stack-libraries`
 - `litespec/packs/svelte/testing#refuse-a-test-without-an-assertion`
-- `litespec/packs/svelte/ui-package#build-pages-from-locked-primitives`
-- `litespec/packs/svelte/ui-package#compose-one-page-type-per-route`
-- `litespec/packs/svelte/ui-package#declare-one-visual-reference`
-- `litespec/packs/svelte/ui-package#draw-only-in-visual-files`
+- `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`
+- `litespec/packs/svelte/ui-package#define-the-theme-once-in-the-application-stylesheet`
+- `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source`
+- `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry`
+- `litespec/packs/svelte/ui-package#keep-contextual-help-out-of-critical-work-paths`
+- `litespec/packs/svelte/ui-package#keep-one-stable-shell-frame-width`
 - `litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary`
-- `litespec/packs/svelte/ui-package#keep-shadcn-svelte-close-to-upstream`
-- `litespec/packs/svelte/ui-package#keep-spacing-on-the-4px-and-8px-scale`
-- `litespec/packs/svelte/ui-package#pass-data-and-labels-never-layout`
-- `litespec/packs/svelte/ui-package#refuse-arbitrary-values`
-- `litespec/packs/svelte/ui-package#refuse-raw-layout-utilities-in-routes`
-- `litespec/packs/svelte/ui-package#refuse-raw-styles-outside-visual-files`
-- `litespec/packs/svelte/ui-package#take-theme-values-from-the-generated-stylesheet`
-- `litespec/packs/svelte/ui-package#use-only-declared-extension-points`
+- `litespec/packs/svelte/ui-package#one-primary-cta-per-screen-view`
+- `litespec/packs/svelte/ui-package#pair-horizontal-overflow-with-hidden-vertical-overflow`
+- `litespec/packs/svelte/ui-package#prioritize-table-columns-and-outer-pagination`
+- `litespec/packs/svelte/ui-package#refuse-raw-colors-outside-the-stylesheet`
+- `litespec/packs/svelte/ui-package#refuse-thin-wrappers-around-upstream-primitives`
+- `litespec/packs/svelte/ui-package#show-progress-through-the-progress-primitive`
+- `litespec/packs/svelte/ui-package#smart-default-workbench-mode-and-honest-controls`
+- `litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing`
+- `litespec/packs/svelte/ui-package#switch-block-layout-at-container-breakpoints`
 - `litespec/quality/development#add-a-missing-example-fact-to-the-cast-not-to-the-seed`
 - `litespec/quality/development#check-seeded-figures-against-the-cast`
 - `litespec/quality/development#keep-development-shortcuts-out-of-release-builds`

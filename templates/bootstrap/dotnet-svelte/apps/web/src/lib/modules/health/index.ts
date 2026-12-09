@@ -8,3 +8,4 @@ export { toReadCheckInRecord } from "./health-checks/read-check-in/types.ts";
 export type { ReadCheckInRecord } from "./health-checks/read-check-in/types.ts";
 export { submitCheckIn } from "./health-checks/record-check-in/command.ts";
 export type { RecordCheckInResult } from "./health-checks/record-check-in/types.ts";
+export { SignInRequiredError } from "./sign-in-required.ts";
