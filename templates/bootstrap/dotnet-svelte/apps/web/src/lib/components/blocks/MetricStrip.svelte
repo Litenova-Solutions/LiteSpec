@@ -42,13 +42,13 @@
     columns === 2
       ? 'grid-cols-1 @md:grid-cols-2'
       : columns === 3
-        ? 'grid-cols-1 @md:grid-cols-3'
+        ? 'grid-cols-1 @md:grid-cols-2 @xl:grid-cols-3'
         : columns === 4
           ? 'grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-4'
           : items.length >= 4
             ? 'grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-4'
             : items.length === 3
-              ? 'grid-cols-1 @md:grid-cols-3'
+              ? 'grid-cols-1 @md:grid-cols-2 @xl:grid-cols-3'
               : items.length === 2
                 ? 'grid-cols-1 @md:grid-cols-2'
                 : 'grid-cols-1',
