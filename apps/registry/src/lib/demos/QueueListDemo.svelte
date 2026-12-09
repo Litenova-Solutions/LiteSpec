@@ -4,6 +4,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { formatAmountText, formatCountText } from '#lib/catalog.js';
 	import { untrack } from 'svelte';
+	import ReceiptIcon from '@lucide/svelte/icons/receipt';
 	import type { DemoProps } from './types.js';
 
 	let { stress = false, locale = 'en' }: DemoProps = $props();
@@ -150,6 +151,10 @@
 	]);
 </script>
 
+{#snippet receiptIcon()}
+	<ReceiptIcon class="size-4" aria-hidden="true" />
+{/snippet}
+
 <div class="space-y-3">
 	<div class="flex flex-wrap items-center gap-3">
 		{#if status !== ''}
@@ -171,4 +176,66 @@
 	</div>
 
 	<QueueList title="Work queue" headingLevel={3} {sections} layout="tabbed" bind:activeSectionId />
+
+	<QueueList
+		variant="card"
+		title="Expense approvals"
+		headingLevel={3}
+		description="Claimwick expense reports and receipts waiting for a decision."
+		headerBadge="3 items"
+		layout="sections"
+		sections={[
+			{
+				id: 'approvals',
+				label: 'Waiting for a decision',
+				countText: formatCountText(locale, 3),
+				items: [
+					{
+						id: 'c1',
+						kindLabel: 'Expense report',
+						title: stress
+							? 'Office supplies expense report with a very long title that needs wrapping'
+							: 'Office supplies expense report',
+						subtitle: 'Finance',
+						amountText: formatAmountText(locale, 742.18),
+						status: { label: 'Pending', tone: 'caution' },
+						icon: receiptIcon,
+						actionVariant: 'outline',
+						actionShowArrow: true,
+						actions: [
+							{ label: 'Review', onSelect: () => (status = 'Opened the office supplies expense report.') }
+						]
+					},
+					{
+						id: 'c2',
+						kindLabel: 'Receipt',
+						title: stress ? 'Train tickets receipt for the client visit' : 'Train tickets receipt',
+						subtitle: 'Operations',
+						amountText: formatAmountText(locale, 186.4),
+						status: { label: 'Receipt needed', tone: 'destructive' },
+						icon: receiptIcon,
+						actionVariant: 'outline',
+						actionShowArrow: true,
+						actions: [
+							{ label: 'Review', onSelect: () => (status = 'Opened the train tickets receipt.') }
+						]
+					},
+					{
+						id: 'c3',
+						kindLabel: 'Expense report',
+						title: stress ? 'Client dinner expense report with several receipts' : 'Client dinner expense report',
+						subtitle: 'Sales',
+						amountText: formatAmountText(locale, 324.9),
+						status: { label: 'Waiting', tone: 'info' },
+						icon: receiptIcon,
+						actionVariant: 'outline',
+						actionShowArrow: true,
+						actions: [
+							{ label: 'Review', onSelect: () => (status = 'Opened the client dinner expense report.') }
+						]
+					}
+				]
+			}
+		]}
+	/>
 </div>

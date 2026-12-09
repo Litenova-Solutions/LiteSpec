@@ -68,6 +68,7 @@
 	let activeTab = $state('all');
 	let category = $state('reports');
 	let owner = $state('everyone');
+	let secondaryOpen = $state(false);
 	let exportStatus = $state('');
 
 	function matchesSearchAndFilters(item: DemoItem): boolean {
@@ -112,6 +113,7 @@
 		activeTab = 'all';
 		category = 'reports';
 		owner = 'everyone';
+		secondaryOpen = false;
 		exportStatus = '';
 	}
 </script>
@@ -120,6 +122,7 @@
 	<FilterBar
 		bind:search
 		bind:activeTab
+		bind:secondaryOpen
 		{tabs}
 		{hasActiveFilters}
 		{resultCountText}
@@ -168,6 +171,10 @@
 			</Button>
 		{/snippet}
 	</FilterBar>
+
+	<p class="text-sm text-muted-foreground" aria-live="polite">
+		Secondary filters: {secondaryOpen ? 'open' : 'closed'}.
+	</p>
 
 	{#if exportStatus !== ''}
 		<p class="text-sm text-muted-foreground" aria-live="polite">{exportStatus}</p>

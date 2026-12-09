@@ -6,11 +6,11 @@ using static LiteSpec.Maintain.Validate.RepositoryWalk;
 namespace LiteSpec.Maintain.Validate.Repository;
 
 /// <summary>
-///     The published block registry checks: the registry payload parses as the
-///     copy-in block list, every block file on disk is registered in it, each
+///     The published UI Registry checks: the UI Registry payload parses as the
+///     copy-in UI Registry item list, every UI Registry item file on disk is registered in it, each
 ///     item's declared dependencies and registryDependencies match the imports
-///     of its files, no block file names a consumer product, and each starter
-///     template copy of a block matches the registry block.
+///     of its files, no UI Registry item file names a consumer product, and each starter
+///     template copy of a UI Registry item matches the UI Registry item.
 /// </summary>
 /// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal sealed class RegistryValidator
@@ -27,28 +27,28 @@ internal sealed class RegistryValidator
     /// <summary>Gets the shared validation context.</summary>
     private ValidationContext Context { get; }
 
-    /// <summary>The published block registry, relative to the repository root.</summary>
+    /// <summary>The published UI Registry, relative to the repository root.</summary>
     private const string RegistryRelative = "registry/registry.json";
 
-    /// <summary>The published block files directory, relative to the repository root.</summary>
+    /// <summary>The published UI Registry item files directory, relative to the repository root.</summary>
     private const string BlocksRelative = "registry/blocks";
 
-    /// <summary>The starter web root whose block copies mirror registry blocks.</summary>
+    /// <summary>The starter web root whose UI Registry item copies mirror UI Registry items.</summary>
     private const string StarterWebRelative = "templates/bootstrap/dotnet-svelte/apps/web";
 
-    /// <summary>The starter block copies directory, relative to the repository root.</summary>
+    /// <summary>The starter UI Registry item copies directory, relative to the repository root.</summary>
     private const string StarterBlocksRelative = StarterWebRelative + "/src/lib/components/blocks";
 
-    /// <summary>The Block Registry Showcase demo loader map, relative to the repository root.</summary>
+    /// <summary>The UI Registry Preview demo loader map, relative to the repository root.</summary>
     private const string ShowcaseDemosRelative = "apps/registry/src/lib/demos/index.ts";
 
-    /// <summary>The consumer target prefix a registry file lands at in a consumer.</summary>
+    /// <summary>The consumer target prefix a UI Registry item file lands at in a consumer.</summary>
     private const string BlockTargetPrefix = "src/lib/components/blocks/";
 
-    // A published block names no consumer product and no jurisdiction-specific
+    // A published UI Registry item names no consumer product and no jurisdiction-specific
     // code set. Each term is spelled in two parts so this validator's own
     // source carries no term it forbids.
-    /// <summary>Gets the consumer terms no block file may name.</summary>
+    /// <summary>Gets the consumer terms no UI Registry item file may name.</summary>
     private static readonly string[] ConsumerTerms =
     [
         "Lite" + "Count",
@@ -69,7 +69,7 @@ internal sealed class RegistryValidator
         @"(?:^[ \t]*import\b[^;]*?['""]([^'""]+)['""]|^[ \t]*export\b[^;]*?\bfrom\s*['""]([^'""]+)['""]|\bimport\s*\(\s*['""]([^'""]+)['""])",
         RegexOptions.Multiline | RegexOptions.Compiled);
 
-    /// <summary>Checks the published block registry payload and its block files.</summary>
+    /// <summary>Checks the published UI Registry payload and its UI Registry item files.</summary>
     internal void CheckRegistry()
     {
         CheckConsumerNames();
@@ -101,7 +101,7 @@ internal sealed class RegistryValidator
         }
         catch (JsonException exception)
         {
-            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry is not valid JSON: {exception.Message}");
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry is not valid JSON: {exception.Message}");
             return;
         }
 
@@ -109,13 +109,13 @@ internal sealed class RegistryValidator
         {
             if (registry.RootElement.ValueKind != JsonValueKind.Object)
             {
-                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "block registry holds no object at its root");
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "UI registry holds no object at its root");
                 return;
             }
 
             if (!registry.RootElement.TryGetProperty("items", out var itemArray) || itemArray.ValueKind != JsonValueKind.Array)
             {
-                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "block registry names no items array");
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "UI registry names no items array");
                 return;
             }
 
@@ -138,7 +138,7 @@ internal sealed class RegistryValidator
         }
     }
 
-    /// <summary>Checks one registry item: it names one block and files the checkout holds.</summary>
+    /// <summary>Checks one UI Registry item: it names one item and files the checkout holds.</summary>
     /// <param name="item">The registry item.</param>
     /// <param name="seen">The item names already reported, in order.</param>
     /// <param name="registeredPaths">The file paths registered by earlier items.</param>
@@ -148,7 +148,7 @@ internal sealed class RegistryValidator
         var add = Context.Add;
         if (item.ValueKind != JsonValueKind.Object)
         {
-            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "block registry holds an item that is no object");
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "UI registry holds an item that is no object");
             return null;
         }
 
@@ -157,13 +157,13 @@ internal sealed class RegistryValidator
             : string.Empty;
         if (name.Length == 0)
         {
-            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "block registry holds an item with no name");
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "UI registry holds an item with no name");
             return null;
         }
 
         if (!seen.Add(name))
         {
-            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry names `{name}` twice");
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry names `{name}` twice");
         }
 
         var dependencies = ReadStringArray(item, "dependencies", name);
@@ -171,7 +171,7 @@ internal sealed class RegistryValidator
         var files = new List<RegistryFileRecord>();
         if (!item.TryGetProperty("files", out var fileArray) || fileArray.ValueKind != JsonValueKind.Array || fileArray.GetArrayLength() == 0)
         {
-            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{name}` names no files");
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names no files");
             return new RegistryItemRecord(name, files, dependencies, registryDependencies);
         }
 
@@ -184,7 +184,7 @@ internal sealed class RegistryValidator
                 : string.Empty;
             if (path.Length == 0)
             {
-                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{name}` names a file with no path");
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names a file with no path");
                 continue;
             }
 
@@ -196,13 +196,13 @@ internal sealed class RegistryValidator
             var registeredPath = NormalizeRegisteredPath(path);
             if (!registeredPaths.Add(registeredPath))
             {
-                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry names file `{path}` twice");
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry names file `{path}` twice");
             }
 
             files.Add(new RegistryFileRecord(registeredPath, target));
             if (!File.Exists(JoinRoot(Context.Root, registeredPath)))
             {
-                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{name}` names missing file `{path}`");
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names missing file `{path}`");
             }
         }
 
@@ -223,7 +223,7 @@ internal sealed class RegistryValidator
 
         if (node.ValueKind != JsonValueKind.Array)
         {
-            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{name}` holds `{property}` that is no string array");
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds `{property}` that is no string array");
             return [];
         }
 
@@ -232,7 +232,7 @@ internal sealed class RegistryValidator
         {
             if (entry.ValueKind != JsonValueKind.String)
             {
-                Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{name}` holds a non-string entry in `{property}`");
+                Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds a non-string entry in `{property}`");
                 continue;
             }
 
@@ -246,7 +246,7 @@ internal sealed class RegistryValidator
         return result;
     }
 
-    /// <summary>Reports every block file on disk that no registry item registers.</summary>
+    /// <summary>Reports every UI Registry item file on disk that no UI Registry item registers.</summary>
     /// <param name="registeredPaths">The file paths the registry registers.</param>
     private void CheckCompleteness(HashSet<string> registeredPaths)
     {
@@ -256,12 +256,12 @@ internal sealed class RegistryValidator
             var relative = PathText.Relative(Context.Root, file);
             if (!registeredPaths.Contains(relative))
             {
-                Context.Add(relative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block file `{relative}` is not registered in `{RegistryRelative}`");
+                Context.Add(relative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI Registry item file `{relative}` is not registered in `{RegistryRelative}`");
             }
         }
     }
 
-    /// <summary>Reports every consumer term a block file names, at the line that names it.</summary>
+    /// <summary>Reports every consumer term a UI Registry item file names, at the line that names it.</summary>
     private void CheckConsumerNames()
     {
         var directory = JoinRoot(Context.Root, BlocksRelative);
@@ -280,7 +280,7 @@ internal sealed class RegistryValidator
                 var match = ConsumerPattern.Match(lines[index]);
                 if (match.Success)
                 {
-                    Context.Add(relative, index + 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block file names consumer term `{match.Value}`; a published block names no consumer product");
+                    Context.Add(relative, index + 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI Registry item file names consumer term `{match.Value}`; a published UI Registry item names no consumer product");
                 }
             }
         }
@@ -310,7 +310,7 @@ internal sealed class RegistryValidator
                 var package = PackageName(declared);
                 if (!declaredPackages.Add(package))
                 {
-                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{item.Name}` declares dependency `{declared}` twice");
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` declares dependency `{declared}` twice");
                 }
             }
 
@@ -319,7 +319,7 @@ internal sealed class RegistryValidator
             {
                 if (!declaredRegistry.Add(declared))
                 {
-                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{item.Name}` declares registryDependency `{declared}` twice");
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` declares registryDependency `{declared}` twice");
                 }
             }
 
@@ -344,7 +344,7 @@ internal sealed class RegistryValidator
             {
                 if (!declaredPackages.Contains(package))
                 {
-                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{item.Name}` imports package `{package}` in `{source}` but does not declare it in `dependencies`");
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` imports package `{package}` in `{source}` but does not declare it in `dependencies`");
                 }
             }
 
@@ -352,7 +352,7 @@ internal sealed class RegistryValidator
             {
                 if (!requiredPackages.ContainsKey(package))
                 {
-                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{item.Name}` declares dependency `{package}` that no file in the item imports");
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` declares dependency `{package}` that no file in the item imports");
                 }
             }
 
@@ -360,7 +360,7 @@ internal sealed class RegistryValidator
             {
                 if (!declaredRegistry.Contains(primitive))
                 {
-                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{item.Name}` imports registry primitive `{primitive}` in `{source}` but does not declare it in `registryDependencies`");
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` imports UI Registry primitive `{primitive}` in `{source}` but does not declare it in `registryDependencies`");
                 }
             }
 
@@ -368,7 +368,7 @@ internal sealed class RegistryValidator
             {
                 if (!declaredRegistry.Contains(peer))
                 {
-                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{item.Name}` imports `{source}` from registry item `{peer}` but does not declare it in `registryDependencies`");
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` imports `{source}` from UI Registry item `{peer}` but does not declare it in `registryDependencies`");
                 }
             }
 
@@ -376,15 +376,15 @@ internal sealed class RegistryValidator
             {
                 if (!requiredPrimitives.ContainsKey(declared) && !requiredPeers.ContainsKey(declared))
                 {
-                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{item.Name}` declares registryDependency `{declared}` that no file in the item imports");
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` declares registryDependency `{declared}` that no file in the item imports");
                 }
             }
         }
     }
 
-    // One import of one block file, sorted into the declaration it needs: a
+    // One import of one UI Registry item file, sorted into the declaration it needs: a
     // `#lib/components/ui/<primitive>` import needs that primitive, a relative
-    // import of a block file another item owns needs that item, and a bare
+    // import of a UI Registry item file another item owns needs that item, and a bare
     // specifier needs its package. The consumer scaffold imports (`#lib/utils.js`
     // and other `#lib` aliases) and the `svelte` runtime itself need no
     // declaration.
@@ -438,7 +438,7 @@ internal sealed class RegistryValidator
 
             if (owner is null)
             {
-                Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{itemName}` imports `{specifier}` in `{importingPath}`, which names no registered block file");
+                Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{itemName}` imports `{specifier}` in `{importingPath}`, which names no registered UI Registry item file");
             }
             else if (!string.Equals(owner, itemName, StringComparison.Ordinal))
             {
@@ -516,7 +516,7 @@ internal sealed class RegistryValidator
         return string.Join('/', segments);
     }
 
-    /// <summary>Removes the module extension of a block path, so `./x.js` finds `x.ts`.</summary>
+    /// <summary>Removes the module extension of a UI Registry item path, so `./x.js` finds `x.ts`.</summary>
     /// <param name="path">The registry-relative path.</param>
     /// <returns>The path with its known module extension removed.</returns>
     private static string StripExtension(string path)
@@ -532,8 +532,8 @@ internal sealed class RegistryValidator
         return path;
     }
 
-    /// <summary>Collects the specifier of every import, re-export, and dynamic import in one block file.</summary>
-    /// <param name="text">The normalized block file text.</param>
+    /// <summary>Collects the specifier of every import, re-export, and dynamic import in one UI Registry item file.</summary>
+    /// <param name="text">The normalized UI Registry item file text.</param>
     /// <returns>The import specifiers in document order.</returns>
     private static List<string> ImportSpecifiers(string text)
     {
@@ -553,7 +553,7 @@ internal sealed class RegistryValidator
         return result;
     }
 
-    /// <summary>Reports each starter block copy that differs from its registry block, and each starter copy with no registry block.</summary>
+    /// <summary>Reports each starter UI Registry item copy that differs from its UI Registry item, and each starter copy with no UI Registry item.</summary>
     /// <param name="items">The parsed registry items.</param>
     private void CheckStarterCopies(List<RegistryItemRecord> items)
     {
@@ -592,7 +592,7 @@ internal sealed class RegistryValidator
                 continue;
             }
 
-            add(starterRelative, FirstDifferenceLine(sourceText, starterText), MaintainerDiagnostics.Codes.SchemaInvalid, $"starter block copy differs from registry block `{file.Path}`; sync the copy from the registry block");
+            add(starterRelative, FirstDifferenceLine(sourceText, starterText), MaintainerDiagnostics.Codes.SchemaInvalid, $"starter UI Registry item copy differs from UI Registry item `{file.Path}`; sync the copy from the UI Registry item");
         }
 
         var directory = JoinRoot(Context.Root, StarterBlocksRelative);
@@ -601,12 +601,12 @@ internal sealed class RegistryValidator
             var relative = PathText.Relative(Context.Root, file);
             if (!starterCopies.ContainsKey(relative))
             {
-                add(relative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"starter block copy has no registry block in `{RegistryRelative}`; remove it or register its block");
+                add(relative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"starter UI Registry item copy has no UI Registry item in `{RegistryRelative}`; remove it or register its item");
             }
         }
     }
 
-    /// <summary>Reports each registered block missing a demo loader in the Block Registry Showcase.</summary>
+    /// <summary>Reports each registered UI Registry item missing a demo loader in the UI Registry Preview.</summary>
     /// <param name="items">The parsed registry items.</param>
     private void CheckShowcaseCoverage(List<RegistryItemRecord> items)
     {
@@ -624,13 +624,13 @@ internal sealed class RegistryValidator
             var doubleQuoted = "\"" + item.Name + "\"";
             if (!demosText.Contains(singleQuoted, StringComparison.Ordinal) && !demosText.Contains(doubleQuoted, StringComparison.Ordinal))
             {
-                add(ShowcaseDemosRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"block registry item `{item.Name}` has no showcase demo loader in `{ShowcaseDemosRelative}`");
+                add(ShowcaseDemosRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` has no UI Registry Preview demo loader in `{ShowcaseDemosRelative}`");
             }
         }
     }
 
     /// <summary>Finds the first line on which two normalized texts differ.</summary>
-    /// <param name="expected">The registry block text.</param>
+    /// <param name="expected">The UI Registry item text.</param>
     /// <param name="actual">The starter copy text.</param>
     /// <returns>The 1-based first differing line.</returns>
     private static int FirstDifferenceLine(string expected, string actual)
@@ -663,7 +663,7 @@ internal sealed class RegistryValidator
         return normalized;
     }
 
-    /// <summary>Reads a block file as normalized text, or null when the file cannot be read.</summary>
+    /// <summary>Reads a UI Registry item file as normalized text, or null when the file cannot be read.</summary>
     /// <param name="file">The full file path.</param>
     /// <returns>The text with its byte order mark removed and its line endings as line feeds, or null.</returns>
     private static string? TryReadNormalized(string file)
@@ -686,7 +686,7 @@ internal sealed class RegistryValidator
     }
 
     /// <summary>One file a registry item names.</summary>
-    /// <param name="Path">The registry-relative block path.</param>
+    /// <param name="Path">The registry-relative UI Registry item path.</param>
     /// <param name="Target">The consumer target path, when the item names one.</param>
     private sealed record RegistryFileRecord(string Path, string? Target);
 

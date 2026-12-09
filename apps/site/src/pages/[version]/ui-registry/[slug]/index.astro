@@ -15,7 +15,7 @@ import {
   loadBlockCatalog,
   renderBlockFiles,
   type BlockCatalogEntry,
-} from "../../../../lib/block-registry";
+} from "../../../../lib/ui-registry";
 import { breadcrumbs, pageTitle, webPage } from "../../../../lib/seo";
 import { version } from "../../../../lib/spec";
 
@@ -37,7 +37,7 @@ const catalog = loadBlockCatalog();
 const renderedFiles = await renderBlockFiles(item);
 const multiFile = renderedFiles.length > 1;
 
-const cliCommand = `dotnet litespec ui blocks add ${item.name}`;
+const cliCommand = `dotnet litespec ui registry add ${item.name}`;
 const shadcnUrlCommand = `npx shadcn-svelte@latest add ${item.absoluteJsonUrl}`;
 const shadcnNamespacedCommand = `npx shadcn-svelte@latest add @litespec/${item.name}`;
 const registriesSnippet = [
@@ -58,18 +58,18 @@ function typeLabel(type: string): string {
   return short === "" ? type : short.charAt(0).toUpperCase() + short.slice(1);
 }
 
-const categoryUrl = `/${version}/registry/#${item.categoryId}`;
+const categoryUrl = `/${version}/ui-registry/#${item.categoryId}`;
 ---
 
 <Base
-  title={pageTitle(item.title, "Block Registry")}
+  title={pageTitle(item.title, "UI Registry")}
   description={item.description}
   active="registry"
   jsonLd={[
     webPage({ title: item.title, description: item.description, path: item.pageUrl }),
     breadcrumbs([
       { name: "LiteSpec", path: "/" },
-      { name: "Block Registry", path: `/${version}/registry/` },
+      { name: "UI Registry", path: `/${version}/ui-registry/` },
       { name: item.categoryLabel, path: categoryUrl },
       { name: item.title, path: item.pageUrl },
     ]),
@@ -91,10 +91,10 @@ const categoryUrl = `/${version}/registry/#${item.categoryId}`;
           });
         })();
       </script>
-      <div class="docs-body" data-pagefind-body data-pagefind-meta="group:Block Registry">
+      <div class="docs-body" data-pagefind-body data-pagefind-meta="group:UI Registry">
         <nav class="crumbs" aria-label="Breadcrumb" data-pagefind-ignore>
           <ol>
-            <li><a href={`/${version}/registry/`}>Block Registry</a></li>
+            <li><a href={`/${version}/ui-registry/`}>UI Registry</a></li>
             <li><a href={categoryUrl}>{item.categoryLabel}</a></li>
             <li><span class="crumb-current" aria-current="page">{item.title}</span></li>
           </ol>
@@ -286,7 +286,7 @@ const categoryUrl = `/${version}/registry/#${item.categoryId}`;
           <h2 class="reg-section-title" id="deps-heading">Dependencies and Files</h2>
           <div class="reg-deps-grid">
             <div>
-              <h3>Block Registry Dependencies</h3>
+              <h3>UI Registry Dependencies</h3>
               {
                 item.internalDependencies.length > 0 ? (
                   <ul class="reg-dep-links">
@@ -399,6 +399,30 @@ const categoryUrl = `/${version}/registry/#${item.categoryId}`;
               </li>
             ))}
           </ul>
+          <div class="reg-when-to-use">
+            <h3>When to Use and Alternatives</h3>
+            <p>{item.whenToUse.note}</p>
+            {
+              item.whenToUse.alternatives.length > 0 && (
+                <div>
+                  <p>Alternatives:</p>
+                  <ul class="reg-dep-links">
+                    {item.whenToUse.alternatives.map((alternative) => (
+                      <li>
+                        <a class="reg-dep-link" href={alternative.pageUrl}>
+                          {alternative.title}<code>{alternative.name}</code>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )
+            }
+            <p>
+              See the <a href={item.whenToUse.patternsUrl}>Pattern Decision Guide</a> for when to use this block and
+              when to choose an alternative.
+            </p>
+          </div>
         </section>
       </div>
 
@@ -600,9 +624,7 @@ const categoryUrl = `/${version}/registry/#${item.categoryId}`;
           tab.setAttribute("aria-selected", selected ? "true" : "false");
         });
         Array.prototype.forEach.call(filePanels, function (panel) {
-          if (panel instanceof HTMLElement) {
-            panel.hidden = panel.getAttribute("data-reg-file-panel") !== String(index);
-          }
+          if (panel instanceof HTMLElement) panel.hidden = panel.getAttribute("data-reg-file-panel") !== String(index);
         });
       }
       Array.prototype.forEach.call(fileTabs, function (tab) {

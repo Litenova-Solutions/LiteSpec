@@ -171,10 +171,10 @@ export function versionLlmsText(): string {
     lines.push("");
   }
   lines.push(
-    "## Block Registry",
+    "## UI Registry",
     "",
-    `- [Block Registry Catalog](${absoluteUrl(registryCatalogUrl())}): Interactive previews, source code, props, and install commands for every Svelte registry block.`,
-    `- [Block Registry Index](${absoluteUrl(registryIndexUrl())}): Machine-readable JSON index of every registry block and helper for \`shadcn-svelte\` and \`litespec ui blocks\`.`,
+    `- [UI Registry Catalog](${absoluteUrl(registryCatalogUrl())}): Interactive previews, source code, props, and install commands for every Svelte registry block.`,
+    `- [UI Registry Index](${absoluteUrl(registryIndexUrl())}): Machine-readable JSON index of every registry block and helper for \`shadcn-svelte\` and \`litespec ui registry\`.`,
     "",
   );
   const records = pages.filter((page) => page.area === "intent");
@@ -317,12 +317,12 @@ export function selectionLlmsText(selection: Selection): string {
   lines.push("");
   if (selection.stacks.includes("svelte")) {
     lines.push(
-      "## Block Registry",
+      "## UI Registry",
       "",
-      `- [Block Registry Catalog](${absoluteUrl(registryCatalogUrl())}): Previews, source, props, and install commands.`,
-      `- [Block Registry Index](${absoluteUrl(registryIndexUrl())}): Machine-readable JSON index.`,
+      `- [UI Registry Catalog](${absoluteUrl(registryCatalogUrl())}): Previews, source, props, and install commands.`,
+      `- [UI Registry Index](${absoluteUrl(registryIndexUrl())}): Machine-readable JSON index.`,
       "",
-      "Install a block offline with `litespec ui blocks add <name>`, or fetch its JSON document from the index.",
+      "Install a block offline with `litespec ui registry add <name>`, or fetch its JSON document from the index.",
       "",
     );
   }

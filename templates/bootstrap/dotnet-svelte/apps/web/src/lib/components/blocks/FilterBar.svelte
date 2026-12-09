@@ -24,6 +24,7 @@
     moreFiltersLabel = 'More filters',
     filters = undefined,
     secondaryFilters = undefined,
+    secondaryOpen = $bindable(false),
     trailing = undefined,
     searchAriaLabel = undefined,
     clearSearchLabel = 'Clear search',
@@ -44,6 +45,7 @@
     moreFiltersLabel?: string | undefined;
     filters?: Snippet | undefined;
     secondaryFilters?: Snippet | undefined;
+    secondaryOpen?: boolean | undefined;
     trailing?: Snippet | undefined;
     searchAriaLabel?: string | undefined;
     clearSearchLabel?: string | undefined;
@@ -52,8 +54,6 @@
     busy?: boolean | undefined;
     class?: string | undefined;
   } = $props();
-
-  let secondaryOpen = $state(false);
 
   function clearSearch(): void {
     search = '';

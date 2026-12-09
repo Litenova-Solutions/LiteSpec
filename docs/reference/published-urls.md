@@ -78,16 +78,16 @@ The provision index answers with `Content-Type: application/json` and stays out 
 
 Each provision ID resolves to its page: `litespec/<page>#<slug>` is `https://litespec.dev/<release>/<page>/#<slug>` as HTML and `https://litespec.dev/<release>/<page>.md` as Markdown. For example, `litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage` is `https://litespec.dev/7.0.0/core/backend-application/#keep-command-handlers-to-load-call-and-stage` as HTML and `https://litespec.dev/7.0.0/core/backend-application.md` as Markdown.
 
-### Block Registry
+### UI Registry
 
 | Pattern | Example | Returns |
 |:---|:---|:---|
-| `https://litespec.dev/7.0.0/registry/` | `https://litespec.dev/7.0.0/registry/` | The Block Registry catalog as HTML |
-| `https://litespec.dev/7.0.0/registry/<name>/` | `https://litespec.dev/7.0.0/registry/litespec-data-table/` | One registry block page with live preview, source code, and props as HTML |
-| `https://litespec.dev/7.0.0/r/index.json` | `https://litespec.dev/7.0.0/r/index.json` | Machine-readable Block Registry index as JSON |
-| `https://litespec.dev/7.0.0/r/<name>.json` | `https://litespec.dev/7.0.0/r/litespec-data-table.json` | One registry block document with inlined source files as JSON |
+| `https://litespec.dev/7.0.0/ui-registry/` | `https://litespec.dev/7.0.0/ui-registry/` | The UI Registry catalog as HTML |
+| `https://litespec.dev/7.0.0/ui-registry/<name>/` | `https://litespec.dev/7.0.0/ui-registry/litespec-data-table/` | One UI Registry item page with live preview, source code, and props as HTML |
+| `https://litespec.dev/7.0.0/r/index.json` | `https://litespec.dev/7.0.0/r/index.json` | Machine-readable UI Registry index as JSON |
+| `https://litespec.dev/7.0.0/r/<name>.json` | `https://litespec.dev/7.0.0/r/litespec-data-table.json` | One UI Registry item document with inlined source files as JSON |
 
-The JSON documents under `/7.0.0/r/` carry CORS headers, so a browser or tool on another origin fetches them directly. Each block document lists its internal `registryDependencies` as absolute URLs under `https://litespec.dev/7.0.0/r/`, so an installer resolves each dependency with one fetch. To install a block with no network access, run `litespec ui blocks add <name>`: the command reads the release-pinned block document and writes its files into the consumer project.
+The JSON documents under `/7.0.0/r/` carry CORS headers, so a browser or tool on another origin fetches them directly. Each UI Registry item document lists its internal `registryDependencies` as absolute URLs under `https://litespec.dev/7.0.0/r/`, so an installer resolves each dependency with one fetch. To install a UI Registry item with no network access, run `litespec ui registry add <name>`: the command reads the release-pinned UI Registry item document and writes its files into the consumer project.
 
 ### Latest Redirect
 

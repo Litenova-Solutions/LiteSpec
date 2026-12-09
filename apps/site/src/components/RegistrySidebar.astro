@@ -1,10 +1,10 @@
 ---
-// Left rail of the Block Registry pages: every block grouped by category, in
+// Left rail of the UI Registry pages: every block grouped by category, in
 // catalog order. It renders once: an inline sticky column on desktop, and the
 // same markup as a native dialog drawer on narrow viewports, opened from the
 // Browse blocks button each page writes. The filter narrows links by block
 // title or slug; Esc and the close button close the drawer.
-import type { BlockCategory } from "../lib/block-registry";
+import type { BlockCategory } from "../lib/ui-registry";
 import { version } from "../lib/spec";
 import Icon from "./Icon.astro";
 
@@ -16,17 +16,17 @@ interface Props {
 }
 
 const { categories, currentSlug, totalCount } = Astro.props;
-const indexUrl = `/${version}/registry/`;
+const indexUrl = `/${version}/ui-registry/`;
 ---
 
-<dialog class="side-dialog reg-drawer" id="registry-drawer" aria-label="Block Registry" closedby="any">
+<dialog class="side-dialog reg-drawer" id="registry-drawer" aria-label="UI Registry" closedby="any">
   <div class="drawer-head">
     <button type="button" class="btn btn-ghost btn-icon" command="close" commandfor="registry-drawer" aria-label="Close"><Icon name="close" /></button>
   </div>
   <div class="reg-side-filter">
     <input type="search" data-registry-filter placeholder="Filter blocks" aria-label="Filter blocks" autocomplete="off" />
   </div>
-  <nav class="side" aria-label="Block Registry">
+  <nav class="side" aria-label="UI Registry">
     <div class="group">
       <a
         class:list={["group-h", { on: currentSlug === undefined }]}

@@ -40,12 +40,12 @@
 				label: 'Main',
 				items: stress
 					? [
-							{ href: '#overview', label: 'Overview of the complete workspace', icon: 'house', active: true, badgeCount: 3 },
+							{ href: '#overview', label: 'Overview of the complete workspace', icon: 'house', active: true, badgeCount: 3, attention: true },
 							{ href: '#inbox', label: 'Inbox with twelve unread messages that need a reply today', icon: 'inbox', badgeCount: 128, attention: true },
 							{ href: '#projects', label: 'Projects', icon: 'list-tree' }
 						]
 					: [
-							{ href: '#overview', label: 'Overview', icon: 'house', active: true, badgeCount: 3 },
+							{ href: '#overview', label: 'Overview', icon: 'house', active: true, badgeCount: 3, attention: true },
 							{ href: '#inbox', label: 'Inbox', icon: 'inbox', badgeCount: 12, attention: true },
 							{ href: '#projects', label: 'Projects', icon: 'list-tree' }
 						]
@@ -120,7 +120,7 @@
 	variant={shellVariant}
 	contentWidth={contentWidth}
 	paletteVariant={paletteVariant}
-	showBrandRow={stress}
+	showBrandRow={true}
 	sidebarHeader={workspaceSwitcher}
 	sidebarFooter={footerToggle}
 	headerActions={headerActionPill}

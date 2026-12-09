@@ -194,7 +194,7 @@
 </script>
 
 <svelte:head>
-	<title>LiteSpec Block Registry</title>
+	<title>LiteSpec UI Registry Preview</title>
 </svelte:head>
 
 <p class="sr-only" aria-live="polite">{copyFeedback?.text ?? ''}</p>
@@ -206,7 +206,7 @@
 	>
 		<div class="space-y-4">
 			<div>
-				<h1 class="text-base font-semibold tracking-tight">LiteSpec Block Registry</h1>
+				<h1 class="text-base font-semibold tracking-tight">LiteSpec UI Registry Preview</h1>
 				<p class="mt-1 text-xs text-muted-foreground">
 					Showing {filtered.length} of {data.total} blocks.
 				</p>

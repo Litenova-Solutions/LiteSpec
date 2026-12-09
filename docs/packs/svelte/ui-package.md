@@ -3,23 +3,23 @@
 **Stack:** svelte
 **Concern:** frontend-ui
 
-A Svelte frontend builds every route from upstream primitives and small copied blocks with its theme in one stylesheet. This page is for developers who install the primitives, define the theme, copy registry blocks, and keep routes inside the import boundary. A wrapper package around upstream code drifts on the next release, and a second theme source splits the product into two looks.
+A Svelte frontend builds every route from upstream primitives and small copied UI Registry items with its theme in one stylesheet. This page is for developers who install the primitives, define the theme, copy UI Registry items, and keep routes inside the import boundary. A wrapper package around upstream code drifts on the next release, and a second theme source splits the product into two looks. The [UI Patterns](../../core/ui-patterns.md) page states the screen and component patterns these UI Registry items implement.
 
 ## Concepts
 
 ### Where Upstream Primitives Live
 
-A Svelte frontend installs upstream shadcn-svelte v1 primitives verbatim into its own component tree with the registry command, with no wrapper package between routes and the installed output. The manifest pins each upstream version, so this page names the packages without repeating their numbers. Near-upstream code merges cleanly on each release, while a forked input internal multiplies upgrade cost and hides intent from review.
+A Svelte frontend installs upstream shadcn-svelte v1 primitives verbatim into its own component tree with the UI Registry install command, with no wrapper package between routes and the installed output. The manifest pins each upstream version, so this page names the packages without repeating their numbers. Near-upstream code merges cleanly on each release, while a forked input internal multiplies upgrade cost and hides intent from review.
 
 ### How the Theme Reaches the Page
 
 The application stylesheet defines the light and dark OKLCH palette with one inline theme mapping beside mode-watcher, and every primitive reads those values. One stylesheet gives the brand one home, so no route or component names a raw color, radius, or font. The Claimwick console defines its light and dark values once in its application stylesheet, and every route reads the same values through the primitives.
 
-### Which Blocks the Registry Ships
+### Which UI Registry Items LiteSpec Ships
 
-Only a block that owns stateful behavior or a strict cross-screen invariant earns a place beside the primitives, and each block carries one named job. The table below names each block with its registry item and its job, and the LiteSpec registry publishes copy-in source for the same set at `registry/registry.json` so a team starts from proven code and owns the copy after it lands. The registry also ships the pure table helpers as `litespec-table-helpers` and the client table query beside the blocks, and blocks that sort, group, summarize, or page loaded rows share those helpers instead of each writing its own copy.
+Only an item that owns stateful behavior or a strict cross-screen invariant earns a place beside the primitives, and each UI Registry item carries one named job. The table below names each UI Registry item with its registry name and its job, and the Svelte UI Registry publishes copy-in source for the same set at `registry/registry.json` so a team starts from proven code and owns the copy after it lands. The UI Registry also ships the pure table helpers as `litespec-table-helpers` and the client table query beside the UI Registry items, and items that sort, group, summarize, or page loaded rows share those helpers instead of each writing its own copy.
 
-| Group | Block | Registry item | One job |
+| Group | UI Registry Item | Registry Name | One job |
 |:---|:---|:---|:---|
 | Application Shells | AppShell | `litespec-shell-sidebar` | Sidebar shell with breadcrumbs, switcher, palette trigger, theme toggle, and skip link |
 | Application Shells | ShellTopbar | `litespec-shell-topbar` | Topbar shell with horizontal navigation, skip link, and theme toggle |
@@ -54,19 +54,19 @@ Only a block that owns stateful behavior or a strict cross-screen invariant earn
 | Workflow and Feedback | ReadinessChecklist | `litespec-readiness-checklist` | Checklist with a progress bar, step states, and an optional dismiss action |
 | Workflow and Feedback | AttentionChips | `litespec-attention-chips` | Count chips that link to the records needing attention |
 | Workflow and Feedback | ActionBannerStrip | `litespec-action-banner-strip` | Tonal banner strip with title, optional description, and action pills or actions |
-| Headless Library | Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers shared by the table blocks |
+| Headless Library | Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers shared by the table UI Registry items |
 
-The table above names each block with the behavior that earns its place, grouped by the job a route reaches for first. The date and combobox variants stay separate blocks because each owns a different value shape and interaction: DatePicker chooses one date from a calendar, DateRangePicker chooses a start and end with presets, DateInput accepts typed entry with validation, Combobox chooses one grouped value, and MultiSelectCombobox chooses many values shown as removable badges.
+The table above names each UI Registry item with the behavior that earns its place, grouped by the job a route reaches for first. The date and combobox variants stay separate UI Registry items because each owns a different value shape and interaction: DatePicker chooses one date from a calendar, DateRangePicker chooses a start and end with presets, DateInput accepts typed entry with validation, Combobox chooses one grouped value, and MultiSelectCombobox chooses many values shown as removable badges.
 
 The six generic page layouts (RichListLayout, MasterDetailLayout, DashboardLayout, WizardPageLayout, DetailPageLayout, and SettingsPageLayout) compose PageFrame with named slots, so a route fills slots instead of hand-drawing the page frame again. A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
 
-### How Blocks Adapt to Their Container
+### How UI Registry Items Adapt to Their Container
 
-Every reusable block puts `@container` on its outer wrapper and switches its layout from the container width, so the same block stacks in a narrow panel and spreads in a full page. A block switches a mobile single-column stack at `@md:` (448px) or `@lg:` (512px) and never at `@sm:` (384px), because a phone-width panel still needs the stacked form. The Claimwick expense table keeps its identifier, amount, and state columns visible in a narrow container and brings secondary columns back at `@md:` and `@lg:`, so the saved route markup does not change when the panel around it changes.
+Every reusable UI Registry item puts `@container` on its outer wrapper and switches its layout from the container width, so the same item stacks in a narrow panel and spreads in a full page. An item switches a mobile single-column stack at `@md:` (448px) or `@lg:` (512px) and never at `@sm:` (384px), because a phone-width panel still needs the stacked form. The Claimwick expense table keeps its identifier, amount, and state columns visible in a narrow container and brings secondary columns back at `@md:` and `@lg:`, so the saved route markup does not change when the panel around it changes.
 
-### How Blocks Keep Overflow Inside the Block
+### How UI Registry Items Keep Overflow Inside Their Wrappers
 
-A block that scrolls sideways pairs `overflow-x-auto` with `overflow-y-hidden`, so vertical overflow clips inside the block instead of leaking a scrollbar or a focus ring onto the page. The one exception is an intentional keyboard-focusable scroll container, which carries `role="region"` and `tabindex="0"` so a keyboard reader can reach it. Short toolbars and chip rows wrap with `flex-wrap` instead of scrolling, so grouped controls stay visible without a sideways scroll region.
+An item that scrolls sideways pairs `overflow-x-auto` with `overflow-y-hidden`, so vertical overflow clips inside the item instead of leaking a scrollbar or a focus ring onto the page. The one exception is an intentional keyboard-focusable scroll container, which carries `role="region"` and `tabindex="0"` so a keyboard reader can reach it. Short toolbars and chip rows wrap with `flex-wrap` instead of scrolling, so grouped controls stay visible without a sideways scroll region.
 
 ### Which Control Names a Panel and Which Names a Toggle
 
@@ -74,11 +74,11 @@ A trigger that governs its own panel is a tab: the tabs list carries `variant="l
 
 ### How Progress Reports Completion
 
-Determinate progress renders through the stock `Progress` primitive with a clamped value and an accessible label, so the bar and its announcement read the same number. A readiness checklist derives its percent from the completed and total counts it receives and clamps the result from 0 to 100, and a stepper announces overall progress through a progress bar role with its current step. A hand-drawn bar with an inline width style announces nothing and drifts from the counts, so no block draws one.
+Determinate progress renders through the stock `Progress` primitive with a clamped value and an accessible label, so the bar and its announcement read the same number. A readiness checklist derives its percent from the completed and total counts it receives and clamps the result from 0 to 100, and a stepper announces overall progress through a progress bar role with its current step. A hand-drawn bar with an inline width style announces nothing and drifts from the counts, so no UI Registry item draws one.
 
-### How Routes Meet the Frame and Blocks
+### How Routes Meet the Frame and UI Registry Items
 
-A route composes the shared frame with the named blocks in hand-written markup bound to its generated screen contract, so the record stays the source of truth and the route stays plain code. Each state of the screen draws through the frame with one heading, and empty states never duplicate header actions. The Claimwick expense list composes PageFrame with DataTable and FilterBar and reads its contract for its route, offers, and permissions, so a renamed use case fails the build at the route.
+A route composes the shared frame with the named UI Registry items in hand-written markup bound to its generated screen contract, so the record stays the source of truth and the route stays plain code. Each state of the screen draws through the frame with one heading, and empty states never duplicate header actions. The Claimwick expense list composes PageFrame with DataTable and FilterBar and reads its contract for its route, offers, and permissions, so a renamed use case fails the build at the route.
 
 ### Which Lint Rules Guard the Boundary
 
@@ -94,11 +94,11 @@ export default [...litespec.configs.recommended];
 | `@litespec/no-raw-color` | A raw color literal outside the application stylesheet | `src/**/*.{svelte,ts}` except `app.css` |
 | `@litespec/route-imports` | A route import outside the boundary the provision below states | `src/routes/**` |
 | `@litespec/no-non-const-assertions` | An `as` assertion other than `as const` | `src/routes/**`, `src/lib/modules/**`, and `src/lib/domain/**`, except `*.generated.ts` and `src/lib/app/api/**` |
-| `@litespec/no-style-element` | A `<style>` element in route or block code | `src/routes/**` and `src/lib/components/blocks/**` |
+| `@litespec/no-style-element` | A `<style>` element in route or UI Registry item code | `src/routes/**` and `src/lib/components/blocks/**` |
 | `@litespec/no-unpaired-overflow-x` | `overflow-x-auto` without `overflow-y-hidden` | `src/lib/components/blocks/**`, except an element with `role="region"` and `tabindex` |
-| `@litespec/no-sm-container-in-blocks` | An `@sm:` container variant in a block | `src/lib/components/blocks/**` |
+| `@litespec/no-sm-container-in-blocks` | An `@sm:` container variant in a UI Registry item | `src/lib/components/blocks/**` |
 | `@litespec/no-iso-date-constructor` | A `new Date("YYYY-MM-DD")` literal call, which parses as UTC midnight and shifts the calendar day by timezone | `src/**/*.{svelte,ts}` |
-| `@litespec/block-imports` | A block importing `#lib/modules/*` or `src/routes/*` | `src/lib/components/blocks/**` |
+| `@litespec/block-imports` | A UI Registry item importing `#lib/modules/*` or `src/routes/*` | `src/lib/components/blocks/**` |
 
 The table above names each of the eight kept rules with what it fails on and the files it covers, and the recommended config applies all eight with strict file scoping so installed primitives under `ui/**` and generated files never false-positive. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
 
@@ -160,13 +160,13 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: route
 
-**Statement:** A route MUST compose its screen from the shared frame and the named blocks with hand-written markup that reads its typed screen contract.
+**Statement:** A route MUST compose its screen from the shared frame and the named UI Registry items with hand-written markup that reads its typed screen contract.
 
 **Rationale:** Hand-written markup keeps each address readable while typed contracts fail the build when an identifier or permission drifts, so the record stays the source of truth and the route stays plain code.
 
 **Example:** The Claimwick expense list composes PageFrame with DataTable and FilterBar and reads `screen-contracts.generated.ts` for its route, offers, and permissions, so a renamed use case fails the build at the route.
 
-**Reviewed for:** Does each route compose frame and blocks in hand-written markup bound to its generated contract? Check the route sources beside the generated contracts.
+**Reviewed for:** Does each route compose frame and UI Registry items in hand-written markup bound to its generated contract? Check the route sources beside the generated contracts.
 
 ### Refuse Thin Wrappers Around Upstream Primitives
 
@@ -176,13 +176,13 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: component
 
-**Statement:** A frontend MUST NOT add a block that only renames a primitive without owning state or a cross-screen invariant.
+**Statement:** A frontend MUST NOT add a UI Registry item that only renames a primitive without owning state or a cross-screen invariant.
 
 **Rationale:** A rename adds an import hop with no behavior while each copy drifts from the primitive it shadows, so the tree fills with aliases that read as API while upstream fixes pass them by.
 
-**Example:** The Claimwick console composes Alert, Card, and Sheet directly from installed primitives instead of adding aliases such as Callout or StatCard, and it reserves blocks for stateful pieces such as ConfirmDialog and DataTable.
+**Example:** The Claimwick console composes Alert, Card, and Sheet directly from installed primitives instead of adding aliases such as Callout or StatCard, and it reserves UI Registry items for stateful pieces such as ConfirmDialog and DataTable.
 
-**Reviewed for:** Does every block own state or a cross-screen invariant with no rename-only alias in the tree? Check the blocks folder beside the installed primitives.
+**Reviewed for:** Does every UI Registry item own state or a cross-screen invariant with no rename-only alias in the tree? Check the UI Registry item folder beside the installed primitives.
 
 ### Install Registry Blocks as Editable Source
 
@@ -192,13 +192,13 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: component
 
-**Statement:** A team that reuses a LiteSpec block MUST copy its source from the registry into its own tree and own the copy after the copy lands.
+**Statement:** A team that reuses a LiteSpec UI Registry item MUST copy its source from the UI Registry into its own tree and own the copy after the copy lands.
 
-**Rationale:** Copied source stays editable beside the routes it serves while the registry stays a starting point, so a team adapts a block without waiting on a package release and later improvements arrive as a fresh copy.
+**Rationale:** Copied source stays editable beside the routes it serves while the UI Registry stays a starting point, so a team adapts an item without waiting on a package release and later improvements arrive as a fresh copy.
 
-**Example:** The Claimwick console copies the page frame source from the registry and adjusts its header copy in its own tree, so the shared starting point stays clean and the product keeps its own words.
+**Example:** The Claimwick console copies the page frame source from the UI Registry and adjusts its header copy in its own tree, so the shared starting point stays clean and the product keeps its own words.
 
-**Reviewed for:** Does reused block source live in the app tree as owned code with no package dependency on the registry? Check the blocks folder and the package manifest.
+**Reviewed for:** Does reused UI Registry item source live in the app tree as owned code with no package dependency on the UI Registry? Check the UI Registry item folder and the package manifest.
 
 ### Keep Route Imports Inside the Boundary
 
@@ -208,11 +208,11 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: route
 
-**Statement:** A route file MUST import only installed primitives, owned blocks, domain components, module entry points, the query library, SvelteKit helpers, generated contracts and records and language files, and stylesheets, with app frame code allowed only in layout files that draw no screen.
+**Statement:** A route file MUST import only installed primitives, owned UI Registry items, domain components, module entry points, the query library, SvelteKit helpers, generated contracts and records and language files, and stylesheets, with app frame code allowed only in layout files that draw no screen.
 
 **Rationale:** A route that reaches past its boundary couples its address to files that move with another module, so the next module edit breaks the route while entry points keep each public surface in one place the route reads.
 
-**Example:** A Claimwick expense route imports its table and filter from owned blocks, its query options from the spending entry point, its labels from the language dictionary, and its contract from the generated file, with nothing else crossing the boundary.
+**Example:** A Claimwick expense route imports its table and filter from owned UI Registry items, its query options from the spending entry point, its labels from the language dictionary, and its contract from the generated file, with nothing else crossing the boundary.
 
 **Checked by:** `pnpm eslint` fails on any route import outside the stated boundary.
 
@@ -230,7 +230,7 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Example:** When a Claimwick switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 `@custom-variant` rules in `app.css` and composes stock primitives directly instead of adding a `<style>` block or a custom filter wrapper.
 
-**Reviewed for:** Did the change exhaust stock shadcn-svelte primitives, upstream layout templates, and `app.css` tokens before introducing any custom CSS or wrapper props? Check the route, block, and stylesheet diff.
+**Reviewed for:** Did the change exhaust stock shadcn-svelte primitives, upstream layout templates, and `app.css` tokens before introducing any custom CSS or wrapper props? Check the route, UI Registry item, and stylesheet diff.
 
 ### Keep One Stable Shell Frame Width
 
@@ -320,13 +320,13 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: component
 
-**Statement:** A reusable block MUST put `@container` on its outer wrapper and MUST switch its mobile single-column stack at `@md:` or `@lg:`, never at `@sm:`.
+**Statement:** A reusable UI Registry item MUST put `@container` on its outer wrapper and MUST switch its mobile single-column stack at `@md:` or `@lg:`, never at `@sm:`.
 
-**Rationale:** A block copied into pages of different widths reads its own container, so the same markup stacks in a sidebar panel and spreads in a full page. Switching at `@sm:` unfolds the block at a phone-width panel where the stacked form is still the readable one, and viewport breakpoints cannot tell the two placements apart.
+**Rationale:** A UI Registry item copied into pages of different widths reads its own container, so the same markup stacks in a sidebar panel and spreads in a full page. Switching at `@sm:` unfolds the item at a phone-width panel where the stacked form is still the readable one, and viewport breakpoints cannot tell the two placements apart.
 
 **Example:** The Claimwick expense table puts `@container` on its outer wrapper, keeps Description, Amount, and Status visible in a narrow container, and brings secondary columns back at `@md:` and `@lg:`.
 
-**Checked by:** `pnpm eslint` fails on an `@sm:` container variant in a block through `@litespec/no-sm-container-in-blocks`.
+**Checked by:** `pnpm eslint` fails on an `@sm:` container variant in a UI Registry item through `@litespec/no-sm-container-in-blocks`.
 
 ### Pair Horizontal Overflow with Hidden Vertical Overflow
 
@@ -336,13 +336,13 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: component
 
-**Statement:** A block MUST NOT use `overflow-x-auto` without `overflow-y-hidden` unless the element is an intentional keyboard-focusable scroll container with `role="region"` and `tabindex="0"`, and short toolbars and chip rows MUST wrap instead of scrolling sideways.
+**Statement:** A UI Registry item MUST NOT use `overflow-x-auto` without `overflow-y-hidden` unless the element is an intentional keyboard-focusable scroll container with `role="region"` and `tabindex="0"`, and short toolbars and chip rows MUST wrap instead of scrolling sideways.
 
-**Rationale:** Unpaired horizontal scrolling lets vertical overflow, focus rings, and popovers leak onto the page around the block. A named focusable scroll region stays reachable by keyboard, and a wrapped toolbar keeps every control visible without a sideways scroll.
+**Rationale:** Unpaired horizontal scrolling lets vertical overflow, focus rings, and popovers leak onto the page around the item. A named focusable scroll region stays reachable by keyboard, and a wrapped toolbar keeps every control visible without a sideways scroll.
 
 **Example:** The Claimwick expense table scroll container pairs its horizontal scrolling with hidden vertical overflow, and its filter chips wrap onto a second line instead of scrolling off the edge.
 
-**Checked by:** `pnpm eslint` fails on unpaired `overflow-x-auto` in a block through `@litespec/no-unpaired-overflow-x`.
+**Checked by:** `pnpm eslint` fails on unpaired `overflow-x-auto` in a UI Registry item through `@litespec/no-unpaired-overflow-x`.
 
 ### Show Progress Through the Progress Primitive
 
@@ -352,13 +352,13 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: component
 
-**Statement:** A block MUST render determinate progress through the stock `Progress` primitive, or a progress bar role with value bounds and an accessible label, with the value clamped to its range, and MUST NOT draw a bar with an inline width style.
+**Statement:** A UI Registry item MUST render determinate progress through the stock `Progress` primitive, or a progress bar role with value bounds and an accessible label, with the value clamped to its range, and MUST NOT draw a bar with an inline width style.
 
 **Rationale:** The primitive announces the same value it draws, so a reader who cannot see the bar hears the same completion figure. A hand-drawn width announces nothing, and an unclamped value can draw past the end of its track when the counts behind it change.
 
 **Example:** The Claimwick expense readiness checklist renders its completion through the stock `Progress` primitive, deriving its percent from the completed and total counts it receives and clamping the result from 0 to 100.
 
-**Reviewed for:** Does any block draw determinate progress with an inline width style, an unclamped value, or no accessible label? Check the progress call sites in the blocks folder.
+**Reviewed for:** Does any UI Registry item draw determinate progress with an inline width style, an unclamped value, or no accessible label? Check the progress call sites in the UI Registry item folder.
 
 ### Verify Every Registry Block and Its Configurable Options
 
@@ -368,13 +368,13 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: component
 
-**Statement:** Every addition or change to a block in the Block Registry MUST ship complete with minimal stock-first consumer configuration, showcase demos exercising every supported variant, density, slot, and edge state, unit tests for pure logic, automated browser stress and accessibility checks across narrow and desktop viewports in light and dark themes, and visual review of the rendered output.
+**Statement:** Every addition or change to a UI Registry item in the UI Registry MUST ship complete with minimal stock-first consumer configuration, UI Registry Preview demos exercising every supported variant, density, slot, and edge state, unit tests for pure logic, automated browser stress and accessibility checks across narrow and desktop viewports in light and dark themes, and visual review of the rendered output.
 
-**Rationale:** Consumers copy registry blocks into their own apps and adapt them through their exposed variants, densities, slots, controlled state, and localized labels. Those consumer adjustment points are where layout overflow, clipping, contrast drift, and broken keyboard flows appear. Requiring every configurable option to be demonstrated, stress-tested, accessibility-checked, and visually inspected before shipping keeps the Block Registry reliable across unrelated products without untested props.
+**Rationale:** Consumers copy UI Registry items into their own apps and adapt them through their exposed variants, densities, slots, controlled state, and localized labels. Those consumer adjustment points are where layout overflow, clipping, contrast drift, and broken keyboard flows appear. Requiring every configurable option to be demonstrated, stress-tested, accessibility-checked, and visually inspected before shipping keeps the UI Registry reliable across unrelated products without untested props.
 
-**Example:** Adding a density switcher and column visibility menu to `DataTable` ships with updated showcase controls in `apps/registry`, boundary unit tests for the table helpers, Playwright stress and accessibility checks across narrow and desktop viewports in light and dark themes, synced starter copies, and visual review of screenshots before merging.
+**Example:** Adding a density switcher and column visibility menu to `DataTable` ships with updated UI Registry Preview controls in `apps/registry`, boundary unit tests for the table helpers, Playwright stress and accessibility checks across narrow and desktop viewports in light and dark themes, synced starter copies, and visual review of screenshots before merging.
 
-**Checked by:** `litespec-maintain validate` confirms every registered block has a showcase demo loader and matches its starter copy, and `apps/registry` runs `check`, `test:unit`, `build`, and `test:stress` across all registered items.
+**Checked by:** `litespec-maintain validate` confirms every registered UI Registry item has a UI Registry Preview demo loader and matches its starter copy, and `apps/registry` runs `check`, `test:unit`, `build`, and `test:stress` across all registered items.
 
 ## Conventions
 

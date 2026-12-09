@@ -36,6 +36,7 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Kbd } from '#lib/components/ui/kbd/index.js';
+	import { cn } from '#lib/utils.js';
 	import { mode, toggleMode } from 'mode-watcher';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { untrack } from 'svelte';
@@ -82,6 +83,9 @@
 		sliders: SlidersHorizontalIcon,
 		settings: SettingsIcon
 	};
+
+	const attentionBadgeClass =
+		'border-status-destructive-border bg-status-destructive-bg text-status-destructive-fg';
 
 	let {
 		navigation,
@@ -206,8 +210,11 @@
 									<span class="min-w-0 truncate" title={item.label}>{item.label}</span>
 									{#if !open && item.badgeCount != null && item.badgeCount > 0}
 										<Badge
-											variant={item.attention ? 'destructive' : 'secondary'}
-											class="tabular-nums group-data-[collapsible=icon]:sr-only"
+											variant={item.attention ? 'outline' : 'secondary'}
+											class={cn(
+												item.attention && attentionBadgeClass,
+												'tabular-nums group-data-[collapsible=icon]:sr-only'
+											)}
 										>
 											{item.badgeCount > 99 ? '99+' : String(item.badgeCount)}
 										</Badge>
@@ -235,8 +242,11 @@
 											<span class="min-w-0 truncate" title={childItem.label}>{childItem.label}</span>
 											{#if childItem.badgeCount != null && childItem.badgeCount > 0}
 												<Badge
-													variant={childItem.attention ? 'destructive' : 'secondary'}
-													class="ml-auto tabular-nums"
+													variant={childItem.attention ? 'outline' : 'secondary'}
+													class={cn(
+														childItem.attention && attentionBadgeClass,
+														'ml-auto tabular-nums'
+													)}
 												>
 													{childItem.badgeCount > 99 ? '99+' : String(childItem.badgeCount)}
 												</Badge>
@@ -270,8 +280,11 @@
 								<span class="min-w-0 truncate" title={item.label}>{item.label}</span>
 								{#if item.badgeCount != null && item.badgeCount > 0}
 									<Badge
-										variant={item.attention ? 'destructive' : 'secondary'}
-										class="ml-auto tabular-nums group-data-[collapsible=icon]:sr-only"
+										variant={item.attention ? 'outline' : 'secondary'}
+										class={cn(
+											item.attention && attentionBadgeClass,
+											'ml-auto tabular-nums group-data-[collapsible=icon]:sr-only'
+										)}
 									>
 										{item.badgeCount > 99 ? '99+' : String(item.badgeCount)}
 									</Badge>

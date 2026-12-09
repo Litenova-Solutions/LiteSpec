@@ -37,6 +37,7 @@ The Core pages state what every LiteSpec project shares: the principles, the rec
 - [Localization](locale.md): locales, catalogs, and formatting for a product shipping in more than one locale.
 - [User Interface Information Architecture](ui-ia.md): the sitemap, the route decomposition table, the screen budgets, navigation, and the audience-scoped detail levels.
 - [User Interface Screen Archetypes](ui-page-types.md): the closed archetype values a screen names, the behavioral job each value matches, and the `custom` value for an intent no listed archetype describes.
+- [User Interface Patterns and Stack Registries](ui-patterns.md): the eight behavioral pattern categories, the multi-option decision guides, and the stack UI Registry opt-out boundary.
 - [User Interface Content Rules](ui-content.md): task-critical facts on the page, each fact once, help beside its subject, one locale, one color per series, and consistent copy casing.
 - [User Interface Verification](ui-verification.md): the three-tier verification pyramid, the instant static gates, the Playwright browser sweep, and the cast-seeded filmstrip review.
 - [Agent](agent.md): how agents select context, resolve standards, and report completion.

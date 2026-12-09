@@ -42,3 +42,4 @@ Every command accepts `--help`. `model check` also accepts `--format json`, whic
 - [Verify Production Smoke](verify-production-smoke.md): boots the production containers, waits for readiness, and requests the smoke paths behind a forwarded https scheme.
 - [Audit Semantic](audit-semantic.md): writes one review packet per changed use case and reports stub markers on changed lines.
 - [UI Audit](ui-audit.md): runs the runtime health sweep over each route of a running application in a browser and reports exceptions, failed requests, accessibility violations, and structural defects.
+- [UI Registry](../reference/published-urls.md#ui-registry): lists, adds, and diffs UI Registry items offline with `litespec ui registry list`, `litespec ui registry add <name>`, and `litespec ui registry diff [<name>]`.

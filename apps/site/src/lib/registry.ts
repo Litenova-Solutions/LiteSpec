@@ -1,4 +1,4 @@
-// The Block Registry the site publishes: registry/registry.json and the
+// The UI Registry the site publishes: registry/registry.json and the
 // files each item names, read from the repository root at build time. The
 // endpoints under pages/[version]/r/ stay thin: they pick a builder here and
 // write its JSON, so the per-item shape and the index cannot disagree.
@@ -203,7 +203,7 @@ export function registryIndexUrl(forVersion: string = version): string {
 
 /**
  * One registry dependency as an installer resolves it: a dependency that
- * names a Block Registry item becomes the absolute URL of its document for
+ * names a UI Registry item becomes the absolute URL of its document for
  * the release, and any other dependency stays unchanged so upstream
  * registry block names and already-qualified URLs pass through as written.
  */

@@ -1,6 +1,6 @@
-// Builds the Block Registry Showcase with its preview base, then the site.
+// Builds the UI Registry showcase with its preview base, then the site.
 // The preview base comes from the manifest version, so the registry build
-// and the site copy step agree on the versioned registry path.
+// and the site copy step agree on the versioned UI Registry path.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -24,6 +24,6 @@ function run(args, env) {
 
 run(["--dir", "apps/registry", "build"], {
   ...process.env,
-  PUBLIC_REGISTRY_BASE: `/${version}/registry`,
+  PUBLIC_REGISTRY_BASE: `/${version}/ui-registry`,
 });
 run(["--dir", "apps/site", "build"], process.env);

@@ -1,4 +1,4 @@
-// The Block Registry catalog the site publishes: registry/registry.json
+// The UI Registry catalog the site publishes: registry/registry.json
 // grouped into browsing categories, with the prop and export surface of
 // each block extracted from its source files at build time and its source
 // files highlighted for the per-block pages. The index page and the
@@ -50,6 +50,13 @@ export interface BlockNeighbor {
   pageUrl: string;
 }
 
+/** The Pattern Decision Guide guidance for one block: the guide URL, the choice note, and sibling alternatives. */
+export interface BlockWhenToUse {
+  patternsUrl: string;
+  note: string;
+  alternatives: BlockNeighbor[];
+}
+
 /** One registry block with its category, URLs, dependencies, files and API surface. */
 export interface BlockCatalogEntry {
   name: string;
@@ -72,11 +79,13 @@ export interface BlockCatalogEntry {
   files: BlockCatalogFile[];
   api: BlockApiEntry[];
   standards: BlockStandardLink[];
+  /** The When to Use and Alternatives guidance for this block. */
+  whenToUse: BlockWhenToUse;
   prev: BlockNeighbor | undefined;
   next: BlockNeighbor | undefined;
 }
 
-/** One browsing category of the Block Registry, holding its blocks in order. */
+/** One browsing category of the UI Registry, holding its blocks in order. */
 export interface BlockCategory {
   id: string;
   label: string;
@@ -109,7 +118,7 @@ interface BlockCategoryDefinition {
   slugs: string[];
 }
 
-// The browsing categories of the Block Registry, in the order the index
+// The browsing categories of the UI Registry, in the order the index
 // page presents them. Every item of registry/registry.json stands in
 // exactly one category; loadBlockCatalog fails when one does not, so a
 // new block can never disappear from the catalog without a category.
@@ -172,6 +181,8 @@ const UI_IA_PAGE = "docs/core/ui-ia.md";
 const COMPONENTS_PAGE = "docs/packs/svelte/components.md";
 const DATA_PAGE = "docs/packs/svelte/data.md";
 const UI_VERIFICATION_PAGE = "docs/core/ui-verification.md";
+// The Pattern Decision Guide page, served at /<version>/core/ui-patterns/.
+const UI_PATTERNS_PAGE = "docs/core/ui-patterns.md";
 
 const standardNotes: Record<string, string> = {
   [UI_PACKAGE_PAGE]: "Registry block placement and the job each block does.",
@@ -191,6 +202,41 @@ const categoryStandardPages: Record<string, string[]> = {
   "workflow-and-feedback": [UI_PACKAGE_PAGE, COMPONENTS_PAGE],
   "headless-library": [UI_PACKAGE_PAGE, DATA_PAGE],
 };
+
+// Sibling alternatives for multi-option items: the other blocks a reader
+// chooses between for the same job. An item with no entry has none.
+const alternativeSlugsByName: Record<string, string[]> = {
+  "litespec-date-picker": ["litespec-date-input", "litespec-date-range-picker"],
+  "litespec-date-input": ["litespec-date-picker", "litespec-date-range-picker"],
+  "litespec-date-range-picker": ["litespec-date-picker", "litespec-date-input"],
+  "litespec-combobox": ["litespec-multi-select-combobox"],
+  "litespec-multi-select-combobox": ["litespec-combobox"],
+  "litespec-detail-drawer": ["litespec-detail-page-layout"],
+  "litespec-detail-page-layout": ["litespec-detail-drawer"],
+};
+
+// The one-line choice note of an item where the Pattern Decision Guide
+// names a choice. An item with no entry takes the default note.
+const whenToUseNotes: Record<string, string> = {
+  "litespec-date-picker": "Pick one date from a calendar. For typed entry use litespec-date-input; for a start and end date use litespec-date-range-picker.",
+  "litespec-date-input": "Type one date as text. For calendar picking use litespec-date-picker; for a range use litespec-date-range-picker.",
+  "litespec-date-range-picker": "Pick a start and end date. For one date use litespec-date-picker or litespec-date-input.",
+  "litespec-combobox": "Select one value from a searchable list. For several values use litespec-multi-select-combobox.",
+  "litespec-multi-select-combobox": "Select several values from a searchable list. For one value use litespec-combobox.",
+  "litespec-metric-strip": "Show a row of summary values. Choose the strip form for a dashboard header, or the cards variant when each metric needs its own card.",
+  "litespec-detail-drawer": "Show detail beside the current list without leaving it. For a full-page detail view use litespec-detail-page-layout.",
+  "litespec-detail-page-layout": "Show detail as its own page. For detail beside the current list use litespec-detail-drawer.",
+  "litespec-confirm-dialog": "Use the standard confirmation for a standard action, or name-to-confirm when the user must type a name to confirm a destructive action.",
+  "litespec-settings-page-layout": "Lay out settings as grouped sections with a section rail. See the Pattern Decision Guide for when a settings page fits instead of a detail page.",
+};
+
+const DEFAULT_WHEN_TO_USE_NOTE = "See When to Use and Alternatives in the Pattern Decision Guide for the job this item fits and the alternatives to consider.";
+
+/** The Pattern Decision Guide URL: the guide page when the index holds it, else its site path. */
+function uiPatternsUrl(): string {
+  const page = pageByFile(UI_PATTERNS_PAGE);
+  return page ? pageUrl(page) : `/${version}/core/ui-patterns/`;
+}
 
 // ---- Source scanning helpers ----
 // The extraction below reads .svelte and .ts source as text. These helpers
@@ -827,7 +873,7 @@ function standardsFor(categoryId: string, viewportShaped: boolean): BlockStandar
     const page = pageByFile(file);
     if (!page) {
       throw new Error(
-        `Block Registry: the standard page "${file}" is missing from the page index. Regenerate it with litespec-maintain provisions.`,
+        `UI Registry: the standard page "${file}" is missing from the page index. Regenerate it with litespec-maintain provisions.`,
       );
     }
     return { title: page.title, href: pageUrl(page), note: standardNotes[file] ?? "Related standard page." };
@@ -835,7 +881,7 @@ function standardsFor(categoryId: string, viewportShaped: boolean): BlockStandar
 }
 
 /**
- * The Block Registry catalog of one repository root: every item of
+ * The UI Registry catalog of one repository root: every item of
  * registry/registry.json in category order, with its files read from disk,
  * its API surface extracted, and its previous and next block in catalog
  * order. Throws when an item has no category or a category names an
@@ -850,7 +896,7 @@ export function loadBlockCatalog(rootDir: string = root): BlockCatalog {
     for (const slug of category.slugs) {
       const prior = assignedTo.get(slug);
       if (prior !== undefined) {
-        throw new Error(`Block Registry: item "${slug}" is assigned to both "${prior}" and "${category.id}".`);
+        throw new Error(`UI Registry: item "${slug}" is assigned to both "${prior}" and "${category.id}".`);
       }
       assignedTo.set(slug, category.id);
     }
@@ -858,22 +904,23 @@ export function loadBlockCatalog(rootDir: string = root): BlockCatalog {
   const unassigned = registry.items.filter((item) => !assignedTo.has(item.name)).map((item) => item.name);
   if (unassigned.length > 0) {
     throw new Error(
-      `Block Registry: registry item(s) ${unassigned.map((name) => `"${name}"`).join(", ")} in registry/registry.json are not assigned to a category. Add each item to exactly one category in apps/site/src/lib/block-registry.ts.`,
+      `UI Registry: registry item(s) ${unassigned.map((name) => `"${name}"`).join(", ")} in registry/registry.json are not assigned to a category. Add each item to exactly one category in apps/site/src/lib/ui-registry.ts.`,
     );
   }
   const unknown = [...assignedTo.keys()].filter((slug) => !itemByName.has(slug));
   if (unknown.length > 0) {
     throw new Error(
-      `Block Registry: a category names unknown registry item(s) ${unknown.map((name) => `"${name}"`).join(", ")}. Remove them or add the item to registry/registry.json.`,
+      `UI Registry: a category names unknown registry item(s) ${unknown.map((name) => `"${name}"`).join(", ")}. Remove them or add the item to registry/registry.json.`,
     );
   }
 
   const titleByName = new Map(registry.items.map((item) => [item.name, item.title] as const));
+  const patternsUrl = uiPatternsUrl();
   const entries: BlockCatalogEntry[] = [];
   const categories: BlockCategory[] = categoryDefinitions.map((definition) => {
     const items = definition.slugs.map((slug) => {
       const item = itemByName.get(slug);
-      if (!item) throw new Error(`Block Registry: item "${slug}" is missing from registry/registry.json.`);
+      if (!item) throw new Error(`UI Registry: item "${slug}" is missing from registry/registry.json.`);
       const filesWithContent: RegistryFileWithContent[] = item.files.map((file) => ({
         ...file,
         content: readRegistryFile(file.path, rootDir),
@@ -888,15 +935,15 @@ export function loadBlockCatalog(rootDir: string = root): BlockCatalog {
         type: item.type,
         categoryId: definition.id,
         categoryLabel: definition.label,
-        pageUrl: `/${version}/registry/${item.name}/`,
+        pageUrl: `/${version}/ui-registry/${item.name}/`,
         jsonUrl,
         absoluteJsonUrl: `${SITE_ORIGIN}${jsonUrl}`,
-        previewUrl: `/${version}/registry/preview/${item.name}/`,
+        previewUrl: `/${version}/ui-registry/preview/${item.name}/`,
         viewportShaped,
         npmDependencies: item.dependencies ?? [],
         internalDependencies: registryDependencies
           .filter((dependency) => itemByName.has(dependency))
-          .map((name) => ({ name, title: titleByName.get(name) ?? name, pageUrl: `/${version}/registry/${name}/` })),
+          .map((name) => ({ name, title: titleByName.get(name) ?? name, pageUrl: `/${version}/ui-registry/${name}/` })),
         primitiveDependencies: registryDependencies.filter((dependency) => !itemByName.has(dependency)),
         files: filesWithContent.map((file) => ({
           path: file.path,
@@ -907,6 +954,15 @@ export function loadBlockCatalog(rootDir: string = root): BlockCatalog {
         })),
         api: extractBlockApi(filesWithContent),
         standards: standardsFor(definition.id, viewportShaped),
+        whenToUse: {
+          patternsUrl,
+          note: whenToUseNotes[item.name] ?? DEFAULT_WHEN_TO_USE_NOTE,
+          alternatives: (alternativeSlugsByName[item.name] ?? []).map((name) => ({
+            name,
+            title: titleByName.get(name) ?? name,
+            pageUrl: `/${version}/ui-registry/${name}/`,
+          })),
+        },
         prev: undefined,
         next: undefined,
       };

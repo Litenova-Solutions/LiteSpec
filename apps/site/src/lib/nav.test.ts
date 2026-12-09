@@ -81,6 +81,7 @@ describe("pageOrder", () => {
         "locale.md",
         "ui-ia.md",
         "ui-page-types.md",
+        "ui-patterns.md",
         "ui-content.md",
         "ui-verification.md",
         "agent.md",
@@ -232,9 +233,9 @@ describe("readingTime", () => {
 });
 
 describe("registry catalog navigation", () => {
-  it("names the catalog at the version registry URL", () => {
-    assert.strictEqual(registryLabel, "Block Registry");
-    assert.strictEqual(registryCatalogUrl(), `/${version}/registry/`);
+  it("names the catalog at the version UI Registry URL", () => {
+    assert.strictEqual(registryLabel, "UI Registry");
+    assert.strictEqual(registryCatalogUrl(), `/${version}/ui-registry/`);
   });
 
   it("is no docs page and no group home", () => {

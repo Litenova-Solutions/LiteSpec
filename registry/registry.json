@@ -226,7 +226,7 @@
       "title": "LiteSpec Metric Strip",
       "description": "Count-agnostic metric strip with labeled values, optional badges and help text, and tabular numbers.",
       "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["button", "popover", "litespec-status-badge"],
+      "registryDependencies": ["button", "card", "popover", "litespec-status-badge"],
       "files": [
         {
           "path": "registry/blocks/MetricStrip.svelte",
@@ -300,7 +300,7 @@
       "title": "LiteSpec Queue List",
       "description": "Grouped work queue with per-section states, row statuses, and optional row actions.",
       "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["badge", "button", "dropdown-menu", "skeleton", "tabs", "litespec-status-badge", "litespec-table-helpers"],
+      "registryDependencies": ["badge", "button", "card", "dropdown-menu", "skeleton", "tabs", "litespec-status-badge", "litespec-table-helpers"],
       "files": [
         {
           "path": "registry/blocks/QueueList.svelte",

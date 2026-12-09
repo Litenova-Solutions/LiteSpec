@@ -146,7 +146,7 @@ export function shadcnAddCommand(item: RegistryItem): string {
 }
 
 export function litespecAddCommand(item: RegistryItem): string {
-	return `litespec ui blocks add ${item.name}`;
+	return `litespec ui registry add ${item.name}`;
 }
 
 export function formatCountText(locale: string, value: number): string {
@@ -206,9 +206,11 @@ function prop(name: string, type: string, required: boolean, description: string
 
 const propSummaries: Record<string, readonly PropSummary[]> = {
 	'litespec-shell-sidebar': [
-		prop('navigation', 'AppNavigation', true, 'Grouped navigation items with optional icon names, badge counts, and collapsible children.'),
+		prop('navigation', 'AppNavigation', true, 'Grouped navigation items with optional icon names, tinted attention badge counts, and collapsible children.'),
 		prop('AppNavItem.children', 'AppNavItem[]', false, 'Child items that make the navigation item collapsible.'),
 		prop('AppNavItem.defaultOpen', 'boolean', false, 'Whether a collapsible navigation item starts open.'),
+		prop('AppNavItem.badgeCount', 'number', false, 'Badge count shown at the trailing edge of the item; counts above 99 show as 99+.'),
+		prop('AppNavItem.attention', 'boolean', false, 'Renders the badge with tinted destructive status colors; without a count it shows a status dot.'),
 		prop('children', 'Snippet', true, 'Page content rendered inside the main landmark.'),
 		prop('brandName', 'string', false, 'Brand text shown in the sidebar header. Defaults to App.'),
 		prop('brandHref', 'string', false, 'Link target of the brand text.'),
@@ -323,6 +325,7 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('onTabChange', '(value) => void', false, 'Called when a tab is activated.'),
 		prop('filters', 'Snippet', false, 'Inline filter controls beside the search box.'),
 		prop('secondaryFilters', 'Snippet', false, 'Extra filters behind the more filters button.'),
+		prop('secondaryOpen', 'boolean (bindable)', false, 'Whether the secondary filters are shown; controlled by the caller when bound.'),
 		prop('trailing', 'Snippet', false, 'Trailing content such as an export action.'),
 		prop('hasActiveFilters', 'boolean', false, 'Shows the reset button.'),
 		prop('onReset', '() => void', false, 'Called by the reset button.'),
@@ -331,7 +334,8 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('clearSearchLabel', 'string', false, 'Accessible label of the clear search button.'),
 		prop('searchAriaLabel', 'string', false, 'Accessible label of the search box.'),
 		prop('tabsAriaLabel', 'string', false, 'Accessible label of the tab group.'),
-		prop('resultCountText', 'string', false, 'Pre-formatted result count shown at the end of the bar.')
+		prop('resultCountText', 'string', false, 'Pre-formatted result count shown at the end of the bar.'),
+		prop('busy', 'boolean', false, 'Busy state that disables the search box and its clear button.')
 	],
 	'litespec-confirm-dialog': [
 		prop('open', 'boolean (bindable)', false, 'Visibility of the dialog.'),
@@ -468,6 +472,7 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('MetricStripItem.value', 'string', false, 'Optional metric value; omit it for a badge-only metric.'),
 		prop('density', "'kpi' | 'meta'", false, 'Value size of the strip.'),
 		prop('columns', "'auto' | 2 | 3 | 4", false, 'Fixed column count at wider sizes; auto derives the count from the item count.'),
+		prop('variant', "'strip' | 'cards'", false, 'Strip renders one bordered row; cards renders each item in its own card with the badge and help button in the card header.'),
 		prop('explainLabel', '(label) => string', false, 'Accessible label of each help button.')
 	],
 	'litespec-wizard-stepper': [
@@ -506,11 +511,19 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 	'litespec-queue-list': [
 		prop('sections', 'QueueListSection[]', true, 'Sections with items, counts, and per-section states.'),
 		prop('layout', "'tabbed' | 'sections'", false, 'Tabbed single section or stacked sections.'),
+		prop('variant', "'plain' | 'card'", false, 'Plain renders the queue on the page; card renders it in a rounded card with a header, for attention queues.'),
+		prop('description', 'string', false, 'Supporting text under the title in the card header.'),
+		prop('headerBadge', 'string', false, 'Pre-formatted badge text at the trailing edge of the card header.'),
 		prop('activeSectionId', 'string (bindable)', false, 'Active section in the tabbed layout.'),
 		prop('onSectionChange', '(id) => void', false, 'Called when the active section changes.'),
-		prop('title', 'string', false, 'Heading shown above the queue.'),
+		prop('title', 'string', false, 'Heading shown above the queue, or in the card header.'),
 		prop('headingLevel', '2 | 3 | 4', false, 'Heading level of the title.'),
-		prop('actionsLabel', 'string', false, 'Accessible label of each row action menu.')
+		prop('actionsLabel', 'string', false, 'Accessible label of each row action menu.'),
+		prop('sectionsLabel', 'string', false, 'Accessible label of the tabbed sections region.'),
+		prop('emptyText', 'string', false, 'Text shown when a section has no items.'),
+		prop('QueueListItem.icon', 'Snippet', false, 'Leading icon snippet shown in a muted tile beside the item text.'),
+		prop('QueueListItem.actionVariant', "'ghost' | 'outline'", false, 'Style of the single row action button; the card variant defaults to outline.'),
+		prop('QueueListItem.actionShowArrow', 'boolean', false, 'Shows a trailing arrow on the single row action button; defaults to true for outline actions.')
 	],
 	'litespec-companion-sheet': [
 		prop('title', 'string', true, 'Panel heading.'),
@@ -633,6 +646,8 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('detailLabel', 'string', true, 'Accessible label of the detail section.'),
 		prop('narrowView', "'list' | 'detail' (bindable)", false, 'Pane shown on narrow containers.'),
 		prop('hasDetail', 'boolean', false, 'Shows the detail pane; false keeps only the list.'),
+		prop('ratio', "'split-5-7' | 'split-4-8'", false, 'List and detail column split on wide containers; split-4-8 gives the detail pane more width.'),
+		prop('stickyDetail', 'boolean', false, 'Pins the detail pane while the list scrolls on wide containers. Defaults to true.'),
 		prop('emptyDetailText', 'string', false, 'Text shown before an item is selected.'),
 		prop('list', 'Snippet', false, 'The master list content.'),
 		prop('detail', 'Snippet', false, 'The detail content for the selected item.'),

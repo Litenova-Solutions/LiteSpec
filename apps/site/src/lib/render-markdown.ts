@@ -4,7 +4,7 @@
 // no syntax highlighting and no smart quotes, then post-processing that keeps
 // the site and the standard in agreement: heading ids come from the same slug
 // the CLI uses, relative links between docs pages become site URLs, inline
-// code naming a registry block becomes a link to its Block Registry page,
+// code naming a registry block becomes a link to its UI Registry page,
 // and each provision heading gains its card, badges and ID.
 import { createMarkdownProcessor, type MarkdownRenderer } from "@astrojs/markdown-remark";
 import path from "node:path";
@@ -119,7 +119,7 @@ function rewriteLinks(html: string, page: Page): string {
 
 let registryItemNames: Set<string> | null = null;
 
-// The names of the registry blocks the Block Registry publishes, read once
+// The names of the registry blocks the UI Registry publishes, read once
 // from registry/registry.json. An unreadable registry links nothing, so a
 // docs page still renders.
 function loadRegistryItemNames(): Set<string> {
@@ -133,7 +133,7 @@ function loadRegistryItemNames(): Set<string> {
   return registryItemNames;
 }
 
-// Links an inline code slug that names a registry block to its Block
+// Links an inline code slug that names a registry block to its UI
 // Registry page, so a docs row naming a block leads to the block page. Code
 // listings and existing links keep their text: only the parts outside them
 // change.
@@ -146,7 +146,7 @@ function linkRegistryBlocks(html: string): string {
       index % 2 === 1
         ? part
         : part.replace(/<code>(litespec-[a-z0-9-]+)<\/code>/g, (match, slugName: string) =>
-            names.has(slugName) ? `<a href="/${version}/registry/${slugName}/"><code>${slugName}</code></a>` : match),
+            names.has(slugName) ? `<a href="/${version}/ui-registry/${slugName}/"><code>${slugName}</code></a>` : match),
     )
     .join("");
 }

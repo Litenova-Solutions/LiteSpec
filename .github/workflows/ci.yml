@@ -167,7 +167,7 @@ jobs:
       - name: Test the lint plugin
         run: pnpm --dir apps/eslint-plugin test
 
-      - name: Check and test the Block Registry
+      - name: Check and test the UI Registry
         run: |
           pnpm --dir apps/registry check
           pnpm --dir apps/registry test:unit
@@ -175,8 +175,9 @@ jobs:
       - name: Test the site
         run: pnpm --dir apps/site test
 
-      # The same build the release deploys: the Block Registry Showcase with its
-      # versioned preview base, then the site (Astro, then the Pagefind search index).
+      # The same build the release deploys: the UI Registry showcase with its
+      # versioned preview base (PUBLIC_REGISTRY_BASE=/<version>/ui-registry, set
+      # by scripts/build-site.mjs), then the site (Astro, then the Pagefind search index).
       - name: Build the site
         run: pnpm run build:site
 

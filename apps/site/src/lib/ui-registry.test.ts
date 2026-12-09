@@ -1,4 +1,4 @@
-// Tests for the Block Registry catalog: category completeness against
+// Tests for the UI Registry catalog: category completeness against
 // registry/registry.json, prop and export extraction from the real block
 // sources, dependency splitting, standard links, and Shiki highlighting.
 import { describe, it } from "node:test";
@@ -13,7 +13,7 @@ import {
   renderBlockFiles,
   type BlockApiEntry,
   type BlockCatalogEntry,
-} from "./block-registry.ts";
+} from "./ui-registry.ts";
 import { SITE_ORIGIN } from "./origin.ts";
 import { loadRegistry, type RegistryFileWithContent } from "./registry.ts";
 import { version } from "./spec.ts";
@@ -102,7 +102,7 @@ describe("the catalog on disk", () => {
   });
 
   it("refuses a registry item that no category assigns", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "litespec-block-registry-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "litespec-ui-registry-"));
     try {
       fs.mkdirSync(path.join(dir, "registry"), { recursive: true });
       fs.writeFileSync(
@@ -120,10 +120,10 @@ describe("the catalog on disk", () => {
 
   it("gives every block its page, JSON and preview URLs under the version", () => {
     for (const entry of catalog.items) {
-      assert.strictEqual(entry.pageUrl, `/${version}/registry/${entry.name}/`, entry.name);
+      assert.strictEqual(entry.pageUrl, `/${version}/ui-registry/${entry.name}/`, entry.name);
       assert.strictEqual(entry.jsonUrl, `/${version}/r/${entry.name}.json`, entry.name);
       assert.strictEqual(entry.absoluteJsonUrl, `${SITE_ORIGIN}/${version}/r/${entry.name}.json`, entry.name);
-      assert.strictEqual(entry.previewUrl, `/${version}/registry/preview/${entry.name}/`, entry.name);
+      assert.strictEqual(entry.previewUrl, `/${version}/ui-registry/preview/${entry.name}/`, entry.name);
       assert.ok(entry.title !== "" && entry.description !== "" && entry.type !== "", entry.name);
     }
   });
@@ -166,6 +166,54 @@ describe("the catalog on disk", () => {
         assert.ok(link.title !== "" && link.note !== "", `${entry.name} -> ${link.href}`);
       }
     }
+  });
+
+  it("gives every block When to Use guidance with sibling alternatives", () => {
+    for (const entry of catalog.items) {
+      assert.strictEqual(entry.whenToUse.patternsUrl, `/${version}/core/ui-patterns/`, entry.name);
+      assert.ok(entry.whenToUse.note !== "", entry.name);
+      assert.ok(/^[\x00-\x7F]*$/.test(entry.whenToUse.note), entry.name);
+      for (const alternative of entry.whenToUse.alternatives) {
+        assert.strictEqual(alternative.pageUrl, `/${version}/ui-registry/${alternative.name}/`, entry.name);
+        assert.strictEqual(alternative.title, catalogEntry(alternative.name).title, entry.name);
+        assert.notStrictEqual(alternative.name, entry.name, entry.name);
+      }
+    }
+    assert.deepStrictEqual(
+      catalogEntry("litespec-date-picker").whenToUse.alternatives.map((alternative) => alternative.name),
+      ["litespec-date-input", "litespec-date-range-picker"],
+    );
+    assert.deepStrictEqual(
+      catalogEntry("litespec-date-input").whenToUse.alternatives.map((alternative) => alternative.name),
+      ["litespec-date-picker", "litespec-date-range-picker"],
+    );
+    assert.deepStrictEqual(
+      catalogEntry("litespec-date-range-picker").whenToUse.alternatives.map((alternative) => alternative.name),
+      ["litespec-date-picker", "litespec-date-input"],
+    );
+    assert.deepStrictEqual(
+      catalogEntry("litespec-combobox").whenToUse.alternatives.map((alternative) => alternative.name),
+      ["litespec-multi-select-combobox"],
+    );
+    assert.deepStrictEqual(
+      catalogEntry("litespec-multi-select-combobox").whenToUse.alternatives.map((alternative) => alternative.name),
+      ["litespec-combobox"],
+    );
+    assert.deepStrictEqual(
+      catalogEntry("litespec-detail-drawer").whenToUse.alternatives.map((alternative) => alternative.name),
+      ["litespec-detail-page-layout"],
+    );
+    assert.deepStrictEqual(
+      catalogEntry("litespec-detail-page-layout").whenToUse.alternatives.map((alternative) => alternative.name),
+      ["litespec-detail-drawer"],
+    );
+    assert.ok(catalogEntry("litespec-date-picker").whenToUse.note.includes("Pick one date"));
+    assert.ok(catalogEntry("litespec-metric-strip").whenToUse.note.includes("strip"));
+    assert.ok(catalogEntry("litespec-metric-strip").whenToUse.note.includes("cards variant"));
+    assert.ok(catalogEntry("litespec-confirm-dialog").whenToUse.note.includes("standard"));
+    assert.ok(catalogEntry("litespec-confirm-dialog").whenToUse.note.includes("name-to-confirm"));
+    assert.ok(catalogEntry("litespec-settings-page-layout").whenToUse.note.includes("settings"));
+    assert.deepStrictEqual(catalogEntry("litespec-settings-page-layout").whenToUse.alternatives, []);
   });
 });
 
@@ -254,7 +302,7 @@ describe("API extraction from the real block sources", () => {
     assert.deepStrictEqual(table.internalDependencies.map((dependency) => dependency.name), ["litespec-table-helpers"]);
     const helpers = catalogEntry("litespec-table-helpers");
     assert.strictEqual(table.internalDependencies[0].title, helpers.title);
-    assert.strictEqual(table.internalDependencies[0].pageUrl, `/${version}/registry/litespec-table-helpers/`);
+    assert.strictEqual(table.internalDependencies[0].pageUrl, `/${version}/ui-registry/litespec-table-helpers/`);
     assert.ok(table.primitiveDependencies.includes("button"));
     assert.ok(table.primitiveDependencies.includes("table"));
     assert.ok(!table.primitiveDependencies.includes("litespec-table-helpers"));
@@ -262,11 +310,11 @@ describe("API extraction from the real block sources", () => {
 
     const strip = catalogEntry("litespec-metric-strip");
     assert.deepStrictEqual(strip.internalDependencies.map((dependency) => dependency.name), ["litespec-status-badge"]);
-    assert.strictEqual(strip.internalDependencies[0].pageUrl, `/${version}/registry/litespec-status-badge/`);
+    assert.strictEqual(strip.internalDependencies[0].pageUrl, `/${version}/ui-registry/litespec-status-badge/`);
 
     for (const entry of catalog.items) {
       for (const dependency of entry.internalDependencies) {
-        assert.strictEqual(dependency.pageUrl, `/${version}/registry/${dependency.name}/`, entry.name);
+        assert.strictEqual(dependency.pageUrl, `/${version}/ui-registry/${dependency.name}/`, entry.name);
         assert.ok(catalog.byName.has(dependency.name), `${entry.name} -> ${dependency.name}`);
       }
       assert.deepStrictEqual(entry.npmDependencies, [...(loadRegistry().items.find((item) => item.name === entry.name)?.dependencies ?? [])], entry.name);

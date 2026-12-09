@@ -115,7 +115,7 @@ test.describe("registry manifest", () => {
     await page.setViewportSize(VIEWPORTS[2]);
     const response = await page.goto("/");
     expect(response?.status(), "catalog-home-status").toBe(200);
-    await expect(page.locator("h1").first()).toHaveText("LiteSpec Block Registry");
+    await expect(page.locator("h1").first()).toHaveText("LiteSpec UI Registry Preview");
     expect(pageErrors, "catalog-page-errors").toEqual([]);
     expect(consoleErrors, "catalog-console-errors").toEqual([]);
 
@@ -1061,6 +1061,230 @@ test.describe("configurable option interaction contracts", () => {
     await expect(helpBody, "metric-help-popover-not-closed-by-escape").toBeHidden();
 
     expectNoCollectedErrors(collected, "litespec-metric-strip");
+  });
+
+  test("litespec-shell-sidebar tinted attention badge passes axe in light and dark", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    for (const theme of ["light", "dark"] as const) {
+      await gotoPreview(page, "litespec-shell-sidebar", {
+        theme,
+        stress: false,
+        viewport: VIEWPORTS[2],
+      });
+      const tintedBadge = page.locator('[class*="text-status-destructive-fg"]', {
+        hasText: "3",
+      });
+      await expect(tintedBadge, `shell-tinted-attention-badge-missing at ${theme}`).toBeVisible();
+      await expect(tintedBadge, `shell-tinted-attention-badge-count at ${theme}`).toHaveText("3");
+      await expect(
+        page.getByRole("link", { name: "Registry App", exact: true }),
+        `shell-brand-row-missing at ${theme}`,
+      ).toBeVisible();
+      await expectNoBlockingViolations(page, `litespec-shell-sidebar tinted badge ${theme}`);
+    }
+    expectNoCollectedErrors(collected, "litespec-shell-sidebar tinted badge");
+  });
+
+  test("litespec-metric-strip cards variant renders four distinct cards with no nesting", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    for (const theme of ["light", "dark"] as const) {
+      for (const viewport of [VIEWPORTS[2], VIEWPORTS[0]] as const) {
+        const where = `litespec-metric-strip cards at ${viewport.width}px theme=${theme}`;
+        await gotoPreview(page, "litespec-metric-strip", { theme, stress: false, viewport });
+        await expect(
+          page.getByText("Cards variant", { exact: true }),
+          `metric-cards-heading-missing at ${where}`,
+        ).toBeVisible();
+        await expect(
+          page.locator('[data-slot="card"]'),
+          `metric-cards-count at ${where}`,
+        ).toHaveCount(4);
+        await expect(
+          page.locator('[data-slot="card"] [data-slot="card"]'),
+          `metric-cards-nested at ${where}`,
+        ).toHaveCount(0);
+        await expect(
+          page.getByText("Pending approvals", { exact: true }).first(),
+          `metric-cards-pending-label at ${where}`,
+        ).toBeVisible();
+        await expectNoHorizontalOverflow(page, where);
+        await expectNoBlockingViolations(page, where);
+      }
+    }
+
+    await gotoPreview(page, "litespec-metric-strip", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const helpBody = page
+      .getByText("Expense reports submitted and waiting for a manager decision.", {
+        exact: true,
+      })
+      .first();
+    await page
+      .getByRole("button", { name: "Explain Pending approvals", exact: true })
+      .first()
+      .click();
+    await expect(helpBody, "metric-cards-help-popover-not-open").toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(helpBody, "metric-cards-help-popover-not-closed-by-escape").toBeHidden();
+
+    expectNoCollectedErrors(collected, "litespec-metric-strip cards");
+  });
+
+  test("litespec-queue-list card variant shows header badge, statuses and review actions", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    for (const theme of ["light", "dark"] as const) {
+      for (const viewport of [VIEWPORTS[2], VIEWPORTS[0]] as const) {
+        const where = `litespec-queue-list card at ${viewport.width}px theme=${theme}`;
+        await gotoPreview(page, "litespec-queue-list", { theme, stress: false, viewport });
+        const card = page.locator('[data-slot="card"]');
+        await expect(card, `queue-card-count at ${where}`).toHaveCount(1);
+        await expect(
+          page.locator('[data-slot="card"] [data-slot="card"]'),
+          `queue-card-nested at ${where}`,
+        ).toHaveCount(0);
+        await expect(
+          card.getByText("3 items", { exact: true }),
+          `queue-card-header-badge at ${where}`,
+        ).toBeVisible();
+        await expect(
+          card.getByText("Claimwick expense reports and receipts waiting for a decision.", {
+            exact: true,
+          }),
+          `queue-card-description at ${where}`,
+        ).toBeVisible();
+        await expect(
+          card.getByText("Receipt needed", { exact: true }),
+          `queue-card-status-badge at ${where}`,
+        ).toBeVisible();
+        await expect(
+          card.getByText("Office supplies expense report", { exact: true }),
+          `queue-card-item-title at ${where}`,
+        ).toBeVisible();
+        const reviewButtons = card.getByRole("button", { name: "Review", exact: true });
+        await expect(reviewButtons, `queue-card-review-count at ${where}`).toHaveCount(3);
+        await expect(
+          reviewButtons.first().locator("svg"),
+          `queue-card-review-arrow at ${where}`,
+        ).toHaveCount(1);
+        await expectNoHorizontalOverflow(page, where);
+        await expectNoBlockingViolations(page, where);
+      }
+    }
+    expectNoCollectedErrors(collected, "litespec-queue-list card");
+  });
+
+  test("litespec-filter-bar bindable secondaryOpen opens and closes secondary filters", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-filter-bar", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await expect(
+      page.getByText("Secondary filters: closed.", { exact: true }),
+      "filter-secondary-initially-closed",
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "More filters", exact: true }).click();
+    await expect(
+      page.getByText("Secondary filters: open.", { exact: true }),
+      "filter-secondary-not-open",
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Owner"),
+      "filter-secondary-owner-missing",
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "More filters", exact: true }).click();
+    await expect(
+      page.getByText("Secondary filters: closed.", { exact: true }),
+      "filter-secondary-not-closed",
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Owner"),
+      "filter-secondary-owner-still-visible",
+    ).toBeHidden();
+    await expectNoBlockingViolations(page, "litespec-filter-bar secondaryOpen");
+
+    expectNoCollectedErrors(collected, "litespec-filter-bar");
+  });
+
+  test("litespec-master-detail-layout toggles split-4-8 ratio and sticky detail", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-master-detail-layout", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+
+    const optionsGroup = page.getByRole("group", { name: "Master detail options" });
+    const split57Button = optionsGroup.getByRole("button", { name: "Split 5-7", exact: true });
+    const split48Button = optionsGroup.getByRole("button", { name: "Split 4-8", exact: true });
+    const stickyButton = optionsGroup.getByRole("button", {
+      name: "Sticky detail",
+      exact: true,
+    });
+    await expect(split57Button, "masterdetail-split57-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(stickyButton, "masterdetail-sticky-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const detailPosition = () =>
+      page.evaluate(() => {
+        const section = document.querySelector('section[aria-label="Project details"]');
+        return section === null ? null : getComputedStyle(section).position;
+      });
+    expect(await detailPosition(), "masterdetail-detail-not-sticky").toBe("sticky");
+
+    await split48Button.click();
+    await expect(split48Button, "masterdetail-split48-not-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(
+      page.getByText("Ratio: split-4-8. Sticky detail: on.", { exact: true }),
+      "masterdetail-split48-status-missing",
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-master-detail-layout at 1280px split-4-8");
+    await expectNoBlockingViolations(page, "litespec-master-detail-layout split-4-8");
+
+    await stickyButton.click();
+    await expect(stickyButton, "masterdetail-sticky-not-released").toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await expect(
+      page.getByText("Ratio: split-4-8. Sticky detail: off.", { exact: true }),
+      "masterdetail-sticky-off-status-missing",
+    ).toBeVisible();
+    expect(await detailPosition(), "masterdetail-detail-still-sticky").not.toBe("sticky");
+
+    await page.setViewportSize(VIEWPORTS[0]);
+    await expectNoHorizontalOverflow(page, "litespec-master-detail-layout at 390px split-4-8");
+    await split57Button.click();
+    await expect(split57Button, "masterdetail-split57-not-re-pressed").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expectNoHorizontalOverflow(page, "litespec-master-detail-layout at 390px split-5-7");
+
+    expectNoCollectedErrors(collected, "litespec-master-detail-layout");
   });
 
   test("litespec-action-banner-strip toggles Compact mode at desktop and phone widths", async ({

@@ -165,29 +165,29 @@ Read the full provision before you apply any of these:
 - Publish integration events only from the domain events they translate, never from user code. (`litespec/core/backend-application#stage-declared-module-and-integration-events-in-the-commit`)
 - Read another module's state through the module's own read model, or ask one question through a decision port. (`litespec/core/backend-application#read-another-modules-state-through-a-read-model`, `litespec/core/backend-application#ask-another-module-one-question-through-a-decision-port`)
 - Derive the actor from verified claims, and authorize each target from declared permissions. (`litespec/core/backend-application#enforce-target-authorization-in-the-pipeline`)
-- Compose Svelte routes through the frame from upstream primitives, registry blocks, and domain pieces, and keep every route import inside its boundary. (`litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`, `litespec/packs/svelte/ui-package#refuse-thin-wrappers-around-upstream-primitives`, `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry`, `litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary`)
+- Compose Svelte routes through the frame from upstream primitives, UI Registry items, and domain pieces, and keep every route import inside its boundary. (`litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`, `litespec/packs/svelte/ui-package#refuse-thin-wrappers-around-upstream-primitives`, `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry`, `litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary`)
 
 ## User Interfaces
 
 Each screen record names one job and one archetype, and each browser entry point declares its navigation. A route binds its screen contract from `screen-contracts.generated.ts`, renders through the shared frame with one `h1` per state, offers at most four commands outside a hub, and stays small. Money renders neutral and right-aligned with `tabular-nums`, row actions live in a trailing kebab menu, and destructive commands confirm through a dialog. Every route passes the static gates and the route health sweep, and changed routes go to an independent visual review of the rendered filmstrip.
 
-If you see how the frame or a block could be better, finish the task on the current ones and put the proposal in your completion report. Ask nothing mid-task.
+If you see how the frame or a UI Registry item could be better, finish the task on the current ones and put the proposal in your completion report. Ask nothing mid-task.
 
 Sources: `litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point`, `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`, `litespec/core/ui-ia#read-dashboard-summaries-from-module-owned-queries`, `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`, `litespec/core/ui-verification#run-route-health-on-every-route`, `litespec/core/ui-verification#render-cast-seeded-html-filmstrip`.
 
-## Block Registry
+## UI Registry
 
-Use one name everywhere: call the catalog the **Block Registry** (`registry/registry.json`, `registry/blocks/`, `litespec ui blocks`), call each catalog entry a **registry block** (or **block**), and call `apps/registry/` the **Block Registry Showcase**. Never call it "UI registry" or "Component Registry".
+Use one name everywhere: call the catalog the **UI Registry** (`registry/registry.json`, `registry/blocks/`, `litespec ui registry`), call each catalog entry a **UI Registry item** (specifically a shell, layout, block, component, or helper), and call `apps/registry/` the **UI Registry Preview**. Never call it "Block Registry", "Component Registry", or bare "Registry". The [UI Patterns](docs/core/ui-patterns.md) page states the screen and component patterns the UI Registry items implement.
 
-Design every registry block to stay stock-first on shadcn-svelte primitives with minimal custom CSS while giving consumers clean, typed adjustment points for real product needs: layout and chrome variants, density, composable slots and snippets, controlled and uncontrolled state, consumer-supplied localized labels and formatters, and a root `class` merge through `cn()`. Add no untested option: every consumer-adjustable prop, variant, slot, and edge state is part of the audit surface.
+Design every UI Registry item to stay stock-first on shadcn-svelte primitives with minimal custom CSS while giving consumers clean, typed adjustment points for real product needs: layout and chrome variants, density, composable slots and snippets, controlled and uncontrolled state, consumer-supplied localized labels and formatters, and a root `class` merge through `cn()`. Add no untested option: every consumer-adjustable prop, variant, slot, and edge state is part of the audit surface.
 
-Every addition or change to a registry block ships complete in one change:
+Every addition or change to a UI Registry item ships complete in one change:
 
 1. **Source, manifest, and starter parity:** Update `registry/blocks/`, `registry/registry.json` (`dependencies`, `registryDependencies`, `target`), any mirrored copy under `templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/`, and the catalog table in `docs/packs/svelte/ui-package.md`. Keep zero consumer names, zero `<style>` elements, zero raw colors, zero `@sm:` container breakpoints, paired `overflow-x-auto overflow-y-hidden` (or focusable `role="region"`), and Svelte 5 reactive collections (`SvelteMap`, `SvelteSet`).
-2. **Showcase coverage:** Add or update the demo in `apps/registry/src/lib/demos/` and register its loader in `apps/registry/src/lib/demos/index.ts` and `apps/registry/src/lib/catalog.ts`, exercising every supported variant, density, slot, empty/loading/error/refusal state, and long-text stress case.
+2. **UI Registry Preview coverage:** Add or update the demo in `apps/registry/src/lib/demos/` and register its loader in `apps/registry/src/lib/demos/index.ts` and `apps/registry/src/lib/catalog.ts`, exercising every supported variant, density, slot, empty/loading/error/refusal state, and long-text stress case.
 3. **Unit tests:** Add positive, negative, and boundary Vitest cases in `apps/registry/` for every pure helper and state transition.
 4. **Browser stress and accessibility checks:** Run `apps/registry/tests/component-stress.spec.ts` across narrow (390px), tablet (768px), and desktop (1280px+) viewports in light and dark themes, verifying zero console or page errors, zero horizontal page overflow, zero serious or critical axe-core violations, keyboard navigation and focus return, and interactive coverage of every configurable mode.
-5. **Visual verification:** Inspect rendered screenshots of every new or changed block in light and dark modes at narrow and desktop widths for alignment, border symmetry, truncation, touch target sizing, and spacing.
+5. **Visual verification:** Inspect rendered screenshots of every new or changed UI Registry item in light and dark modes at narrow and desktop widths for alignment, border symmetry, truncation, touch target sizing, and spacing.
 
 Sources: `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options`, `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source`, `litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing`, `litespec/core/authoring#use-one-term-for-one-concept`.
 
@@ -235,7 +235,7 @@ pnpm --dir apps/registry check && pnpm --dir apps/registry test:unit && pnpm --d
 pnpm --dir apps/site test && pnpm --dir apps/site build
 ```
 
-When changing any registry block, also run the Playwright stress and accessibility suite (`pnpm --dir apps/registry test:stress`) and visually inspect rendered screenshots in light and dark themes at narrow and desktop viewports.
+When changing any UI Registry item, also run the Playwright stress and accessibility suite (`pnpm --dir apps/registry test:stress`) and visually inspect rendered screenshots in light and dark themes at narrow and desktop viewports.
 
 `provisions --check` fails when the provision index is stale, so run `provisions` without `--check` to write it. The pnpm lines are the web jobs CI runs; a change that passes the .NET checks and fails them is not done.
 

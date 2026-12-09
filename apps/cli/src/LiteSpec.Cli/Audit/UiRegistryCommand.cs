@@ -4,51 +4,51 @@ using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Audit;
 
-/// <summary>The <c>litespec ui blocks</c> command: list, add and diff the blocks of this release, offline.</summary>
+/// <summary>The <c>litespec ui registry</c> command: list, add and diff the UI Registry items of this release, offline.</summary>
 /// <follows>litespec/core/release#report-verification-exactly</follows>
-static class UiBlocksCommand
+static class UiRegistryCommand
 {
-    /// <summary>The usage text for the blocks command, printed on help and on usage errors.</summary>
+    /// <summary>The usage text for the registry command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec ui blocks list [--format json|text] [--help]
-               litespec ui blocks add <name> [--root <folder>] [--format json|text] [--help]
-               litespec ui blocks diff [<name>] [--root <folder>] [--format json|text] [--help]
-               litespec ui blocks --help
+        Usage: litespec ui registry list [--format json|text] [--help]
+               litespec ui registry add <name> [--root <folder>] [--format json|text] [--help]
+               litespec ui registry diff [<name>] [--root <folder>] [--format json|text] [--help]
+               litespec ui registry --help
 
-        Reads the block registry this LiteSpec release carries, with no network access:
-        list names every block, add copies one block into a consumer folder, and diff
+        Reads the UI Registry this LiteSpec release carries, with no network access:
+        list names every UI Registry item, add copies one UI Registry item into a consumer folder, and diff
         compares the copied files with the copies this release carries.
 
-          <name>            A registry block name, such as litespec-data-table. diff without a name checks every block.
+          <name>            A UI Registry item name, such as litespec-data-table. diff without a name checks every UI Registry item.
           --root            The consumer folder add writes to and diff reads from. Defaults to the working directory.
           --format          text (the default) or json.
           --help            Print this text and exit.
 
-        Exit codes: 0 the operation succeeded, 1 a file differs or is absent, a block file is missing from this
-        release, or a target file already holds different content, 2 the options are invalid or the block is unknown.
+        Exit codes: 0 the operation succeeded, 1 a file differs or is absent, a UI Registry item file is missing from this
+        release, or a target file already holds different content, 2 the options are invalid or the item is unknown.
         """;
 
-    /// <summary>One file of a registry item: its bundled path and its consumer target.</summary>
+    /// <summary>One file of a UI Registry item: its bundled path and its consumer target.</summary>
     /// <param name="Path">The path inside this release, with forward slashes.</param>
     /// <param name="Target">The path inside the consumer folder, with forward slashes.</param>
     sealed record RegistryFile(string Path, string Target);
 
-    /// <summary>One registry item: a block this release carries.</summary>
-    /// <param name="Name">The registry name of the block.</param>
+    /// <summary>One UI Registry item: an item this release carries.</summary>
+    /// <param name="Name">The registry name of the UI Registry item.</param>
     /// <param name="Type">The registry item type.</param>
-    /// <param name="Title">The display title of the block.</param>
-    /// <param name="Description">What the block is.</param>
-    /// <param name="Files">The files the block copies.</param>
+    /// <param name="Title">The display title of the UI Registry item.</param>
+    /// <param name="Description">What the UI Registry item is.</param>
+    /// <param name="Files">The files the UI Registry item copies.</param>
     sealed record RegistryItem(string Name, string Type, string Title, string Description, IReadOnlyList<RegistryFile> Files);
 
-    /// <summary>Runs the blocks subcommand its first argument names.</summary>
-    /// <param name="args">The command arguments after blocks, the operation first.</param>
+    /// <summary>Runs the registry subcommand its first argument names.</summary>
+    /// <param name="args">The command arguments after registry, the operation first.</param>
     /// <returns>The exit code: 0 on success, 1 on drift or a refused copy, 2 for a usage error.</returns>
     public static int Run(string[] args)
     {
         if (args.Length == 0)
         {
-            return CommandFailure.UsageError("Name a blocks operation: list, add or diff.", Usage, json: false);
+            return CommandFailure.UsageError("Name a registry operation: list, add or diff.", Usage, json: false);
         }
 
         if (args is ["--help"] or ["-h"] or ["help"])
@@ -62,13 +62,13 @@ static class UiBlocksCommand
             "list" => List(args[1..]),
             "add" => Add(args[1..]),
             "diff" => Diff(args[1..]),
-            var verb => CommandFailure.UsageError($"Unknown blocks operation '{verb}'. Use list, add or diff.", Usage, json: false),
+            var verb => CommandFailure.UsageError($"Unknown registry operation '{verb}'. Use list, add or diff.", Usage, json: false),
         };
     }
 
-    /// <summary>Lists every block this release carries.</summary>
+    /// <summary>Lists every UI Registry item this release carries.</summary>
     /// <param name="args">The arguments after list.</param>
-    /// <returns>Exit code 0, or 1 when this release carries no readable registry, or 2 for a usage error.</returns>
+    /// <returns>Exit code 0, or 1 when this release carries no readable UI Registry, or 2 for a usage error.</returns>
     static int List(string[] args)
     {
         var parsed = CliArgs.Parse(args, [], ["--format"], maxPositionals: 0);
@@ -124,8 +124,8 @@ static class UiBlocksCommand
         return 0;
     }
 
-    /// <summary>Copies one block of this release into the consumer folder.</summary>
-    /// <param name="args">The arguments after add: the block name, then the options.</param>
+    /// <summary>Copies one UI Registry item of this release into the consumer folder.</summary>
+    /// <param name="args">The arguments after add: the UI Registry item name, then the options.</param>
     /// <returns>Exit code 0 when every file is in place, 1 when a target would lose different content, or 2 for a usage error.</returns>
     static int Add(string[] args)
     {
@@ -148,7 +148,7 @@ static class UiBlocksCommand
 
         if (parsed.Positionals.Count == 0)
         {
-            return CommandFailure.UsageError("The add operation needs a block name.", Usage, json: parsed.Json);
+            return CommandFailure.UsageError("The add operation needs a UI Registry item name.", Usage, json: parsed.Json);
         }
 
         var name = parsed.Positionals[0];
@@ -161,7 +161,7 @@ static class UiBlocksCommand
         var item = Find(items, name);
         if (item is null)
         {
-            return CommandFailure.UsageError($"Unknown block '{name}'.", Usage, json: parsed.Json);
+            return CommandFailure.UsageError($"Unknown UI Registry item '{name}'.", Usage, json: parsed.Json);
         }
 
         var root = RootOf(parsed);
@@ -172,19 +172,19 @@ static class UiBlocksCommand
             var target = ConsumerPath(root, file.Target);
             if (target is null)
             {
-                return CommandFailure.Fail($"Block '{name}' names target '{file.Target}', which leaves the consumer folder.", parsed.Json, 1);
+                return CommandFailure.Fail($"UI Registry item '{name}' names target '{file.Target}', which leaves the consumer folder.", parsed.Json, 1);
             }
 
             if (!File.Exists(source))
             {
-                return CommandFailure.Fail($"This release does not carry '{file.Path}' for block '{name}'.", parsed.Json, 1);
+                return CommandFailure.Fail($"This release does not carry '{file.Path}' for UI Registry item '{name}'.", parsed.Json, 1);
             }
 
             var same = File.Exists(target) && File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(source));
             if (File.Exists(target) && !same)
             {
                 return CommandFailure.Fail(
-                    $"Block '{name}' file '{file.Target}' already exists with different content; run 'litespec ui blocks diff {name}' first.",
+                    $"UI Registry item '{name}' file '{file.Target}' already exists with different content; run 'litespec ui registry diff {name}' first.",
                     parsed.Json,
                     1);
             }
@@ -219,8 +219,8 @@ static class UiBlocksCommand
         return 0;
     }
 
-    /// <summary>Compares the copied block files with the copies this release carries.</summary>
-    /// <param name="args">The arguments after diff: an optional block name, then the options.</param>
+    /// <summary>Compares the copied UI Registry item files with the copies this release carries.</summary>
+    /// <param name="args">The arguments after diff: an optional UI Registry item name, then the options.</param>
     /// <returns>Exit code 0 when every compared file matches, 1 on any difference or absence, or 2 for a usage error.</returns>
     static int Diff(string[] args)
     {
@@ -250,7 +250,7 @@ static class UiBlocksCommand
         var only = parsed.Positionals.Count > 0 ? parsed.Positionals[0] : null;
         if (only is not null && Find(items, only) is null)
         {
-            return CommandFailure.UsageError($"Unknown block '{only}'.", Usage, json: parsed.Json);
+            return CommandFailure.UsageError($"Unknown UI Registry item '{only}'.", Usage, json: parsed.Json);
         }
 
         var root = RootOf(parsed);
@@ -269,7 +269,7 @@ static class UiBlocksCommand
                 }
                 else if (!File.Exists(source))
                 {
-                    return CommandFailure.Fail($"This release does not carry '{file.Path}' for block '{item.Name}'.", parsed.Json, 1);
+                    return CommandFailure.Fail($"This release does not carry '{file.Path}' for UI Registry item '{item.Name}'.", parsed.Json, 1);
                 }
                 else if (!File.Exists(target))
                 {
@@ -305,16 +305,16 @@ static class UiBlocksCommand
     }
 
     /// <summary>The items to act on: every item, or the one named.</summary>
-    /// <param name="items">Every registry item this release carries.</param>
-    /// <param name="only">The one block name, or null for every block.</param>
+    /// <param name="items">Every UI Registry item this release carries.</param>
+    /// <param name="only">The one UI Registry item name, or null for every UI Registry item.</param>
     /// <returns>The items to act on, in registry order.</returns>
     static IEnumerable<RegistryItem> Items(IReadOnlyList<RegistryItem> items, string? only) =>
         only is null ? items : items.Where(item => string.Equals(item.Name, only, StringComparison.Ordinal));
 
-    /// <summary>Finds one registry item by name.</summary>
-    /// <param name="items">Every registry item this release carries.</param>
-    /// <param name="name">The block name to find.</param>
-    /// <returns>The item, or null when this release carries no block under that name.</returns>
+    /// <summary>Finds one UI Registry item by name.</summary>
+    /// <param name="items">Every UI Registry item this release carries.</param>
+    /// <param name="name">The UI Registry item name to find.</param>
+    /// <returns>The item, or null when this release carries no UI Registry item under that name.</returns>
     static RegistryItem? Find(IReadOnlyList<RegistryItem> items, string name) =>
         items.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.Ordinal));
 
@@ -340,21 +340,21 @@ static class UiBlocksCommand
         return full.StartsWith(prefix, StringComparison.Ordinal) ? full : null;
     }
 
-    /// <summary>Reads the block registry this release carries.</summary>
-    /// <param name="items">Every registry item, in registry order.</param>
-    /// <returns>A failure writer for an unreadable registry, or null when the registry loaded.</returns>
+    /// <summary>Reads the UI Registry this release carries.</summary>
+    /// <param name="items">Every UI Registry item, in registry order.</param>
+    /// <returns>A failure writer for an unreadable UI Registry, or null when the UI Registry loaded.</returns>
     static Func<bool, int>? Load(out IReadOnlyList<RegistryItem> items)
     {
         items = [];
         if (LiteSpecHome.Root is not { } home)
         {
-            return json => CommandFailure.Fail("No LiteSpec release was found for this tool; the block registry cannot be read.", json, 1);
+            return json => CommandFailure.Fail("No LiteSpec release was found for this tool; the UI Registry cannot be read.", json, 1);
         }
 
         var file = Path.Combine(home, "registry", "registry.json");
         if (!File.Exists(file))
         {
-            return json => CommandFailure.Fail($"This LiteSpec release carries no block registry at '{file}'.", json, 1);
+            return json => CommandFailure.Fail($"This LiteSpec release carries no UI Registry at '{file}'.", json, 1);
         }
 
         JsonNode? root;
@@ -364,7 +364,7 @@ static class UiBlocksCommand
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
-            return json => CommandFailure.Fail($"The block registry '{file}' cannot be read: {exception.Message}", json, 1);
+            return json => CommandFailure.Fail($"The UI Registry '{file}' cannot be read: {exception.Message}", json, 1);
         }
 
         var parsed = new List<RegistryItem>();
@@ -404,8 +404,8 @@ static class UiBlocksCommand
         return null;
     }
 
-    /// <summary>Reads one string property of a registry entry.</summary>
-    /// <param name="entry">The registry entry.</param>
+    /// <summary>Reads one string property of a UI Registry entry.</summary>
+    /// <param name="entry">The UI Registry entry.</param>
     /// <param name="key">The property name.</param>
     /// <returns>The string value, or null.</returns>
     static string? Text(JsonObject entry, string key) =>

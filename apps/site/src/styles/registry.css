@@ -1,7 +1,7 @@
 @layer base, components, pages;
 
 @layer pages {
-/* Block Registry pages: the catalog index and the per-block pages. The layout
+/* UI Registry pages: the catalog index and the per-block pages. The layout
    borrows the docs frame from docs.css (the two-column grid, the sticky rail
    dialog, the content column and the pager) and adds the catalog grid, the
    install strips, the preview and code workbench, and the props table. Every
@@ -785,6 +785,50 @@
   font-size: 0.8125rem;
   color: var(--muted-fg);
   margin-top: var(--space-1);
+}
+
+/* When to Use and Alternatives: the Pattern Decision Guide link for this
+   block, its one-line choice note, and its sibling alternatives. */
+.reg-when-to-use {
+  margin-top: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted-strong);
+  padding: var(--pad-box-y) var(--pad-box-x);
+}
+
+.reg-when-to-use h3 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin: 0 0 var(--space-2);
+}
+
+.reg-when-to-use p {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.reg-when-to-use p + p,
+.reg-when-to-use p + div {
+  margin-top: var(--space-2);
+}
+
+.reg-when-to-use div > p + ul {
+  margin-top: var(--space-2);
+}
+
+.reg-when-to-use div + p {
+  margin-top: var(--space-2);
+}
+
+.reg-when-to-use a {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.reg-when-to-use a:hover {
+  text-decoration: underline;
 }
 
 /* Props and exports: a focusable scroll region holding the table, so a wide

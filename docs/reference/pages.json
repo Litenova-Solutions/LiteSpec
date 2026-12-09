@@ -1795,6 +1795,19 @@
       ]
     },
     {
+      "file": "docs/core/ui-patterns.md",
+      "path": "core/ui-patterns",
+      "style": "standard",
+      "area": "core",
+      "title": "User Interface Patterns and Stack Registries",
+      "intent": "",
+      "sections": [
+        "Concepts",
+        "Standards",
+        "Conventions"
+      ]
+    },
+    {
       "file": "docs/core/ui-verification.md",
       "path": "core/ui-verification",
       "style": "standard",
@@ -4159,6 +4172,21 @@
       ]
     },
     {
+      "file": "docs/intent/decisions/0136-core-ui-patterns-and-stack-ui-registries/0136-core-ui-patterns-and-stack-ui-registries.md",
+      "path": "intent/decisions/0136-core-ui-patterns-and-stack-ui-registries/0136-core-ui-patterns-and-stack-ui-registries",
+      "style": "decision",
+      "area": "intent",
+      "title": "Core UI Patterns and Stack UI Registries",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
       "file": "docs/intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence.md",
       "path": "intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence",
       "style": "research",
@@ -5835,6 +5863,7 @@
         "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
         "docs/core/ui-page-types.md",
+        "docs/core/ui-patterns.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",
@@ -5980,6 +6009,7 @@
         "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
         "docs/core/ui-page-types.md",
+        "docs/core/ui-patterns.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",
@@ -6059,6 +6089,7 @@
         "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
         "docs/core/ui-page-types.md",
+        "docs/core/ui-patterns.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",
@@ -6147,6 +6178,7 @@
         "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
         "docs/core/ui-page-types.md",
+        "docs/core/ui-patterns.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",
@@ -6234,6 +6266,7 @@
         "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
         "docs/core/ui-page-types.md",
+        "docs/core/ui-patterns.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",
@@ -6308,6 +6341,7 @@
         "docs/core/ui-content.md",
         "docs/core/ui-ia.md",
         "docs/core/ui-page-types.md",
+        "docs/core/ui-patterns.md",
         "docs/core/ui-verification.md",
         "docs/core/use-cases.md",
         "docs/core/waivers.md",

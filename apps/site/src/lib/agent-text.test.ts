@@ -4,7 +4,7 @@
 // embeds the filled block with each placeholder explained, no llms.txt
 // output keeps a relative link, and every selection index leaves out the
 // maintainer page, lists the tool pages, groups pages by artifact kind, names
-// the Block Registry in the release index and in svelte selections only, and
+// the UI Registry in the release index and in svelte selections only, and
 // stays under 25 KB.
 import { describe, it } from "node:test";
 import assert from "node:assert";
@@ -232,27 +232,28 @@ describe("selection index", () => {
   });
 });
 
-describe("Block Registry links", () => {
+describe("UI Registry links", () => {
   it("names the catalog and the index in the release index", () => {
     const text = versionLlmsText();
-    assert.ok(text.includes("## Block Registry"), text);
-    assert.ok(text.includes(`${SITE_ORIGIN}/${version}/registry/`), text);
+    assert.ok(text.includes("## UI Registry"), text);
+    assert.ok(text.includes(`${SITE_ORIGIN}/${version}/ui-registry/`), text);
     assert.ok(text.includes(`${SITE_ORIGIN}/${version}/r/index.json`), text);
+    assert.ok(text.includes("`litespec ui registry`"), text);
   });
 
   it("names the catalog and the index in a svelte selection index", () => {
     const selection = selections().find((entry) => selectionKey(entry) === "server.dotnet.svelte")!;
     const text = selectionLlmsText(selection);
-    assert.ok(text.includes("## Block Registry"), text);
-    assert.ok(text.includes(`${SITE_ORIGIN}/${version}/registry/`), text);
+    assert.ok(text.includes("## UI Registry"), text);
+    assert.ok(text.includes(`${SITE_ORIGIN}/${version}/ui-registry/`), text);
     assert.ok(text.includes(`${SITE_ORIGIN}/${version}/r/index.json`), text);
-    assert.ok(text.includes("`litespec ui blocks add <name>`"), text);
+    assert.ok(text.includes("`litespec ui registry add <name>`"), text);
   });
 
-  it("leaves the Block Registry out of a selection with no svelte stack", () => {
+  it("leaves the UI Registry out of a selection with no svelte stack", () => {
     for (const key of ["server.dotnet", "client-only.android"]) {
       const selection = selections().find((entry) => selectionKey(entry) === key)!;
-      assert.ok(!selectionLlmsText(selection).includes("## Block Registry"), key);
+      assert.ok(!selectionLlmsText(selection).includes("## UI Registry"), key);
     }
   });
 });

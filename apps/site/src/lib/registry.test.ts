@@ -1,4 +1,4 @@
-// Tests for the published Block Registry: the per-item document shape with
+// Tests for the published UI Registry: the per-item document shape with
 // inlined file contents, the index and its URLs, the registry file checks, and
 // the real registry/registry.json read from the repository root.
 import { describe, it } from "node:test";
@@ -101,7 +101,7 @@ describe("buildRegistryItem", () => {
     assert.strictEqual("target" in doc.files[0], false);
   });
 
-  it("rewrites Block Registry dependencies to absolute URLs and keeps upstream names bare", () => {
+  it("rewrites UI Registry dependencies to absolute URLs and keeps upstream names bare", () => {
     const internalNames = new Set(["litespec-table-helpers", "litespec-status-badge"]);
     const doc = buildRegistryItem(
       exampleItem({
@@ -158,7 +158,7 @@ describe("buildRegistryItem", () => {
 describe("resolveRegistryDependency", () => {
   const internalNames = new Set(["litespec-table-helpers", "litespec-status-badge"]);
 
-  it("rewrites a Block Registry item name to its absolute document URL for the release", () => {
+  it("rewrites a UI Registry item name to its absolute document URL for the release", () => {
     assert.strictEqual(
       resolveRegistryDependency("litespec-table-helpers", internalNames, "9.9.9"),
       "https://litespec.dev/9.9.9/r/litespec-table-helpers.json",
@@ -318,7 +318,7 @@ describe("the registry on disk", () => {
     assert.strictEqual(readRegistryFile("registry/registry.json"), fs.readFileSync(path.join(root, "registry/registry.json"), "utf8"));
   });
 
-  it("rewrites Block Registry dependencies in real items to absolute URLs and keeps upstream names bare", () => {
+  it("rewrites UI Registry dependencies in real items to absolute URLs and keeps upstream names bare", () => {
     const dataTable = loadRegistryItem("litespec-data-table");
     assert.ok(dataTable, "litespec-data-table");
     assert.ok(

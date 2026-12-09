@@ -38,6 +38,8 @@
 
 	let selectedId = $state('p1');
 	let narrowView = $state<'list' | 'detail'>('list');
+	let layoutRatio = $state<'split-5-7' | 'split-4-8'>('split-5-7');
+	let stickyDetail = $state(true);
 	let status = $state('');
 
 	const selected = $derived(projects.find((project) => project.id === selectedId) ?? null);
@@ -49,11 +51,46 @@
 	}
 </script>
 
+<div class="space-y-4">
+	<div class="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6 sm:pt-6" role="group" aria-label="Master detail options">
+		<span class="text-sm font-medium">Ratio</span>
+		<Button
+			size="sm"
+			variant={layoutRatio === 'split-5-7' ? 'secondary' : 'outline'}
+			aria-pressed={layoutRatio === 'split-5-7'}
+			onclick={() => (layoutRatio = 'split-5-7')}
+		>
+			Split 5-7
+		</Button>
+		<Button
+			size="sm"
+			variant={layoutRatio === 'split-4-8' ? 'secondary' : 'outline'}
+			aria-pressed={layoutRatio === 'split-4-8'}
+			onclick={() => (layoutRatio = 'split-4-8')}
+		>
+			Split 4-8
+		</Button>
+		<span class="text-sm font-medium">Detail</span>
+		<Button
+			size="sm"
+			variant={stickyDetail ? 'secondary' : 'outline'}
+			aria-pressed={stickyDetail}
+			onclick={() => (stickyDetail = !stickyDetail)}
+		>
+			Sticky detail
+		</Button>
+	</div>
+	<p class="px-4 text-sm text-muted-foreground sm:px-6" aria-live="polite">
+		Ratio: {layoutRatio}. Sticky detail: {stickyDetail ? 'on' : 'off'}.
+	</p>
+
 <MasterDetailLayout
 	title="Projects"
 	description="Select a project to see its details. On a narrow container the detail replaces the list, with a back button."
 	listLabel="Project list"
 	detailLabel="Project details"
+	ratio={layoutRatio}
+	{stickyDetail}
 	bind:narrowView
 >
 	{#snippet summary()}
@@ -134,3 +171,4 @@
 		{/if}
 	{/snippet}
 </MasterDetailLayout>
+</div>

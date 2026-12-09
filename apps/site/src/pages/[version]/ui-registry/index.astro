@@ -1,7 +1,7 @@
 ---
-// The Block Registry catalog: every registry block grouped by category, with a
+// The UI Registry catalog: every registry block grouped by category, with a
 // compact install strip, category jump pills, a live filter, and one card per
-// block linking to its page. The catalog comes from lib/block-registry.ts, so
+// block linking to its page. The catalog comes from lib/ui-registry.ts, so
 // the cards, the sidebar and the per-block pages cannot disagree.
 import Base from "../../../layouts/Base.astro";
 import Icon from "../../../components/Icon.astro";
@@ -9,7 +9,7 @@ import RegistrySidebar from "../../../components/RegistrySidebar.astro";
 import "../../../styles/docs.css";
 import "../../../styles/code.css";
 import "../../../styles/registry.css";
-import { loadBlockCatalog, type BlockCatalogEntry } from "../../../lib/block-registry";
+import { loadBlockCatalog, type BlockCatalogEntry } from "../../../lib/ui-registry";
 import { breadcrumbs, pageTitle, webPage } from "../../../lib/seo";
 import { version } from "../../../lib/spec";
 
@@ -21,11 +21,11 @@ export const prerender = true;
 
 const catalog = loadBlockCatalog();
 const { categories, items } = catalog;
-const path = `/${version}/registry/`;
-const title = pageTitle("Block Registry");
+const path = `/${version}/ui-registry/`;
+const title = pageTitle("UI Registry");
 const description = `Browse ${items.length} copy-in Svelte 5 registry blocks and helpers in ${categories.length} categories, built on shadcn-svelte primitives, with live previews, source code, and install commands.`;
 
-const cliCommand = "dotnet litespec ui blocks add <name>";
+const cliCommand = "dotnet litespec ui registry add <name>";
 const shadcnCommand = `npx shadcn-svelte@latest add https://litespec.dev/${version}/r/<name>.json`;
 const registriesSnippet = [
   "{",
@@ -63,10 +63,10 @@ function dependencySummary(item: BlockCatalogEntry): string {
   description={description}
   active="registry"
   jsonLd={[
-    webPage({ title: "Block Registry", description, path }),
+    webPage({ title: "UI Registry", description, path }),
     breadcrumbs([
       { name: "LiteSpec", path: "/" },
-      { name: "Block Registry", path },
+      { name: "UI Registry", path },
     ]),
   ]}
 >
@@ -86,8 +86,8 @@ function dependencySummary(item: BlockCatalogEntry): string {
           });
         })();
       </script>
-      <div class="docs-body" data-pagefind-body data-pagefind-meta="group:Block Registry">
-        <h1 data-pagefind-meta="title:Block Registry">Block Registry</h1>
+      <div class="docs-body" data-pagefind-body data-pagefind-meta="group:UI Registry">
+        <h1 data-pagefind-meta="title:UI Registry">UI Registry</h1>
         <p class="page-intro">
           {items.length} copy-in Svelte 5 blocks and helpers in {categories.length} categories, built on
           shadcn-svelte primitives. Pick a block to see its live preview, copy its source, and install it with one

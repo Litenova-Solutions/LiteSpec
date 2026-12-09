@@ -1,6 +1,6 @@
 // The sitemap: every HTML page of the release, with its last change date from git.
 // Raw Markdown, llms.txt indexes, layer bundles and schemas are for agents and stay out.
-// The Block Registry catalog and its per-block pages are HTML pages built from
+// The UI Registry catalog and its per-block pages are HTML pages built from
 // registry/, so they stay in; preview pages and the per-item JSON documents
 // under /<version>/r/ stay out.
 import type { APIRoute } from "astro";

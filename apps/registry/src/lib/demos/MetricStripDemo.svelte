@@ -143,12 +143,92 @@
 					}
 				]
 	);
+
+	const cardItems: MetricStripItem[] = $derived(
+		stress
+			? [
+					{
+						id: 'approved',
+						label: 'Approved expenses this month across every department',
+						value: formatAmountText(locale, 18920.75),
+						subtext: 'Across 3 departments, excluding amounts still in transit',
+						badge: { label: 'Within policy', tone: 'positive' },
+						helpTitle: 'Approved expenses',
+						helpBody: 'Claimwick expense reports a manager has approved this month.'
+					},
+					{
+						id: 'pending',
+						label: 'Expense reports waiting for a manager approval decision',
+						value: formatCountText(locale, 8),
+						subtext: 'The oldest one has been waiting since Monday',
+						badge: { label: 'Needs review', tone: 'caution' },
+						helpTitle: 'Pending approvals',
+						helpBody: 'Expense reports submitted and waiting for a manager decision.'
+					},
+					{
+						id: 'receipts',
+						label: 'Receipts waiting to be matched to an expense report',
+						value: formatCountText(locale, 14),
+						subtext: 'Waiting for a matching expense report from the owner',
+						helpTitle: 'Receipts to review',
+						helpBody: 'Receipts uploaded in Claimwick that no expense report references yet.'
+					},
+					{
+						id: 'reimbursed',
+						label: 'Reimbursed to employees this month from all departments',
+						value: formatAmountText(locale, 12400),
+						subtext: 'Paid to 9 employees by bank transfer',
+						helpTitle: 'Reimbursed this month',
+						helpBody: 'Approved Claimwick expenses already paid back to employees.'
+					}
+				]
+			: [
+					{
+						id: 'approved',
+						label: 'Approved expenses',
+						value: formatAmountText(locale, 18920.75),
+						subtext: 'Across 3 departments',
+						badge: { label: 'Within policy', tone: 'positive' },
+						helpTitle: 'Approved expenses',
+						helpBody: 'Claimwick expense reports a manager has approved this month.'
+					},
+					{
+						id: 'pending',
+						label: 'Pending approvals',
+						value: formatCountText(locale, 8),
+						subtext: 'Oldest waiting since Monday',
+						badge: { label: 'Needs review', tone: 'caution' },
+						helpTitle: 'Pending approvals',
+						helpBody: 'Expense reports submitted and waiting for a manager decision.'
+					},
+					{
+						id: 'receipts',
+						label: 'Receipts to review',
+						value: formatCountText(locale, 14),
+						subtext: 'Waiting for a matching expense report',
+						helpTitle: 'Receipts to review',
+						helpBody: 'Receipts uploaded in Claimwick that no expense report references yet.'
+					},
+					{
+						id: 'reimbursed',
+						label: 'Reimbursed this month',
+						value: formatAmountText(locale, 12400),
+						subtext: 'Paid to 9 employees',
+						helpTitle: 'Reimbursed this month',
+						helpBody: 'Approved Claimwick expenses already paid back to employees.'
+					}
+				]
+	);
 </script>
 
 <div class="space-y-4">
 	<div class="space-y-2">
 		<p class="text-xs font-medium text-muted-foreground">KPI density</p>
 		<MetricStrip {items} density="kpi" />
+	</div>
+	<div class="space-y-2">
+		<p class="text-xs font-medium text-muted-foreground">Cards variant</p>
+		<MetricStrip items={cardItems} density="kpi" variant="cards" />
 	</div>
 	<div class="space-y-2">
 		<p class="text-xs font-medium text-muted-foreground">Meta density</p>

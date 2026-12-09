@@ -36,6 +36,8 @@
     backToListLabel = 'Back to list',
     emptyDetailText = 'Select an item to see its details.',
     hasDetail = true,
+    ratio = 'split-5-7',
+    stickyDetail = true,
     list,
     detail,
     detailFooter,
@@ -70,6 +72,8 @@
     backToListLabel?: string;
     emptyDetailText?: string;
     hasDetail?: boolean;
+    ratio?: 'split-5-7' | 'split-4-8';
+    stickyDetail?: boolean;
     list?: Snippet;
     detail?: Snippet;
     detailFooter?: Snippet;
@@ -111,7 +115,9 @@
       <div
         class={cn(
           hasDetail
-            ? 'grid items-start gap-5 @lg:grid-cols-[minmax(18rem,2fr)_minmax(0,3fr)]'
+            ? ratio === 'split-4-8'
+              ? 'grid items-start gap-5 @lg:grid-cols-[minmax(16rem,4fr)_minmax(0,8fr)]'
+              : 'grid items-start gap-5 @lg:grid-cols-[minmax(18rem,5fr)_minmax(0,7fr)]'
             : 'grid items-start gap-5'
         )}
       >
@@ -125,7 +131,8 @@
           <section
             aria-label={detailLabel}
             class={cn(
-              'min-w-0 @lg:sticky @lg:top-4',
+              'min-w-0',
+              stickyDetail && '@lg:sticky @lg:top-4',
               narrowView === 'list' && 'hidden @lg:block'
             )}
           >
