@@ -419,7 +419,7 @@
 		{/if}
 	</Sidebar.Root>
 	{#if variant === 'inset'}
-		<Sidebar.Inset id="main-content" tabindex={-1} class="@container min-w-0">
+		<Sidebar.Inset id="main-content" tabindex={-1} class="@container min-w-0 w-auto">
 			{@render shellHeader()}
 			{@render bannerRow()}
 			<div class="min-w-0 flex-1 p-4 @md:p-6">
