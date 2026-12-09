@@ -46,6 +46,8 @@
 		guardActionLabel = 'Back to home',
 		metricsItems = undefined,
 		metricsDensity = 'kpi',
+		metricsVariant = undefined,
+		metricsColumns = undefined,
 		tabs = undefined,
 		toolbar = undefined,
 		footer = undefined,
@@ -76,6 +78,8 @@
 		guardActionLabel?: string | undefined;
 		metricsItems?: readonly MetricStripItem[] | undefined;
 		metricsDensity?: 'kpi' | 'meta' | undefined;
+		metricsVariant?: 'strip' | 'cards' | undefined;
+		metricsColumns?: 'auto' | 2 | 3 | 4 | undefined;
 		tabs?: Snippet | undefined;
 		toolbar?: Snippet | undefined;
 		footer?: Snippet | undefined;
@@ -111,7 +115,12 @@
 	>
 		<div class="min-w-0 space-y-6">
 			{#if metricsItems !== undefined && metricsItems.length > 0}
-				<MetricStrip items={metricsItems} density={metricsDensity} />
+				<MetricStrip
+					items={metricsItems}
+					density={metricsDensity}
+					variant={metricsVariant}
+					columns={metricsColumns}
+				/>
 			{/if}
 			<!-- Tabs render here, after the metrics row, not through the PageFrame tabs slot. -->
 			{#if tabs !== undefined}

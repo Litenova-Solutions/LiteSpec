@@ -83,6 +83,7 @@
 
 		const groups = new SvelteMap<string, PaletteEntry[]>();
 		for (const item of items) {
+			if (seenRecent.has(item.id)) continue;
 			const label =
 				item.group !== undefined && item.group.trim() !== '' ? item.group : defaultGroupLabel;
 			const entries = groups.get(label) ?? [];

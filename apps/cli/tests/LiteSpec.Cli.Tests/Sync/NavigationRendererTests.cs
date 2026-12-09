@@ -100,4 +100,41 @@ public sealed class NavigationRendererTests
             text.IndexOf("id: \"loans\"", StringComparison.Ordinal) < text.IndexOf("id: \"finance-audit\"", StringComparison.Ordinal),
             "Groups keep declaration order.");
     }
+
+    /// <summary>Collapsible tree branches emit defaultOpen and child subpages without requiring a parent href.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollapsibleTreeBranchesRenderChildrenAndDefaultOpen()
+    {
+        var groups = new List<NavigationRenderer.NavigationGroup>
+        {
+            new(
+                "Periodic",
+                [
+                    new(
+                        "Reports",
+                        null,
+                        null,
+                        "chart-bar",
+                        DefaultOpen: true,
+                        Children:
+                        [
+                            new("Summary", "/reports/summary", null, null),
+                            new("Tax export", "/reports/tax", "finance", null),
+                        ]),
+                ],
+                null),
+        };
+
+        var text = NavigationRenderer.RenderTypeScript(groups, [], null);
+
+        Assert.Contains("href?: string;", text);
+        Assert.Contains("defaultOpen?: boolean;", text);
+        Assert.Contains("children?: NavigationItem[];", text);
+        Assert.Contains("label: \"Reports\",", text);
+        Assert.Contains("defaultOpen: true,", text);
+        Assert.Contains("children: [", text);
+        Assert.Contains("{ href: \"/reports/summary\", label: \"Summary\", active: false },", text);
+        Assert.Contains("{ href: \"/reports/tax\", label: \"Tax export\", active: false, detailLevel: \"finance\" },", text);
+    }
 }

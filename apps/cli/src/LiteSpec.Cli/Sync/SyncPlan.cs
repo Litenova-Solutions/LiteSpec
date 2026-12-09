@@ -353,12 +353,9 @@ static class SyncPlan
             {
                 foreach (var item in declared.EnumerateArray())
                 {
-                    if (item.ValueKind == JsonValueKind.Object
-                        && JsonString(item, "label") is { Length: > 0 } label
-                        && ItemHrefOf(item, model) is { Length: > 0 } href)
+                    if (ReadNavigationItem(item, model, allowChildren: true) is { } navItem)
                     {
-                        items.Add(new NavigationRenderer.NavigationItem(
-                            label, href, JsonString(item, "detailLevel"), JsonString(item, "icon")));
+                        items.Add(navItem);
                     }
                 }
             }
@@ -368,6 +365,61 @@ static class SyncPlan
         }
 
         return groups;
+    }
+
+    /// <summary>Reads one navigation item from the entry point JSON, recursing one level for child subpage links.</summary>
+    /// <param name="item">The navigation item JSON object.</param>
+    /// <param name="model">The project model used to resolve screen routes.</param>
+    /// <param name="allowChildren">Whether one level of child subpage links is read.</param>
+    /// <returns>The parsed navigation item, or null when it lacks a label and both href and children.</returns>
+    private static NavigationRenderer.NavigationItem? ReadNavigationItem(
+        JsonElement item,
+        ProjectModel model,
+        bool allowChildren)
+    {
+        if (item.ValueKind != JsonValueKind.Object
+            || JsonString(item, "label") is not { Length: > 0 } label)
+        {
+            return null;
+        }
+
+        var href = ItemHrefOf(item, model);
+        List<NavigationRenderer.NavigationItem>? children = null;
+
+        if (allowChildren
+            && item.TryGetProperty("children", out var rawChildren)
+            && rawChildren.ValueKind == JsonValueKind.Array)
+        {
+            var collected = new List<NavigationRenderer.NavigationItem>();
+            foreach (var child in rawChildren.EnumerateArray())
+            {
+                if (ReadNavigationItem(child, model, allowChildren: false) is { } childItem)
+                {
+                    collected.Add(childItem);
+                }
+            }
+
+            if (collected.Count > 0)
+            {
+                children = collected;
+            }
+        }
+
+        if (href is not { Length: > 0 } && children is null)
+        {
+            return null;
+        }
+
+        var defaultOpen = item.TryGetProperty("defaultOpen", out var openProp)
+            && openProp.ValueKind == JsonValueKind.True;
+
+        return new NavigationRenderer.NavigationItem(
+            label,
+            href,
+            JsonString(item, "detailLevel"),
+            JsonString(item, "icon"),
+            defaultOpen,
+            children);
     }
 
     /// <summary>The address one navigation item opens: its screen's route, or the item's own route.</summary>

@@ -33,6 +33,8 @@
 		controls = undefined,
 		metricsItems = undefined,
 		metricsDensity = 'kpi',
+		metricsVariant = undefined,
+		metricsColumns = undefined,
 		banner = undefined,
 		attentionItems = undefined,
 		attentionAction = undefined,
@@ -68,6 +70,8 @@
 		controls?: Snippet | undefined;
 		metricsItems?: readonly MetricStripItem[] | undefined;
 		metricsDensity?: 'kpi' | 'meta' | undefined;
+		metricsVariant?: 'strip' | 'cards' | undefined;
+		metricsColumns?: 'auto' | 2 | 3 | 4 | undefined;
 		banner?: Snippet | undefined;
 		attentionItems?: readonly AttentionChipItem[] | undefined;
 		attentionAction?: AttentionChipAction | undefined;
@@ -121,7 +125,12 @@
 				</div>
 			{/if}
 			{#if metricsItems !== undefined && metricsItems.length > 0}
-				<MetricStrip items={metricsItems} density={metricsDensity} />
+				<MetricStrip
+					items={metricsItems}
+					density={metricsDensity}
+					variant={metricsVariant}
+					columns={metricsColumns}
+				/>
 			{/if}
 			{#if banner !== undefined}
 				<div class="min-w-0">

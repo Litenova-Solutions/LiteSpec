@@ -591,7 +591,7 @@
       "trace": false,
       "strength": "required",
       "statement": "An agent MUST make the smallest coherent change that satisfies the authorized request.",
-      "rationale": "A change stopping at code and skipping its records, tests, or operating evidence leaves the workspace claiming behavior nothing proves. A change sprawling past the request drags unrelated files into review. The smallest coherent change keeps the records, code, tests, and evidence belonging together in one reviewable unit.",
+      "rationale": "A change stopping at code and skipping its records, tests, or operating evidence leaves the workspace claiming behavior nothing proves. A change sprawling past the request drags unrelated files into review. The smallest coherent change keeps the records, code, tests, and evidence belonging together in one reviewable unit. The smallest coherent change prevents unrelated sprawl and never justifies downgrading an authorized structural, architectural, or UX rewrite into a cosmetic patch to avoid touching specs, records, contracts, or proving tests.",
       "example": ""
     },
     {
@@ -9953,16 +9953,16 @@
       "anchor": "render-cast-seeded-html-filmstrip",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060filmstrip.mjs\u0060 writes \u0060.agents/ui-preview/index.html\u0060; inspect light, dark, desktop, and mobile frames for every key or changed route.",
+      "evidence": "\u0060filmstrip.mjs\u0060 writes \u0060.agents/ui-preview/index.html\u0060; inspect light, dark, desktop, tablet, and mobile frames, including the \u0060320px\u0060 check, for every key or changed route.",
       "stack": "any",
       "concern": "tests",
       "artifact": "route",
       "layer": "proof",
       "trace": false,
       "strength": "required",
-      "statement": "The \u0060filmstrip.mjs\u0060 command MUST render every key or changed route in \u0060light\u0060 and \u0060dark\u0060, desktop and mobile, into one static HTML filmstrip at \u0060.agents/ui-preview/index.html\u0060, using deterministic \u0060.litespec/cast.yaml\u0060 seeding and frozen \u0060today:\u0060.",
-      "rationale": "A reproducible seeded render gives a person a fast visual review packet without brittle pixel-diff baselines or generated screenshot drift.",
-      "example": "Claimwick renders a new mileage claim route from its Cast seed with \u0060today:\u0060 frozen, then a reviewer compares light, dark, desktop, and mobile frames at \u0060.agents/ui-preview/index.html\u0060."
+      "statement": "The \u0060filmstrip.mjs\u0060 command MUST render every key or changed route in \u0060light\u0060 and \u0060dark\u0060 across desktop (\u00601440x900\u0060), tablet (\u0060768px\u0060), and mobile (\u0060390x844\u0060 plus a \u0060320px\u0060 check) into one static HTML filmstrip at \u0060.agents/ui-preview/index.html\u0060, using deterministic \u0060.litespec/cast.yaml\u0060 seeding and frozen \u0060today:\u0060.",
+      "rationale": "A reproducible seeded render gives a person a fast visual review packet without brittle pixel-diff baselines or generated screenshot drift. Checking visual alignment, layout consistency, and zero jumping across sibling routes catches width and frame shifts that a single viewport misses.",
+      "example": "Claimwick renders a new mileage claim route from its Cast seed with \u0060today:\u0060 frozen, then a reviewer compares light, dark, desktop, tablet, and mobile frames at \u0060.agents/ui-preview/index.html\u0060 and checks visual alignment, layout consistency, and zero jumping across sibling routes."
     },
     {
       "id": "litespec/core/ui-verification#render-shared-components-with-stress-content",
@@ -14988,16 +14988,16 @@
       "anchor": "solve-layout-with-stock-primitives-before-customizing",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Did the change exhaust stock shadcn-svelte primitives, upstream layout templates, and \u0060app.css\u0060 tokens before introducing any custom CSS or wrapper props? Check the route, UI Registry item, and stylesheet diff.",
+      "evidence": "Did the change start with stock shadcn-svelte primitives, upstream layout templates, and \u0060app.css\u0060 tokens, introduce custom CSS or wrapper props only where a user job or a UX reference required layout composition, Tailwind tokens, or a shared UI Registry block, and keep zero \u0060\u003Cstyle\u003E\u0060 blocks, zero raw colors, and zero thin wrappers? Check the route, UI Registry item, and stylesheet diff.",
       "stack": "svelte",
       "concern": "frontend-ui",
       "artifact": "component, route",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A Svelte frontend MUST solve layout, spacing, state styling, and visual defects through stock shadcn-svelte primitives, established upstream templates (such as \u0060sidebar-07\u0060 and \u0060dashboard-01\u0060), and the Tailwind v4 stylesheet before adding custom CSS, \u0060\u003Cstyle\u003E\u0060 blocks, or wrapper props, treating customization strictly as a last resort.",
-      "rationale": "Custom CSS and compensatory wrapper props fight upstream updates, hide missing Tailwind v4 variants or stock layout usage, and multiply drift across routes, so exhausting stock defaults first keeps every screen consistent and upgradeable.",
-      "example": "When a Claimwick switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 \u0060@custom-variant\u0060 rules in \u0060app.css\u0060 and composes stock primitives directly instead of adding a \u0060\u003Cstyle\u003E\u0060 block or a custom filter wrapper."
+      "statement": "A Svelte frontend MUST solve layout, spacing, state styling, and visual defects through stock shadcn-svelte primitives, established upstream templates (such as \u0060sidebar-07\u0060 and \u0060dashboard-01\u0060), and the Tailwind v4 stylesheet before customizing through Tailwind tokens, layout composition, or shared UI Registry blocks where a user job or UX reference requires it, keeping zero \u0060\u003Cstyle\u003E\u0060 blocks, zero raw colors, and zero thin wrappers around upstream primitives.",
+      "rationale": "Custom CSS and compensatory wrapper props fight upstream updates, hide missing Tailwind v4 variants or stock layout usage, and multiply drift across routes, so starting with stock defaults keeps every screen consistent and upgradeable. A user job or a UX reference that stock defaults cannot meet takes the change to Tailwind tokens, layout composition, or a shared UI Registry block in the same change instead of a weaker screen.",
+      "example": "When a Claimwick switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 \u0060@custom-variant\u0060 rules in \u0060app.css\u0060 and composes stock primitives directly instead of adding a \u0060\u003Cstyle\u003E\u0060 block or a custom filter wrapper. When no stock composition meets a Claimwick user job, the developer upgrades the shared UI Registry block with Tailwind tokens and layout composition and keeps zero \u0060\u003Cstyle\u003E\u0060 blocks, zero raw colors, and zero thin wrappers."
     },
     {
       "id": "litespec/packs/svelte/ui-package#switch-block-layout-at-container-breakpoints",

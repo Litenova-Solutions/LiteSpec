@@ -122,11 +122,19 @@
 {/snippet}
 
 {#if items.length > 0}
-	<div bind:this={containerEl} class={cn('@container w-full', className)}>
+	<div bind:this={containerEl} class={cn('@container w-full min-w-0', className)}>
+		<!-- Keyboard-scrollable region required by WCAG scrollable-region-focusable -->
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<div
+			role="region"
+			tabindex="0"
+			aria-label={ariaLabel}
+			class="overflow-x-auto overflow-y-hidden border-b border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+		>
 		{#if hasLinks}
 			<nav
 				aria-label={ariaLabel}
-				class="border-b border-border flex flex-wrap items-center gap-x-6 gap-y-1"
+				class="flex min-w-max flex-nowrap items-center gap-x-5 @md:gap-x-6"
 			>
 				{#each items as item (item.id)}
 					{@const active = value === item.id}
@@ -172,7 +180,7 @@
 			<div
 				role="tablist"
 				aria-label={ariaLabel}
-				class="border-b border-border flex flex-wrap items-center gap-x-6 gap-y-1"
+				class="flex min-w-max flex-nowrap items-center gap-x-5 @md:gap-x-6"
 			>
 				{#each items as item (item.id)}
 					{@const active = value === item.id}
@@ -199,5 +207,6 @@
 				{/each}
 			</div>
 		{/if}
+		</div>
 	</div>
 {/if}

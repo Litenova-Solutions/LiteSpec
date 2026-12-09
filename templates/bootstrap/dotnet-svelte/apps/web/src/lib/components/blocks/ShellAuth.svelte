@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as Card from '#lib/components/ui/card/index.js';
+  import { cn } from '#lib/utils.js';
   import type { Snippet } from 'svelte';
 
   let {
@@ -7,15 +8,20 @@
     description,
     footer,
     children,
+    class: className = '',
   }: {
     title: string;
     description?: string;
     footer?: Snippet;
     children: Snippet;
+    class?: string;
   } = $props();
 </script>
 
-<main id="main-content" class="flex min-h-screen items-center justify-center bg-background p-4">
+<main
+  id="main-content"
+  class={cn('flex min-h-screen items-center justify-center bg-background p-4', className)}
+>
   <Card.Root class="w-full max-w-md">
     <Card.Header class="space-y-1">
       <h1 class="break-words text-xl font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">{title}</h1>

@@ -60,9 +60,9 @@ Claimwick's invite-member dialog opens from the members screen, closes with `Esc
 
 ### Cast-Seeded HTML Filmstrip
 
-`filmstrip.mjs` renders key or changed routes in `light` and `dark`, desktop and mobile, using deterministic `.litespec/cast.yaml` seeding and a frozen `today:` clock. It writes one static HTML review page at `.agents/ui-preview/index.html`. The page lets a person inspect rendered output quickly; it is not a pixel-diff baseline.
+`filmstrip.mjs` renders key or changed routes in `light` and `dark`, desktop, tablet, and mobile, using deterministic `.litespec/cast.yaml` seeding and a frozen `today:` clock. It writes one static HTML review page at `.agents/ui-preview/index.html`. The page lets a person inspect rendered output quickly; it is not a pixel-diff baseline.
 
-The desktop frame uses `1440x900`. The mobile frame uses `390x844`. Light and dark frames use the same seeded data, route, viewport, locale, and frozen time. Shared components can be included when a changed route does not isolate a component-level defect.
+The desktop frame uses `1440x900`. The tablet frame uses `768px`. The mobile frame uses `390x844`, plus a `320px` check. Light and dark frames use the same seeded data, route, viewport, locale, and frozen time. The reviewer checks visual alignment, layout consistency, and zero jumping across sibling routes. Shared components can be included when a changed route does not isolate a component-level defect.
 
 ### End-to-End Flow Journeys
 
@@ -185,13 +185,13 @@ A project can tune copy casing, breadcrumbs, and screen composition limits. How 
 
 **Applies to:** artifact: route
 
-**Statement:** The `filmstrip.mjs` command MUST render every key or changed route in `light` and `dark`, desktop and mobile, into one static HTML filmstrip at `.agents/ui-preview/index.html`, using deterministic `.litespec/cast.yaml` seeding and frozen `today:`.
+**Statement:** The `filmstrip.mjs` command MUST render every key or changed route in `light` and `dark` across desktop (`1440x900`), tablet (`768px`), and mobile (`390x844` plus a `320px` check) into one static HTML filmstrip at `.agents/ui-preview/index.html`, using deterministic `.litespec/cast.yaml` seeding and frozen `today:`.
 
-**Rationale:** A reproducible seeded render gives a person a fast visual review packet without brittle pixel-diff baselines or generated screenshot drift.
+**Rationale:** A reproducible seeded render gives a person a fast visual review packet without brittle pixel-diff baselines or generated screenshot drift. Checking visual alignment, layout consistency, and zero jumping across sibling routes catches width and frame shifts that a single viewport misses.
 
-**Example:** Claimwick renders a new mileage claim route from its Cast seed with `today:` frozen, then a reviewer compares light, dark, desktop, and mobile frames at `.agents/ui-preview/index.html`.
+**Example:** Claimwick renders a new mileage claim route from its Cast seed with `today:` frozen, then a reviewer compares light, dark, desktop, tablet, and mobile frames at `.agents/ui-preview/index.html` and checks visual alignment, layout consistency, and zero jumping across sibling routes.
 
-**Checked by:** `filmstrip.mjs` writes `.agents/ui-preview/index.html`; inspect light, dark, desktop, and mobile frames for every key or changed route.
+**Checked by:** `filmstrip.mjs` writes `.agents/ui-preview/index.html`; inspect light, dark, desktop, tablet, and mobile frames, including the `320px` check, for every key or changed route.
 
 ### Run End-to-End Flow Journeys
 

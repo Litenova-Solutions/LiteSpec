@@ -9,12 +9,20 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class NavigationRenderer
 {
-    /// <summary>One navigation item: the label the sidebar shows and the route it opens, with the level that first shows it.</summary>
+    /// <summary>One navigation item: the label the sidebar shows, the route or child subpages it opens, and the level that first shows it.</summary>
     /// <param name="Label">The item label.</param>
-    /// <param name="Href">The route href, from the screen's route or the item's route.</param>
+    /// <param name="Href">The route href, from the screen's route or the item's route, or null for a collapsible parent branch.</param>
     /// <param name="DetailLevel">The level that first shows the item, or null to show it at every level.</param>
     /// <param name="Icon">The Lucide icon name, or null when the item declares none.</param>
-    public sealed record NavigationItem(string Label, string Href, string? DetailLevel, string? Icon);
+    /// <param name="DefaultOpen">Whether a collapsible branch starts open before the user toggles it.</param>
+    /// <param name="Children">Child subpage links nested one level under this branch, or null for a leaf item.</param>
+    public sealed record NavigationItem(
+        string Label,
+        string? Href,
+        string? DetailLevel,
+        string? Icon,
+        bool DefaultOpen = false,
+        IReadOnlyList<NavigationItem>? Children = null);
 
     /// <summary>One navigation group: the named sidebar section with the items it holds.</summary>
     /// <param name="Name">The group name the entry point declares.</param>
@@ -44,11 +52,13 @@ static class NavigationRenderer
         {
             SyncNaming.HeaderLine,
             "export interface NavigationItem {",
-            "  href: string;",
+            "  href?: string;",
             "  label: string;",
             "  active: boolean;",
             "  detailLevel?: string;",
             "  icon?: string;",
+            "  defaultOpen?: boolean;",
+            "  children?: NavigationItem[];",
             "}",
             "export interface NavigationGroup {",
             "  id: string;",
@@ -82,14 +92,7 @@ static class NavigationRenderer
 
             foreach (var item in group.Items)
             {
-                var detail = item.DetailLevel is { Length: > 0 } itemLevel
-                    ? $", detailLevel: \"{SyncNaming.EscapeLiteral(itemLevel)}\""
-                    : "";
-                var iconText = item.Icon is { Length: > 0 } iconName
-                    ? $", icon: \"{SyncNaming.EscapeLiteral(iconName)}\""
-                    : "";
-
-                lines.Add($"        {{ href: \"{SyncNaming.EscapeLiteral(item.Href)}\", label: \"{SyncNaming.EscapeLiteral(item.Label)}\", active: false{detail}{iconText} }},");
+                AppendItemLines(lines, item, "        ");
             }
 
             lines.Add("      ],");
@@ -124,5 +127,61 @@ static class NavigationRenderer
         lines.Add("};");
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Appends the TypeScript object literal lines for one navigation item and any child subpage links.</summary>
+    /// <param name="lines">The output line buffer.</param>
+    /// <param name="item">The navigation item to emit.</param>
+    /// <param name="indent">The indentation prefix for the item.</param>
+    private static void AppendItemLines(List<string> lines, NavigationItem item, string indent)
+    {
+        var hrefPart = item.Href is { Length: > 0 } href
+            ? $"href: \"{SyncNaming.EscapeLiteral(href)}\", "
+            : "";
+        var detail = item.DetailLevel is { Length: > 0 } itemLevel
+            ? $", detailLevel: \"{SyncNaming.EscapeLiteral(itemLevel)}\""
+            : "";
+        var iconText = item.Icon is { Length: > 0 } iconName
+            ? $", icon: \"{SyncNaming.EscapeLiteral(iconName)}\""
+            : "";
+        var defaultOpenText = item.DefaultOpen ? ", defaultOpen: true" : "";
+
+        if (item.Children is { Count: > 0 } children)
+        {
+            lines.Add($"{indent}{{");
+            if (item.Href is { Length: > 0 } parentHref)
+            {
+                lines.Add($"{indent}  href: \"{SyncNaming.EscapeLiteral(parentHref)}\",");
+            }
+
+            lines.Add($"{indent}  label: \"{SyncNaming.EscapeLiteral(item.Label)}\",");
+            lines.Add($"{indent}  active: false,");
+            if (item.DetailLevel is { Length: > 0 } parentLevel)
+            {
+                lines.Add($"{indent}  detailLevel: \"{SyncNaming.EscapeLiteral(parentLevel)}\",");
+            }
+
+            if (item.Icon is { Length: > 0 } parentIcon)
+            {
+                lines.Add($"{indent}  icon: \"{SyncNaming.EscapeLiteral(parentIcon)}\",");
+            }
+
+            if (item.DefaultOpen)
+            {
+                lines.Add($"{indent}  defaultOpen: true,");
+            }
+
+            lines.Add($"{indent}  children: [");
+            foreach (var child in children)
+            {
+                AppendItemLines(lines, child, indent + "    ");
+            }
+
+            lines.Add($"{indent}  ],");
+            lines.Add($"{indent}}},");
+            return;
+        }
+
+        lines.Add($"{indent}{{ {hrefPart}label: \"{SyncNaming.EscapeLiteral(item.Label)}\", active: false{detail}{iconText}{defaultOpenText} }},");
     }
 }

@@ -73,7 +73,7 @@ const asideGridClass = $derived(
 		? '@2xl:grid-cols-[minmax(0,1fr)_24rem]'
 		: '@2xl:grid-cols-[minmax(0,1fr)_20rem]'
 );
-const stickyAsideClass = $derived(stickyAside ? '@2xl:sticky @2xl:top-6' : '');
+const stickyAsideClass = $derived(stickyAside ? '@2xl:sticky @2xl:top-16' : '');
 </script>
 
 {#snippet statusBadge()}
@@ -111,7 +111,7 @@ const stickyAsideClass = $derived(stickyAside ? '@2xl:sticky @2xl:top-6' : '');
 		{#if aside !== undefined}
 			<div
 				class={cn(
-					'grid items-start gap-6 @lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]',
+					'grid items-start gap-6',
 					asideGridClass
 				)}
 			>
@@ -128,7 +128,7 @@ const stickyAsideClass = $derived(stickyAside ? '@2xl:sticky @2xl:top-6' : '');
 			</div>
 		{/if}
 		{#if footer !== undefined}
-			<div class="sticky bottom-0 border-t bg-background/95 py-3 mt-4">
+			<div class="sticky bottom-0 border-t bg-background/95 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] mt-4">
 				{@render footer()}
 			</div>
 		{/if}

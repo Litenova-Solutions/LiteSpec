@@ -29,6 +29,7 @@
 		backLabel = 'Back',
 		state = 'ready',
 		width = 'default',
+		hideHeader = false,
 		actions,
 		badge,
 		tabs,
@@ -52,6 +53,7 @@
 		backLabel?: string;
 		state?: PageFrameState;
 		width?: 'default' | 'narrow' | 'wide';
+		hideHeader?: boolean;
 		actions?: Snippet;
 		badge?: Snippet;
 		tabs?: Snippet;
@@ -82,12 +84,18 @@
 </script>
 
 <div class={cn('@container w-full min-w-0', frameWidthClass)}>
+	{#if hideHeader}
+		<h1 class="sr-only">{title}</h1>
+	{:else}
 	<div
-		class="mb-6 flex flex-col gap-3 @md:flex-row @md:flex-wrap @md:items-start @md:justify-between @md:gap-4"
+		class={cn(
+			'mb-6 flex flex-col gap-3 @md:flex-row @md:flex-wrap @md:items-start @md:justify-between @md:gap-4',
+			width === 'narrow' && 'mx-auto max-w-3xl'
+		)}
 	>
 		<div class="min-w-0 flex-1">
 			{#if backHref}
-				<Button variant="ghost" size="sm" href={backHref} class="mb-1 -ml-2">
+				<Button variant="ghost" size="sm" href={backHref} class="mb-1 -ml-2 min-h-10 @md:min-h-8">
 					<ArrowLeftIcon class="size-4" aria-hidden="true" />
 					{backLabel}
 				</Button>
@@ -102,12 +110,13 @@
 		</div>
 		{#if state === 'ready' && actions}
 			<div
-				class="flex max-w-full min-w-0 flex-wrap items-center gap-2 [&>button]:min-h-10 [&>a]:min-h-10 @md:[&>button]:min-h-8 @md:[&>a]:min-h-8"
+				class="flex max-w-full min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-10 [&_a]:min-h-10 @md:[&_button]:min-h-8 @md:[&_a]:min-h-8"
 			>
 				{@render actions()}
 			</div>
 		{/if}
 	</div>
+	{/if}
 
 	<div class={cn('min-w-0', bodyWidthClass)}>
 		{#if state === 'loading'}

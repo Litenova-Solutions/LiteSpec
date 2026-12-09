@@ -39,7 +39,7 @@
 		)}
 	>
 		<span
-			class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-muted-foreground"
+			class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-muted-foreground [&>svg]:size-5"
 		>
 			{#if icon !== undefined}
 				{@render icon()}

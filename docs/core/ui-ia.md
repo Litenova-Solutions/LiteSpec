@@ -44,7 +44,8 @@ The rows come from jobs and work cadences; a backend module or aggregate list is
 | `commands` | The offered commands, 4 per screen at most. |
 
 A browser entry point declares its `navigation`: named groups for daily work, periodic work, and settings, with `sections` for multi-facet areas such as settings with its ordered sub-nav items.
-The primary sidebar holds 3 groups and 10 items at the default level at most.
+A navigation item may hold one level of child subpage links in `children` (with optional `defaultOpen: true`) when related jobs share a work area while each keeps its own focused route instead of sharing tabs on one overloaded screen.
+The primary sidebar holds 3 groups and 10 top-level items at the default level at most.
 
 ### Home Overview and Queue
 

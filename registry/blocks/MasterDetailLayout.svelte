@@ -116,14 +116,14 @@
         class={cn(
           hasDetail
             ? ratio === 'split-4-8'
-              ? 'grid items-start gap-5 @lg:grid-cols-[minmax(16rem,4fr)_minmax(0,8fr)]'
-              : 'grid items-start gap-5 @lg:grid-cols-[minmax(18rem,5fr)_minmax(0,7fr)]'
+              ? 'grid items-start gap-5 @2xl:grid-cols-[minmax(16rem,4fr)_minmax(0,8fr)]'
+              : 'grid items-start gap-5 @2xl:grid-cols-[minmax(18rem,5fr)_minmax(0,7fr)]'
             : 'grid items-start gap-5'
         )}
       >
         <section
           aria-label={listLabel}
-          class={cn('min-w-0', hasDetail && narrowView === 'detail' && 'hidden @lg:block')}
+          class={cn('min-w-0', hasDetail && narrowView === 'detail' && 'hidden @2xl:block')}
         >
           {@render list?.()}
         </section>
@@ -132,11 +132,11 @@
             aria-label={detailLabel}
             class={cn(
               'min-w-0',
-              stickyDetail && '@lg:sticky @lg:top-4',
-              narrowView === 'list' && 'hidden @lg:block'
+              stickyDetail && '@2xl:sticky @2xl:top-16',
+              narrowView === 'list' && 'hidden @2xl:block'
             )}
           >
-            <div class="mb-3 @lg:hidden">
+            <div class="mb-3 @2xl:hidden">
               <Button variant="ghost" size="sm" onclick={handleBackToList}>
                 <ArrowLeftIcon class="size-4" aria-hidden="true" />
                 {backToListLabel}

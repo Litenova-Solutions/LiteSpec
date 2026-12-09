@@ -119,7 +119,7 @@ public sealed class AgentSyncTests
         Assert.Equal(0, RunSync("sync", "--root", temp.Path, "--check").Status);
     }
 
-    /// <summary>Sync writes the Svelte design skill and the Tier A pointers without the dotnet layer rule files for a project with the svelte stack.</summary>
+    /// <summary>Sync writes the Svelte design skill and the Tier A pointers without the dotnet layer rule files for a project with the svelte stack, and the svelte rule file carries only Svelte and user interface provisions under 40 lines.</summary>
     /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
     [Fact]
     public void SyncWithSvelteWritesSvelteSkillAndNoDotnetFiles()
@@ -154,6 +154,17 @@ public sealed class AgentSyncTests
         Assert.Contains(".agents/skills/litespec-svelte-design/SKILL.md", agents, StringComparison.Ordinal);
         Assert.Contains("svelte-code-writer", agents, StringComparison.Ordinal);
         Assert.Contains("shadcn-svelte", agents, StringComparison.Ordinal);
+        Assert.DoesNotContain("strictly a last resort", agents, StringComparison.Ordinal);
+        Assert.Contains("multi-viewport browser stress checks", agents, StringComparison.Ordinal);
+
+        var svelteRulesPath = Path.Combine(temp.Path, ".claude", "rules", "svelte.md");
+        var svelteRules = File.ReadAllText(svelteRulesPath);
+        Assert.Contains("litespec/packs/svelte/", svelteRules, StringComparison.Ordinal);
+        Assert.DoesNotContain("litespec/core/backend-", svelteRules, StringComparison.Ordinal);
+        Assert.DoesNotContain("litespec/core/authoring#", svelteRules, StringComparison.Ordinal);
+        Assert.DoesNotContain("litespec/core/domain-model#", svelteRules, StringComparison.Ordinal);
+        Assert.DoesNotContain("litespec/packs/dotnet/", svelteRules, StringComparison.Ordinal);
+        Assert.True(File.ReadAllLines(svelteRulesPath).Length < 40, "svelte rules stay under 40 lines");
 
         var routes = File.ReadAllText(Path.Combine(temp.Path, ".claude", "rules", "ui-routes.md"));
         Assert.Contains("Bind every route to its screen contract", routes, StringComparison.Ordinal);

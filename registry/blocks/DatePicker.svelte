@@ -116,7 +116,8 @@
 					title={formatted === '' ? undefined : formatted}
 					{disabled}
 					class={cn(
-						'h-9 min-w-0 flex-1 shrink justify-start rounded-r-none text-left font-normal',
+						'h-9 min-w-0 flex-1 shrink justify-start text-left font-normal',
+						showClear && 'rounded-r-none',
 						selected == null && 'text-muted-foreground',
 						className
 					)}

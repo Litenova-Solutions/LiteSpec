@@ -32,6 +32,10 @@ Every finding about a missing, unknown or unused link blocks, and planned Intent
 
 A project waiver sets a Standard aside only when it names the provision ID, states its kind, and, for a gap, names the expiry date, the `exitWhen` and the closing records in `closedBy`. (litespec/core/agent#apply-guidance-precedence, litespec/core/waivers#state-the-kind-of-every-waiver, litespec/core/waivers#name-the-records-that-close-a-gap) An explicit project convention in `.litespec/governance/conventions/` can replace a baseline Convention when it cites the Convention's ID. (litespec/core/agent#apply-guidance-precedence)
 
+An authorized structural or UX redesign updates `.litespec/` records, contracts, code, and proving tests together in one change. (litespec/core/agent#make-coherent-scoped-changes)
+
+Before reporting UI work done, run multi-viewport browser stress checks at phone, tablet, and desktop widths in light and dark themes and visually inspect the rendered routes in the filmstrip or route health output. (litespec/core/ui-verification#run-route-health-on-every-route, litespec/core/ui-verification#render-cast-seeded-html-filmstrip)
+
 Before reporting done, run the model check over the change set and `hook pre-stop`, and state in the completion report what ran, what each judged provision decided, and what stays red. (litespec/core/agent#exercise-changed-use-cases-through-the-running-stack, litespec/core/agent#check-your-own-change-before-handing-it-back)
 <!-- /generated:agent-protocol -->
 

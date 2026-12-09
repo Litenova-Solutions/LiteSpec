@@ -4,6 +4,7 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import type { Snippet } from 'svelte';
+	import { cn } from '#lib/utils.js';
 
 	let {
 		open = $bindable(false),
@@ -14,8 +15,10 @@
 		variant = 'default',
 		pending = false,
 		error = null,
+		errorLabel = 'Something went wrong. Please try again.',
 		onConfirm,
-		children
+		children,
+		class: className = undefined
 	}: {
 		open?: boolean;
 		title: string;
@@ -25,8 +28,10 @@
 		variant?: 'default' | 'destructive';
 		pending?: boolean;
 		error?: string | null;
+		errorLabel?: string;
 		onConfirm: () => void | Promise<void>;
 		children?: Snippet;
+		class?: string;
 	} = $props();
 
 	let internalPending = $state(false);
@@ -36,11 +41,13 @@
 	let attemptsAtOpen = $state(0);
 	let errorAtOpen = $state<string | null>(null);
 	let wasOpen = $state(false);
+	let internalError = $state<string | null>(null);
 
 	$effect(() => {
 		if (open && !wasOpen) {
 			attemptsAtOpen = attempts;
 			errorAtOpen = error;
+			internalError = null;
 		}
 		wasOpen = open;
 	});
@@ -48,19 +55,22 @@
 	const shownError = $derived(
 		error != null && error !== '' && (attempts > attemptsAtOpen || error !== errorAtOpen)
 			? error
-			: null
+			: internalError != null && internalError !== ''
+				? internalError
+				: null
 	);
 
 	async function handleConfirm(event: MouseEvent): Promise<void> {
 		event.preventDefault();
 		if (isPending) return;
 		attempts += 1;
+		internalError = null;
 		internalPending = true;
 		try {
 			await onConfirm();
 			open = false;
-		} catch {
-			// Keep the dialog open. The caller surfaces the refusal through the error prop.
+		} catch (err) {
+			internalError = err instanceof Error && err.message ? err.message : errorLabel;
 		} finally {
 			internalPending = false;
 		}
@@ -69,6 +79,7 @@
 
 <AlertDialog.Root bind:open>
 	<AlertDialog.Content
+		class={cn(className)}
 		escapeKeydownBehavior={isPending ? 'ignore' : 'close'}
 		interactOutsideBehavior={isPending ? 'ignore' : 'close'}
 		onEscapeKeydown={(event) => {

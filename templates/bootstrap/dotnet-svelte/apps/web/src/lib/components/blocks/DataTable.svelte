@@ -18,6 +18,7 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.js';
   import {
     columnPriorityClass,
+    defaultHiddenColumnIds,
     formatCellText,
     numericCellClass,
     sortTableRows,
@@ -228,7 +229,7 @@
   );
 
   const hiddenColumnSet = $derived.by(() => {
-    const requested = new SvelteSet(hiddenColumns ?? []);
+    const requested = new SvelteSet(hiddenColumns ?? defaultHiddenColumnIds(columns));
     const effective = new SvelteSet<string>();
     for (const column of columns) {
       if (column.hideable !== false && requested.has(column.id)) effective.add(column.id);
@@ -306,7 +307,11 @@
         : 'hover:bg-transparent',
   );
   const ledgerHeadClass = $derived(
-    surface === 'ledger' ? 'h-9 text-xs font-medium text-muted-foreground' : undefined,
+    surface === 'ledger'
+      ? density === 'compact'
+        ? 'text-xs font-medium text-muted-foreground'
+        : 'h-9 text-xs font-medium text-muted-foreground'
+      : undefined,
   );
 
   function clearSelection(): void {
@@ -378,7 +383,7 @@
   {:else if column.truncate === false || column.numeric === true}
     {text}
   {:else}
-    <span class="inline-block max-w-[18rem] truncate align-bottom" title={text}>{text}</span>
+    <span class="inline-block max-w-full @md:max-w-[18rem] truncate align-bottom" title={text}>{text}</span>
   {/if}
 {/snippet}
 
@@ -405,7 +410,7 @@
       : (event: MouseEvent) => handleRowClick(event, entry.row)}
   >
     {#if expandableRow !== undefined}
-      <Table.Cell class={cn('w-8 pr-0', cellPadClass)}>
+      <Table.Cell class={cn('w-14 px-1 @md:w-11', cellPadClass)}>
         <button
           type="button"
           class="text-muted-foreground hover:text-foreground focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2 inline-flex min-h-10 min-w-10 items-center justify-center rounded-sm transition-colors motion-reduce:transition-none @md:min-h-7 @md:min-w-7"
@@ -561,7 +566,7 @@
       <Table.Header>
         <Table.Row class={headerRowClass}>
           {#if expandableRow !== undefined}
-            <Table.Head class={cn(headClass, ledgerHeadClass)}>
+            <Table.Head class={cn('w-14 px-1 @md:w-11', headClass, ledgerHeadClass)}>
               <span class="sr-only">{expandLabel}</span>
             </Table.Head>
           {/if}
@@ -625,7 +630,7 @@
           {#each Array.from({ length: skeletonRows }, (_, index) => index) as skeletonIndex (skeletonIndex)}
             <Table.Row>
               {#if expandableRow !== undefined}
-                <Table.Cell class={cellPadClass}><Skeleton class="h-4 w-4" /></Table.Cell>
+                <Table.Cell class={cn('w-14 px-1 @md:w-11', cellPadClass)}><Skeleton class="h-4 w-4" /></Table.Cell>
               {/if}
               {#if selectable}
                 <Table.Cell class={cellPadClass}><Skeleton class="h-4 w-4" /></Table.Cell>
@@ -704,17 +709,17 @@
                   aria-expanded={!collapsed}
                   onclick={() => toggleGroupCollapsed(group.key)}
                 >
-                  <span class="flex items-center gap-2">
+                  <span class="flex min-w-0 flex-1 items-center gap-2">
                     {#if collapsed}
                       <ChevronRight class="text-muted-foreground size-3.5" aria-hidden="true" />
                     {:else}
                       <ChevronDown class="text-muted-foreground size-3.5" aria-hidden="true" />
                     {/if}
-                    <span class="text-xs font-semibold">{group.label}</span>
+                    <span class="min-w-0 flex-1 break-words text-xs font-semibold">{group.label}</span>
                     <span class="text-muted-foreground text-xs tabular-nums">{group.entries.length}</span>
                   </span>
                   {#if group.subtotalText !== undefined}
-                    <span class="text-xs font-medium tabular-nums">{group.subtotalText}</span>
+                    <span class="shrink-0 text-right text-xs font-medium tabular-nums">{group.subtotalText}</span>
                   {/if}
                 </button>
               </Table.Cell>
@@ -735,7 +740,7 @@
         <Table.Footer>
           <Table.Row class="bg-muted/25 hover:bg-muted/25 font-medium">
             {#if expandableRow !== undefined}
-              <Table.Cell class={cellPadClass}></Table.Cell>
+              <Table.Cell class={cn('w-14 px-1 @md:w-11', cellPadClass)}></Table.Cell>
             {/if}
             {#if selectable}
               <Table.Cell class={cellPadClass}></Table.Cell>

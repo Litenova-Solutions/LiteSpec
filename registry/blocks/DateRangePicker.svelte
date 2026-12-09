@@ -83,7 +83,9 @@
 		return () => observer.disconnect();
 	});
 
-	const numberOfMonths = $derived(panelWidth >= 660 ? 2 : 1);
+	const hasPresets = $derived(presets !== undefined && presets.length > 0);
+	const twoMonthMinWidth = $derived(hasPresets ? 780 : 600);
+	const numberOfMonths = $derived(panelWidth >= twoMonthMinWidth ? 2 : 1);
 
 	function toDateValue(iso: string | undefined): DateValue | undefined {
 		if (iso === undefined || iso === '') return undefined;

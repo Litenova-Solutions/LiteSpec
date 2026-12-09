@@ -91,7 +91,7 @@
 			href={pill.href}
 			class={cn(
 				'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-				compact && 'px-2 py-0.5',
+				compact && 'min-h-6 px-2 py-0.5',
 				pillConfig.tileClass
 			)}
 		>
@@ -107,7 +107,7 @@
 			onclick={() => pill.onSelect?.()}
 			class={cn(
 				'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-				compact && 'px-2 py-0.5',
+				compact && 'min-h-6 px-2 py-0.5',
 				pillConfig.tileClass
 			)}
 		>
@@ -121,7 +121,7 @@
 		<span
 			class={cn(
 				'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium',
-				compact && 'px-2 py-0.5',
+				compact && 'min-h-6 px-2 py-0.5',
 				pillConfig.tileClass
 			)}
 		>
@@ -144,7 +144,7 @@
 		{#if variant === 'cta-bar'}
 			<div
 				class={cn(
-					'flex flex-col @md:flex-row @md:items-center @md:justify-between',
+					'flex flex-col @lg:flex-row @lg:items-center @lg:justify-between',
 					compact ? 'gap-2' : 'gap-3'
 				)}
 			>
@@ -177,7 +177,7 @@
 				{#if actions !== undefined}
 					<div
 						class={cn(
-							'flex flex-wrap items-center @md:shrink-0 @md:pl-4 [&_a]:min-h-8 [&_button]:min-h-8',
+							'flex flex-wrap items-center @lg:shrink-0 @lg:pl-4 [&_a]:min-h-8 [&_button]:min-h-8',
 							compact ? 'gap-1.5' : 'gap-2'
 						)}
 					>

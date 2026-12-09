@@ -269,7 +269,7 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Statement:** An agent MUST make the smallest coherent change that satisfies the authorized request.
 
-**Rationale:** A change stopping at code and skipping its records, tests, or operating evidence leaves the workspace claiming behavior nothing proves. A change sprawling past the request drags unrelated files into review. The smallest coherent change keeps the records, code, tests, and evidence belonging together in one reviewable unit.
+**Rationale:** A change stopping at code and skipping its records, tests, or operating evidence leaves the workspace claiming behavior nothing proves. A change sprawling past the request drags unrelated files into review. The smallest coherent change keeps the records, code, tests, and evidence belonging together in one reviewable unit. The smallest coherent change prevents unrelated sprawl and never justifies downgrading an authorized structural, architectural, or UX rewrite into a cosmetic patch to avoid touching specs, records, contracts, or proving tests.
 
 **Reviewed for:** Does every changed artifact trace to the authorized request? Check the changed files beside the task text.
 

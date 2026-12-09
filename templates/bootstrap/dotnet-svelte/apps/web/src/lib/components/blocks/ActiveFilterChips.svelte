@@ -31,15 +31,15 @@
   <div class={cn('@container flex flex-wrap items-center gap-2', className)}>
     {#each chips as chip (chip.id)}
       <span
-        class="inline-flex max-w-full items-center gap-1.5 rounded-full bg-secondary py-1 pr-1.5 pl-2.5 text-xs font-medium text-secondary-foreground"
+        class="inline-flex max-w-full items-center gap-1.5 rounded-full bg-secondary py-0 pr-1.5 pl-2.5 text-xs font-medium text-secondary-foreground"
       >
-        <span class="min-w-0 truncate" title={`${chip.label}: ${chip.value}`}>
+        <span class="min-w-0 truncate py-1.5" title={`${chip.label}: ${chip.value}`}>
           <span class="font-semibold">{chip.label}:</span>
           <span>{chip.value}</span>
         </span>
         <button
           type="button"
-          class="inline-flex min-h-10 min-w-10 -my-2 -mr-1.5 shrink-0 items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @md:my-0 @md:mr-0 @md:min-h-5 @md:min-w-5"
+          class="inline-flex min-h-10 min-w-10 -mr-1.5 shrink-0 items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @md:mr-0 @md:min-h-5 @md:min-w-5"
           aria-label={`${removeLabel} ${chip.label}: ${chip.value}`}
           onclick={() => chip.onRemove()}
         >

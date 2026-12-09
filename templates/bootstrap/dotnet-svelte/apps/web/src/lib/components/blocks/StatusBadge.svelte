@@ -57,7 +57,7 @@
 	title={truncateLabel ? label : undefined}
 	class={cn(
 		'shrink max-w-full min-w-0',
-		!truncateLabel && 'whitespace-normal',
+		!truncateLabel && 'h-auto min-h-5 overflow-visible whitespace-normal',
 		toneConfig[tone].className,
 		className
 	)}

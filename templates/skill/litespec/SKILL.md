@@ -46,11 +46,15 @@ Stop when two provisions conflict and nothing decides between them. Quote both p
 
 Build only what the specification states. Never delete, skip, or weaken a test that proves a scenario, and never change its expected values unless the scenario changed in the same change. If you believe a test is wrong, report it instead of editing it.
 
+An authorized structural or UX redesign updates `.litespec/` records, contracts, code, and proving tests together in one change.
+
 Write new code with `litespec scaffold <use-case-id>`, which writes the files of one use case from its record and never overwrites an existing file. Write derived data with `litespec sync`, which copies the pure data the records determine into the configured targets. List conflict-free parallel slices with `litespec plan-waves`. Read pending release changes with `litespec upgrade --check`. Send changed docs to `litespec docs review --since <base>` and check rendered routes with `litespec ui audit`.
 
 `references/commands.md` lists every command form.
 
 ## Before Reporting
+
+Before reporting UI work done, run multi-viewport browser stress checks at phone, tablet, and desktop widths in light and dark themes and visually inspect the rendered routes in the filmstrip or route health output.
 
 Run the checks over the change set, where `<base>` names the commit the change starts from:
 

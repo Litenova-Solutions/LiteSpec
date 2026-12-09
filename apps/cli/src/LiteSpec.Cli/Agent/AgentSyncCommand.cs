@@ -417,18 +417,70 @@ static partial class AgentSyncCommand
             .Where(folder => folder.Length > 0)
             .ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>The judgment provisions of one area: the stack's own pages plus the shared pages that govern every stack.</summary>
+    /// <summary>The judgment provisions of one area: the stack's own pages plus the shared pages that govern the area. A frontend area takes only frontend and user interface pages from the shared pages, so backend, domain, persistence, and authoring provisions stay out of the frontend rule file. The stack's own provisions come first, then the shared provisions, each group in identifier order.</summary>
     /// <param name="judgment">Every unchecked judgment provision the selection applies.</param>
     /// <param name="area">The area.</param>
     /// <param name="shipped">Every stack folder the release ships.</param>
-    /// <returns>The area provisions in identifier order.</returns>
+    /// <returns>The area provisions, own-stack provisions first and identifier order within each group.</returns>
     internal static IReadOnlyList<ProvisionEntry> AreaEntries(
         IReadOnlyList<ProvisionEntry> judgment, Area area, HashSet<string> shipped)
     {
-        return judgment.Where(entry => OwnsPage(entry.Page, area.Folder, shipped)).ToList();
+        return judgment
+            .Where(entry => OwnsEntry(entry, area, shipped))
+            .OrderBy(entry => IsStackPage(entry.Page, area.Folder) ? 0 : 1)
+            .ToList();
     }
 
-    /// <summary>Whether the area holds the page: its own stack folder, or a shared page outside every stack folder.</summary>
+    /// <summary>Whether the area holds the entry: a stack page only for its own stack, and a shared page for a frontend area only when the entry governs the frontend or a user interface page.</summary>
+    /// <param name="entry">The provision entry.</param>
+    /// <param name="area">The area.</param>
+    /// <param name="shipped">Every stack folder the release ships.</param>
+    /// <returns>True when the area holds the entry.</returns>
+    internal static bool OwnsEntry(ProvisionEntry entry, Area area, HashSet<string> shipped)
+    {
+        foreach (var other in shipped)
+        {
+            if (entry.Page == other + "/stack.md" || entry.Page.StartsWith(other + "/", StringComparison.Ordinal))
+            {
+                return string.Equals(other, area.Folder, StringComparison.Ordinal);
+            }
+        }
+
+        if (!IsFrontendArea(area))
+        {
+            return true;
+        }
+
+        return IsStackPage(entry.Page, area.Folder) || IsFrontendUiEntry(entry);
+    }
+
+    /// <summary>Whether the page lives in the stack folder.</summary>
+    /// <param name="page">The docs-relative page path.</param>
+    /// <param name="folder">The stack folder.</param>
+    /// <returns>True when the page lives in the stack folder.</returns>
+    internal static bool IsStackPage(string page, string folder) =>
+        page == folder + "/stack.md" || page.StartsWith(folder + "/", StringComparison.Ordinal);
+
+    /// <summary>Whether the area is a frontend area by its kind, its stack id, or its stack folder.</summary>
+    /// <param name="area">The area.</param>
+    /// <returns>True when the area is a frontend area.</returns>
+    internal static bool IsFrontendArea(Area area) =>
+        string.Equals(area.Kind, "frontend", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(area.Id, SvelteStackId, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(area.Id, "android", StringComparison.OrdinalIgnoreCase)
+        || area.Folder.EndsWith("/svelte", StringComparison.OrdinalIgnoreCase)
+        || area.Folder.EndsWith("/android", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the entry governs the frontend or a user interface page: a frontend-ui or frontend-data concern, a user interface page, or the locale page.</summary>
+    /// <param name="entry">The provision entry.</param>
+    /// <returns>True when the entry governs the frontend or a user interface page.</returns>
+    internal static bool IsFrontendUiEntry(ProvisionEntry entry) =>
+        entry.Concern.Contains("frontend-ui", StringComparison.OrdinalIgnoreCase)
+        || entry.Concern.Contains("frontend-data", StringComparison.OrdinalIgnoreCase)
+        || entry.Page.StartsWith("docs/core/ui-", StringComparison.Ordinal)
+        || string.Equals(entry.Page, "docs/core/locale.md", StringComparison.Ordinal);
+
+    /// <summary>Whether the area holds the page: its own stack folder, or a shared page outside every stack folder. A frontend stack folder holds a shared page only when the page is a user interface page or the locale page.</summary>
     /// <param name="page">The docs-relative page path.</param>
     /// <param name="folder">The area's stack folder.</param>
     /// <param name="shipped">Every stack folder the release ships.</param>
@@ -441,6 +493,13 @@ static partial class AgentSyncCommand
             {
                 return string.Equals(other, folder, StringComparison.Ordinal);
             }
+        }
+
+        if (folder.EndsWith("/svelte", StringComparison.OrdinalIgnoreCase)
+            || folder.EndsWith("/android", StringComparison.OrdinalIgnoreCase))
+        {
+            return page.StartsWith("docs/core/ui-", StringComparison.Ordinal)
+                || string.Equals(page, "docs/core/locale.md", StringComparison.Ordinal);
         }
 
         return true;
@@ -535,29 +594,38 @@ static partial class AgentSyncCommand
     static string ClaudeRulesFile(ConsumerConfig config, string name) =>
         Path.Combine(config.Root, ".claude", "rules", name);
 
-    /// <summary>One area rule file: its frontmatter, its marker, and one line per provision with its identifier.</summary>
+    /// <summary>One area rule file: its frontmatter, its marker, and one line per provision with its identifier, capped so the file stays under 40 lines.</summary>
     /// <param name="area">The area.</param>
     /// <param name="globs">The path globs the file scopes to.</param>
-    /// <param name="entries">The area provisions in identifier order.</param>
+    /// <param name="entries">The area provisions.</param>
     /// <param name="frontmatter">The host frontmatter holding the globs.</param>
     /// <returns>The full file text.</returns>
     internal static string AreaFile(Area area, IReadOnlyList<string> globs, IReadOnlyList<ProvisionEntry> entries, string frontmatter)
     {
-        var lines = new List<string> { frontmatter, $"# {area.Id} Rules", "", MarkerLine(), "" };
-        lines.Add($"Follow these provisions for files under {string.Join(", ", globs.Select(glob => "`" + glob + "`"))}.");
-        lines.Add("Each line names its provision; run `litespec rules <path>` for the rationale and the example.");
-        lines.Add("");
+        var header = new List<string> { frontmatter, $"# {area.Id} Rules", "", MarkerLine(), "" };
+        header.Add($"Follow these provisions for files under {string.Join(", ", globs.Select(glob => "`" + glob + "`"))}.");
+        header.Add("Each line names its provision; run `litespec rules <path>` for the rationale and the example.");
+        header.Add("");
 
         if (entries.Count == 0)
         {
-            lines.Add("No unchecked judgment provisions apply to this area.");
+            var empty = new List<string>(header) { "No unchecked judgment provisions apply to this area." };
+            return string.Join("\n", empty) + "\n";
         }
-        else
+
+        var headerLines = string.Join("\n", header).Split('\n').Length;
+        var capacity = MaxRuleFileLines - headerLines;
+        var shown = entries.Count <= capacity ? entries : entries.Take(Math.Max(capacity - 1, 0)).ToList();
+        var lines = new List<string>(header);
+
+        foreach (var entry in shown)
         {
-            foreach (var entry in entries)
-            {
-                lines.Add($"- {entry.Id}: {OneLine(entry.Statement)}");
-            }
+            lines.Add($"- {entry.Id}: {OneLine(entry.Statement)}");
+        }
+
+        if (shown.Count < entries.Count)
+        {
+            lines.Add($"- ... and {entries.Count - shown.Count} more; run `litespec rules <path>` for the full list.");
         }
 
         return string.Join("\n", lines) + "\n";
@@ -732,7 +800,8 @@ static partial class AgentSyncCommand
         {
             body.Add("Before adding, designing, or restructuring a Svelte route, screen composition, contract binding, query mutation, refusal mapping, or i18n dictionary, read `.agents/skills/litespec-svelte-design/SKILL.md`.");
             body.Add("For Svelte 5 runes, snippets, Tailwind v4 theme tokens, the `shadcn-svelte` CLI, and `bits-ui` mechanics, install the official Tier A skills with `npx skills add sveltejs/ai-tools --skill svelte-code-writer` and `pnpm dlx skills add huntabyte/shadcn-svelte`.");
-            body.Add("Svelte UI MUST use stock `shadcn-svelte` primitives, established upstream templates (`sidebar-07`, `dashboard-01`), and one stable left-aligned shell frame width (`Sidebar.Inset`, capping form width on the inner body/card rather than jumping the page container): custom CSS, `<style>` blocks, and wrapper prop bags fight upstream updates, hide root causes, and cause cross-page drift, so customization is strictly a last resort only after exhausting stock defaults.");
+            body.Add("Svelte UI uses stock `shadcn-svelte` primitives, established upstream templates (`sidebar-07`, `dashboard-01`), and one stable left-aligned shell frame width (`Sidebar.Inset`, capping form width on the inner body/card rather than jumping the page container): custom CSS, `<style>` blocks, and wrapper prop bags fight upstream updates, hide root causes, and cause cross-page drift, so start with stock defaults and introduce intentional layout composition, Tailwind tokens, or a shared UI Registry block only where a user job or a UX reference requires it, keeping zero `<style>` hacks, zero raw colors outside `app.css`, and zero thin prop-bag wrappers.");
+            body.Add("Before reporting UI work done, run multi-viewport browser stress checks at phone, tablet, and desktop widths in light and dark themes and visually inspect the rendered routes in the filmstrip or route health output.");
             body.Add("");
         }
 

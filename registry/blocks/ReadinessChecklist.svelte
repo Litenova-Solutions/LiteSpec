@@ -110,25 +110,25 @@
 			</div>
 			<span class="sr-only">{loadingLabel}</span>
 		{:else if steps.length > 0}
-			<ul class="grid gap-1 @md:grid-cols-2">
+			<ul class="grid gap-1 @lg:grid-cols-2">
 				{#each steps as step (step.id)}
 					{@const config = stateConfig[step.state]}
 					{@const Icon = config.icon}
 					<li class="flex min-w-0 items-start gap-2.5 py-1.5">
 						<Icon class={cn('mt-0.5 size-4 shrink-0', config.className)} aria-hidden="true" />
-						<div class="flex min-w-0 flex-1 flex-col items-start justify-between gap-2 @md:flex-row @md:gap-3">
+						<div class="flex min-w-0 flex-1 flex-col items-start justify-between gap-2 @lg:flex-row @lg:gap-3">
 							<div class="min-w-0">
 								{#if step.href !== undefined && step.actionLabel === undefined}
 									<a
 										href={step.href}
 										class="rounded-sm text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
 									>
-										<span>{step.label}</span>
+										<span class="wrap-anywhere">{step.label}</span>
 										<span class="sr-only">({stateLabel(step.state)})</span>
 									</a>
 								{:else}
 									<span class="text-sm font-medium">
-										<span>{step.label}</span>
+										<span class="wrap-anywhere">{step.label}</span>
 										<span class="sr-only">({stateLabel(step.state)})</span>
 									</span>
 								{/if}

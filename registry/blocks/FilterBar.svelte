@@ -70,16 +70,17 @@
     <div
       role="group"
       aria-label={tabsAriaLabel}
-      class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-[3px]"
+      class="inline-flex min-h-8 max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-[2px]"
     >
       {#each tabs as tab (tab.value)}
         <Button.Root
           variant="ghost"
           size="sm"
+          disabled={busy}
           aria-pressed={activeTab === tab.value}
           onclick={() => selectTab(tab.value)}
           class={cn(
-            'h-8',
+            'h-7',
             activeTab === tab.value
               ? 'bg-background text-foreground shadow-sm hover:bg-background'
               : 'text-muted-foreground',
@@ -94,7 +95,7 @@
     </div>
   {/if}
   {#if showSearch}
-    <div class="relative w-full @md:w-72">
+    <div class="relative h-10 w-full @md:h-8 @md:w-72">
       <Search
         class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
         aria-hidden="true"
@@ -104,7 +105,7 @@
         bind:value={search}
         placeholder={searchPlaceholder}
         disabled={busy}
-        class="h-8 w-full pr-12 pl-9 [&::-webkit-search-cancel-button]:hidden"
+        class="h-10 w-full @md:h-8 pr-12 pl-9 [&::-webkit-search-cancel-button]:hidden"
         aria-label={searchAriaLabel ?? searchPlaceholder}
       />
       {#if search.length > 0}
@@ -125,7 +126,7 @@
   {/if}
   {#if secondaryFilters !== undefined}
     <Collapsible.Root bind:open={secondaryOpen} class="contents">
-      <Collapsible.Trigger class={cn(Button.buttonVariants({ variant: 'outline', size: 'sm' }), 'h-8')}>
+      <Collapsible.Trigger disabled={busy} class={cn(Button.buttonVariants({ variant: 'outline', size: 'sm' }), 'h-8')}>
         <SlidersHorizontal class="size-4" aria-hidden="true" />
         <span>{moreFiltersLabel}</span>
         <ChevronDown
@@ -142,7 +143,7 @@
     </Collapsible.Root>
   {/if}
   {#if hasActiveFilters}
-    <Button.Root variant="ghost" size="sm" class="h-8" onclick={() => onReset?.()}>
+    <Button.Root variant="ghost" size="sm" class="h-8" disabled={busy} onclick={() => onReset?.()}>
       <X class="size-4" aria-hidden="true" />
       <span>{resetLabel}</span>
     </Button.Root>

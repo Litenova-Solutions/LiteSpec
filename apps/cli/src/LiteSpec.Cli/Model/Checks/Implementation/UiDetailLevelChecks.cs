@@ -152,6 +152,17 @@ internal static class UiDetailLevelChecks
                             $"Entry point '{point.Id}' names unknown detail level '{itemLevel}' on navigation item '{StringOf(item, LabelField) ?? StringOf(item, ScreenField) ?? StringOf(item, RouteField) ?? "?"}'.",
                             point.File, point.Line, SubjectOf(point)));
                     }
+
+                    foreach (var child in ChildrenOf(item))
+                    {
+                        if (StringOf(child, RecordFields.DetailLevel) is { Length: > 0 } childLevel && !known.Contains(childLevel))
+                        {
+                            findings.Add(new Finding(
+                                "detail-level-unknown",
+                                $"Entry point '{point.Id}' names unknown detail level '{childLevel}' on navigation item '{StringOf(child, LabelField) ?? StringOf(child, ScreenField) ?? StringOf(child, RouteField) ?? "?"}'.",
+                                point.File, point.Line, SubjectOf(point)));
+                        }
+                    }
                 }
             }
 
@@ -500,16 +511,27 @@ internal static class UiDetailLevelChecks
 
             foreach (var item in ItemsOf(group))
             {
-                if (!string.Equals(ScreenOfItem(item, screens), screenId, StringComparison.Ordinal))
+                var itemIndex = EffectiveIndex(levels, item, groupIndex);
+
+                if (string.Equals(ScreenOfItem(item, screens), screenId, StringComparison.Ordinal)
+                    && (open is null || itemIndex < open))
                 {
-                    continue;
+                    open = itemIndex;
                 }
 
-                var at = EffectiveIndex(levels, item, groupIndex);
-
-                if (open is null || at < open)
+                foreach (var child in ChildrenOf(item))
                 {
-                    open = at;
+                    if (!string.Equals(ScreenOfItem(child, screens), screenId, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var childIndex = EffectiveIndex(levels, child, itemIndex);
+
+                    if (open is null || childIndex < open)
+                    {
+                        open = childIndex;
+                    }
                 }
             }
         }
@@ -533,10 +555,21 @@ internal static class UiDetailLevelChecks
 
             foreach (var item in ItemsOf(group))
             {
-                if (EffectiveIndex(levels, item, groupIndex) <= index
+                var itemIndex = EffectiveIndex(levels, item, groupIndex);
+
+                if (itemIndex <= index
                     && ScreenOfItem(item, screens) is { Length: > 0 } screenId)
                 {
                     open.Add(screenId);
+                }
+
+                foreach (var child in ChildrenOf(item))
+                {
+                    if (EffectiveIndex(levels, child, itemIndex) <= index
+                        && ScreenOfItem(child, screens) is { Length: > 0 } childScreenId)
+                    {
+                        open.Add(childScreenId);
+                    }
                 }
             }
         }
@@ -729,6 +762,21 @@ internal static class UiDetailLevelChecks
     {
         if (group.ValueKind != JsonValueKind.Object
             || !group.TryGetProperty(ItemsField, out var value)
+            || value.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return [.. value.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object)];
+    }
+
+    /// <summary>The child navigation entries nested one level under a navigation branch, skipping entries of another shape.</summary>
+    /// <param name="item">The navigation item holding the optional children.</param>
+    /// <returns>The object entries of the item's children, or an empty list.</returns>
+    private static List<JsonElement> ChildrenOf(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object
+            || !item.TryGetProperty("children", out var value)
             || value.ValueKind != JsonValueKind.Array)
         {
             return [];

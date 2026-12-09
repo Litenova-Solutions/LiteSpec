@@ -224,13 +224,13 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: component, route
 
-**Statement:** A Svelte frontend MUST solve layout, spacing, state styling, and visual defects through stock shadcn-svelte primitives, established upstream templates (such as `sidebar-07` and `dashboard-01`), and the Tailwind v4 stylesheet before adding custom CSS, `<style>` blocks, or wrapper props, treating customization strictly as a last resort.
+**Statement:** A Svelte frontend MUST solve layout, spacing, state styling, and visual defects through stock shadcn-svelte primitives, established upstream templates (such as `sidebar-07` and `dashboard-01`), and the Tailwind v4 stylesheet before customizing through Tailwind tokens, layout composition, or shared UI Registry blocks where a user job or UX reference requires it, keeping zero `<style>` blocks, zero raw colors, and zero thin wrappers around upstream primitives.
 
-**Rationale:** Custom CSS and compensatory wrapper props fight upstream updates, hide missing Tailwind v4 variants or stock layout usage, and multiply drift across routes, so exhausting stock defaults first keeps every screen consistent and upgradeable.
+**Rationale:** Custom CSS and compensatory wrapper props fight upstream updates, hide missing Tailwind v4 variants or stock layout usage, and multiply drift across routes, so starting with stock defaults keeps every screen consistent and upgradeable. A user job or a UX reference that stock defaults cannot meet takes the change to Tailwind tokens, layout composition, or a shared UI Registry block in the same change instead of a weaker screen.
 
-**Example:** When a Claimwick switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 `@custom-variant` rules in `app.css` and composes stock primitives directly instead of adding a `<style>` block or a custom filter wrapper.
+**Example:** When a Claimwick switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 `@custom-variant` rules in `app.css` and composes stock primitives directly instead of adding a `<style>` block or a custom filter wrapper. When no stock composition meets a Claimwick user job, the developer upgrades the shared UI Registry block with Tailwind tokens and layout composition and keeps zero `<style>` blocks, zero raw colors, and zero thin wrappers.
 
-**Reviewed for:** Did the change exhaust stock shadcn-svelte primitives, upstream layout templates, and `app.css` tokens before introducing any custom CSS or wrapper props? Check the route, UI Registry item, and stylesheet diff.
+**Reviewed for:** Did the change start with stock shadcn-svelte primitives, upstream layout templates, and `app.css` tokens, introduce custom CSS or wrapper props only where a user job or a UX reference required layout composition, Tailwind tokens, or a shared UI Registry block, and keep zero `<style>` blocks, zero raw colors, and zero thin wrappers? Check the route, UI Registry item, and stylesheet diff.
 
 ### Keep One Stable Shell Frame Width
 

@@ -111,7 +111,7 @@ Sources: `litespec/core/model#place-a-record-by-its-content-and-link-it-by-its-r
 5. Change the record files, explanation files, code, tests, contracts and operations that belong together in one change.
 6. Keep your working files under `.agents/`.
 
-Do not add a package the owner has not approved, a schema migration, an authentication change, a public break or an external side effect.
+Do not add a package the owner has not approved, a schema migration, an authentication change, a public break or an external side effect without an explicit task request; an authorized structural or UX rewrite updates records, contracts, routes and proving tests together.
 
 Sources: `litespec/core/agent#make-coherent-scoped-changes`, `litespec/core/agent#inspect-existing-work-before-editing`, `litespec/workspace/dependencies#approve-new-packages-explicitly`, `litespec/core/system#update-records-with-behavior`, `litespec/core/agent#keep-agent-working-files-under-agents`, `litespec/core/agent#restrict-unapproved-side-effects`, `litespec/core/agent#load-applicable-provisions-before-editing`.
 
@@ -171,7 +171,7 @@ Read the full provision before you apply any of these:
 
 Each screen record names one job and one archetype, and each browser entry point declares its navigation. A route binds its screen contract from `screen-contracts.generated.ts`, renders through the shared frame with one `h1` per state, offers at most four commands outside a hub, and stays small. Money renders neutral and right-aligned with `tabular-nums`, row actions live in a trailing kebab menu, and destructive commands confirm through a dialog. Every route passes the static gates and the route health sweep, and changed routes go to an independent visual review of the rendered filmstrip.
 
-If you see how the frame or a UI Registry item could be better, finish the task on the current ones and put the proposal in your completion report. Ask nothing mid-task.
+Defer unrequested opportunistic polish during narrow fixes. When a frame, layout, or UI Registry item blocks requested UX, stress checks, or visual consistency, upgrade the shared UI Registry item in the same change and verify it across phone, tablet, and desktop widths in light and dark themes.
 
 Sources: `litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point`, `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`, `litespec/core/ui-ia#read-dashboard-summaries-from-module-owned-queries`, `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`, `litespec/core/ui-verification#run-route-health-on-every-route`, `litespec/core/ui-verification#render-cast-seeded-html-filmstrip`.
 

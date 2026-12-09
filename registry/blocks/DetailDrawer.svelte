@@ -23,13 +23,12 @@
 		lg: 'sm:max-w-xl'
 	};
 
-	const closeLabel = 'Close';
-
 	let {
 		open = $bindable(false),
 		title,
 		description = undefined,
 		status = undefined,
+		closeLabel = 'Close',
 		size = 'md',
 		headerActions = undefined,
 		footer = undefined,
@@ -41,6 +40,7 @@
 		title: string;
 		description?: string;
 		status?: DetailDrawerStatus;
+		closeLabel?: string;
 		size?: DetailDrawerSize;
 		headerActions?: Snippet;
 		footer?: Snippet;
@@ -58,8 +58,8 @@
 	>
 		<div class="@container flex h-full min-h-0 flex-col">
 			<Sheet.Header class="border-b px-5 py-4">
-				<div class="flex items-center gap-2.5">
-					<Sheet.Title class="min-w-0 truncate" title={title}>{title}</Sheet.Title>
+				<div class="flex flex-wrap items-center gap-2.5">
+					<Sheet.Title class="min-w-0 basis-40 flex-1 truncate" title={title}>{title}</Sheet.Title>
 					{#if status !== undefined}
 						<StatusBadge label={status.label} tone={status.tone ?? 'neutral'} />
 					{/if}

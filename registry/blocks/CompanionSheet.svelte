@@ -557,7 +557,7 @@
 						<Button
 							type="submit"
 							size="icon"
-							class="size-11 shrink-0 @md:size-10"
+							class="size-10 shrink-0"
 							aria-label={resolvedLabels.sendLabel}
 							disabled={draft.trim() === '' || busy}
 						>
@@ -572,7 +572,7 @@
 			{/if}
 
 			{#if footer !== undefined}
-				<div class="border-t border-border px-4 py-3">
+				<div class={cn('border-border px-4 py-3', !showComposer && 'border-t')}>
 					{@render footer()}
 				</div>
 			{/if}

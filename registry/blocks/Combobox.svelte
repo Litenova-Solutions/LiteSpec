@@ -109,7 +109,11 @@
 					{id}
 					aria-invalid={ariaInvalid}
 					{disabled}
-					class={cn('h-9 w-full min-w-0 flex-1 shrink justify-between rounded-r-none', className)}
+					class={cn(
+						'h-9 w-full min-w-0 flex-1 shrink justify-between',
+						showClear && 'rounded-r-none',
+						className
+					)}
 				>
 					<span
 						class={cn('min-w-0 flex-1 truncate text-left', selected == null && 'text-muted-foreground')}
@@ -127,7 +131,10 @@
 				</Button>
 			{/snippet}
 		</Popover.Trigger>
-		<Popover.Content class="w-(--bits-popover-anchor-width) min-w-56 p-0" align="start">
+		<Popover.Content
+			class="w-(--bits-popover-anchor-width) min-w-56 max-w-[calc(100vw-2rem)] p-0"
+			align="start"
+		>
 			<Command.Root>
 				<Command.Input placeholder={searchPlaceholder} />
 				<Command.List id={listboxId} aria-busy={loading}>

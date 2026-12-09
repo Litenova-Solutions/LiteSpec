@@ -83,7 +83,7 @@
   class={cn('@container flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2', className)}
 >
   <p role="status" aria-live="polite" class="min-w-0 text-sm text-muted-foreground tabular-nums">{showingText}</p>
-  <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 @md:justify-end">
+  <div class="flex w-full min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2 @md:w-auto">
     {#if onPageSizeChange !== undefined}
       <div class="flex min-w-0 items-center gap-2">
         <Label

@@ -133,7 +133,7 @@
   <Popover.Root bind:open>
     <Popover.Trigger>
       {#snippet child({ props })}
-        <Button.Root {...props} variant="outline" size="sm" class="h-8 gap-1.5 border-dashed px-2.5 text-xs">
+        <Button.Root {...props} variant="outline" size="sm" class="h-8 shrink min-w-0 max-w-full gap-1.5 border-dashed px-2.5 text-xs">
           <span class="min-w-0 truncate">{title}</span>
           {#if hasRange}
             <Badge variant="secondary">

@@ -99,6 +99,13 @@
 		navItems.some((item) => item.id === activeId) ? (activeId ?? '') : (navItems[0]?.id ?? '')
 	);
 
+	$effect(() => {
+		const firstItem = navItems[0];
+		if (firstItem !== undefined && !navItems.some((item) => item.id === activeId)) {
+			activeId = firstItem.id;
+		}
+	});
+
 	function selectSection(id: string): void {
 		activeId = id;
 		onSelect?.(id);
@@ -164,10 +171,10 @@
 		{guardActionHref}
 		{guardActionLabel}
 	>
-		<div class="grid items-start gap-6 @lg:grid-cols-[13rem_minmax(0,1fr)]">
+		<div class="grid items-start gap-6 @2xl:grid-cols-[13rem_minmax(0,1fr)]">
 			<div class="min-w-0">
 				{#if mobileNav === 'select'}
-					<div class="flex flex-col gap-1.5 @lg:hidden">
+					<div class="flex flex-col gap-1.5 @2xl:hidden">
 						<Label for={sectionSelectId}>{navLabel}</Label>
 						<Select.Root type="single" value={selectValue} onValueChange={handleSelectChange}>
 							<Select.Trigger id={sectionSelectId} class="w-full">
@@ -181,7 +188,7 @@
 						</Select.Root>
 					</div>
 				{:else}
-					<nav aria-label={navLabel} class="@lg:hidden">
+					<nav aria-label={navLabel} class="@2xl:hidden">
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 						<div
 							class="flex gap-1 overflow-x-auto overflow-y-hidden pb-1"
@@ -225,7 +232,7 @@
 						</div>
 					</nav>
 				{/if}
-				<nav aria-label={navLabel} class="hidden @lg:sticky @lg:top-4 @lg:block">
+				<nav aria-label={navLabel} class="hidden @2xl:sticky @2xl:top-16 @2xl:block">
 					<ul class="space-y-1">
 						{#each navItems as item (item.id)}
 							<li>
@@ -259,7 +266,7 @@
 		</div>
 		{#if dirty}
 			<div
-				class="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background/95 px-4 py-3 shadow-sm mt-4"
+				class="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-sm mt-4"
 				aria-busy={saving || undefined}
 			>
 				<p class="text-muted-foreground min-w-0 text-sm">{unsavedLabel}</p>

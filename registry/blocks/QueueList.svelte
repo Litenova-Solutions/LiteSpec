@@ -178,7 +178,7 @@
       </div>
     </div>
     {#if reserveAmountSlot}
-      <div class="w-28 shrink-0 text-right @md:w-36">
+      <div class="w-auto min-w-28 shrink-0 text-right @md:min-w-36">
         {#if item.amountText !== undefined && item.amountText !== ''}
           <span class="text-sm font-medium tabular-nums whitespace-nowrap">
             {item.amountText}
@@ -190,7 +190,7 @@
       <div
         class={cn(
           'flex shrink-0 items-center',
-          inCard ? 'w-fit @md:justify-end' : 'w-14 justify-end self-center',
+          inCard ? 'w-fit @md:justify-end' : 'w-auto min-w-14 justify-end self-center',
         )}
       >
         {#if item.actions !== undefined && item.actions.length > 0}
@@ -359,7 +359,7 @@
         tabindex="0"
         aria-label={sectionsLabel}
       >
-        <Tabs.List class="max-w-none">
+        <Tabs.List class="max-w-none group-data-horizontal/tabs:h-10 @md:group-data-horizontal/tabs:h-8">
           {#each sections as section (section.id)}
             <Tabs.Trigger value={section.id}>
               <span>{section.label}</span>

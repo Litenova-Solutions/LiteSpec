@@ -67,7 +67,7 @@
   <Popover.Root bind:open>
     <Popover.Trigger>
       {#snippet child({ props })}
-        <Button.Root {...props} variant="outline" size="sm" class="h-8 gap-1.5 border-dashed px-2.5 text-xs">
+        <Button.Root {...props} variant="outline" size="sm" class="h-8 shrink min-w-0 max-w-full gap-1.5 border-dashed px-2.5 text-xs">
           <span class="min-w-0 truncate">{title}</span>
           {#if selected.length > 0}
             <Badge variant="secondary" class="tabular-nums">
@@ -115,7 +115,7 @@
         {:else}
           <ul class="flex max-h-64 flex-col gap-1 overflow-y-auto pr-1">
             {#each visibleOptions as option (option.value)}
-              <li class="flex min-h-10 items-center gap-2 rounded-md px-1 py-1.5 hover:bg-accent @md:min-h-8">
+              <li class="flex min-h-10 items-center gap-2 rounded-md px-1 py-1.5 hover:bg-accent">
                 <Checkbox.Root
                   id={optionId(option.value)}
                   checked={selected.includes(option.value)}

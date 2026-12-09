@@ -164,7 +164,7 @@
 
 {#snippet footerBar()}
 	<div
-		class="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-border bg-background py-3"
+		class="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-border bg-background pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
 		aria-busy={submitting || undefined}
 	>
 		{#if footerActions !== undefined}
@@ -212,7 +212,7 @@
 	{:else if variant === 'split-aside'}
 		<div class="space-y-4">
 			{@render stepper()}
-			<div class="grid items-start gap-6 @lg:grid-cols-[minmax(0,1fr)_20rem]">
+			<div class="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_20rem]">
 				<div class="min-w-0 space-y-4">
 					{@render readinessBlock()}
 					{@render alertBlock()}
@@ -220,7 +220,7 @@
 					{@render footerBar()}
 				</div>
 				{#if aside !== undefined}
-					<aside aria-label={asideLabel} class="min-w-0 @lg:sticky @lg:top-4">
+					<aside aria-label={asideLabel} class="min-w-0 @3xl:sticky @3xl:top-16">
 						{@render aside()}
 					</aside>
 				{/if}
@@ -238,13 +238,9 @@
 {/snippet}
 
 <div class={cn('@container w-full min-w-0', className)}>
-	{#if hideHeader}
-		<div class="min-w-0">
-			{@render wizardBody()}
-		</div>
-	{:else}
 		<PageFrame
 			title={title ?? ''}
+			hideHeader={hideHeader}
 			{description}
 			{backHref}
 			{backLabel}
@@ -268,5 +264,4 @@
 		>
 			{@render wizardBody()}
 		</PageFrame>
-	{/if}
 </div>

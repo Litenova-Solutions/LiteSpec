@@ -160,6 +160,21 @@
 		return item.children?.some((child) => child.active === true) ?? false;
 	}
 
+	function collapsedBadgeCount(item: AppNavItem): number | undefined {
+		if (item.badgeCount != null) {
+			return item.badgeCount;
+		}
+		const sum = item.children?.reduce((total, child) => total + (child.badgeCount ?? 0), 0) ?? 0;
+		return sum > 0 ? sum : undefined;
+	}
+
+	function collapsedAttention(item: AppNavItem): boolean {
+		if (item.attention != null) {
+			return item.attention;
+		}
+		return item.children?.some((child) => child.attention === true) ?? false;
+	}
+
 	function isCollapsibleOpen(item: AppNavItem): boolean {
 		return collapsibleOpen.get(navKey(item)) ?? (item.defaultOpen === true || hasActiveChild(item));
 	}
@@ -189,8 +204,16 @@
 	<Sidebar.Menu>
 		{#each items as item (navKey(item))}
 			{@const ItemIcon = item.icon == null ? undefined : resolveNavIcon(item.icon)}
+			{@const leafTooltip =
+				item.badgeCount != null && item.badgeCount > 0
+					? `${item.label} (${item.badgeCount})`
+					: item.label}
 			{#if item.children != null && item.children.length > 0}
 				{@const open = isCollapsibleOpen(item)}
+				{@const rolledCount = collapsedBadgeCount(item)}
+				{@const rolledAttention = collapsedAttention(item)}
+				{@const showCollapsedBadge = !open && rolledCount != null && rolledCount > 0}
+				{@const showCollapsedDot = !open && !showCollapsedBadge && rolledAttention}
 				<Sidebar.MenuItem>
 					<Collapsible.Root
 						{open}
@@ -202,30 +225,33 @@
 								<Sidebar.MenuButton
 									{...props}
 									isActive={(item.active ?? false) || (hasActiveChild(item) && !open)}
-									tooltipContent={item.label}
+									tooltipContent={rolledCount != null && rolledCount > 0 ? `${item.label} (${rolledCount})` : item.label}
 								>
 									{#if ItemIcon}
 										<ItemIcon class="size-4 shrink-0" aria-hidden="true" />
 									{/if}
 									<span class="min-w-0 truncate" title={item.label}>{item.label}</span>
-									{#if !open && item.badgeCount != null && item.badgeCount > 0}
+									{#if showCollapsedBadge}
 										<Badge
-											variant={item.attention ? 'outline' : 'secondary'}
+											variant={rolledAttention ? 'outline' : 'secondary'}
 											class={cn(
-												item.attention && attentionBadgeClass,
-												'tabular-nums group-data-[collapsible=icon]:sr-only'
+												rolledAttention && attentionBadgeClass,
+												'ml-auto tabular-nums group-data-[collapsible=icon]:sr-only'
 											)}
 										>
-											{item.badgeCount > 99 ? '99+' : String(item.badgeCount)}
+											{rolledCount > 99 ? '99+' : String(rolledCount)}
 										</Badge>
-									{:else if !open && item.attention}
+									{:else if showCollapsedDot}
 										<span
-											class="bg-destructive size-1.5 shrink-0 rounded-full group-data-[collapsible=icon]:hidden"
+											class="bg-destructive ml-auto size-1.5 shrink-0 rounded-full group-data-[collapsible=icon]:hidden"
 											aria-hidden="true"
 										></span>
 									{/if}
 									<ChevronRightIcon
-										class="ml-auto size-4 shrink-0 transition-transform duration-200 group-data-[collapsible=icon]:hidden group-data-[state=open]/collapsible:rotate-90"
+										class={cn(
+											!showCollapsedBadge && !showCollapsedDot && 'ml-auto',
+											'size-4 shrink-0 transition-transform duration-200 group-data-[collapsible=icon]:hidden group-data-[state=open]/collapsible:rotate-90'
+										)}
 										aria-hidden="true"
 									/>
 								</Sidebar.MenuButton>
@@ -265,7 +291,8 @@
 				</Sidebar.MenuItem>
 			{:else}
 				<Sidebar.MenuItem>
-					<Sidebar.MenuButton isActive={item.active ?? false} tooltipContent={item.label}>
+					{#if item.href}
+					<Sidebar.MenuButton isActive={item.active ?? false} tooltipContent={leafTooltip}>
 						{#snippet child({ props })}
 							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
 							<a
@@ -297,6 +324,34 @@
 							</a>
 						{/snippet}
 					</Sidebar.MenuButton>
+				{:else}
+					<Sidebar.MenuButton
+						isActive={item.active ?? false}
+						tooltipContent={leafTooltip}
+						aria-current={item.active ? 'page' : undefined}
+					>
+						{#if ItemIcon}
+							<ItemIcon class="size-4 shrink-0" aria-hidden="true" />
+						{/if}
+						<span class="min-w-0 truncate" title={item.label}>{item.label}</span>
+						{#if item.badgeCount != null && item.badgeCount > 0}
+							<Badge
+								variant={item.attention ? 'outline' : 'secondary'}
+								class={cn(
+									item.attention && attentionBadgeClass,
+									'ml-auto tabular-nums group-data-[collapsible=icon]:sr-only'
+								)}
+							>
+								{item.badgeCount > 99 ? '99+' : String(item.badgeCount)}
+							</Badge>
+						{:else if item.attention}
+							<span
+								class="bg-destructive ml-auto size-1.5 shrink-0 rounded-full group-data-[collapsible=icon]:hidden"
+								aria-hidden="true"
+							></span>
+						{/if}
+					</Sidebar.MenuButton>
+				{/if}
 				</Sidebar.MenuItem>
 			{/if}
 		{/each}

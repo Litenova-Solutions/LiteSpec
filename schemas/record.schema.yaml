@@ -3078,7 +3078,7 @@ $defs:
         items:
           $ref: '#/$defs/nonEmptyString'
   entryPointLinkItem:
-    description: One navigation item of an entry point, naming its label and the screen or route it opens.
+    description: One navigation link item of an entry point, naming its label and the screen or route it opens.
     type: object
     additionalProperties: false
     required:
@@ -3098,6 +3098,36 @@ $defs:
         pattern: '^[a-z][a-z0-9-]*$'
       detailLevel:
         $ref: '#/$defs/detailLevelName'
+  entryPointNavigationItem:
+    description: One top-level navigation item of an entry point group, opening a route directly or expanding one level of child subpage links.
+    type: object
+    additionalProperties: false
+    required:
+    - label
+    properties:
+      label:
+        $ref: '#/$defs/nonEmptyString'
+      screen:
+        $ref: '#/$defs/screenId'
+        x-reads-as: opens
+        x-read-back-as: is opened from
+      route:
+        $ref: '#/$defs/nonEmptyString'
+      icon:
+        description: The standard Lucide icon name the navigation item shows, in kebab case.
+        type: string
+        pattern: '^[a-z][a-z0-9-]*$'
+      detailLevel:
+        $ref: '#/$defs/detailLevelName'
+      defaultOpen:
+        description: Whether a collapsible navigation branch starts open before the user toggles it.
+        type: boolean
+      children:
+        description: One level of child subpage links nested under this navigation branch.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/entryPointLinkItem'
   entryPointNavigation:
     description: One navigation group of an entry point, with the items it holds.
     type: object
@@ -3112,7 +3142,7 @@ $defs:
         type: array
         minItems: 1
         items:
-          $ref: '#/$defs/entryPointLinkItem'
+          $ref: '#/$defs/entryPointNavigationItem'
       detailLevel:
         $ref: '#/$defs/detailLevelName'
   entryPointDetailLevel:

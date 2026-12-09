@@ -105,9 +105,9 @@ Inline primitives own buttons, cards, badges, tables, fields, inputs, selects, c
 
 Never wrap a primitive in a prop-bag alias that adds no state and no cross-screen invariant. Compose `Alert`, `Card`, `Sheet`, and semantic definition lists directly instead of adding one-off wrappers around them.
 
-When fixing a visual, layout, or interactive defect (width jump, clipping, unstyled active state, overlap), you MUST exhaust stock upstream `shadcn-svelte` primitives, established templates (`sidebar-07`, `dashboard-01`), and Tailwind v4 `@custom-variant` rules in `app.css` first. Custom CSS, `<style>` blocks, and compensatory wrapper props fight upstream releases, hide missing stock setup, and cause drift across routes, so treat customization strictly as a last resort only after confirming stock defaults cannot solve the problem.
+When fixing a visual, layout, or interactive defect (width jump, clipping, unstyled active state, overlap), start with stock upstream `shadcn-svelte` primitives, established templates (`sidebar-07`, `dashboard-01`), and Tailwind v4 `@custom-variant` rules in `app.css`. Custom CSS, `<style>` blocks, and compensatory wrapper props fight upstream releases, hide missing stock setup, and cause drift across routes. Introduce intentional layout composition, Tailwind v4 tokens, or a shared UI Registry block where a user job or a UX reference requires it and stock defaults cannot meet that need. Keep zero `<style>` hacks, zero raw color literals outside `app.css`, and zero thin prop-bag wrappers around upstream primitives.
 
-Every in-shell route MUST keep one stable left-aligned shell frame width inside `Sidebar.Inset` with no `mx-auto` width switching between pages. Standalone forms constrain only their inner body or `<Card>` width (`max-w-2xl` or `max-w-3xl`) left-aligned under the exact same page header so navigation never jumps horizontally.
+Every in-shell route keeps one stable left-aligned shell frame width inside `Sidebar.Inset` with no `mx-auto` width switching between pages. Standalone forms constrain only their inner body or `<Card>` width (`max-w-2xl` or `max-w-3xl`) left-aligned under the exact same page header so navigation never jumps horizontally.
 
 Keep zero nested cards: `document.querySelectorAll('[data-slot="card"] [data-slot="card"]')` must stay empty. Keep zero extra stylesheets and zero raw color literals outside `app.css`, which holds the one light and dark OKLCH palette beside `mode-watcher`.
 
@@ -144,7 +144,7 @@ Never start a route from a blank file. Clone the closest Golden Blueprint archet
 
 The Claimwick expense form starts from the form blueprint, keeps the `PageFrame` branches, the Zod plus refusal binding, and the dictionary shape, and changes only the fields, the contract import, and the words.
 
-When the blueprint and the new screen disagree, change the screen to match the blueprint. When the blueprint itself needs a better structure, finish the route on the current blueprint and propose the improvement separately.
+When the blueprint and the new screen disagree, change the screen to match the blueprint. When the blueprint itself needs a better structure, an authorized redesign or a UX finding upgrades the blueprint or the shared UI Registry block in the same change instead of shipping weaker UX on the current blueprint.
 
 ## Refuse Six Shortcuts
 

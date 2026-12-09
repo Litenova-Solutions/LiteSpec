@@ -117,8 +117,8 @@
         />
       {/if}
     </div>
-    <p class="ml-auto flex shrink-0 items-baseline gap-2">
-      <span class="text-sm font-medium tabular-nums break-words">{item.amountText}</span>
+    <p class="ml-auto flex min-w-0 items-baseline gap-2">
+      <span class="text-sm font-medium tabular-nums wrap-anywhere [overflow-wrap:anywhere]">{item.amountText}</span>
       <span class="text-muted-foreground text-xs tabular-nums @md:text-sm">
         {shareText(item.sharePercent)}
       </span>
@@ -145,7 +145,7 @@
     {/if}
   </div>
   <div class="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm">
-    <span class="min-w-0 tabular-nums break-words">{item.amountText}</span>
+    <span class="min-w-0 tabular-nums wrap-anywhere [overflow-wrap:anywhere]">{item.amountText}</span>
     {#if item.priorText !== undefined}
       <span class="text-muted-foreground min-w-0 tabular-nums break-words">
         {priorLabel} {item.priorText}
@@ -169,7 +169,7 @@
       {item.label}
     </span>
     <span class="text-muted-foreground block text-sm break-words">
-      <span class="tabular-nums">{item.amountText}</span>
+      <span class="tabular-nums wrap-anywhere [overflow-wrap:anywhere]">{item.amountText}</span>
       <span class="ml-2 tabular-nums">{shareText(item.sharePercent)}</span>
     </span>
   </span>
@@ -280,7 +280,7 @@
 <div class={cn('@container min-w-0', className)}>
   {#if surface === 'card'}
     <Card.Root class="gap-0 py-0">
-      <div class="p-4 @md:p-5">
+      <div class="p-4">
         {@render bodyContent()}
       </div>
     </Card.Root>
