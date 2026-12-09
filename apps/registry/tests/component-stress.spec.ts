@@ -1,9 +1,12 @@
-import playwright from "@playwright/test";
-import type { Page } from "@playwright/test";
+import playwrightPkg from "@playwright/test";
+import type { Page, expect as expectType, test as testType } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
 
-const { test, expect } = playwright;
+const { test, expect } = playwrightPkg as unknown as {
+  test: typeof testType;
+  expect: typeof expectType;
+};
 
 // The component stress suite of the registry showcase: every preview the
 // registry manifest names, visited in a browser at phone, tablet and desktop
@@ -80,6 +83,17 @@ test.describe("registry manifest", () => {
     for (const slug of ["litespec-date-picker", "litespec-combobox", "litespec-confirm-dialog"]) {
       expect(PREVIEW_SLUGS, `preview-slug-missing ${slug}`).toContain(slug);
     }
+  });
+
+  test("renders the catalog home page with no errors and one iframe per block", async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(String(error)));
+    await page.setViewportSize(VIEWPORTS[2]);
+    const response = await page.goto("/");
+    expect(response?.status(), "catalog-home-status").toBe(200);
+    await expect(page.locator("h1").first()).toHaveText("LiteSpec Component Registry");
+    expect(await page.locator("iframe").count(), "catalog-iframe-count").toBe(PREVIEW_SLUGS.length);
+    expect(pageErrors, "catalog-page-errors").toEqual([]);
   });
 });
 

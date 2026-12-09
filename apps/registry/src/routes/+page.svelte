@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { resetMode } from 'mode-watcher';
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import Check from '@lucide/svelte/icons/check';
 	import Copy from '@lucide/svelte/icons/copy';
@@ -32,7 +32,7 @@
 	// Preview frames set an explicit theme through the mode watcher. Restoring
 	// the system preference here keeps the catalog from inheriting the last
 	// preview theme stored for this origin.
-	$effect(() => {
+	onMount(() => {
 		resetMode();
 	});
 
