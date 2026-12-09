@@ -1,0 +1,75 @@
+{
+  "protocol": 1,
+  "reader": "1.6.0",
+  "typescript": "6.0.3",
+  "svelte": "5.57.2",
+  "frontends": [
+    {
+      "name": "web",
+      "modules": [
+        {
+          "folder": "src/lib/modules/billing/list-invoices",
+          "file": "src/lib/modules/billing/list-invoices/litespec.ts",
+          "line": 3,
+          "marks": [
+            "use-case/billing.list-invoices"
+          ]
+        }
+      ],
+      "routes": [
+        {
+          "file": "src/routes/invoices/+page.svelte",
+          "line": 4,
+          "address": "/invoices",
+          "marks": [
+            "screen/web.invoice-list"
+          ],
+          "calls": [
+            {
+              "operation": "getInvoice",
+              "file": "src/lib/components/blocks/page-frame.svelte",
+              "line": 4,
+              "fromLayout": false
+            },
+            {
+              "operation": "listInvoices",
+              "file": "src/lib/modules/billing/list-invoices/client.ts",
+              "line": 4,
+              "fromLayout": false
+            }
+          ],
+          "navigations": [
+            {
+              "path": "/invoices",
+              "file": "src/routes/invoices/+page.svelte",
+              "line": 18,
+              "fromLayout": false
+            },
+            {
+              "path": "/invoices/new",
+              "file": "src/routes/invoices/+page.svelte",
+              "line": 23,
+              "fromLayout": false
+            }
+          ],
+          "links": [
+            {
+              "pattern": "/invoices",
+              "file": "src/routes/invoices/+page.svelte",
+              "line": 18,
+              "fromLayout": false
+            },
+            {
+              "pattern": "/invoices/new",
+              "file": "src/routes/invoices/+page.svelte",
+              "line": 23,
+              "fromLayout": false
+            }
+          ]
+        }
+      ],
+      "tests": [],
+      "diagnostics": []
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+type: module-event
+id: module-event/spending.company-closed
+title: Company Closed
+summary: The company-closed event announces that a company closed its account and discontinued its spending policy.
+fields:
+- companyId
+translates: domain-event/policy.company-closed
+compatibility: The selection may gain a new field the domain event carries. No field may be removed, and no meaning may change.
+terms:
+- term/erase

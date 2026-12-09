@@ -1,0 +1,25 @@
+type: screen
+id: screen/__SCOPE__-app.check-in-list
+title: Check-in List
+summary: Ava scans the recorded check-ins to find one and opens it.
+route: /check-ins
+offers:
+- use-case/health.list-check-ins
+serves:
+- step/look-over-check-ins.watch-check-ins
+fulfills:
+- requirement/ui-reflow
+- requirement/ui-target-size
+- requirement/ui-text-contrast
+leadsTo:
+- screen/__SCOPE__-app.check-in-record
+- screen/__SCOPE__-app.home
+job: Ava scans the recorded check-ins to find one and opens it.
+archetype: list
+states:
+- name: Loading
+  shows: The rows show as placeholders while the check-ins load.
+- name: Empty
+  shows: The list says no check-in is recorded yet.
+- name: Failed
+  shows: The list says the check-ins are unavailable and offers to try again.

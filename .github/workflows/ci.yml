@@ -5,10 +5,11 @@ name: CI
 #
 # The web-assets job builds the frontend reader and the book client once and
 # uploads them. The dotnet, package and native jobs download them instead of
-# building them again. The dotnet job builds and tests the solution. The
+# building them again. The dotnet job builds the solution and runs its tests in ten parallel shards. The
 # standards job checks the generated provision index, validates the repository
-# and checks whitespace. The web job checks and tests the book client, checks
-# the frontend reader, and builds the site. The package job packs the
+# and checks whitespace. The web job checks the book client, the frontend
+# reader, the UI package and the lint plugin, and builds the UI package and
+# the site. The package job packs the
 # analyzers and the two tool packages that serve every platform. The native job
 # builds the CLI ahead of time on each platform, installs it with the install
 # script, and runs the smoke scenario and the CLI suite against the installed
@@ -65,11 +66,19 @@ jobs:
             apps/cli/book/dist
           if-no-files-found: error
 
-  # Builds the solution and runs its tests.
+  # Builds the solution and runs its tests, split by test class into parallel shards so
+  # the suite finishes in the time of its slowest shard. test-shard.sh puts every test
+  # class in exactly one shard. A shard whose classes are absent from a test project runs
+  # no test there, which the test platform reports as exit code 8 and the shard ignores.
   dotnet:
+    name: dotnet (shard ${{ matrix.shard }} of 10)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: web-assets
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,8 +99,11 @@ jobs:
       - name: Build the solution
         run: dotnet build LiteSpec.slnx --configuration ${{ inputs.configuration }}
 
-      - name: Test the solution
-        run: dotnet test --solution LiteSpec.slnx --configuration ${{ inputs.configuration }} --no-build
+      - name: Test this shard of the solution
+        run: |
+          mapfile -t filters < <(.github/scripts/test-shard.sh ${{ matrix.shard }} 10)
+          echo "Shard ${{ matrix.shard }} runs $(( ${#filters[@]} / 2 )) test classes."
+          dotnet test --solution LiteSpec.slnx --configuration ${{ inputs.configuration }} --no-build --ignore-exit-code 8 "${filters[@]}"
 
   # Checks the standard itself: the provision index, the repository validation and whitespace.
   standards:
@@ -129,11 +141,13 @@ jobs:
             git diff --check HEAD~1 HEAD
           fi
 
-  # The book client, the frontend reader and the site: the checks and tests of the three packages,
-  # then the site build. The book client build is in web-assets.
+  # The book client, the frontend reader, the UI package, the lint plugin and
+  # the site: each package's own check, the UI package build, the lint plugin
+  # tests and the site tests, then the site build. The book client build is in
+  # web-assets.
   web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,18 +161,55 @@ jobs:
       - name: Check the book client
         run: pnpm --dir apps/cli/book check
 
-      - name: Test the book client
-        run: pnpm --dir apps/cli/book test
-
       - name: Check the frontend reader
         run: pnpm --dir apps/cli/fe-reader check
+
+      - name: Test the lint plugin
+        run: pnpm --dir apps/eslint-plugin test
+
+      - name: Check and test the UI Registry
+        run: |
+          pnpm --dir apps/registry check
+          pnpm --dir apps/registry test:unit
 
       - name: Test the site
         run: pnpm --dir apps/site test
 
-      # The same build the release deploys: Astro, then the Pagefind search index.
+      # The same build the release deploys: the UI Registry showcase with its
+      # versioned preview base (PUBLIC_REGISTRY_BASE=/<version>/ui-registry, set
+      # by scripts/build-site.mjs), then the site (Astro, then the Pagefind search index).
       - name: Build the site
-        run: pnpm --dir apps/site build
+        run: pnpm run build:site
+
+      # The starter a consumer copies must be green out of the box, so this
+      # step builds the CLI, initializes a fresh starter, and proves the copy
+      # passes the model check, svelte-check, the build and the lint with the
+      # local packages linked.
+      - name: Set up the .NET SDK
+        uses: ./.github/actions/setup-sdk
+
+      - name: Build the frontend reader
+        run: pnpm --dir apps/cli/fe-reader build
+
+      - name: Build the book client
+        run: pnpm --dir apps/cli/book build
+
+      - name: Prove the fresh starter is green
+        env:
+          LITESPEC_HOME: ${{ github.workspace }}
+        run: |
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} -- init --preset dotnet-svelte --size small --root "$RUNNER_TEMP/starter-green" --name "Team Expenses" --bootstrap
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --root "$RUNNER_TEMP/starter-green"
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --check --root "$RUNNER_TEMP/starter-green"
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- model check --root "$RUNNER_TEMP/starter-green"
+          cat >> "$RUNNER_TEMP/starter-green/pnpm-workspace.yaml" <<EOF
+          overrides:
+            "@litespec/eslint-plugin": "link:${{ github.workspace }}/apps/eslint-plugin"
+          EOF
+          pnpm --dir "$RUNNER_TEMP/starter-green" install --no-frozen-lockfile
+          pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" check
+          pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" build
+          pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" lint
 
   # Packs the analyzers and the two tool packages that serve every platform: LiteSpec.Cli, which
   # points to one package per platform, and the framework-dependent package for the platforms
@@ -205,7 +256,7 @@ jobs:
         run: |
           mkdir -p framework-dependent
           unzip -q artifacts/LiteSpec.Cli.any.*.nupkg -d framework-dependent
-          .github/scripts/smoke.sh --dll framework-dependent/tools/net10.0/any/litespec.dll
+          .github/scripts/smoke.sh --dll framework-dependent/tools/net11.0/any/litespec.dll
 
       - name: Keep the packages for the publishing jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

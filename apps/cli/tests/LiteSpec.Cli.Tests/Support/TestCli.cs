@@ -10,8 +10,8 @@ namespace LiteSpec.Cli.Tests.Support;
 /// </summary>
 static class TestCli
 {
-    /// <summary>Gets the LiteSpec repository root, found above the test binary.</summary>
-    public static string Repository { get; } = FindRepository();
+    /// <summary>Gets the LiteSpec repository root, found above the test sources.</summary>
+    public static string Repository { get; } = RepositoryRoot.Root;
 
     /// <summary>A folder under the test fixtures, from forward-slash segments.</summary>
     /// <param name="relative">The fixture path with forward-slash segments.</param>
@@ -87,7 +87,14 @@ static class TestCli
         using var error = new StringWriter();
         var stdout = TextWriter.Synchronized(output);
         var stderr = TextWriter.Synchronized(error);
-        var status = CliHost.Run(new CliRun(stdout, stderr, workingDirectory ?? Repository, variables), args);
+        // A command that serves until interrupted (the live book) must fail the case, not hang the test host.
+        var run = Task.Run(() => CliHost.Run(new CliRun(stdout, stderr, workingDirectory ?? Repository, variables), args));
+        if (!run.Wait(TimeSpan.FromMinutes(3)))
+        {
+            throw new TimeoutException($"litespec {string.Join(' ', args)} did not finish in three minutes.");
+        }
+
+        var status = run.Result;
         stdout.Flush();
         stderr.Flush();
         return new CliResult(status, output.ToString(), error.ToString());
@@ -147,21 +154,18 @@ static class TestCli
     /// <returns>The exit code and the two output streams of the run.</returns>
     public static CliResult Run(params string[] args) => Run((IEnumerable<string>)args);
 
+    /// <summary>
+    ///     Runs <c>litespec</c> inside this process even when <see cref="Executable"/> or
+    ///     <c>LITESPEC_TEST_PROCESS</c> is set. Use only for tests that install an in-process
+    ///     fake hook (such as <c>AuditBrowser.Runner</c>) that cannot cross a process boundary.
+    /// </summary>
+    /// <param name="args">The command arguments.</param>
+    /// <returns>The exit code and the two output streams of the run.</returns>
+    public static CliResult RunInProcess(params string[] args) =>
+        RunInProcess(args, workingDirectory: null, environment: null);
+
     /// <summary>A fresh, empty temporary folder that the caller deletes.</summary>
     /// <param name="prefix">The prefix in the temporary folder name.</param>
     /// <returns>The fresh temporary folder.</returns>
     public static TempFolder Temp(string prefix) => new(prefix);
-
-    static string FindRepository()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-        {
-            if (File.Exists(Path.Combine(folder.FullName, "litespec.manifest.yaml")))
-            {
-                return folder.FullName;
-            }
-        }
-
-        throw new InvalidOperationException("The test binary sits outside a LiteSpec checkout.");
-    }
 }

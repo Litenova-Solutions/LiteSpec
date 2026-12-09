@@ -1,0 +1,530 @@
+{
+  "$schema": "https://shadcn-svelte.com/schema/registry.json",
+  "name": "litespec",
+  "homepage": "https://litespec.dev",
+  "items": [
+    {
+      "name": "litespec-shell-sidebar",
+      "type": "registry:block",
+      "title": "LiteSpec Sidebar App Shell",
+      "description": "Responsive sidebar application shell with breadcrumbs, keyboard palette trigger, mode-watcher theme toggle, skip link, and navigation badges.",
+      "dependencies": ["@lucide/svelte", "mode-watcher"],
+      "registryDependencies": ["sidebar", "breadcrumb", "button", "collapsible", "separator", "badge", "kbd"],
+      "files": [
+        {
+          "path": "registry/blocks/AppShell.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/AppShell.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-shell-topbar",
+      "type": "registry:block",
+      "title": "LiteSpec Topbar App Shell",
+      "description": "Minimal topbar application shell with horizontal navigation, skip link, and mode-watcher theme toggle.",
+      "dependencies": ["@lucide/svelte", "mode-watcher"],
+      "registryDependencies": ["button"],
+      "files": [
+        {
+          "path": "registry/blocks/ShellTopbar.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/ShellTopbar.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-shell-auth",
+      "type": "registry:block",
+      "title": "LiteSpec Auth Shell",
+      "description": "Centered single-card authentication layout with a single h1 heading and zero card nesting.",
+      "registryDependencies": ["card"],
+      "files": [
+        {
+          "path": "registry/blocks/ShellAuth.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/ShellAuth.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-page-frame",
+      "type": "registry:block",
+      "title": "LiteSpec Page Frame",
+      "description": "Unified single-h1 page header and state boundary (ready, loading, empty, error with traceId and retry, signedOut, noBusiness, forbidden).",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "alert", "empty", "skeleton"],
+      "files": [
+        {
+          "path": "registry/blocks/PageFrame.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/PageFrame.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-data-table",
+      "type": "registry:block",
+      "title": "LiteSpec Data Table",
+      "description": "Presentational data table with controlled sorting, grouped rows, summary cells, neutral tabular-nums numeric columns, first-column row links, trailing kebab row action menu, bulk selection bar, and cursor pagination.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["table", "button", "checkbox", "dropdown-menu", "empty", "skeleton", "litespec-table-helpers"],
+      "files": [
+        {
+          "path": "registry/blocks/DataTable.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/DataTable.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-filter-bar",
+      "type": "registry:component",
+      "title": "LiteSpec Filter Bar",
+      "description": "View tabs, search box, inline filters, collapsible secondary filters, and active filter reset.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["input", "button", "collapsible", "badge", "litespec-table-helpers"],
+      "files": [
+        {
+          "path": "registry/blocks/FilterBar.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/FilterBar.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-confirm-dialog",
+      "type": "registry:component",
+      "title": "LiteSpec Confirm Dialog",
+      "description": "Async standard and destructive confirmation dialog with pending spinner and structured API refusal alert.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["alert-dialog", "alert", "spinner"],
+      "files": [
+        {
+          "path": "registry/blocks/ConfirmDialog.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/ConfirmDialog.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-status-badge",
+      "type": "registry:component",
+      "title": "LiteSpec Status Badge",
+      "description": "Exhaustive closed-state badge mapping semantic tones to consistent icons and Tailwind token variants.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["badge"],
+      "files": [
+        {
+          "path": "registry/blocks/StatusBadge.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/StatusBadge.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-combobox",
+      "type": "registry:component",
+      "title": "LiteSpec Combobox",
+      "description": "Searchable grouped combobox built on Popover and Command with optional right-aligned monospace codes.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["popover", "command", "button"],
+      "files": [
+        {
+          "path": "registry/blocks/Combobox.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/Combobox.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-date-picker",
+      "type": "registry:component",
+      "title": "LiteSpec Date Picker",
+      "description": "ISO YYYY-MM-DD date picker built on Popover, Calendar, and @internationalized/date.",
+      "dependencies": ["@internationalized/date", "@lucide/svelte"],
+      "registryDependencies": ["popover", "calendar", "button"],
+      "files": [
+        {
+          "path": "registry/blocks/DatePicker.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/DatePicker.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-chart-card",
+      "type": "registry:component",
+      "title": "LiteSpec Chart Card",
+      "description": "Card wrapping upstream shadcn-svelte Chart and LayerChart with loading, empty, and accessible HTML table fallback views.",
+      "dependencies": ["layerchart", "@lucide/svelte"],
+      "registryDependencies": ["card", "chart", "button", "table", "empty", "skeleton", "litespec-table-helpers"],
+      "files": [
+        {
+          "path": "registry/blocks/ChartCard.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/ChartCard.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-table-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Table Helpers",
+      "description": "Shared types and pure functions for sorting, grouping, summaries, and CSV export, plus the client table query for bounded in-memory datasets.",
+      "files": [
+        {
+          "path": "registry/blocks/table-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/table-helpers.ts"
+        },
+        {
+          "path": "registry/blocks/client-table-query.svelte.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/client-table-query.svelte.ts"
+        }
+      ]
+    },
+    {
+      "name": "litespec-table-toolbar",
+      "type": "registry:block",
+      "title": "LiteSpec Table Toolbar",
+      "description": "Composable facet, range, active-filter, view/group/density/export, and pagination controls for table views.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["badge", "button", "checkbox", "dropdown-menu", "input", "label", "popover", "select", "litespec-table-helpers"],
+      "files": [
+        {
+          "path": "registry/blocks/FacetPopover.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/FacetPopover.svelte"
+        },
+        {
+          "path": "registry/blocks/RangePopover.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/RangePopover.svelte"
+        },
+        {
+          "path": "registry/blocks/ActiveFilterChips.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/ActiveFilterChips.svelte"
+        },
+        {
+          "path": "registry/blocks/TableViewControls.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/TableViewControls.svelte"
+        },
+        {
+          "path": "registry/blocks/PaginationBar.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/PaginationBar.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-metric-strip",
+      "type": "registry:component",
+      "title": "LiteSpec Metric Strip",
+      "description": "Count-agnostic metric strip with labeled values, optional badges and help text, and tabular numbers.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "card", "popover", "litespec-status-badge"],
+      "files": [
+        {
+          "path": "registry/blocks/MetricStrip.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/MetricStrip.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-wizard-stepper",
+      "type": "registry:component",
+      "title": "LiteSpec Wizard Stepper",
+      "description": "Step progress indicator with explicit step states and an explicit finished state.",
+      "dependencies": ["@lucide/svelte"],
+      "files": [
+        {
+          "path": "registry/blocks/WizardStepper.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/WizardStepper.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-readiness-checklist",
+      "type": "registry:component",
+      "title": "LiteSpec Readiness Checklist",
+      "description": "Readiness checklist with completion progress, per-step state, and dismiss control.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "card", "progress", "skeleton"],
+      "files": [
+        {
+          "path": "registry/blocks/ReadinessChecklist.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/ReadinessChecklist.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-attention-chips",
+      "type": "registry:component",
+      "title": "LiteSpec Attention Chips",
+      "description": "Clickable attention count chips with tone and an optional trailing action.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "litespec-status-badge"],
+      "files": [
+        {
+          "path": "registry/blocks/AttentionChips.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/AttentionChips.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-breakdown-list",
+      "type": "registry:component",
+      "title": "LiteSpec Breakdown List",
+      "description": "Itemized breakdown with caller-formatted amounts, share bars, and optional prior-period variance.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "card", "empty", "skeleton", "litespec-status-badge"],
+      "files": [
+        {
+          "path": "registry/blocks/BreakdownList.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/BreakdownList.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-queue-list",
+      "type": "registry:component",
+      "title": "LiteSpec Queue List",
+      "description": "Grouped work queue with per-section states, row statuses, and optional row actions.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["badge", "button", "card", "dropdown-menu", "skeleton", "tabs", "litespec-status-badge", "litespec-table-helpers"],
+      "files": [
+        {
+          "path": "registry/blocks/QueueList.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/QueueList.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-companion-sheet",
+      "type": "registry:component",
+      "title": "LiteSpec Companion Sheet",
+      "description": "Presentational companion panel with message states, sourced answers, and ask, stop, and retry controls.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["alert", "button", "kbd", "sheet", "spinner", "textarea", "litespec-status-badge"],
+      "files": [
+        {
+          "path": "registry/blocks/CompanionSheet.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/CompanionSheet.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-date-range-picker",
+      "type": "registry:component",
+      "title": "LiteSpec Date Range Picker",
+      "description": "ISO YYYY-MM-DD date range picker built on Popover and RangeCalendar with optional presets and a clear control.",
+      "dependencies": ["@internationalized/date", "@lucide/svelte"],
+      "registryDependencies": ["popover", "range-calendar", "button"],
+      "files": [
+        {
+          "path": "registry/blocks/DateRangePicker.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/DateRangePicker.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-date-input",
+      "type": "registry:component",
+      "title": "LiteSpec Date Input",
+      "description": "Editable ISO date input with a popover calendar, typed-entry validation, and a clear control built on @internationalized/date.",
+      "dependencies": ["@internationalized/date", "@lucide/svelte"],
+      "registryDependencies": ["popover", "calendar", "button", "input"],
+      "files": [
+        {
+          "path": "registry/blocks/DateInput.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/DateInput.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-multi-select-combobox",
+      "type": "registry:component",
+      "title": "LiteSpec Multi Select Combobox",
+      "description": "Multi-select grouped combobox built on Popover and Command with removable badges for the selected values.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["popover", "command", "badge", "button"],
+      "files": [
+        {
+          "path": "registry/blocks/MultiSelectCombobox.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/MultiSelectCombobox.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-command-palette",
+      "type": "registry:component",
+      "title": "LiteSpec Command Palette",
+      "description": "Searchable command palette built on Command with grouped items, recent items, shortcuts, and badges.",
+      "registryDependencies": ["badge", "command", "kbd"],
+      "files": [
+        {
+          "path": "registry/blocks/CommandPalette.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/CommandPalette.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-action-banner-strip",
+      "type": "registry:component",
+      "title": "LiteSpec Action Banner Strip",
+      "description": "Tonal action banner strip with a title, optional description, and action pills or actions.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["litespec-status-badge"],
+      "files": [
+        {
+          "path": "registry/blocks/ActionBannerStrip.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/ActionBannerStrip.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-empty-state",
+      "type": "registry:component",
+      "title": "LiteSpec Empty State",
+      "description": "Standalone empty state with density variants, an optional icon and description, and an actions slot.",
+      "dependencies": ["@lucide/svelte"],
+      "files": [
+        {
+          "path": "registry/blocks/EmptyState.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/EmptyState.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-underline-tabs",
+      "type": "registry:component",
+      "title": "LiteSpec Underline Tabs",
+      "description": "Underline tab strip with optional counts, link or button items, and roving tabindex keyboard movement.",
+      "files": [
+        {
+          "path": "registry/blocks/UnderlineTabs.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/UnderlineTabs.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-detail-drawer",
+      "type": "registry:component",
+      "title": "LiteSpec Detail Drawer",
+      "description": "Detail drawer built on Sheet with a title, optional status badge, sized panel, and close control.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "sheet", "litespec-status-badge"],
+      "files": [
+        {
+          "path": "registry/blocks/DetailDrawer.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/DetailDrawer.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-rich-list-layout",
+      "type": "registry:block",
+      "title": "LiteSpec Rich List Layout",
+      "description": "Rich list page layout composing PageFrame with metric, toolbar, content, and pagination slots.",
+      "registryDependencies": ["litespec-page-frame", "litespec-metric-strip", "litespec-table-toolbar"],
+      "files": [
+        {
+          "path": "registry/blocks/RichListLayout.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/RichListLayout.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-master-detail-layout",
+      "type": "registry:block",
+      "title": "LiteSpec Master Detail Layout",
+      "description": "Master-detail page layout composing PageFrame with list and detail slots and a narrow list-detail switch.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "litespec-page-frame"],
+      "files": [
+        {
+          "path": "registry/blocks/MasterDetailLayout.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/MasterDetailLayout.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-dashboard-layout",
+      "type": "registry:block",
+      "title": "LiteSpec Dashboard Layout",
+      "description": "Dashboard page layout composing PageFrame with metric, banner, attention, and content slots.",
+      "registryDependencies": ["litespec-page-frame", "litespec-metric-strip", "litespec-attention-chips"],
+      "files": [
+        {
+          "path": "registry/blocks/DashboardLayout.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/DashboardLayout.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-wizard-page-layout",
+      "type": "registry:block",
+      "title": "LiteSpec Wizard Page Layout",
+      "description": "Wizard page layout composing PageFrame with a step indicator, readiness checklist, and footer actions.",
+      "dependencies": ["@lucide/svelte"],
+      "registryDependencies": ["button", "card", "litespec-page-frame", "litespec-wizard-stepper", "litespec-readiness-checklist"],
+      "files": [
+        {
+          "path": "registry/blocks/WizardPageLayout.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/WizardPageLayout.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-detail-page-layout",
+      "type": "registry:block",
+      "title": "LiteSpec Detail Page Layout",
+      "description": "Detail page layout composing PageFrame with a status badge, aside, footer, and content slots.",
+      "registryDependencies": ["litespec-page-frame", "litespec-status-badge"],
+      "files": [
+        {
+          "path": "registry/blocks/DetailPageLayout.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/DetailPageLayout.svelte"
+        }
+      ]
+    },
+    {
+      "name": "litespec-settings-page-layout",
+      "type": "registry:block",
+      "title": "LiteSpec Settings Page Layout",
+      "description": "Settings page layout composing PageFrame with a section navigation rail and save and discard controls.",
+      "registryDependencies": ["button", "label", "select", "spinner", "litespec-page-frame"],
+      "files": [
+        {
+          "path": "registry/blocks/SettingsPageLayout.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/SettingsPageLayout.svelte"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+type: waiver
+id: waiver/starter-runs-pending
+title: Starter Runs Pending
+summary: A freshly initialized starter has executed no test, audit, or route suite yet.
+kind: gap
+waives:
+- use-case-unverified
+- requirement-measure-missing
+- ui-route-suite-missing
+appliesTo:
+- use-case/health.list-check-ins
+- use-case/health.read-check-in
+- use-case/health.record-check-in
+- requirement/check-in-trail
+- requirement/ui-reflow
+- requirement/ui-target-size
+- screen/__SCOPE__-app.home
+- screen/__SCOPE__-app.check-in-list
+- screen/__SCOPE__-app.check-in-record
+reason: A freshly initialized starter has executed no test, audit, or route suite, so its scenarios have no passing proof, its measured requirements have no passing run, and its screens have no route-suite.json.
+exitWhen: The gap closes when the project runs its gates and records the passing proofs, measures, and route suite the checks read.
+expiresOn: __GAP_EXPIRES_ON__
+closedBy:
+- use-case/health.list-check-ins
+- use-case/health.read-check-in
+- use-case/health.record-check-in
+- requirement/check-in-trail
+- requirement/ui-reflow
+- requirement/ui-target-size
+- screen/__SCOPE__-app.home
+- screen/__SCOPE__-app.check-in-list
+- screen/__SCOPE__-app.check-in-record

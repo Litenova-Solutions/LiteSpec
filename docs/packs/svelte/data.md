@@ -1,0 +1,298 @@
+# Web Data and State
+
+**Stack:** svelte
+**Concern:** frontend-data
+
+A Svelte frontend generates its client from the published contract instead of copying it by hand. This page is for developers who wire reads, copy, and forms in a Svelte frontend. A hand copy of the contract drifts from the API, and a form on its own library drifts from every other form.
+
+## Concepts
+
+### How the Client Maps Failure
+
+```ts
+type Problem = {
+  status: number;
+  code: string;
+  detail: string;
+  traceId?: string;
+  fields: { field: string; code: string; message: string }[];
+};
+```
+
+Every failure becomes one project-owned problem with the same fields. The page branches on the `code` field, not on message text that rewording changes. An unknown code still maps through the presence of the code, not through a list of known codes.
+
+The client invents codes for what the API leaves unanswered: `client.unreachable` for a request with no response, `client.unauthenticated` for refused authentication, and `client.http-<status>` for an unmapped status. The problem carries the `traceId` from the body or the `X-Trace-Id` header. The headline states the message and the detail shows the identifier in copyable form, so the reader pastes it to support.
+
+### How Reads and Forms Reach the API
+
+```json
+{
+  "plugins": ["@hey-api/client-fetch", "@hey-api/typescript", "@hey-api/sdk", "zod"]
+}
+```
+
+```ts
+zRedeliverOrderRequestModel.extend({ reason: zRedeliverOrderRequestModel.shape.reason.trim().min(1, words.ui.required) })
+```
+
+```svelte
+<ProblemAlert error={mutation.error} describe={describe} />
+```
+
+The generator runs the hey-api plugins with the zod plugin against the published contract and adds the TanStack Query plugin for Svelte. The workspace regenerates with `pnpm api:types` and edits nothing under the generated directory. A successful command invalidates the entries it changed, and a form validates against the generated zod schema extended with app rules.
+
+A refusal renders through the shared problem alert beside the refused record or control. State ownership stays with the narrowest owner, copy resolves through the locale dictionaries, and client state stays in the frame root. Every form builds on the shared form creator, so field setup and field-level refusal display match across the product.
+
+### How a List Pages on the Server or in the Client
+
+A list whose rows live on the server pages on the server: the route sends every filter axis, the sort, and the page request through its generated query options, and the answer carries the page rows with the matched total, so the pagination bar binds its page index, page size, and total count to server figures. A cursor list appends through the table load-more props (`hasMore`, `loadingMore`, `onLoadMore`) against the server cursor, and controlled sorting passes `onSortChange` so the server re-sorts instead of the client reordering one page. Slicing a server page in the client and showing the slice size as the total understates the result set, so server lists never page locally.
+
+A list whose whole dataset sits in memory pages in the client through `createClientTableQuery` from `client-table-query.svelte.ts`, which owns search, facets, numeric range, sorting, grouping, hidden columns, density, and page index and size, and derives filtered, sorted, and paged rows with groups, summary cells, and counts. That helper pages bounded in-memory data only and never accepts `hasMore`, because a held dataset has no next server page. Fetching every row to page it locally defeats server paging, so an unbounded list stays on the server contract and exports through the server export endpoint, while a held list serializes its rows with the shared CSV helpers.
+
+### How the Browser Keeps the Session
+
+Tokens stay behind the API, and the browser holds no token value. The browser calls same-origin endpoints and the session cookie travels with each call. Write calls carry the marker header beside the cookie.
+
+A 401 answer means the session has ended. The page returns the person to sign in, with the current address kept for return after sign in. Reads retry after sign in, and writes wait for the person to resubmit.
+
+### How Contracts Stay Generated
+
+The product API package exports generated Zod schemas and TanStack Query query options and keys beside its client, and `litespec sync` emits the typed screen contract glue including `screen-contracts.generated.ts` beside `navigation.generated.ts`. Routes and modules read types, schemas, keys, and screen contracts from those artifacts, so one contract change flows to every reader and a renamed use case, permission, route parameter, or language key fails `svelte-check` at compile time. The Claimwick expense list validates its filter form against the generated schema and reads back the generated list key.
+
+### How State Stays per Request
+
+Shared state that varies by request or by tree lives in Svelte context for that tree. Components read navigation and server state through Svelte 5 app state getters, and values computed from other state derive from them. The Claimwick expense record lookup keeps the active record name in context, so two open record pages keep separate values.
+
+## Standards
+
+### Add the Stack Query Plugin to the Client Generator
+
+**ID:** `litespec/packs/svelte/data#add-the-stack-query-plugin-to-the-client-generator`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** The client generator MUST add `@tanstack/svelte-query`.
+
+**Rationale:** The plugin gives every generated read a query key. One key shape lets loads prefetch and pages read back through the same cache entries.
+
+**Example:** The Claimwick client generator adds `@tanstack/svelte-query`, giving each generated read a query key. The expense list load and the expense page read share that key.
+
+**Reviewed for:** Does the client generator configuration add the stated query plugin? Check the generator configuration of the Svelte frontend.
+
+### Resolve Copy Through the Stack Dictionary Library
+
+**ID:** `litespec/packs/svelte/data#resolve-copy-through-the-stack-dictionary-library`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** The dictionary library MUST meet the locale-dictionary contract that the frontend data page states.
+
+**Rationale:** One contract keeps every sentence in one dictionary per language. Fill, plural, and fallback behave the same in every language the product ships.
+
+**Example:** The Claimwick console renders its receipt-required sentence through `svelte-i18n`, in every language it ships. Each copy call site uses fill, plural, typed keys, and a declared fallback.
+
+**Reviewed for:** Does every copy call site use the dictionary library with fill, plural, typed keys, and a declared fallback? Check the copy call sites under `src`.
+
+### Build a Web Form on the Shared Form Entry Point
+
+**ID:** `litespec/packs/svelte/data#build-a-web-form-on-the-shared-form-entry-point`
+
+**Strength:** required
+
+**Applies to:** artifact: form
+
+**Statement:** A web form MUST build on the shared Zod-backed form creator.
+
+**Rationale:** One entry point gives every form the same field setup. Refusal display on a field matches across forms because it comes from the same creator. A Zod-backed creator validates each field against the generated schema extended with app rules.
+
+**Example:** The Claimwick expense form builds on the shared Zod-backed form creator at `examples/claimwick/apps/web/src/lib/app/ui/form.svelte.ts`, with no form library of its own. Its fields validate against the generated schema extended with app rules.
+
+**Reviewed for:** Does every web form build on the stated form entry point? Check the form files under `src`.
+
+### Expose Generated Schemas and Query Options from the Product Package
+
+**ID:** `litespec/packs/svelte/data#expose-generated-schemas-and-query-options-from-the-product-package`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** The product API package MUST export generated Zod schemas and TanStack Query query options and keys.
+
+**Rationale:** Generated artifacts give every reader one source for types, validation, and cache keys. A hand copy beside the export drifts from the contract on the next change. Exports beside the client keep the generated client, its schemas, and its keys in one place.
+
+**Example:** The Claimwick API package exports generated Zod schemas and query options beside its client, so the expense list and the expense page share one list key.
+
+**Reviewed for:** Does the product API package export generated Zod schemas and query options and keys? Check the package exports and the generated files.
+
+### Use Generated Contracts Directly in Routes and Modules
+
+**ID:** `litespec/packs/svelte/data#use-generated-contracts-directly-in-routes-and-modules`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Route and module code MUST read contract types, Zod schemas, and query keys and options only from generated artifacts, with no hand-written request or response mirrors, manual query keys, or unchecked cast wrappers.
+
+**Rationale:** A hand-written mirror states the contract twice, and the copy drifts from the published shape. Manual keys split the cache so a prefetch misses its readback. Unchecked cast wrappers hide that drift behind a type assertion. Generated reads keep one contract across forms, loads, and pages.
+
+**Example:** The Claimwick expense list validates its filter form against the generated schema and reads back the generated list key, with no copied request type or hand-written key.
+
+**Reviewed for:** Does any route or module copy contract types, keys, or schemas by hand or cast payloads with an unchecked wrapper? Check the route and module sources.
+
+### Keep Dictionaries in One Folder per Locale
+
+**ID:** `litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A frontend MUST hold every locale dictionary in `src/lib/app/i18n/`, in one folder per locale (`src/lib/app/i18n/<locale>/`) holding one file per module or frame area and, when the frontend keeps screen words apart, one `screens/` folder with one file per screen record, with no other dictionary home and no dictionary file over about 250 lines.
+
+**Rationale:** Scattered dictionaries force each author to guess which home holds a sentence, and each extra home holds another copy of the same fill and fallback rules. One folder per locale gives each sentence one home, and one file per module keeps every file short enough to review and lets the key check compare the same file across locales.
+
+**Example:** The Claimwick web frontend holds `src/lib/app/i18n/en/spending.ts` and `src/lib/app/i18n/nl/spending.ts`, and the expense form reads its required-field sentence from the spending file of the reader's locale.
+
+**Reviewed for:** Does every dictionary live in a locale folder under `src/lib/app/i18n/`, split by module or frame area, with no file over about 250 lines? Check the frame tree and the copy call sites.
+
+### Keep Request State in Svelte Context
+
+**ID:** `litespec/packs/svelte/data#keep-request-state-in-svelte-context`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Shared state that varies by request or by tree MUST live in Svelte context, with no module-level mutable `$state`.
+
+**Rationale:** A module-level mutable value outlives the request that set it under server rendering. The next request reads the previous request's value, which leaks one reader's data to another. Context scoping keeps each tree on its own value for the life of its request.
+
+**Example:** The Claimwick expense record lookup stores the active record name in context for its tree, so two open record pages keep separate values.
+
+**Reviewed for:** Does any module-level `$state` hold shared mutable state? Check the module and frame sources for state outside context.
+
+### Read Server State Through App State Getters
+
+**ID:** `litespec/packs/svelte/data#read-server-state-through-app-state-getters`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Components MUST read navigation and server state through Svelte 5 `$app/state` and runes getters, with no `$app/stores` or `toStore` reads.
+
+**Rationale:** Store reads and store conversions split server state across two reactivity models. Each synced copy adds a place where the value goes stale. App state getters expose the same value through runes, so each component reads one model.
+
+**Example:** The Claimwick expense console reads the current address through `$app/state` with a runes getter, with no store subscription in the component.
+
+**Reviewed for:** Does any component read `$app/stores` or `toStore`? Check the component sources.
+
+### Derive Synced Values from Source State
+
+**ID:** `litespec/packs/svelte/data#derive-synced-values-from-source-state`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A value computed from other state MUST use `$derived`, with no state-syncing `$effect` blocks.
+
+**Rationale:** A syncing block copies one value into another on every change, and each copy adds a render where the pair disagrees. Derivation states the relation once, so the value follows its sources without a copy step. Blocks stay for actions outside what derivation states, such as writes after a value settles.
+
+**Example:** The Claimwick expense list derives its filtered rows with `$derived` from the cached entries and the filter value, with no syncing block between them.
+
+**Reviewed for:** Does any state-syncing `$effect` block duplicate what `$derived` states? Check the component sources.
+
+### Name Every Filter Axis in Query Keys
+
+**ID:** `litespec/packs/svelte/data#name-every-filter-axis-in-query-keys`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A TanStack Query option factory MUST take every client filter axis as an explicit parameter with each axis in its query key and no implicit global read, with screens reading each server projection instead of rebuilding it client side.
+
+**Rationale:** An implicit page address read lets a global badge follow the wrong view, and a filter axis missing from the key lets one view render another view rows. A total rebuilt client side drifts from the server figure, while the query key and the server projection keep one source for the cache and the figure.
+
+**Example:** The Claimwick expense list passes view, search, from, and to into `listExpensesQueryOptions({ view, search, from, to })` with each value in the query key, and its contact detail reads open items and role straight from the server counterparty projection.
+
+**Reviewed for:** Does any query factory read page address or window location, omit a filter axis from its query key, or recompute a total, balance, open item set, or role the server already projects? Check the query and view modules.
+
+### Page a List on the Server or in the Client, Never Both
+
+**ID:** `litespec/packs/svelte/data#page-a-list-on-the-server-or-in-the-client-never-both`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** A list MUST page on the server when its rows live on the server, binding its page index, page size, total count, and controlled sort to the server answer, and MUST page in the client through `createClientTableQuery` only when the whole bounded dataset already sits in memory, with no client slicing of a server page presented as a total and no `hasMore` on the client query.
+
+**Rationale:** A server page holds only the rows the server sent, so slicing it client side counts the page instead of the result set and hides every later row behind a wrong total. A held dataset has the opposite shape: its client query derives honest filtered, sorted, and paged rows from rows already present, and asking it for a next server page names a page that does not exist.
+
+**Example:** The Claimwick expense list pages on the server, keying its query by view, search, from, and to and binding its pagination to the matched total the server returns, while a small held lookup list pages through `createClientTableQuery` over the rows already loaded, with no load-more props on either side mixed in.
+
+**Reviewed for:** Does any screen slice a server page client side and present the slice as the total, pass `hasMore` to a client table query, fetch a whole server list to page it locally, or sort a server page locally while claiming server order? Check the list screens and their query modules.
+
+## Conventions
+
+### Read Route Words in the Reader's Language
+
+**ID:** `litespec/packs/svelte/data#read-route-words-in-the-readers-language`
+
+**Strength:** default
+
+**Applies to:** artifact: route
+
+**Default:** A scaffolded route reads its screen through `readerWords()` from `#lib/app/i18n/reader-words.svelte.ts` with `const words = readerWords();` once during initialization and `const screen = $derived(words.current.screens["<screen-name>"]);`, where `readerWords()` returns an object whose `current` getter yields the whole dictionary of the reader's current language in the shape of the first language's `words` and reads the language reactively so a deriving route follows a language change.
+
+**Replacement:** A project that holds its copy outside the locale dictionaries names its own reader.
+
+**Rationale:** An import of one locale file freezes every screen in that language for readers of the other languages. One reader entry point gives every route the reader's language, so each label follows a language change with no route edit.
+
+**Example:** The Claimwick expense list reads `const words = readerWords();` and derives `words.current.screens["expense-list"]`, so a Dutch reader sees the list in Dutch and an English reader sees it in English.
+
+**Reviewed for:** Does every scaffolded route read its screen through `readerWords` with no locale file import? Check the route imports under `src/routes`.
+
+### Export the Generated Route Helpers from the Module Entry Point
+
+**ID:** `litespec/packs/svelte/data#export-the-generated-route-helpers-from-the-module-entry-point`
+
+**Strength:** default
+
+**Applies to:** artifact: route
+
+**Default:** The module entry point `#lib/modules/<module>/index.ts` exports each product cell component `<Name>` a column or field names in `as: cell:<Name>` and one helper per use case a scaffolded route names, named from the use case, and the route imports these from that entry point and no other module helper: `<useCase>QueryOptions(input?)` holds the TanStack query options with the route parameters and filter values keyed by input name, `<useCase>Command(input)` runs the command with the inputs the route passes, supplies each input the screen query also takes from the source of the query helper, and resolves with its output, `<useCase>Download(input)` saves the answer of an export query as a file, `to<UseCase>Rows(output)` with type `<UseCase>Row` shapes a list answer into rows, and `to<UseCase>Record(output)` with type `<UseCase>Record` shapes a detail answer into the page record.
+
+**Replacement:** A project that writes its routes by hand names its own exports.
+
+**Rationale:** When each module invents its own exports, a generated route imports names that no page states. Names from the use case carry the intent through every layer, so each module answers the same imports in the same shape.
+
+**Example:** The Claimwick spending entry point exports `listExpensesQueryOptions`, `toListExpensesRows` with type `ListExpensesRow`, `toListExpensesRecord` with type `ListExpensesRecord`, and the `ReceiptMark` cell component the expense list renders in its receipt column, so the expense list and the expense record read their rows, their record, and their receipt cell from one naming rule.
+
+**Reviewed for:** Does each scaffolded route import only the stated helpers and the named cell components from the module entry point? Check the route imports under `src/routes`.
+
+### Supply the Idempotency Key Value in Generated Routes
+
+**ID:** `litespec/packs/svelte/data#supply-the-idempotency-key-value-in-generated-routes`
+
+**Strength:** default
+
+**Applies to:** artifact: route
+
+**Default:** In a scaffolded route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run; an input a list `filters` or `moreFilters` entry names travels as the filter value, or `undefined` when unset, so the module helper applies the list query default; an input the screen query takes, or one identifying a record in the entry point `session.holds`, is left to the module helper; a record screen reads an input its loaded record holds as a top-level field from that record; and any other unsupplied input fails sync naming the screen, the command and the input.
+
+**Replacement:** A project that writes its routes by hand names its own supply.
+
+**Rationale:** A heuristic that creates every unsupplied identifier hides a missing value behind a random one, so a call needing an existing record sends a new identifier instead of failing. Reading the key states which value the caller creates fresh, so each created value is the retry key and each other missing value fails loud.
+
+**Example:** The Claimwick expense record runs attach-receipt in place with the expense from the address, the receipt created once per run, and the claimant's account from the spending module helper that also reads the expense, so a retried attach carries the same receipt. The library desk session holds the branch the librarian chose, so a generated renew-loan route leaves the branch to the module helper.
+
+**Reviewed for:** Does each scaffolded route create only key inputs and fail loud on other unsupplied inputs? Check the route command calls under `src/routes`.

@@ -9,7 +9,7 @@
 // breadcrumb and browser tab use; a folder's overview page comes first inside
 // it. The tree is built as a string because Astro components cannot recurse;
 // icons come from the shared icon paths.
-import { areaLabel, folderLabel, folderOverview, groups, type Group } from "../lib/areas";
+import { areaLabel, folderLabel, folderOverview, groups, registryCatalogUrl, registryLabel, type Group } from "../lib/areas";
 import Icon from "./Icon.astro";
 import { escape } from "../lib/html";
 import { paths } from "../lib/icons";
@@ -71,7 +71,8 @@ const sidebar = groups
       `<div class="tree">${groupTree(group)}</div></details>`
     );
   })
-  .join("");
+  .join("") +
+  `<div class="group"><a class="group-h" href="${escape(registryCatalogUrl())}">${iconSvg("book", "icon")}${escape(registryLabel)}</a></div>`;
 ---
 
 <dialog class="side-dialog" id="docs-drawer" aria-label="Browse docs" closedby="any">

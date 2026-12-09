@@ -1,0 +1,699 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using LiteSpec.Standards;
+using static LiteSpec.Maintain.Validate.RepositoryWalk;
+
+namespace LiteSpec.Maintain.Validate.Repository;
+
+/// <summary>
+///     The published UI Registry checks: the UI Registry payload parses as the
+///     copy-in UI Registry item list, every UI Registry item file on disk is registered in it, each
+///     item's declared dependencies and registryDependencies match the imports
+///     of its files, no UI Registry item file names a consumer product, and each starter
+///     template copy of a UI Registry item matches the UI Registry item.
+/// </summary>
+/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
+internal sealed class RegistryValidator
+{
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="RegistryValidator"/> class.
+    /// </summary>
+    /// <param name="context">The shared validation context.</param>
+    public RegistryValidator(ValidationContext context)
+    {
+        Context = context;
+    }
+
+    /// <summary>Gets the shared validation context.</summary>
+    private ValidationContext Context { get; }
+
+    /// <summary>The published UI Registry, relative to the repository root.</summary>
+    private const string RegistryRelative = "registry/registry.json";
+
+    /// <summary>The published UI Registry item files directory, relative to the repository root.</summary>
+    private const string BlocksRelative = "registry/blocks";
+
+    /// <summary>The starter web root whose UI Registry item copies mirror UI Registry items.</summary>
+    private const string StarterWebRelative = "templates/bootstrap/dotnet-svelte/apps/web";
+
+    /// <summary>The starter UI Registry item copies directory, relative to the repository root.</summary>
+    private const string StarterBlocksRelative = StarterWebRelative + "/src/lib/components/blocks";
+
+    /// <summary>The UI Registry Preview demo loader map, relative to the repository root.</summary>
+    private const string ShowcaseDemosRelative = "apps/registry/src/lib/demos/index.ts";
+
+    /// <summary>The consumer target prefix a UI Registry item file lands at in a consumer.</summary>
+    private const string BlockTargetPrefix = "src/lib/components/blocks/";
+
+    // A published UI Registry item names no consumer product and no jurisdiction-specific
+    // code set. Each term is spelled in two parts so this validator's own
+    // source carries no term it forbids.
+    /// <summary>Gets the consumer terms no UI Registry item file may name.</summary>
+    private static readonly string[] ConsumerTerms =
+    [
+        "Lite" + "Count",
+        "Kv" + "K",
+        "5" + "a",
+        "5" + "b",
+        "5" + "g",
+        "1" + "a",
+    ];
+
+    /// <summary>The pattern matching a consumer term as a whole word, in any casing.</summary>
+    private static readonly Regex ConsumerPattern = new(
+        $@"\b(?:{string.Join("|", ConsumerTerms.Select(Regex.Escape))})\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>The pattern of one import statement at line start, or of a dynamic import anywhere.</summary>
+    private static readonly Regex ImportPattern = new(
+        @"(?:^[ \t]*import\b[^;]*?['""]([^'""]+)['""]|^[ \t]*export\b[^;]*?\bfrom\s*['""]([^'""]+)['""]|\bimport\s*\(\s*['""]([^'""]+)['""])",
+        RegexOptions.Multiline | RegexOptions.Compiled);
+
+    /// <summary>Checks the published UI Registry payload and its UI Registry item files.</summary>
+    internal void CheckRegistry()
+    {
+        CheckConsumerNames();
+        var add = Context.Add;
+        var file = JoinRoot(Context.Root, RegistryRelative);
+        if (!File.Exists(file))
+        {
+            return;
+        }
+
+        string text;
+        try
+        {
+            text = FileText.ReadText(file);
+        }
+        catch (IOException)
+        {
+            return;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        JsonDocument registry;
+        try
+        {
+            registry = JsonDocument.Parse(text);
+        }
+        catch (JsonException exception)
+        {
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry is not valid JSON: {exception.Message}");
+            return;
+        }
+
+        using (registry)
+        {
+            if (registry.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "UI registry holds no object at its root");
+                return;
+            }
+
+            if (!registry.RootElement.TryGetProperty("items", out var itemArray) || itemArray.ValueKind != JsonValueKind.Array)
+            {
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "UI registry names no items array");
+                return;
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var registeredPaths = new HashSet<string>(StringComparer.Ordinal);
+            var parsedItems = new List<RegistryItemRecord>();
+            foreach (var item in itemArray.EnumerateArray())
+            {
+                var parsed = CheckRegistryItem(item, seen, registeredPaths);
+                if (parsed is not null)
+                {
+                    parsedItems.Add(parsed);
+                }
+            }
+
+            CheckCompleteness(registeredPaths);
+            CheckItemImports(parsedItems);
+            CheckStarterCopies(parsedItems);
+            CheckShowcaseCoverage(parsedItems);
+        }
+    }
+
+    /// <summary>Checks one UI Registry item: it names one item and files the checkout holds.</summary>
+    /// <param name="item">The registry item.</param>
+    /// <param name="seen">The item names already reported, in order.</param>
+    /// <param name="registeredPaths">The file paths registered by earlier items.</param>
+    /// <returns>The parsed item, or null when it names no usable name.</returns>
+    private RegistryItemRecord? CheckRegistryItem(JsonElement item, HashSet<string> seen, HashSet<string> registeredPaths)
+    {
+        var add = Context.Add;
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "UI registry holds an item that is no object");
+            return null;
+        }
+
+        var name = item.TryGetProperty("name", out var nameNode) && nameNode.ValueKind == JsonValueKind.String
+            ? nameNode.GetString() ?? string.Empty
+            : string.Empty;
+        if (name.Length == 0)
+        {
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "UI registry holds an item with no name");
+            return null;
+        }
+
+        if (!seen.Add(name))
+        {
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry names `{name}` twice");
+        }
+
+        var dependencies = ReadStringArray(item, "dependencies", name);
+        var registryDependencies = ReadStringArray(item, "registryDependencies", name);
+        var files = new List<RegistryFileRecord>();
+        if (!item.TryGetProperty("files", out var fileArray) || fileArray.ValueKind != JsonValueKind.Array || fileArray.GetArrayLength() == 0)
+        {
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names no files");
+            return new RegistryItemRecord(name, files, dependencies, registryDependencies);
+        }
+
+        foreach (var entry in fileArray.EnumerateArray())
+        {
+            var path = entry.ValueKind == JsonValueKind.Object
+                && entry.TryGetProperty("path", out var pathNode)
+                && pathNode.ValueKind == JsonValueKind.String
+                ? pathNode.GetString() ?? string.Empty
+                : string.Empty;
+            if (path.Length == 0)
+            {
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names a file with no path");
+                continue;
+            }
+
+            var target = entry.ValueKind == JsonValueKind.Object
+                && entry.TryGetProperty("target", out var targetNode)
+                && targetNode.ValueKind == JsonValueKind.String
+                ? targetNode.GetString()
+                : null;
+            var registeredPath = NormalizeRegisteredPath(path);
+            if (!registeredPaths.Add(registeredPath))
+            {
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry names file `{path}` twice");
+            }
+
+            files.Add(new RegistryFileRecord(registeredPath, target));
+            if (!File.Exists(JoinRoot(Context.Root, registeredPath)))
+            {
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names missing file `{path}`");
+            }
+        }
+
+        return new RegistryItemRecord(name, files, dependencies, registryDependencies);
+    }
+
+    /// <summary>Reads one declared string array of a registry item, reporting a malformed array once.</summary>
+    /// <param name="item">The registry item.</param>
+    /// <param name="property">The array property to read.</param>
+    /// <param name="name">The item name, for the diagnostic.</param>
+    /// <returns>The declared entries in order; an absent array reads as none.</returns>
+    private List<string> ReadStringArray(JsonElement item, string property, string name)
+    {
+        if (!item.TryGetProperty(property, out var node))
+        {
+            return [];
+        }
+
+        if (node.ValueKind != JsonValueKind.Array)
+        {
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds `{property}` that is no string array");
+            return [];
+        }
+
+        var result = new List<string>();
+        foreach (var entry in node.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.String)
+            {
+                Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds a non-string entry in `{property}`");
+                continue;
+            }
+
+            var value = (entry.GetString() ?? string.Empty).Trim();
+            if (value.Length > 0)
+            {
+                result.Add(value);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Reports every UI Registry item file on disk that no UI Registry item registers.</summary>
+    /// <param name="registeredPaths">The file paths the registry registers.</param>
+    private void CheckCompleteness(HashSet<string> registeredPaths)
+    {
+        var directory = JoinRoot(Context.Root, BlocksRelative);
+        foreach (var file in Walk(directory, _ => true))
+        {
+            var relative = PathText.Relative(Context.Root, file);
+            if (!registeredPaths.Contains(relative))
+            {
+                Context.Add(relative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI Registry item file `{relative}` is not registered in `{RegistryRelative}`");
+            }
+        }
+    }
+
+    /// <summary>Reports every consumer term a UI Registry item file names, at the line that names it.</summary>
+    private void CheckConsumerNames()
+    {
+        var directory = JoinRoot(Context.Root, BlocksRelative);
+        foreach (var file in Walk(directory, _ => true))
+        {
+            var text = TryReadNormalized(file);
+            if (text is null)
+            {
+                continue;
+            }
+
+            var relative = PathText.Relative(Context.Root, file);
+            var lines = text.Split('\n');
+            for (var index = 0; index < lines.Length; index++)
+            {
+                var match = ConsumerPattern.Match(lines[index]);
+                if (match.Success)
+                {
+                    Context.Add(relative, index + 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI Registry item file names consumer term `{match.Value}`; a published UI Registry item names no consumer product");
+                }
+            }
+        }
+    }
+
+    /// <summary>Reports each item whose declared dependencies differ from the imports of its files.</summary>
+    /// <param name="items">The parsed registry items.</param>
+    private void CheckItemImports(List<RegistryItemRecord> items)
+    {
+        var add = Context.Add;
+        var ownerByPath = new Dictionary<string, string>(StringComparer.Ordinal);
+        var ownerByStem = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            foreach (var file in item.Files)
+            {
+                ownerByPath.TryAdd(file.Path, item.Name);
+                ownerByStem.TryAdd(StripExtension(file.Path), item.Name);
+            }
+        }
+
+        foreach (var item in items)
+        {
+            var declaredPackages = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var declared in item.Dependencies)
+            {
+                var package = PackageName(declared);
+                if (!declaredPackages.Add(package))
+                {
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` declares dependency `{declared}` twice");
+                }
+            }
+
+            var declaredRegistry = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var declared in item.RegistryDependencies)
+            {
+                if (!declaredRegistry.Add(declared))
+                {
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` declares registryDependency `{declared}` twice");
+                }
+            }
+
+            var requiredPackages = new Dictionary<string, string>(StringComparer.Ordinal);
+            var requiredPrimitives = new Dictionary<string, string>(StringComparer.Ordinal);
+            var requiredPeers = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var file in item.Files)
+            {
+                var text = TryReadNormalized(JoinRoot(Context.Root, file.Path));
+                if (text is null)
+                {
+                    continue;
+                }
+
+                foreach (var specifier in ImportSpecifiers(text))
+                {
+                    ClassifyImport(specifier, file.Path, item.Name, ownerByPath, ownerByStem, requiredPackages, requiredPrimitives, requiredPeers);
+                }
+            }
+
+            foreach (var (package, source) in requiredPackages)
+            {
+                if (!declaredPackages.Contains(package))
+                {
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` imports package `{package}` in `{source}` but does not declare it in `dependencies`");
+                }
+            }
+
+            foreach (var package in declaredPackages)
+            {
+                if (!requiredPackages.ContainsKey(package))
+                {
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` declares dependency `{package}` that no file in the item imports");
+                }
+            }
+
+            foreach (var (primitive, source) in requiredPrimitives)
+            {
+                if (!declaredRegistry.Contains(primitive))
+                {
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` imports UI Registry primitive `{primitive}` in `{source}` but does not declare it in `registryDependencies`");
+                }
+            }
+
+            foreach (var (peer, source) in requiredPeers)
+            {
+                if (!declaredRegistry.Contains(peer))
+                {
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` imports `{source}` from UI Registry item `{peer}` but does not declare it in `registryDependencies`");
+                }
+            }
+
+            foreach (var declared in item.RegistryDependencies)
+            {
+                if (!requiredPrimitives.ContainsKey(declared) && !requiredPeers.ContainsKey(declared))
+                {
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` declares registryDependency `{declared}` that no file in the item imports");
+                }
+            }
+        }
+    }
+
+    // One import of one UI Registry item file, sorted into the declaration it needs: a
+    // `#lib/components/ui/<primitive>` import needs that primitive, a relative
+    // import of a UI Registry item file another item owns needs that item, and a bare
+    // specifier needs its package. The consumer scaffold imports (`#lib/utils.js`
+    // and other `#lib` aliases) and the `svelte` runtime itself need no
+    // declaration.
+    /// <summary>Classifies one import specifier into the declarations its item needs.</summary>
+    /// <param name="specifier">The import specifier as written.</param>
+    /// <param name="importingPath">The registry-relative path of the importing file.</param>
+    /// <param name="itemName">The importing item name.</param>
+    /// <param name="ownerByPath">Registered file paths mapped to their item names.</param>
+    /// <param name="ownerByStem">Registered file stems mapped to their item names.</param>
+    /// <param name="requiredPackages">Packages required so far, mapped to their first importing file.</param>
+    /// <param name="requiredPrimitives">Primitives required so far, mapped to their first importing file.</param>
+    /// <param name="requiredPeers">Peer items required so far, mapped to their first importing file.</param>
+    private void ClassifyImport(
+        string specifier,
+        string importingPath,
+        string itemName,
+        Dictionary<string, string> ownerByPath,
+        Dictionary<string, string> ownerByStem,
+        Dictionary<string, string> requiredPackages,
+        Dictionary<string, string> requiredPrimitives,
+        Dictionary<string, string> requiredPeers)
+    {
+        if (specifier.StartsWith("#lib/components/ui/", StringComparison.Ordinal))
+        {
+            var primitive = specifier.Split('/')[3];
+            if (primitive.Length > 0)
+            {
+                requiredPrimitives.TryAdd(primitive, importingPath);
+            }
+
+            return;
+        }
+
+        if (specifier.StartsWith('#'))
+        {
+            return;
+        }
+
+        if (specifier.StartsWith('.'))
+        {
+            var resolved = ResolveRelative(importingPath, specifier);
+            string? owner = null;
+            if (ownerByPath.TryGetValue(resolved, out var byPath))
+            {
+                owner = byPath;
+            }
+            else if (ownerByStem.TryGetValue(StripExtension(resolved), out var byStem))
+            {
+                owner = byStem;
+            }
+
+            if (owner is null)
+            {
+                Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{itemName}` imports `{specifier}` in `{importingPath}`, which names no registered UI Registry item file");
+            }
+            else if (!string.Equals(owner, itemName, StringComparison.Ordinal))
+            {
+                requiredPeers.TryAdd(owner, importingPath);
+            }
+
+            return;
+        }
+
+        if (specifier.StartsWith('/') || specifier.Contains("://", StringComparison.Ordinal) || specifier.StartsWith("node:", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (specifier.Equals("svelte", StringComparison.Ordinal) || specifier.StartsWith("svelte/", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        requiredPackages.TryAdd(PackageName(specifier), importingPath);
+    }
+
+    /// <summary>Reduces a package specifier or declaration to its package name.</summary>
+    /// <param name="specifier">The specifier or declared entry.</param>
+    /// <returns>The package name: two segments for a scoped name, one otherwise, with no version suffix.</returns>
+    private static string PackageName(string specifier)
+    {
+        var parts = specifier.Trim().Split('/');
+        if (specifier.StartsWith('@') && parts.Length > 1)
+        {
+            return parts[0] + "/" + parts[1].Split('@')[0];
+        }
+
+        return parts[0].Split('@')[0];
+    }
+
+    /// <summary>Resolves a relative import against the importing file's directory.</summary>
+    /// <param name="importingPath">The registry-relative path of the importing file.</param>
+    /// <param name="specifier">The relative specifier as written.</param>
+    /// <returns>The resolved registry-relative path, with leading dot segments kept when it escapes the root.</returns>
+    private static string ResolveRelative(string importingPath, string specifier)
+    {
+        var bare = specifier.Split('?')[0].Split('#')[0];
+        var segments = new List<string>();
+        var slash = importingPath.LastIndexOf('/');
+        if (slash > 0)
+        {
+            segments.AddRange(importingPath[..slash].Split('/'));
+        }
+
+        foreach (var segment in bare.Split('/'))
+        {
+            if (segment is "." or "")
+            {
+                continue;
+            }
+
+            if (segment == "..")
+            {
+                if (segments.Count > 0 && segments[^1] != "..")
+                {
+                    segments.RemoveAt(segments.Count - 1);
+                }
+                else
+                {
+                    segments.Add(segment);
+                }
+
+                continue;
+            }
+
+            segments.Add(segment);
+        }
+
+        return string.Join('/', segments);
+    }
+
+    /// <summary>Removes the module extension of a UI Registry item path, so `./x.js` finds `x.ts`.</summary>
+    /// <param name="path">The registry-relative path.</param>
+    /// <returns>The path with its known module extension removed.</returns>
+    private static string StripExtension(string path)
+    {
+        foreach (var extension in new[] { ".svelte.ts", ".svelte.js", ".d.ts", ".svelte", ".ts", ".js", ".mts", ".mjs" })
+        {
+            if (path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            {
+                return path[..^extension.Length];
+            }
+        }
+
+        return path;
+    }
+
+    /// <summary>Collects the specifier of every import, re-export, and dynamic import in one UI Registry item file.</summary>
+    /// <param name="text">The normalized UI Registry item file text.</param>
+    /// <returns>The import specifiers in document order.</returns>
+    private static List<string> ImportSpecifiers(string text)
+    {
+        var result = new List<string>();
+        foreach (Match match in ImportPattern.Matches(text))
+        {
+            for (var group = 1; group <= 3; group++)
+            {
+                if (match.Groups[group].Success)
+                {
+                    result.Add(match.Groups[group].Value);
+                    break;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Reports each starter UI Registry item copy that differs from its UI Registry item, and each starter copy with no UI Registry item.</summary>
+    /// <param name="items">The parsed registry items.</param>
+    private void CheckStarterCopies(List<RegistryItemRecord> items)
+    {
+        var add = Context.Add;
+        var starterCopies = new Dictionary<string, RegistryFileRecord>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            foreach (var file in item.Files)
+            {
+                if (file.Target is null)
+                {
+                    continue;
+                }
+
+                var target = FileText.Slash(file.Target.Trim());
+                if (!target.StartsWith(BlockTargetPrefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                starterCopies.TryAdd(StarterWebRelative + "/" + target, file);
+            }
+        }
+
+        foreach (var (starterRelative, file) in starterCopies)
+        {
+            var starterText = TryReadNormalized(JoinRoot(Context.Root, starterRelative));
+            if (starterText is null)
+            {
+                continue;
+            }
+
+            var sourceText = TryReadNormalized(JoinRoot(Context.Root, file.Path));
+            if (sourceText is null || string.Equals(starterText, sourceText, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            add(starterRelative, FirstDifferenceLine(sourceText, starterText), MaintainerDiagnostics.Codes.SchemaInvalid, $"starter UI Registry item copy differs from UI Registry item `{file.Path}`; sync the copy from the UI Registry item");
+        }
+
+        var directory = JoinRoot(Context.Root, StarterBlocksRelative);
+        foreach (var file in Walk(directory, _ => true))
+        {
+            var relative = PathText.Relative(Context.Root, file);
+            if (!starterCopies.ContainsKey(relative))
+            {
+                add(relative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"starter UI Registry item copy has no UI Registry item in `{RegistryRelative}`; remove it or register its item");
+            }
+        }
+    }
+
+    /// <summary>Reports each registered UI Registry item missing a demo loader in the UI Registry Preview.</summary>
+    /// <param name="items">The parsed registry items.</param>
+    private void CheckShowcaseCoverage(List<RegistryItemRecord> items)
+    {
+        var demosFile = JoinRoot(Context.Root, ShowcaseDemosRelative);
+        var demosText = TryReadNormalized(demosFile);
+        if (demosText is null)
+        {
+            return;
+        }
+
+        var add = Context.Add;
+        foreach (var item in items)
+        {
+            var singleQuoted = "'" + item.Name + "'";
+            var doubleQuoted = "\"" + item.Name + "\"";
+            if (!demosText.Contains(singleQuoted, StringComparison.Ordinal) && !demosText.Contains(doubleQuoted, StringComparison.Ordinal))
+            {
+                add(ShowcaseDemosRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{item.Name}` has no UI Registry Preview demo loader in `{ShowcaseDemosRelative}`");
+            }
+        }
+    }
+
+    /// <summary>Finds the first line on which two normalized texts differ.</summary>
+    /// <param name="expected">The UI Registry item text.</param>
+    /// <param name="actual">The starter copy text.</param>
+    /// <returns>The 1-based first differing line.</returns>
+    private static int FirstDifferenceLine(string expected, string actual)
+    {
+        var expectedLines = expected.Split('\n');
+        var actualLines = actual.Split('\n');
+        var count = Math.Min(expectedLines.Length, actualLines.Length);
+        for (var index = 0; index < count; index++)
+        {
+            if (!string.Equals(expectedLines[index], actualLines[index], StringComparison.Ordinal))
+            {
+                return index + 1;
+            }
+        }
+
+        return count + 1;
+    }
+
+    /// <summary>Normalizes a registered file path to the forward-slash form the completeness walk produces.</summary>
+    /// <param name="path">The path as the registry spells it.</param>
+    /// <returns>The normalized path.</returns>
+    private static string NormalizeRegisteredPath(string path)
+    {
+        var normalized = FileText.Slash(path.Trim());
+        while (normalized.StartsWith("./", StringComparison.Ordinal))
+        {
+            normalized = normalized[2..];
+        }
+
+        return normalized;
+    }
+
+    /// <summary>Reads a UI Registry item file as normalized text, or null when the file cannot be read.</summary>
+    /// <param name="file">The full file path.</param>
+    /// <returns>The text with its byte order mark removed and its line endings as line feeds, or null.</returns>
+    private static string? TryReadNormalized(string file)
+    {
+        string text;
+        try
+        {
+            text = FileText.ReadText(file);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return FileText.TrimBom(text).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+    }
+
+    /// <summary>One file a registry item names.</summary>
+    /// <param name="Path">The registry-relative UI Registry item path.</param>
+    /// <param name="Target">The consumer target path, when the item names one.</param>
+    private sealed record RegistryFileRecord(string Path, string? Target);
+
+    /// <summary>One parsed registry item: its name, files, and declared dependencies.</summary>
+    /// <param name="Name">The registry item name.</param>
+    /// <param name="Files">The files the item names.</param>
+    /// <param name="Dependencies">The declared package dependencies, as written.</param>
+    /// <param name="RegistryDependencies">The declared registry dependencies, as written.</param>
+    private sealed record RegistryItemRecord(string Name, List<RegistryFileRecord> Files, List<string> Dependencies, List<string> RegistryDependencies);
+}

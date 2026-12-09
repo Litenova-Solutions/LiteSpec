@@ -19,3 +19,10 @@ node_modules/
 
 # Agent working files stay local.
 .agents/
+.fuse/
+
+# Generated frontend build and test output; neither is committed.
+apps/registry/.svelte-kit/
+apps/registry/build/
+apps/registry/playwright-report/
+apps/registry/test-results/

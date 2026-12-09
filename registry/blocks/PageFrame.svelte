@@ -1,0 +1,196 @@
+<script lang="ts" module>
+	export type PageFrameState =
+		| 'ready'
+		| 'loading'
+		| 'empty'
+		| 'error'
+		| 'signedOut'
+		| 'noBusiness'
+		| 'forbidden';
+</script>
+
+<script lang="ts">
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+	import InboxIcon from '@lucide/svelte/icons/inbox';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import ShieldAlertIcon from '@lucide/svelte/icons/shield-alert';
+	import { cn } from '#lib/utils.js';
+	import type { Snippet } from 'svelte';
+
+	let {
+		title,
+		description,
+		backHref,
+		backLabel = 'Back',
+		state = 'ready',
+		width = 'default',
+		hideHeader = false,
+		actions,
+		badge,
+		tabs,
+		emptyTitle = 'Nothing here yet',
+		emptyDescription,
+		emptyAction,
+		errorTitle = 'Something went wrong',
+		errorMessage = null,
+		errorTraceId = null,
+		onRetry,
+		retryLabel = 'Try again',
+		guardTitle = 'Not available',
+		guardDescription = 'This page is not available right now.',
+		guardActionHref,
+		guardActionLabel = 'Back to home',
+		children
+	}: {
+		title: string;
+		description?: string;
+		backHref?: string;
+		backLabel?: string;
+		state?: PageFrameState;
+		width?: 'default' | 'narrow' | 'wide';
+		hideHeader?: boolean;
+		actions?: Snippet;
+		badge?: Snippet;
+		tabs?: Snippet;
+		emptyTitle?: string;
+		emptyDescription?: string;
+		emptyAction?: Snippet;
+		errorTitle?: string;
+		errorMessage?: string | null;
+		errorTraceId?: string | null;
+		onRetry?: () => void;
+		retryLabel?: string;
+		guardTitle?: string;
+		guardDescription?: string;
+		guardActionHref?: string;
+		guardActionLabel?: string;
+		children?: Snippet;
+	} = $props();
+
+	const frameWidthClass = $derived(width === 'wide' ? 'max-w-none' : 'mx-auto max-w-7xl');
+	const bodyWidthClass = $derived(width === 'narrow' ? 'mx-auto max-w-3xl' : 'w-full');
+	const isGuard = $derived(
+		state === 'signedOut' || state === 'noBusiness' || state === 'forbidden'
+	);
+	const hasErrorDetails = $derived(
+		(errorMessage != null && errorMessage !== '') ||
+			(errorTraceId != null && errorTraceId !== '')
+	);
+</script>
+
+<div class={cn('@container w-full min-w-0', frameWidthClass)}>
+	{#if hideHeader}
+		<h1 class="sr-only">{title}</h1>
+	{:else}
+	<div
+		class={cn(
+			'mb-6 flex flex-col gap-3 @md:flex-row @md:flex-wrap @md:items-start @md:justify-between @md:gap-4',
+			width === 'narrow' && 'mx-auto max-w-3xl'
+		)}
+	>
+		<div class="min-w-0 flex-1">
+			{#if backHref}
+				<Button variant="ghost" size="sm" href={backHref} class="mb-1 -ml-2 min-h-10 @md:min-h-8">
+					<ArrowLeftIcon class="size-4" aria-hidden="true" />
+					{backLabel}
+				</Button>
+			{/if}
+			<div class="flex flex-wrap items-center gap-2.5">
+				<h1 class="min-w-0 break-words text-xl font-semibold tracking-tight">{title}</h1>
+				{@render badge?.()}
+			</div>
+			{#if description}
+				<p class="text-muted-foreground mt-1 max-w-2xl text-sm">{description}</p>
+			{/if}
+		</div>
+		{#if state === 'ready' && actions}
+			<div
+				class="flex max-w-full min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-10 [&_a]:min-h-10 @md:[&_button]:min-h-8 @md:[&_a]:min-h-8"
+			>
+				{@render actions()}
+			</div>
+		{/if}
+	</div>
+	{/if}
+
+	<div class={cn('min-w-0', bodyWidthClass)}>
+		{#if state === 'loading'}
+			<div class="grid gap-3" role="status" aria-busy="true">
+				<Skeleton class="h-24 w-full" />
+				<Skeleton class="h-24 w-full" />
+				<Skeleton class="h-12 w-2/3" />
+			</div>
+		{:else if state === 'empty'}
+			<Empty.Root>
+				<Empty.Header>
+					<Empty.Media variant="icon">
+						<InboxIcon class="size-4" aria-hidden="true" />
+					</Empty.Media>
+					<Empty.Title>{emptyTitle}</Empty.Title>
+					{#if emptyDescription}
+						<Empty.Description>{emptyDescription}</Empty.Description>
+					{/if}
+				</Empty.Header>
+				{#if emptyAction}
+					<Empty.Content>
+						{@render emptyAction()}
+					</Empty.Content>
+				{/if}
+			</Empty.Root>
+		{:else if state === 'error'}
+			<div class="grid gap-3">
+				<Alert.Root variant="destructive">
+					<TriangleAlertIcon class="size-4" aria-hidden="true" />
+					<Alert.Title>{errorTitle}</Alert.Title>
+					{#if hasErrorDetails}
+						<Alert.Description>
+							{#if errorMessage != null && errorMessage !== ''}{errorMessage}{/if}
+							{#if errorTraceId != null && errorTraceId !== ''}
+								<span class="mt-1 block break-all font-mono text-xs">Trace ID: {errorTraceId}</span>
+							{/if}
+						</Alert.Description>
+					{/if}
+				</Alert.Root>
+				{#if onRetry}
+					<div>
+						<Button variant="outline" size="sm" onclick={() => onRetry?.()}>
+							<RefreshCwIcon class="size-4" aria-hidden="true" />
+							{retryLabel}
+						</Button>
+					</div>
+				{/if}
+			</div>
+		{:else if isGuard}
+			<Empty.Root>
+				<Empty.Header>
+					<Empty.Media variant="icon">
+						<ShieldAlertIcon class="size-4" aria-hidden="true" />
+					</Empty.Media>
+					<Empty.Title>{guardTitle}</Empty.Title>
+					{#if guardDescription}
+						<Empty.Description>{guardDescription}</Empty.Description>
+					{/if}
+				</Empty.Header>
+				{#if guardActionHref}
+					<Empty.Content>
+						<Button variant="outline" size="sm" href={guardActionHref}>
+							{guardActionLabel}
+						</Button>
+					</Empty.Content>
+				{/if}
+			</Empty.Root>
+		{:else}
+			{#if tabs}
+				<div class="mb-4 min-w-0">
+					{@render tabs()}
+				</div>
+			{/if}
+			{@render children?.()}
+		{/if}
+	</div>
+</div>

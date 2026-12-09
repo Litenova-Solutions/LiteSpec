@@ -1,0 +1,358 @@
+using LiteSpec.Maintain.Tests.Support;
+using LiteSpec.Maintain.Validate;
+
+namespace LiteSpec.Maintain.Tests.Validate;
+
+/// <summary>Published registry and synced skill cases, each asserting its diagnostic codes.</summary>
+public sealed partial class StandardsValidatorTests
+{
+    /// <summary>Builds a registry payload naming the given item objects.</summary>
+    /// <param name="items">The item JSON objects.</param>
+    /// <returns>The registry JSON.</returns>
+    static string RegistryDocument(params string[] items) =>
+        $$"""{"name": "litespec", "items": [{{string.Join(", ", items)}}]}""";
+
+    /// <summary>Builds one registry item object.</summary>
+    /// <param name="name">The item name.</param>
+    /// <param name="files">The files array JSON.</param>
+    /// <param name="dependencies">The dependencies array JSON, when the item declares it.</param>
+    /// <param name="registryDependencies">The registryDependencies array JSON, when the item declares it.</param>
+    /// <returns>The item JSON.</returns>
+    static string RegistryItem(string name, string files, string? dependencies = null, string? registryDependencies = null) =>
+        "{\"name\": \"" + name + "\", \"type\": \"registry:block\""
+        + (dependencies is null ? "" : ", \"dependencies\": " + dependencies)
+        + (registryDependencies is null ? "" : ", \"registryDependencies\": " + registryDependencies)
+        + ", \"files\": " + files + "}";
+
+    /// <summary>Builds one registry file entry object.</summary>
+    /// <param name="path">The registry-relative block path.</param>
+    /// <param name="target">The consumer target path.</param>
+    /// <returns>The file entry JSON.</returns>
+    static string RegistryFile(string path, string target) =>
+        "{\"path\": \"" + path + "\", \"target\": \"" + target + "\"}";
+
+    /// <summary>Registry item naming a block file the checkout holds.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry item naming a block file the checkout holds")]
+    public void RegistryItemNamingABlockFileTheCheckoutHolds() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}]}]}""");
+        },
+        []);
+
+    /// <summary>Registry item naming a block file the checkout lacks.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry item naming a block file the checkout lacks")]
+    public void RegistryItemNamingABlockFileTheCheckoutLacks() => Check(
+        root => StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Missing.svelte", "target": "src/lib/components/blocks/Missing.svelte"}]}]}"""),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry payload that is not valid JSON.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry payload that is not valid JSON")]
+    public void RegistryPayloadThatIsNotValidJson() => Check(
+        root => StandardsFixture.Write(root, "registry/registry.json", "{broken\n"),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Synced Svelte skill carrying its release markers.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "synced Svelte skill carrying its release markers")]
+    public void SvelteSkillCarryingItsReleaseMarkers() => Check(
+        root => StandardsFixture.Write(root, "templates/skill/litespec-svelte-design/SKILL.md", "---\nname: litespec-svelte-design\ndescription: Sample skill.\nmetadata:\n  generated-by: litespec\n__LITESPEC_RELEASE_METADATA__\n---\n\n# Sample Skill\n\nSample design rules.\n"),
+        []);
+
+    /// <summary>Synced Svelte skill missing its release markers.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "synced Svelte skill missing its release markers")]
+    public void SvelteSkillMissingItsReleaseMarkers() => Check(
+        root => StandardsFixture.Write(root, "templates/skill/litespec-svelte-design/SKILL.md", "# Sample Skill\n\nSample design rules.\n"),
+        [MaintainerDiagnostics.Codes.TemplateSchema]);
+
+    /// <summary>Block file on disk that no registry item registers.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block file on disk that no registry item registers")]
+    public void BlockFileNoRegistryItemRegisters() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/blocks/Orphan.svelte", "<div>Orphan block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry naming one block file in two items.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry naming one block file in two items")]
+    public void RegistryNamingOneBlockFileTwice() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(
+                RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]"),
+                RegistryItem("litespec-sample-copy", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry naming one item name twice.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry naming one item name twice")]
+    public void RegistryNamingOneItemTwice() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/blocks/Other.svelte", "<div>Other block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(
+                RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]"),
+                RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Other.svelte", "src/lib/components/blocks/Other.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry item naming no files.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry item naming no files")]
+    public void RegistryItemNamingNoFiles() => Check(
+        root => StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[]"))),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry item with no name.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry item with no name")]
+    public void RegistryItemWithNoName() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}]}]}""");
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry payload with no items array.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry payload with no items array")]
+    public void RegistryPayloadWithNoItemsArray() => Check(
+        root => StandardsFixture.Write(root, "registry/registry.json", "{}\n"),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry item whose dependencies are no string array.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry item whose dependencies are no string array")]
+    public void RegistryItemWithMalformedDependencies() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", dependencies: "\"left-pad\"")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry item whose declared imports match the imports of its files.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry item whose declared imports match the imports of its files")]
+    public void RegistryItemWhoseDeclaredImportsMatchItsFiles() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport {\ncreateTable,\n} from '@tanstack/table-core';\nimport SampleIcon from '@lucide/svelte/icons/sample';\nimport { Button } from '#lib/components/ui/button/index.js';\nimport { cn } from '#lib/utils.js';\nimport type { Snippet } from 'svelte';\nimport { helperText } from './helper.js';\n</script>\n\n<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem(
+                "litespec-sample",
+                "[" + RegistryFile("registry/blocks/helper.ts", "src/lib/components/blocks/helper.ts") + ", " + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]",
+                dependencies: """["@tanstack/table-core", "@lucide/svelte"]""",
+                registryDependencies: """["button"]""")));
+        },
+        []);
+
+    /// <summary>Block file importing a package its item does not declare.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block file importing a package its item does not declare")]
+    public void BlockFileImportingUndeclaredPackage() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport leftPad from 'left-pad';\n</script>\n\n<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry item declaring a package no file in the item imports.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry item declaring a package no file in the item imports")]
+    public void RegistryItemDeclaringUnusedPackage() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", dependencies: """["@lucide/svelte"]""")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block file importing a registry primitive its item does not declare.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block file importing a registry primitive its item does not declare")]
+    public void BlockFileImportingUndeclaredPrimitive() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport { Button } from '#lib/components/ui/button/index.js';\n</script>\n\n<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry item declaring a registry primitive no file in the item imports.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry item declaring a registry primitive no file in the item imports")]
+    public void RegistryItemDeclaringUnusedPrimitive() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", registryDependencies: """["button"]""")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block file importing a peer registry item it declares.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block file importing a peer registry item it declares")]
+    public void BlockFileImportingDeclaredPeerItem() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport type { helperText } from './helper.js';\n</script>\n\n<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(
+                RegistryItem("litespec-helper", "[" + RegistryFile("registry/blocks/helper.ts", "src/lib/components/blocks/helper.ts") + "]"),
+                RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", registryDependencies: """["litespec-helper"]""")));
+        },
+        []);
+
+    /// <summary>Block file importing a later file of a multi-file peer registry item it declares.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block file importing a later file of a multi-file peer item it declares")]
+    public void BlockFileImportingLaterFileOfMultiFilePeerItem() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
+            StandardsFixture.Write(root, "registry/blocks/Widget.svelte", "<div>Sample widget.</div>\n");
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport type { helperText } from './Widget.svelte';\n</script>\n\n<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(
+                RegistryItem("litespec-helper", "[" + RegistryFile("registry/blocks/helper.ts", "src/lib/components/blocks/helper.ts") + ", " + RegistryFile("registry/blocks/Widget.svelte", "src/lib/components/blocks/Widget.svelte") + "]"),
+                RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", registryDependencies: """["litespec-helper"]""")));
+        },
+        []);
+
+    /// <summary>Block file importing a peer registry item it does not declare.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block file importing a peer registry item it does not declare")]
+    public void BlockFileImportingUndeclaredPeerItem() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport type { helperText } from './helper.js';\n</script>\n\n<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(
+                RegistryItem("litespec-helper", "[" + RegistryFile("registry/blocks/helper.ts", "src/lib/components/blocks/helper.ts") + "]"),
+                RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block file importing a relative file no registry item registers.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block file importing a relative file no registry item registers")]
+    public void BlockFileImportingUnregisteredFile() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport { ghostText } from './ghost.js';\n</script>\n\n<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Scoped package subpath import matching its package declaration.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "scoped package subpath import matching its package declaration")]
+    public void ScopedPackageSubpathMatchingItsDeclaration() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport { Widget } from '@acme/widgets/button';\n</script>\n\n<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", dependencies: """["@acme/widgets"]""")));
+        },
+        []);
+
+    /// <summary>Block file naming a consumer product.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block file naming a consumer product")]
+    public void BlockFileNamingAConsumerProduct() => Check(
+        root =>
+        {
+            // Spelled in two parts so this file names no consumer product itself.
+            var consumer = "Lite" + "Count";
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>" + consumer + " sales.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block file naming a jurisdiction-specific code.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block file naming a jurisdiction-specific code")]
+    public void BlockFileNamingAJurisdictionCode() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>box " + "5" + "g" + " total.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block file whose words only resemble a consumer term.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block file whose words only resemble a consumer term")]
+    public void BlockFileWithResemblingNonConsumerWords() => Check(
+        root =>
+        {
+            var consumer = "Lite" + "Count";
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>" + consumer + "s and 15g widgets.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        []);
+
+    /// <summary>Starter block copy matching its registry block.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "starter block copy matching its registry block")]
+    public void StarterCopyMatchingItsBlock() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        []);
+
+    /// <summary>Starter block copy differing from its registry block.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "starter block copy differing from its registry block")]
+    public void StarterCopyDifferingFromItsBlock() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/Sample.svelte", "<div>Stale sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Starter block copy with no registry block.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "starter block copy with no registry block")]
+    public void StarterCopyWithNoRegistryBlock() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/Orphan.svelte", "<div>Orphan block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Starter block copy whose only difference is its line endings.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "starter block copy whose only difference is its line endings")]
+    public void StarterCopyWithWindowsLineEndings() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            var starterDirectory = Path.Combine(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks");
+            Directory.CreateDirectory(starterDirectory);
+            File.WriteAllText(Path.Combine(starterDirectory, "Sample.svelte"), "<div>Sample block.</div>\r\n");
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        []);
+}

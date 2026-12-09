@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { ESLint } from "eslint";
+import litespec from "../index.js";
+
+// A consumer whose eslint.config.js holds only the recommended spread must be
+// able to lint a TypeScript Svelte component and a TypeScript module.
+function lint(code, filePath) {
+  const eslint = new ESLint({
+    overrideConfigFile: true,
+    overrideConfig: [...litespec.configs.recommended],
+    cwd: process.cwd(),
+  });
+  return eslint.lintText(code, { filePath });
+}
+
+describe("configs.recommended", () => {
+  it("parses a TypeScript Svelte component on its own and accepts plain code", async () => {
+    const [result] = await lint(
+      `<script lang="ts">\n  let count: number = 0;\n</script>\n\n<p class="text-muted-foreground">{count}</p>\n`,
+      "src/lib/modules/expenses/expense-total.svelte",
+    );
+    expect(result.messages.filter((m) => m.fatal)).toEqual([]);
+    expect(result.messages).toEqual([]);
+  });
+
+  it("parses a TypeScript module on its own and accepts plain code", async () => {
+    const [result] = await lint(
+      `export type Total = { amount: number };\nexport const zero: Total = { amount: 0 };\n`,
+      "src/lib/modules/expenses/total.ts",
+    );
+    expect(result.messages).toEqual([]);
+  });
+
+  it("reports raw colors in components and modules", async () => {
+    const [svelteResult] = await lint(
+      `<script lang="ts">\n  const ink = "#2563eb";\n</script>\n\n<g fill="#2563eb"><circle r="8" /></g>\n`,
+      "src/lib/modules/expenses/expense-total.svelte",
+    );
+    expect(svelteResult.messages.filter((m) => m.fatal)).toEqual([]);
+    expect(svelteResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-raw-color");
+
+    const [moduleResult] = await lint(`export const ink = "#fff";\n`, "src/lib/modules/expenses/ink.ts");
+    expect(moduleResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-raw-color");
+  });
+
+  it("reports disallowed route imports", async () => {
+    const [result] = await lint(
+      `<script>\nimport { Chart } from "#lib/components/charts/chart.svelte";\n</script>\n\n<p>Text</p>\n`,
+      "src/routes/check-ins/+page.svelte",
+    );
+    expect(result.messages.filter((m) => m.fatal)).toEqual([]);
+    expect(result.messages.map((m) => m.ruleId)).toContain("@litespec/route-imports");
+  });
+
+  it("exports all eight rules", () => {
+    expect(Object.keys(litespec.rules).sort()).toEqual([
+      "block-imports",
+      "no-iso-date-constructor",
+      "no-non-const-assertions",
+      "no-raw-color",
+      "no-sm-container-in-blocks",
+      "no-style-element",
+      "no-unpaired-overflow-x",
+      "route-imports",
+    ]);
+  });
+
+  it("reports non-const assertions in modules and routes only", async () => {
+    const [moduleResult] = await lint(
+      `declare const payload: unknown;\nexport const invoice = payload as Invoice;\n`,
+      "src/lib/modules/invoicing/invoice.ts",
+    );
+    expect(moduleResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/no-non-const-assertions",
+    );
+
+    const [generatedResult] = await lint(
+      `declare const payload: unknown;\nexport const invoice = payload as Invoice;\n`,
+      "src/lib/modules/invoicing/invoice.generated.ts",
+    );
+    expect(generatedResult.messages).toEqual([]);
+
+    const [uiResult] = await lint(
+      `declare const payload: unknown;\nexport const label = payload as string;\n`,
+      "src/lib/components/ui/button/button.ts",
+    );
+    expect(uiResult.messages).toEqual([]);
+  });
+
+  it("reports style elements in routes and blocks only", async () => {
+    const styleCode = `<style>\n  .title { margin: 0; }\n</style>\n\n<p class="text-muted-foreground">Expenses</p>\n`;
+    const [routeResult] = await lint(styleCode, "src/routes/expenses/+page.svelte");
+    expect(routeResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-style-element");
+
+    const [blockResult] = await lint(
+      styleCode,
+      "src/lib/components/blocks/metric-strip.svelte",
+    );
+    expect(blockResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-style-element");
+
+    const [uiResult] = await lint(
+      styleCode,
+      "src/lib/components/ui/button/button.svelte",
+    );
+    expect(uiResult.messages).toEqual([]);
+  });
+
+  it("reports unpaired overflow-x and @sm: in blocks only", async () => {
+    const [unpairedResult] = await lint(
+      `<div class="overflow-x-auto"><slot /></div>\n`,
+      "src/lib/components/blocks/data-table.svelte",
+    );
+    expect(unpairedResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/no-unpaired-overflow-x",
+    );
+
+    const [pairedResult] = await lint(
+      `<div class="overflow-x-auto" role="region" tabindex="0"><slot /></div>\n`,
+      "src/lib/components/blocks/data-table.svelte",
+    );
+    expect(pairedResult.messages).toEqual([]);
+
+    const [smResult] = await lint(
+      `<div class="hidden @sm:table-cell">Amount</div>\n`,
+      "src/lib/components/blocks/data-table.svelte",
+    );
+    expect(smResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/no-sm-container-in-blocks",
+    );
+
+    const [mdResult] = await lint(
+      `<div class="hidden @md:table-cell">Amount</div>\n`,
+      "src/lib/components/blocks/data-table.svelte",
+    );
+    expect(mdResult.messages).toEqual([]);
+  });
+
+  it("reports date-only constructor literals and block module imports", async () => {
+    const [dateResult] = await lint(
+      `export const start = new Date("2026-01-15");\n`,
+      "src/lib/modules/expenses/dates.ts",
+    );
+    expect(dateResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/no-iso-date-constructor",
+    );
+
+    const [blockResult] = await lint(
+      `<script>\nimport { listInvoices } from "#lib/modules/invoicing/index.ts";\n</script>\n\n<section><slot /></section>\n`,
+      "src/lib/components/blocks/metric-strip.svelte",
+    );
+    expect(blockResult.messages.map((m) => m.ruleId)).toContain("@litespec/block-imports");
+
+    const [uiBlockResult] = await lint(
+      `<script>\nimport { listInvoices } from "#lib/modules/invoicing/index.ts";\n</script>\n\n<section><slot /></section>\n`,
+      "src/lib/components/ui/button/button.svelte",
+    );
+    expect(uiBlockResult.messages).toEqual([]);
+  });
+});

@@ -1,0 +1,63 @@
+import type { Component } from 'svelte';
+import type { DemoProps } from './types.js';
+
+export type { DemoProps };
+
+export type DemoComponent = Component<DemoProps>;
+
+export type DemoLoader = () => Promise<{ default: DemoComponent }>;
+
+/**
+ * One lazy loader per showcase slug. The preview page imports only the
+ * loader for the slug it renders, so a catalog frame never downloads the
+ * other demos. Keep this map in step with `registry/registry.json`: the
+ * catalog page and the stress suite iterate that manifest, and a slug in
+ * the manifest without a loader here shows the preview error state.
+ */
+export const demoLoaders: Record<string, DemoLoader> = {
+	'litespec-shell-sidebar': () => import('./AppShellDemo.svelte'),
+	'litespec-shell-topbar': () => import('./ShellTopbarDemo.svelte'),
+	'litespec-shell-auth': () => import('./ShellAuthDemo.svelte'),
+	'litespec-page-frame': () => import('./PageFrameDemo.svelte'),
+	'litespec-data-table': () => import('./DataTableDemo.svelte'),
+	'litespec-filter-bar': () => import('./FilterBarDemo.svelte'),
+	'litespec-confirm-dialog': () => import('./ConfirmDialogDemo.svelte'),
+	'litespec-status-badge': () => import('./StatusBadgeDemo.svelte'),
+	'litespec-combobox': () => import('./ComboboxDemo.svelte'),
+	'litespec-date-picker': () => import('./DatePickerDemo.svelte'),
+	'litespec-chart-card': () => import('./ChartCardDemo.svelte'),
+	'litespec-table-helpers': () => import('./TableHelpersDemo.svelte'),
+	'litespec-table-toolbar': () => import('./TableToolbarDemo.svelte'),
+	'litespec-metric-strip': () => import('./MetricStripDemo.svelte'),
+	'litespec-wizard-stepper': () => import('./WizardStepperDemo.svelte'),
+	'litespec-readiness-checklist': () => import('./ReadinessChecklistDemo.svelte'),
+	'litespec-attention-chips': () => import('./AttentionChipsDemo.svelte'),
+	'litespec-breakdown-list': () => import('./BreakdownListDemo.svelte'),
+	'litespec-queue-list': () => import('./QueueListDemo.svelte'),
+	'litespec-companion-sheet': () => import('./CompanionSheetDemo.svelte'),
+	'litespec-date-range-picker': () => import('./DateRangePickerDemo.svelte'),
+	'litespec-date-input': () => import('./DateInputDemo.svelte'),
+	'litespec-multi-select-combobox': () => import('./MultiSelectComboboxDemo.svelte'),
+	'litespec-command-palette': () => import('./CommandPaletteDemo.svelte'),
+	'litespec-action-banner-strip': () => import('./ActionBannerStripDemo.svelte'),
+	'litespec-empty-state': () => import('./EmptyStateDemo.svelte'),
+	'litespec-underline-tabs': () => import('./UnderlineTabsDemo.svelte'),
+	'litespec-detail-drawer': () => import('./DetailDrawerDemo.svelte'),
+	'litespec-rich-list-layout': () => import('./RichListLayoutDemo.svelte'),
+	'litespec-master-detail-layout': () => import('./MasterDetailLayoutDemo.svelte'),
+	'litespec-dashboard-layout': () => import('./DashboardLayoutDemo.svelte'),
+	'litespec-wizard-page-layout': () => import('./WizardPageLayoutDemo.svelte'),
+	'litespec-detail-page-layout': () => import('./DetailPageLayoutDemo.svelte'),
+	'litespec-settings-page-layout': () => import('./SettingsPageLayoutDemo.svelte')
+};
+
+export function hasDemo(slug: string): boolean {
+	return slug in demoLoaders;
+}
+
+export async function loadDemo(slug: string): Promise<DemoComponent | undefined> {
+	const loader = demoLoaders[slug];
+	if (loader === undefined) return undefined;
+	const module = await loader();
+	return module.default;
+}

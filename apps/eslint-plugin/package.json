@@ -1,0 +1,29 @@
+{
+  "name": "@litespec/eslint-plugin",
+  "version": "7.0.0",
+  "type": "module",
+  "description": "The LiteSpec lint rules for Svelte frontends: raw colors live only in app.css and routes keep clean imports.",
+  "license": "MIT",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": ["index.js", "index.d.ts", "src", "README.md"],
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "svelte-eslint-parser": "1.10.1",
+    "typescript-eslint": "8.72.2"
+  },
+  "peerDependencies": {
+    "eslint": "^10.0.0",
+    "svelte": "^5.57.0"
+  },
+  "devDependencies": {
+    "eslint": "10.14.0",
+    "svelte": "catalog:",
+    "vitest": "catalog:"
+  }
+}

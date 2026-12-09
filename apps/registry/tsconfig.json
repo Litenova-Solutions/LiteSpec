@@ -1,0 +1,21 @@
+{
+	"extends": "$app/tsconfig",
+	"compilerOptions": {
+		"resolveJsonModule": true,
+		"strict": true,
+		"paths": {
+			"#lib/*": ["./src/lib/*"],
+			"#blocks/*": ["../../registry/blocks/*"],
+			"@lucide/svelte/icons/*": ["./node_modules/@lucide/svelte/dist/icons/*.svelte.d.ts"],
+			"*": ["./node_modules/*", "../../node_modules/*"]
+		}
+	},
+	"include": [
+		"src",
+		"tests",
+		"*.ts",
+		"*.js",
+		"../../registry/blocks/**/*.ts",
+		"../../registry/blocks/**/*.svelte"
+	]
+}

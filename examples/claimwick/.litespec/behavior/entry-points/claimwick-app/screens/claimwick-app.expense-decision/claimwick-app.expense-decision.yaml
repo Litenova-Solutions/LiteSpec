@@ -1,0 +1,23 @@
+type: screen
+id: screen/claimwick-app.expense-decision
+title: Expense Decision
+summary: A manager clears one submitted expense by approving or refusing it.
+route: /expenses/{expenseId}/decision
+offers:
+- use-case/spending.approve-expense
+- use-case/spending.list-expenses
+- use-case/spending.read-expense
+- use-case/spending.refuse-expense
+serves:
+- step/submit-and-reimburse.decide-expense
+leadsTo:
+- screen/claimwick-app.expense-record
+job: The manager clears one submitted expense by choosing one decision branch.
+archetype: workbench
+states:
+- name: Loading
+  shows: The expense facts show as placeholders while the expense loads.
+- name: Missing
+  shows: The page says the expense does not exist and links back to the expense record.
+- name: Refused
+  shows: The refusal sentence appears beside the branch the manager chose.

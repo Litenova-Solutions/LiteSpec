@@ -1,7 +1,9 @@
 packages:
   - apps/site
+  - apps/registry
   - apps/cli/book
   - apps/cli/fe-reader
+  - apps/eslint-plugin
 
 # The versions the packages share. A package names one with "catalog:" and holds no version of its own.
 catalog:

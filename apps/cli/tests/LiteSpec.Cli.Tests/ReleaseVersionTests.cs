@@ -96,7 +96,8 @@ public sealed class ReleaseVersionTests
 
             try
             {
-                var root = JsonDocument.Parse(File.ReadAllText(file)).RootElement;
+                using var document = JsonDocument.Parse(File.ReadAllText(file));
+                var root = document.RootElement;
                 id = root.ValueKind == JsonValueKind.Object
                     && root.TryGetProperty("$id", out var value)
                     && value.ValueKind == JsonValueKind.String

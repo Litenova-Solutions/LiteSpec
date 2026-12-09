@@ -3,5 +3,38 @@ id: entry-point/claimwick-app
 title: Claimwick App
 summary: Employees reach spending through the expenses app.
 kind: browser
-auth:
+authentication:
 - session
+audience:
+- actor/employee
+- actor/manager
+- actor/finance
+voice: Claimwick addresses the employee plainly and names the next step on every screen.
+languages:
+- en
+- nl
+formats:
+  money: code-and-the-currency-s-own-decimals
+  moment: one-form-per-table-with-the-zone-stated-once
+detailLevels:
+- id: everyday
+  label: Everyday
+  audiences:
+  - actor/employee
+- id: finance
+  label: Finance
+  audiences:
+  - actor/finance
+detailLevelStorage: person
+navigation:
+- name: Expenses
+  items:
+  - label: Expenses
+    screen: screen/claimwick-app.expense-list
+  - label: New expense
+    screen: screen/claimwick-app.new-expense
+- name: Finance audit
+  detailLevel: finance
+  items:
+  - label: Personal data erasure
+    screen: screen/claimwick-app.expense-erasure

@@ -3,7 +3,7 @@
 // neighbors, and the reading time.
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { groups } from "./areas.ts";
+import { groups, registryCatalogUrl, registryLabel } from "./areas.ts";
 import {
   crumbTrail,
   folderOrder,
@@ -14,7 +14,7 @@ import {
   readmeLinkOrder,
   readingTime,
 } from "./nav.ts";
-import { pageByFile, pageUrl, version, type Page } from "./spec.ts";
+import { pageByFile, pageUrl, pages, version, type Page } from "./spec.ts";
 
 describe("readmeLinkOrder", () => {
   it("reads list-item links in order, first occurrence of each", () => {
@@ -54,7 +54,7 @@ describe("pageOrder", () => {
         "scopes.md",
         "principles.md",
         "model.md",
-        "departures.md",
+        "waivers.md",
         "layers.md",
         "intent.md",
         "behavior.md",
@@ -62,22 +62,44 @@ describe("pageOrder", () => {
         "use-cases.md",
         "automation.md",
         "edges.md",
+        "backend-architecture.md",
+        "backend-domain.md",
+        "backend-application.md",
+        "backend-persistence.md",
+        "backend-api.md",
+        "rulebooks.md",
+        "testing.md",
         "privacy.md",
         "access.md",
+        "audit.md",
+        "tenancy.md",
+        "concurrency.md",
+        "integrations.md",
+        "outbox.md",
+        "jobs.md",
+        "lifecycle.md",
+        "locale.md",
+        "ui-ia.md",
+        "ui-page-types.md",
+        "ui-patterns.md",
+        "ui-content.md",
+        "ui-verification.md",
         "agent.md",
         "authoring.md",
         "language.md",
         "writing.md",
         "maintaining.md",
+        "designing.md",
+        "evolution.md",
         "release.md",
       ],
     );
   });
 
-  it("lists pages the README does not link after, by title", () => {
-    const files = pageOrder("docs/frontend/web").map((page) => page.file);
-    assert.strictEqual(files[0], "docs/frontend/web/README.md");
-    assert.strictEqual(files[files.length - 1], "docs/frontend/web/patterns.md");
+  it("follows docs/packs/svelte/README.md after its overview", () => {
+    const files = pageOrder("docs/packs/svelte").map((page) => page.file);
+    assert.strictEqual(files[0], "docs/packs/svelte/README.md");
+    assert.strictEqual(files[files.length - 1], "docs/packs/svelte/golden-slice.md");
   });
 
   it("keeps path order in a folder with no README", () => {
@@ -89,17 +111,15 @@ describe("pageOrder", () => {
 });
 
 describe("folderOrder", () => {
-  it("follows the parent README lists, where patterns.md comes before web/README.md", () => {
-    assert.deepStrictEqual(folderOrder("docs/frontend"), [
-      "docs/frontend/patterns",
-      "docs/frontend/web",
-      "docs/frontend/mobile",
-      "docs/frontend/blazor",
+  it("follows the parent README lists, in pack order", () => {
+    assert.deepStrictEqual(folderOrder("docs/packs"), [
+      "docs/packs/dotnet",
+      "docs/packs/svelte",
+      "docs/packs/android",
     ]);
   });
 
-  it("lists the single subfolder of backend and analyzers", () => {
-    assert.deepStrictEqual(folderOrder("docs/backend"), ["docs/backend/dotnet"]);
+  it("lists the analyzer rules folder", () => {
     assert.deepStrictEqual(folderOrder("docs/analyzers"), ["docs/analyzers/rules"]);
   });
 });
@@ -117,10 +137,10 @@ describe("groupHomeUrl", () => {
 
 describe("crumbTrail", () => {
   it("links the group and area overviews of a standards page", () => {
-    const page = pageByFile("docs/backend/domain.md");
+    const page = pageByFile("docs/core/backend-domain.md");
     assert.deepStrictEqual(crumbTrail(page!), [
       { name: "Standard", url: `/${version}/standard/` },
-      { name: "Backend", url: `/${version}/backend/` },
+      { name: "Core", url: `/${version}/core/` },
     ]);
   });
 
@@ -209,5 +229,17 @@ describe("readingTime", () => {
     const learn = pageByFile("docs/learn/why-litespec.md")!;
     assert.strictEqual(readingTime(learn), Math.max(1, Math.round(learn.markdown.split(/\s+/).length / 220)));
     assert.strictEqual(pageUrl(learn), `/${version}/learn/why-litespec/`);
+  });
+});
+
+describe("registry catalog navigation", () => {
+  it("names the catalog at the version UI Registry URL", () => {
+    assert.strictEqual(registryLabel, "UI Registry");
+    assert.strictEqual(registryCatalogUrl(), `/${version}/ui-registry/`);
+  });
+
+  it("is no docs page and no group home", () => {
+    assert.strictEqual(pages.some((page) => pageUrl(page) === registryCatalogUrl()), false);
+    assert.strictEqual(groups.some((group) => groupHomeUrl(group) === registryCatalogUrl()), false);
   });
 });

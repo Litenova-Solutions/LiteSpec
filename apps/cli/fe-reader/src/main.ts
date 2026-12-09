@@ -4,14 +4,13 @@
 // the run but yield diagnostics in the response.
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { exit } from "node:process";
-import { collectOperations } from "./calls";
-import { absolute, canonical, ensureDir, joinPath, relativeTo, toPosix } from "./files";
+import { exit, stdout } from "node:process";
+import { collectOperations, sharedRootOf } from "./calls";
+import { absolute, canonical, ensureDir, isDirectory, joinPath, relativeTo, toPosix } from "./files";
 import { readTests } from "./tests";
 import { parseRequest, Diagnostic, FrontendFacts, FrontendRequest, PROTOCOL_VERSION, READER_VERSION, ReaderContext, ReaderResponse } from "./protocol";
 import * as ts from "typescript";
 import { VERSION as SVELTE_VERSION } from "svelte/compiler";
-import { readReactRoutes } from "./react";
 import { readModules, readSvelteRoutes } from "./svelte";
 
 function readStdin(): string {
@@ -44,19 +43,37 @@ function readFrontend(request: FrontendRequest, cacheDir: string | null): Fronte
   const scan = readModules(modulesAbs, context);
   const operations = collectOperations(at(request.apiClient), context);
   const aliases = { ...request.aliases };
+  // Standard SvelteKit sources import shared code as $lib/... while the CLI
+  // sends the #lib mapping its package manifest declares. When the request
+  // names no $lib mapping, point it at the shared source root holding the
+  // modules, the frame, and the inline component and domain folders, so those
+  // imports resolve to project files instead of reading as bare specifiers.
+  // An explicit request mapping always wins.
+  if (aliases["$lib"] === undefined) {
+    const sharedAbs = sharedRootOf(modulesAbs, at(request.frame));
+    if (isDirectory(sharedAbs)) aliases["$lib"] = sharedAbs;
+  }
   const routesAbs = at(request.routes);
+  const frameAbs = at(request.frame);
   const routes =
     request.platform === "svelte"
-      ? readSvelteRoutes(routesAbs, modulesAbs, { operations, aliases }, context)
-      : request.platform === "react"
-        ? readReactRoutes(routesAbs, modulesAbs, { operations, aliases }, context)
-        : [];
+      ? readSvelteRoutes(routesAbs, modulesAbs, frameAbs, { operations, aliases }, context)
+      : [];
   const tests = readTests(request.testRoots.map(at), context);
   diagnostics.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
   return { name: request.name, modules: scan.modules, routes, tests, diagnostics };
 }
 
-function main(): void {
+async function writeStdout(payload: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    stdout.write(payload, "utf8", (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+}
+
+async function main(): Promise<void> {
   let text: string;
   try {
     text = readStdin();
@@ -86,14 +103,12 @@ function main(): void {
     frontends,
   };
   try {
-    writeFileSync(1, `${JSON.stringify(response)}\n`, "utf8");
+    await writeStdout(`${JSON.stringify(response)}\n`);
   } catch {
     fail("reader error: cannot write standard output");
   }
 }
 
-try {
-  main();
-} catch (error) {
+void main().catch((error: unknown) => {
   fail(error instanceof Error ? error.message : "reader error");
-}
+});

@@ -1,0 +1,20 @@
+type: waiver
+id: waiver/erasure-example-not-implemented
+title: Erasure Example Not Implemented
+summary: The example implements no erasure command and no erasure read model, so the closure records have no code behind them.
+kind: gap
+waives:
+- aggregate-unimplemented
+- repository-unimplemented
+- use-case-unimplemented
+appliesTo:
+- aggregate/reporting.reimbursed-expense
+- use-case/reporting.erase-company-report-data
+- use-case/spending.erase-company-data
+reason: The example implements no erasure command and no erasure read model yet.
+exitWhen: The gap closes when the example implements the erasure commands with their repositories and aggregate roots.
+expiresOn: 2027-06-01
+closedBy:
+- aggregate/reporting.reimbursed-expense
+- use-case/reporting.erase-company-report-data
+- use-case/spending.erase-company-data

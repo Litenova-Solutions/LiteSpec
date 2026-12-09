@@ -1,0 +1,14 @@
+type: decision
+id: decision/0105-store-each-aggregate-root-as-its-own-document
+title: Store Each Aggregate Root as Its Own Stored Model
+context: "The repository examples load the aggregate type, but the pages did not say whether Infrastructure may introduce a second stored type. A parallel document or row model duplicates the aggregate shape, adds mapping code, and lets query handlers read a persistence type that Application cannot reference. The storage decision must also work for private setters, closed-set states, value objects, and typed identifiers without moving mapping concerns into Domain."
+options:
+  - name: "Map each aggregate root itself through the provider's document or hybrid-row mapping, with the contract owned in Infrastructure"
+    pros: "One shape from the handler to the store, no parallel persistence model, and queries read the aggregate shape through the configured read context."
+    cons: "Infrastructure owns serializers or JSON converters, value converters, discriminators, indexed columns, non-public access, and optimistic concurrency."
+  - name: "Let each project choose between mapping the aggregate and writing parallel persistence types"
+    pros: "Projects keep their existing persistence habit."
+    cons: "Two models of one thing, mapping code between them, and reads split across both."
+choice: "Map each aggregate root itself through the provider's document or hybrid-row mapping, with the contract owned in Infrastructure"
+consequences: "Marten stores each aggregate root as its own document, and EF Core maps it to a hybrid row with a JSON document column and indexed columns under `litespec/packs/dotnet/persistence#store-each-aggregate-root-as-its-own-document`. No provider introduces a parallel persistence model. Query handlers use IQuerySession or IReadDbContext. Marten-specific typed-identifier query and load rules do not reject EF Core value-converted queries; raw SQL still binds underlying values. EF Core configurations live under <Module>/Infrastructure/Persistence/{Aggregates}/, reviewed migrations live under Platform/Persistence/Migrations/, and a single-instance embedded SQLite host can apply reviewed migrations before readiness. Domain carries no persistence attribute."
+reopenedWhen: "A stored aggregate shape cannot be mapped through the aggregate type with the document or hybrid-row contract Infrastructure owns."

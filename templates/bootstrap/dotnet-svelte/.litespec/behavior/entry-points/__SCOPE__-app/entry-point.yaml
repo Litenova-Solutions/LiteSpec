@@ -1,0 +1,20 @@
+type: entry-point
+id: entry-point/__SCOPE__-app
+title: __PROJECT__ App
+summary: The __PROJECT__ web app is where the visitor looks over recorded check-ins. Every Health screen in these records is reached through it, so it is the only entry point of the starter.
+kind: browser
+authentication:
+- session
+audience:
+- actor/health-visitor
+voice: The __PROJECT__ sample addresses the visitor plainly and names the next step on every screen.
+languages:
+- en
+- nl
+navigation:
+- name: Health
+  items:
+  - label: Home
+    screen: screen/__SCOPE__-app.home
+  - label: Check-ins
+    screen: screen/__SCOPE__-app.check-in-list

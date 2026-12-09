@@ -16,6 +16,22 @@ const latestRedirects = {
   hooks: {
     "astro:build:done": ({ dir }) => {
       fs.writeFileSync(new URL("_redirects", dir), `/latest  /${version}/learn/  302\n/latest/*  /${version}/:splat  302\n/${version}/  /${version}/learn/  301\n`);
+      const registryBuild = path.join(root, "apps", "registry", "build");
+      const dest = path.join(fileURLToPath(dir), version, "ui-registry");
+      // Copy only the preview engine output built from apps/registry. Astro
+      // owns the UI Registry index and preview pages at this destination, so
+      // copying the whole showcase build would overwrite them.
+      for (const name of ["preview", "_app"]) {
+        const source = path.join(registryBuild, name);
+        if (!fs.existsSync(source)) {
+          throw new Error(
+            `The UI Registry showcase build is missing ${source}. Run pnpm run build:site, or build apps/registry with PUBLIC_REGISTRY_BASE=/${version}/ui-registry first.`,
+          );
+        }
+        const target = path.join(dest, name);
+        fs.mkdirSync(target, { recursive: true });
+        fs.cpSync(source, target, { recursive: true });
+      }
     },
   },
 };

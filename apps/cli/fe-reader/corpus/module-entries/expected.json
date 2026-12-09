@@ -1,0 +1,63 @@
+{
+  "protocol": 1,
+  "reader": "1.6.0",
+  "frontends": [
+    {
+      "name": "web",
+      "modules": [
+        {
+          "folder": "src/lib/modules/spending/list-expenses",
+          "file": "src/lib/modules/spending/list-expenses/litespec.ts",
+          "line": 1,
+          "marks": []
+        },
+        {
+          "folder": "src/lib/modules/spending/receipts",
+          "file": "src/lib/modules/spending/receipts/litespec.ts",
+          "line": 1,
+          "marks": []
+        },
+        {
+          "folder": "src/lib/modules/spending/submit-expense",
+          "file": "src/lib/modules/spending/submit-expense/litespec.ts",
+          "line": 1,
+          "marks": []
+        }
+      ],
+      "routes": [
+        {
+          "file": "src/routes/expenses/+page.svelte",
+          "line": 4,
+          "address": "/expenses",
+          "marks": [
+            "screen/web.expense-composer"
+          ],
+          "calls": [
+            {
+              "operation": "listExpenses",
+              "file": "src/lib/app/session.ts",
+              "line": 4,
+              "fromLayout": true
+            },
+            {
+              "operation": "listExpenses",
+              "file": "src/lib/modules/spending/list-expenses/client.ts",
+              "line": 4,
+              "fromLayout": false
+            },
+            {
+              "operation": "submitExpense",
+              "file": "src/lib/modules/spending/submit-expense/command.ts",
+              "line": 4,
+              "fromLayout": false
+            }
+          ],
+          "navigations": [],
+          "links": []
+        }
+      ],
+      "tests": [],
+      "diagnostics": []
+    }
+  ]
+}

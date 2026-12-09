@@ -1,0 +1,89 @@
+import { describe, it } from "vitest";
+import { RuleTester } from "eslint";
+import * as svelteParser from "svelte-eslint-parser";
+import routeImports from "../src/route-imports.js";
+
+const ruleTester = new RuleTester();
+const svelte = { parser: svelteParser };
+
+describe("route-imports", () => {
+  it("allows components, blocks, domain, app glue, module entry points, the query cache, SvelteKit helpers, generated contracts, i18n and stylesheets", () => {
+    ruleTester.run("route-imports", routeImports, {
+      valid: [
+        {
+          code: `<script>import Button from "#lib/components/ui/button/button.svelte";
+import { PageFrame } from "#lib/components/blocks/page-frame.svelte";
+import { Money } from "#lib/domain/money.svelte";
+import { buildNavigation } from "#lib/app/navigation.generated";
+import { screenContracts } from "#lib/app/screen-contracts.generated";
+import { listInvoicesQueryOptions } from "#lib/modules/invoicing/index.ts";
+import { createQuery } from "@tanstack/svelte-query";
+import { goto } from "$app/navigation";
+import { title } from "$lib/i18n";
+import "../app.css";</script><p>Invoices</p>`,
+          filename: "src/routes/invoices/+page.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `import { noop } from "@tanstack/svelte-query";
+import { readInvoiceQueryOptions } from "#lib/modules/invoicing/index";
+import { load } from "./$types";`,
+          filename: "src/routes/invoices/[invoiceId]/+page.ts",
+        },
+        {
+          code: `import { readSession } from "#lib/app/session/session.ts";`,
+          filename: "src/routes/invoices/+page.ts",
+        },
+        {
+          code: `<script>import { setSessionContext } from "#lib/app/session/session.ts";</script><slot />`,
+          filename: "src/routes/+layout.svelte",
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `<script>import { Chart } from "#lib/components/charts/chart.svelte";</script><p>Text</p>`,
+          filename: "src/routes/check-ins/+page.svelte",
+          languageOptions: svelte,
+          errors: [
+            { messageId: "disallowedImport", data: { source: "#lib/components/charts/chart.svelte" } },
+          ],
+        },
+        {
+          code: `<script>import { checkInsQueryFn } from "#lib/modules/health/health-checks/list-check-ins/query.ts";</script><p>Text</p>`,
+          filename: "src/routes/check-ins/+page.svelte",
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "disallowedImport",
+              data: { source: "#lib/modules/health/health-checks/list-check-ins/query.ts" },
+            },
+          ],
+        },
+        {
+          code: `<script>import { Dialog } from "bits-ui";</script><p>Text</p>`,
+          filename: "src/routes/check-ins/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "bits-ui" } }],
+        },
+        {
+          code: `import { load } from "../$types";`,
+          filename: "src/routes/check-ins/[checkInId]/+page.ts",
+          errors: [{ messageId: "disallowedImport", data: { source: "../$types" } }],
+        },
+      ],
+    });
+  });
+
+  it("ignores imports outside route files", () => {
+    ruleTester.run("route-imports", routeImports, {
+      valid: [
+        {
+          code: `import { Dialog } from "bits-ui";`,
+          filename: "src/lib/modules/health/check-ins-query.ts",
+        },
+      ],
+      invalid: [],
+    });
+  });
+});

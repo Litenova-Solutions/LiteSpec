@@ -4,17 +4,17 @@
 // page has one name everywhere. The reading order inside each group lives in
 // lib/nav.ts.
 import type { IconName } from "./icons.ts";
-import { pages, type Page } from "./spec.ts";
+import { pages, version, type Page } from "./spec.ts";
 
 export interface Group {
   key: string;
   label: string;
   icon: IconName;
-  /** The first folders under docs/ this group holds, such as backend. */
+  /** The first folders under docs/ this group holds, such as core. */
   areas: string[];
 }
 
-// The five groups of the docs folders, in journey order: understand, do, look
+// The five groups of the docs folders, in flow order: understand, do, look
 // up. The folders stay where they are, because provision IDs derive from page
 // paths; only the navigation groups them. docs/assets/ holds diagrams, not
 // pages. docs/intent/ holds LiteSpec's own research and decisions, so it sits
@@ -23,9 +23,25 @@ export const groups: Group[] = [
   { key: "learn", label: "Learn", icon: "learn", areas: ["learn", "example"] },
   { key: "tutorial", label: "Tutorial", icon: "start", areas: ["tutorial"] },
   { key: "guides", label: "Guides", icon: "file", areas: ["guide"] },
-  { key: "standard", label: "Standard", icon: "core", areas: ["core", "backend", "frontend", "quality", "workspace", "ext"] },
+  { key: "standard", label: "Standard", icon: "core", areas: ["core", "packs", "quality", "workspace", "ext"] },
   { key: "reference", label: "Reference", icon: "book", areas: ["reference", "tools", "analyzers", "maintain"] },
 ];
+
+// The UI Registry catalog and its per-block pages: built in apps/site
+// and published at /<version>/ui-registry/, with live previews from
+// apps/registry. The catalog is not a docs page, so it holds no docs
+// group. Navigation and the sitemap name it through these entries.
+export const registryLabel = "UI Registry";
+
+/** The URL of the UI Registry catalog: /7.0.0/ui-registry/ */
+export function registryCatalogUrl(): string {
+  return `/${version}/ui-registry/`;
+}
+
+/** The URL of one UI Registry block page: /7.0.0/ui-registry/litespec-data-table/ */
+export function registryBlockUrl(name: string): string {
+  return `/${version}/ui-registry/${name}/`;
+}
 
 export function groupOf(area: string): Group {
   return groups.find((group) => group.areas.includes(area)) ?? { key: area, label: areaLabel(area), icon: "file", areas: [area] };
@@ -33,8 +49,7 @@ export function groupOf(area: string): Group {
 
 const AREA_LABELS: Record<string, string> = {
   core: "Core",
-  backend: "Backend",
-  frontend: "Frontend",
+  packs: "Packs",
   quality: "Quality",
   workspace: "Workspace",
   ext: "Extensions",
@@ -57,9 +72,10 @@ export function areaLabel(area: string): string {
 const byFile = new Map(pages.map((page) => [page.file, page]));
 
 /** A folder's overview page: its stack page, its README, or the page beside the
- *  folder that carries its name, such as frontend/patterns.md for frontend/patterns/. */
+ *  folder that carries its name, such as packs/svelte.md for packs/svelte/. */
 export function folderOverview(dir: string): Page | undefined {
-  return byFile.get(`${dir}/stack.md`) ?? byFile.get(`${dir}/README.md`) ?? byFile.get(`${dir}.md`);
+  // A section index README (titled Overview) leads its folder; a stack folder without one opens on its stack page.
+  return byFile.get(`${dir}/README.md`) ?? byFile.get(`${dir}/stack.md`) ?? byFile.get(`${dir}.md`);
 }
 
 /** A group's overview page: the README of the first of its areas that has one. */

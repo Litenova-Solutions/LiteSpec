@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://litespec.dev/6.0.0/schemas/litespec-project.schema.yaml
+# yaml-language-server: $schema=https://litespec.dev/7.0.0/schemas/litespec-project.schema.yaml
 schemaVersion: 1
 project:
   name: __PROJECT__
@@ -6,13 +6,15 @@ size: small
 shape: server
 stacks:
 - dotnet
-- react
+- svelte
 layers:
   intent: litespec
   behavior: litespec
   implementation: litespec
   proof: litespec
-reviewedLiteSpecVersion: 6.0.0
+reviewedLiteSpecVersion: 7.0.0
+# problemTypeBase names the URI prefix of every problem type, with a trailing slash. Without it, a code's problem type is the code's part after its module.
+# problemTypeBase: https://example.com/problems/
 screenshots:
   galleries:
   - apps/web/test-results/gallery
@@ -22,26 +24,41 @@ paths:
   behaviorDocs: .litespec/behavior
   testRoots:
   - apps/api/tests
+# structure declares the additive folder extensions the closed folder sets allow.
+# Each entry names a path pattern, the reason the extra folder exists, the file
+# suffixes it holds, and whether it allows one level of concept subfolders.
+# Extensions never weaken a built-in folder or suffix rule.
+# structure:
+#   extensions:
+#   - path: apps/api/src/Rulebooks
+#     reason: Jurisdiction knowledge sets holding dated country law tables outside modules.
+#     files:
+#     - '*.cs'
+#     subfolders: concept
 stackConfig:
   dotnet:
-    modules: apps/api/src/__PROJECT__.Modules
-    sharedKernel: apps/api/src/__PROJECT__.SharedKernel
+    modules: apps/api/src/Modules/*
+    kernel: apps/api/src/__PROJECT__.Kernel
+    platform: apps/api/src/__PROJECT__.Platform
 frontends:
 - name: web
   path: apps/web
-  platform: react
+  platform: svelte
   ui:
     profile: application-balanced
     globalCss: apps/web/src/styles.css
-ui:
-  package:
-    name: '@__PROJECT__/ui'
-    path: packages/ui
-    componentsJson: packages/ui/components.json
-    primitives: packages/ui/src/components
-    tokens: packages/ui/src/styles/tokens.css
-    sourceLock: packages/ui/ui-source-lock.yaml
-    designContract: packages/ui/DESIGN.md
-    publicExports:
-    - '@__PROJECT__/ui/floorplans'
+# ui:
+  # limits tunes the screen-composition checks: sections caps stacked sections per page, formFields caps fields before a form groups, offers caps use cases before a screen takes a hub frame. Defaults are 3, 6 and 4.
+  # limits:
+  #   sections: 3
+  #   formFields: 6
+  #   offers: 4
+  # verification states the density profile and the level of each audit sensor: block, warn or off.
+  # verification:
+  #   profile: standard
+  #   checks:
+  # copy states the casing style for interface labels, with optional overrides per label role and the acronyms the casing check keeps.
+  # copy:
+  #   casing: sentence-case
+  #   acronyms: [PDF, API]
 selectedExtensions: []

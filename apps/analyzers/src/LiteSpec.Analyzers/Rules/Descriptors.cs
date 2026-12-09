@@ -4,7 +4,7 @@ namespace LiteSpec.Analyzers.Rules;
 
 /// <summary>
 ///     Every diagnostic the package reports. LS1xxx check Domain, LS2xxx the outer layers,
-///     LS3xxx code style in the five production projects, LS4xxx test projects. Each one
+///     LS3xxx code style in every production layer, LS4xxx test projects. Each one
 ///     names the provision it enforces, and its help link opens that provision.
 /// </summary>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
@@ -21,79 +21,149 @@ internal static class Descriptors
     /// <summary>The diagnostic category name for traceability diagnostics.</summary>
     private const string TraceabilityCategory = "LiteSpec.Traceability";
 
-    /// <summary>The provision the related descriptors enforce: keep domain free of outer layer concerns (litespec/backend/dotnet/domain#keep-domain-free-of-outer-layer-concerns).</summary>
-    private static readonly Provision DomainOuterLayers = Provision.Of("backend/dotnet/domain", "keep-domain-free-of-outer-layer-concerns");
-    /// <summary>The provision the related descriptors enforce: model every closed set of domain values without enums (litespec/backend/dotnet/domain#model-every-closed-set-of-domain-values-without-enums).</summary>
-    private static readonly Provision ClosedSets = Provision.Of("backend/dotnet/domain", "model-every-closed-set-of-domain-values-without-enums");
-    /// <summary>The provision the related descriptors enforce: model every aggregate lifecycle with state records (litespec/backend/dotnet/domain#model-every-aggregate-lifecycle-with-state-records).</summary>
-    private static readonly Provision StateRecords = Provision.Of("backend/dotnet/domain", "model-every-aggregate-lifecycle-with-state-records");
-    /// <summary>The provision the related descriptors enforce: reject business violations with domain exceptions (litespec/backend/dotnet/domain#reject-business-violations-with-domain-exceptions).</summary>
-    private static readonly Provision DomainExceptions = Provision.Of("backend/dotnet/domain", "reject-business-violations-with-domain-exceptions");
-    /// <summary>The provision the related descriptors enforce: raise immutable domain facts (litespec/backend/dotnet/domain#raise-immutable-domain-facts).</summary>
-    private static readonly Provision DomainEvents = Provision.Of("backend/dotnet/domain", "raise-immutable-domain-facts");
-    /// <summary>The provision the related descriptors enforce: keep binary floating point out of exact quantities (litespec/backend/domain#keep-binary-floating-point-out-of-exact-quantities).</summary>
-    private static readonly Provision ExactQuantities = Provision.Of("backend/domain", "keep-binary-floating-point-out-of-exact-quantities");
-    /// <summary>The provision the related descriptors enforce: pass nondeterministic values into domain (litespec/backend/domain#pass-nondeterministic-values-into-domain).</summary>
-    private static readonly Provision Nondeterminism = Provision.Of("backend/domain", "pass-nondeterministic-values-into-domain");
-    /// <summary>The provision the related descriptors enforce: keep repository interfaces in domain (litespec/backend/dotnet/domain#keep-repository-interfaces-in-domain).</summary>
-    private static readonly Provision Repositories = Provision.Of("backend/dotnet/domain", "keep-repository-interfaces-in-domain");
-    /// <summary>The provision the related descriptors enforce: document every public domain contract (litespec/backend/dotnet/domain#document-every-public-domain-contract).</summary>
-    private static readonly Provision DomainDocumentation = Provision.Of("backend/dotnet/domain", "document-every-public-domain-contract");
-    /// <summary>The provision the related descriptors enforce: use strongly typed version 7 identifiers (litespec/backend/dotnet/domain#use-strongly-typed-version-7-identifiers).</summary>
-    private static readonly Provision TypedIdentifiers = Provision.Of("backend/dotnet/domain", "use-strongly-typed-version-7-identifiers");
-    /// <summary>The provision the related descriptors enforce: keep implementation types internal (litespec/backend/dotnet/architecture#keep-implementation-types-internal).</summary>
-    private static readonly Provision InternalImplementations = Provision.Of("backend/dotnet/architecture", "keep-implementation-types-internal");
-    /// <summary>The provision the related descriptors enforce: use five application projects (litespec/backend/dotnet/ext/layer-projects#use-five-application-projects).</summary>
-    private static readonly Provision ApplicationProjects = Provision.Of("backend/dotnet/ext/layer-projects", "use-five-application-projects");
-    /// <summary>The provision the related descriptors enforce: respect layer direction in every file (litespec/backend/dotnet/architecture#respect-layer-direction-in-every-file).</summary>
-    private static readonly Provision RespectLayerDirection = Provision.Of("backend/dotnet/architecture", "respect-layer-direction-in-every-file");
-    /// <summary>The provision the related descriptors enforce: keep use case folders isolated (litespec/backend/dotnet/architecture#keep-use-case-folders-isolated).</summary>
-    private static readonly Provision UseCaseIsolation = Provision.Of("backend/dotnet/architecture", "keep-use-case-folders-isolated");
-    /// <summary>The provision the related descriptors enforce: reach another module only through contracts (litespec/backend/dotnet/architecture#reach-another-module-only-through-contracts).</summary>
-    private static readonly Provision ModuleContracts = Provision.Of("backend/dotnet/architecture", "reach-another-module-only-through-contracts");
-    /// <summary>The provision the related descriptors enforce: exclude mvc controllers from the stack (litespec/backend/dotnet/api#exclude-mvc-controllers-from-the-stack).</summary>
-    private static readonly Provision NoControllers = Provision.Of("backend/dotnet/api", "exclude-mvc-controllers-from-the-stack");
-    /// <summary>The provision the related descriptors enforce: stage aggregate writes through repositories (litespec/backend/dotnet/persistence#stage-aggregate-writes-through-repositories).</summary>
-    private static readonly Provision RepositoryWrites = Provision.Of("backend/dotnet/persistence", "stage-aggregate-writes-through-repositories");
-    /// <summary>The provision the related descriptors enforce: name asynchronous operations completely (litespec/workspace/naming#name-asynchronous-operations-completely).</summary>
-    private static readonly Provision AsyncNames = Provision.Of("workspace/naming", "name-asynchronous-operations-completely");
-    /// <summary>The provision the related descriptors enforce: keep implementation style consistent (litespec/backend/dotnet/naming#keep-implementation-style-consistent).</summary>
-    private static readonly Provision ImplementationStyle = Provision.Of("backend/dotnet/naming", "keep-implementation-style-consistent");
+    /// <summary>The provision the related descriptors enforce: keep domain free of outer layer concerns (litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns).</summary>
+    private static readonly Provision DomainOuterLayers = Provision.Of("packs/dotnet/domain", "keep-domain-free-of-outer-layer-concerns");
+    /// <summary>The provision the related descriptors enforce: model every closed set of domain values without enums (litespec/packs/dotnet/domain#model-every-closed-set-of-domain-values-without-enums).</summary>
+    private static readonly Provision ClosedSets = Provision.Of("packs/dotnet/domain", "model-every-closed-set-of-domain-values-without-enums");
+    /// <summary>The provision the related descriptors enforce: model every aggregate lifecycle with state records (litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records).</summary>
+    private static readonly Provision StateRecords = Provision.Of("packs/dotnet/domain", "model-every-aggregate-lifecycle-with-state-records");
+    /// <summary>The provision the related descriptors enforce: reject business violations with domain exceptions (litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions).</summary>
+    private static readonly Provision DomainExceptions = Provision.Of("packs/dotnet/domain", "reject-business-violations-with-domain-exceptions");
+    /// <summary>The provision the related descriptors enforce: raise immutable domain facts (litespec/packs/dotnet/domain#raise-immutable-domain-facts).</summary>
+    private static readonly Provision DomainEvents = Provision.Of("packs/dotnet/domain", "raise-immutable-domain-facts");
+    /// <summary>The provision the related descriptors enforce: keep binary floating point out of exact quantities (litespec/core/backend-domain#keep-binary-floating-point-out-of-exact-quantities).</summary>
+    private static readonly Provision ExactQuantities = Provision.Of("core/backend-domain", "keep-binary-floating-point-out-of-exact-quantities");
+    /// <summary>The provision the related descriptors enforce: pass nondeterministic values into domain (litespec/core/backend-domain#pass-nondeterministic-values-into-domain).</summary>
+    private static readonly Provision Nondeterminism = Provision.Of("core/backend-domain", "pass-nondeterministic-values-into-domain");
+    /// <summary>The provision the related descriptors enforce: keep repository interfaces in domain (litespec/packs/dotnet/domain#keep-repository-interfaces-in-domain).</summary>
+    private static readonly Provision Repositories = Provision.Of("packs/dotnet/domain", "keep-repository-interfaces-in-domain");
+    /// <summary>The provision the related descriptors enforce: document every public domain contract (litespec/core/backend-domain#document-every-public-domain-contract).</summary>
+    private static readonly Provision DomainDocumentation = Provision.Of("core/backend-domain", "document-every-public-domain-contract");
+    /// <summary>The provision the related descriptors enforce: use strongly typed version 7 identifiers (litespec/packs/dotnet/domain#use-strongly-typed-version-7-identifiers).</summary>
+    private static readonly Provision TypedIdentifiers = Provision.Of("packs/dotnet/domain", "use-strongly-typed-version-7-identifiers");
+    /// <summary>The provision the related descriptors enforce: offer a non-throwing parse on validated value types (litespec/packs/dotnet/domain#offer-a-non-throwing-parse-on-validated-value-types).</summary>
+    private static readonly Provision NonThrowingParse = Provision.Of("packs/dotnet/domain", "offer-a-non-throwing-parse-on-validated-value-types");
+    /// <summary>The provision the related descriptors enforce: keep static helper classes out of domain (litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain).</summary>
+    private static readonly Provision StaticHelpers = Provision.Of("packs/dotnet/domain", "keep-static-helper-classes-out-of-domain");
+    /// <summary>The provision the related descriptors enforce: keep asynchronous reads out of domain (litespec/packs/dotnet/domain#keep-asynchronous-reads-out-of-domain).</summary>
+    private static readonly Provision AsynchronousReads = Provision.Of("packs/dotnet/domain", "keep-asynchronous-reads-out-of-domain");
+    /// <summary>The provision the related descriptors enforce: name every result after its use case and message kind (litespec/workspace/naming#name-every-result-after-its-use-case-and-message-kind).</summary>
+    private static readonly Provision ResultNames = Provision.Of("workspace/naming", "name-every-result-after-its-use-case-and-message-kind");
+    /// <summary>The provision the development shortcut descriptor enforces: keep development shortcuts out of release builds (litespec/quality/development#keep-development-shortcuts-out-of-release-builds).</summary>
+    private static readonly Provision DevelopmentShortcuts = Provision.Of("quality/development", "keep-development-shortcuts-out-of-release-builds");
+    /// <summary>The provision the related descriptors enforce: keep implementation types internal (litespec/packs/dotnet/architecture#keep-implementation-types-internal).</summary>
+    private static readonly Provision InternalImplementations = Provision.Of("packs/dotnet/architecture", "keep-implementation-types-internal");
+    /// <summary>The provision the related descriptors enforce: follow layer direction in every file (litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file).</summary>
+    private static readonly Provision RespectLayerDirection = Provision.Of("packs/dotnet/architecture", "follow-layer-direction-in-every-file");
+    /// <summary>The provision the related descriptors enforce: keep use case folders isolated (litespec/packs/dotnet/architecture#keep-use-case-folders-isolated).</summary>
+    private static readonly Provision UseCaseIsolation = Provision.Of("packs/dotnet/architecture", "keep-use-case-folders-isolated");
+    /// <summary>The provision the related descriptors enforce: reach another module only through contracts (litespec/packs/dotnet/architecture#reach-another-module-only-through-contracts).</summary>
+    private static readonly Provision ModuleContracts = Provision.Of("packs/dotnet/architecture", "reach-another-module-only-through-contracts");
+    /// <summary>The provision the related descriptors enforce: publish only data from each contracts project (litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project).</summary>
+    private static readonly Provision ContractsData = Provision.Of("packs/dotnet/architecture", "publish-only-data-from-each-contracts-project");
+    /// <summary>The provision the related descriptors enforce: exclude mvc controllers from the stack (litespec/packs/dotnet/api#exclude-mvc-controllers-from-the-stack).</summary>
+    private static readonly Provision NoControllers = Provision.Of("packs/dotnet/api", "exclude-mvc-controllers-from-the-stack");
+    /// <summary>The provision the related descriptors enforce: stage aggregate writes through repositories (litespec/packs/dotnet/persistence#stage-aggregate-writes-through-repositories).</summary>
+    private static readonly Provision RepositoryWrites = Provision.Of("packs/dotnet/persistence", "stage-aggregate-writes-through-repositories");
+    /// <summary>The provision the related descriptors enforce: name asynchronous operations completely (litespec/workspace/naming#reveal-asynchrony-and-cancellation-in-operation-names).</summary>
+    private static readonly Provision AsyncNames = Provision.Of("workspace/naming", "reveal-asynchrony-and-cancellation-in-operation-names");
+    /// <summary>The provision the related descriptors enforce: keep implementation style consistent (litespec/packs/dotnet/naming#keep-implementation-style-consistent).</summary>
+    private static readonly Provision ImplementationStyle = Provision.Of("packs/dotnet/naming", "keep-implementation-style-consistent");
+    /// <summary>The provision the related descriptors enforce: put the cancellation token last (litespec/packs/dotnet/naming#put-the-cancellation-token-last).</summary>
+    private static readonly Provision CancellationTokenLast = Provision.Of("packs/dotnet/naming", "put-the-cancellation-token-last");
+    /// <summary>The provision the related descriptors enforce: match C# files and primary types (litespec/packs/dotnet/naming#match-c-files-and-primary-types).</summary>
+    private static readonly Provision FileTypeNames = Provision.Of("packs/dotnet/naming", "match-c-files-and-primary-types");
     /// <summary>The provision the related descriptors enforce: use architectural suffixes (litespec/workspace/naming#use-architectural-suffixes).</summary>
     private static readonly Provision RoleSuffixes = Provision.Of("workspace/naming", "use-architectural-suffixes");
+    /// <summary>The provision the related descriptors enforce: name every event type by its kind (litespec/packs/dotnet/naming#name-every-event-type-by-its-kind).</summary>
+    private static readonly Provision EventKindSuffixes = Provision.Of("packs/dotnet/naming", "name-every-event-type-by-its-kind");
     /// <summary>The provision the related descriptors enforce: name result parts after their result (litespec/workspace/naming#name-result-parts-after-their-result).</summary>
     private static readonly Provision ResultParts = Provision.Of("workspace/naming", "name-result-parts-after-their-result");
     /// <summary>The provision the related descriptors enforce: name repository variables after their interface (litespec/workspace/naming#name-repository-variables-after-their-interface).</summary>
     private static readonly Provision RepositoryVariables = Provision.Of("workspace/naming", "name-repository-variables-after-their-interface");
-    /// <summary>The provision the related descriptors enforce: project queries directly (litespec/backend/application#project-queries-directly).</summary>
-    private static readonly Provision QueryProjection = Provision.Of("backend/application", "project-queries-directly");
-    /// <summary>The provision the related descriptors enforce: enforce target authorization in the pipeline (litespec/backend/application#enforce-target-authorization-in-the-pipeline).</summary>
-    private static readonly Provision TargetAuthorization = Provision.Of("backend/application", "enforce-target-authorization-in-the-pipeline");
-    /// <summary>The provision the related descriptors enforce: declare audit values beside the message (litespec/backend/application#declare-audit-values-beside-the-message).</summary>
-    private static readonly Provision AuditValues = Provision.Of("backend/application", "declare-audit-values-beside-the-message");
-    /// <summary>The provision the related descriptors enforce: implement one outcome path per command (litespec/backend/application#implement-one-outcome-path-per-command).</summary>
-    private static readonly Provision OutcomePath = Provision.Of("backend/application", "implement-one-outcome-path-per-command");
-    /// <summary>The provision the related descriptors enforce: issue per record work from a job (litespec/backend/application#issue-per-record-work-from-a-job).</summary>
-    private static readonly Provision PerRecordWork = Provision.Of("backend/application", "issue-per-record-work-from-a-job");
-    /// <summary>The provision the related descriptors enforce: keep uniqueness out of handlers (litespec/backend/persistence#keep-uniqueness-out-of-handlers).</summary>
-    private static readonly Provision UniquenessOutOfHandlers = Provision.Of("backend/persistence", "keep-uniqueness-out-of-handlers");
+    /// <summary>The provision the related descriptors enforce: project queries directly (litespec/core/backend-application#project-queries-directly).</summary>
+    private static readonly Provision QueryProjection = Provision.Of("core/backend-application", "project-queries-directly");
+    /// <summary>The provision the related descriptors enforce: enforce target authorization in the pipeline (litespec/core/backend-application#enforce-target-authorization-in-the-pipeline).</summary>
+    private static readonly Provision TargetAuthorization = Provision.Of("core/backend-application", "enforce-target-authorization-in-the-pipeline");
+    /// <summary>The provision the related descriptors enforce: declare audit values beside the message (litespec/core/backend-application#declare-the-audit-target-and-reason-beside-the-message).</summary>
+    private static readonly Provision AuditValues = Provision.Of("core/backend-application", "declare-the-audit-target-and-reason-beside-the-message");
+    /// <summary>The provision the related descriptors enforce: implement one outcome path per command (litespec/core/backend-application#implement-one-outcome-path-per-command).</summary>
+    private static readonly Provision OutcomePath = Provision.Of("core/backend-application", "implement-one-outcome-path-per-command");
+    /// <summary>The provision the related descriptors enforce: issue per record work from a job (litespec/core/backend-application#issue-per-record-work-from-a-job).</summary>
+    private static readonly Provision PerRecordWork = Provision.Of("core/backend-application", "issue-per-record-work-from-a-job");
+    /// <summary>The provision the related descriptors enforce: keep uniqueness out of handlers (litespec/core/backend-persistence#keep-uniqueness-out-of-handlers).</summary>
+    private static readonly Provision UniquenessOutOfHandlers = Provision.Of("core/backend-persistence", "keep-uniqueness-out-of-handlers");
+    /// <summary>The provision the related descriptors enforce: compare typed identifiers by their underlying values in queries (litespec/packs/dotnet/persistence#compare-typed-identifiers-by-their-underlying-values-in-queries).</summary>
+    private static readonly Provision TypedIdentifierQueryValues = Provision.Of("packs/dotnet/persistence", "compare-typed-identifiers-by-their-underlying-values-in-queries");
+    /// <summary>The provision the related descriptors enforce: compare typed identifiers by their underlying values in queries (litespec/packs/dotnet/persistence#compare-typed-identifiers-by-their-underlying-values-in-queries).</summary>
+    private static readonly Provision TypedIdentifierUnderlyingValues = Provision.Of("packs/dotnet/persistence", "compare-typed-identifiers-by-their-underlying-values-in-queries");
+    /// <summary>The provision the related descriptors enforce: read rules through the rulebook model (litespec/core/rulebooks#read-each-rulebook-through-its-model).</summary>
+    private static readonly Provision RulebookThroughModel = Provision.Of("core/rulebooks", "read-each-rulebook-through-its-model");
+    /// <summary>The provision the related descriptors enforce: keep variant sets free of logic (litespec/core/rulebooks#keep-variant-sets-free-of-logic).</summary>
+    private static readonly Provision VariantSetData = Provision.Of("core/rulebooks", "keep-variant-sets-free-of-logic");
+    /// <summary>The provision the related descriptors enforce: read rules by role and date (litespec/core/rulebooks#read-rules-by-role-and-date).</summary>
+    private static readonly Provision RulebookByRole = Provision.Of("core/rulebooks", "read-rules-by-role-and-date");
+    /// <summary>The provision the related descriptors enforce: load documents keyed by typed identifiers one at a time (litespec/packs/dotnet/persistence#load-documents-keyed-by-typed-identifiers-one-at-a-time).</summary>
+    private static readonly Provision TypedIdentifierDocumentLoads = Provision.Of("packs/dotnet/persistence", "load-documents-keyed-by-typed-identifiers-one-at-a-time");
     /// <summary>The provision the related descriptors enforce: mark the test that proves each scenario (litespec/quality/testing#prove-each-scenario-through-the-public-boundary).</summary>
     private static readonly Provision ScenarioProof = Provision.Of("quality/testing", "prove-each-scenario-through-the-public-boundary");
+    /// <summary>The provision the related descriptors enforce: keep command handlers to load, call and stage (litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage).</summary>
+    private static readonly Provision CommandHandlerStages = Provision.Of("core/backend-application", "keep-command-handlers-to-load-call-and-stage");
+    /// <summary>The provision the related descriptors enforce: emit declared integration events after commit (litespec/core/backend-application#stage-declared-module-and-integration-events-in-the-commit).</summary>
+    private static readonly Provision EmitAfterCommit = Provision.Of("core/backend-application", "stage-declared-module-and-integration-events-in-the-commit");
+    /// <summary>The provision the related descriptors enforce: pass explicit mediation settings to nested use cases (litespec/packs/dotnet/application#pass-explicit-mediation-settings-to-nested-use-cases).</summary>
+    private static readonly Provision HandlerMediationSettings = Provision.Of("packs/dotnet/application", "pass-explicit-mediation-settings-to-nested-use-cases");
+    /// <summary>The provision the related descriptors enforce: map failures to statuses in the global exception handler (litespec/packs/dotnet/api#map-failures-to-statuses-in-the-global-exception-handler).</summary>
+    private static readonly Provision UnknownRecordRefusals = Provision.Of("packs/dotnet/api", "map-failures-to-statuses-in-the-global-exception-handler");
+    /// <summary>The provision the related descriptors enforce: read time from the scoped clock (litespec/core/backend-application#read-time-from-the-scoped-clock).</summary>
+    private static readonly Provision ProductionClockReads = Provision.Of("core/backend-application", "read-time-from-the-scoped-clock");
+
+    /// <summary>The provision the related descriptors enforce: inject the execution context instead of reading ambient state (litespec/packs/dotnet/application#inject-the-execution-context-instead-of-reading-ambient-state).</summary>
+    private static readonly Provision InjectedExecutionContext = Provision.Of("packs/dotnet/application", "inject-the-execution-context-instead-of-reading-ambient-state");
+
+    /// <summary>The provision the related descriptors enforce: build collaborators through the container (litespec/core/backend-application#build-collaborators-through-the-container).</summary>
+    private static readonly Provision ContainerBuiltCollaborators = Provision.Of("core/backend-application", "build-collaborators-through-the-container");
     /// <summary>The provision the related descriptors enforce: point code and tests up to records (litespec/core/system#point-code-and-tests-up-to-records).</summary>
     private static readonly Provision PointToRecords = Provision.Of("core/system", "point-code-and-tests-up-to-records");
-    /// <summary>The provision the related descriptors enforce: write each mark in the declared style (litespec/backend/dotnet/stack#write-each-mark-in-the-declared-style).</summary>
-    private static readonly Provision DeclaredStyle = Provision.Of("backend/dotnet/stack", "write-each-mark-in-the-declared-style");
-    /// <summary>The provision the related descriptors enforce: generate runtime values from the records (litespec/backend/dotnet/stack#generate-runtime-values-from-the-records).</summary>
-    private static readonly Provision RuntimeValues = Provision.Of("backend/dotnet/stack", "generate-runtime-values-from-the-records");
-    /// <summary>The provision the related descriptors enforce: declare marked events and exceptions as partial types (litespec/backend/dotnet/stack#declare-marked-events-and-exceptions-as-partial-types).</summary>
-    private static readonly Provision PartialTypes = Provision.Of("backend/dotnet/stack", "declare-marked-events-and-exceptions-as-partial-types");
-    /// <summary>The provision the related descriptors enforce: raise the declared events from the marked act (litespec/backend/domain#raise-the-declared-events-from-the-marked-act).</summary>
-    private static readonly Provision MarkedAct = Provision.Of("backend/domain", "raise-the-declared-events-from-the-marked-act");
+    /// <summary>The provision the related descriptors enforce: construct aggregate parts only inside the root (litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root).</summary>
+    private static readonly Provision AggregateConstruction = Provision.Of("packs/dotnet/domain", "construct-aggregate-parts-only-inside-the-root");
+    /// <summary>The provision the related descriptors enforce: model child entities as sealed classes (litespec/packs/dotnet/domain#model-child-entities-as-sealed-classes).</summary>
+    private static readonly Provision ChildEntities = Provision.Of("packs/dotnet/domain", "model-child-entities-as-sealed-classes");
+    /// <summary>The provision the related descriptors enforce: reference other aggregates by typed identifier (litespec/packs/dotnet/domain#reference-other-aggregates-by-typed-identifier).</summary>
+    private static readonly Provision TypedAggregateRefs = Provision.Of("packs/dotnet/domain", "reference-other-aggregates-by-typed-identifier");
+    /// <summary>The provision the related descriptors enforce: declare each pipeline concern in its own class (litespec/workspace/design#declare-each-pipeline-concern-in-its-own-class).</summary>
+    private static readonly Provision PipelineConcern = Provision.Of("workspace/design", "declare-each-pipeline-concern-in-its-own-class");
+    /// <summary>The provision the related descriptors enforce: plug modules into the platform through contributions (litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions).</summary>
+    private static readonly Provision PlatformContributions = Provision.Of("packs/dotnet/architecture", "plug-modules-into-the-platform-through-contributions");
+    /// <summary>The provision the related descriptors enforce: expose only contracts and the entry point (litespec/packs/dotnet/architecture#expose-only-contracts-and-the-entry-point).</summary>
+    private static readonly Provision ModuleSurface = Provision.Of("packs/dotnet/architecture", "expose-only-contracts-and-the-entry-point");
+    /// <summary>The provision the related descriptors enforce: produce file formats in infrastructure (litespec/core/backend-architecture#produce-file-formats-in-infrastructure).</summary>
+    private static readonly Provision FileFormats = Provision.Of("core/backend-architecture", "produce-file-formats-in-infrastructure");
+    /// <summary>The provision the read-model write descriptor enforces: place each read model in its top-level read models folder (litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder).</summary>
+    private static readonly Provision ReadModelHome = Provision.Of("packs/dotnet/architecture", "place-each-read-model-in-its-top-level-read-models-folder");
+    /// <summary>The provision the platform leak descriptor enforces: name no business identifier in the platform (litespec/packs/dotnet/architecture#name-no-business-identifier-in-the-platform).</summary>
+    private static readonly Provision PlatformNamesNoModule = Provision.Of("packs/dotnet/architecture", "name-no-business-identifier-in-the-platform");
+    /// <summary>The provision the MCP placement descriptor enforces: place MCP tool adapters in the Mcp folder (litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder).</summary>
+    private static readonly Provision McpToolHome = Provision.Of("packs/dotnet/api", "place-mcp-tool-adapters-in-the-mcp-folder");
+    /// <summary>The provision the typed route identifier descriptor enforces: bind typed identifiers with parsable routes (litespec/packs/dotnet/api#bind-typed-identifiers-with-parsable-routes).</summary>
+    private static readonly Provision ParsableRouteIdentifiers = Provision.Of("packs/dotnet/api", "bind-typed-identifiers-with-parsable-routes");
+    /// <summary>The provision the session binding descriptor enforces: bind session and workspace with a shared parameter binder (litespec/packs/dotnet/api#bind-session-and-workspace-with-a-shared-parameter-binder).</summary>
+    private static readonly Provision SessionBinder = Provision.Of("packs/dotnet/api", "bind-session-and-workspace-with-a-shared-parameter-binder");
+    /// <summary>The provision the typed result descriptor enforces: return typed results from each endpoint (litespec/packs/dotnet/api#return-typed-results-from-each-endpoint).</summary>
+    private static readonly Provision TypedEndpointResults = Provision.Of("packs/dotnet/api", "return-typed-results-from-each-endpoint");
+    /// <summary>The provision the related descriptors enforce: avoid primary constructors on classes and structs (litespec/workspace/naming#avoid-primary-constructors-on-classes-and-structs).</summary>
+    private static readonly Provision NoPrimaryConstructors = Provision.Of("workspace/naming", "avoid-primary-constructors-on-classes-and-structs");
+    /// <summary>The provision the related descriptors enforce: write each mark in the declared style (litespec/packs/dotnet/stack#write-each-mark-in-the-declared-style).</summary>
+    private static readonly Provision DeclaredStyle = Provision.Of("packs/dotnet/stack", "write-each-mark-in-the-declared-style");
+    /// <summary>The provision the related descriptors enforce: generate runtime values from the records (litespec/packs/dotnet/stack#generate-runtime-values-from-the-records).</summary>
+    private static readonly Provision RuntimeValues = Provision.Of("packs/dotnet/stack", "generate-runtime-values-from-the-records");
+    /// <summary>The provision the related descriptors enforce: declare marked events and exceptions as partial types (litespec/packs/dotnet/stack#declare-marked-events-and-exceptions-as-partial-types).</summary>
+    private static readonly Provision PartialTypes = Provision.Of("packs/dotnet/stack", "declare-marked-events-and-exceptions-as-partial-types");
     /// <summary>The LS1001 descriptor: Domain references an outer-layer concern.</summary>
     public static readonly DiagnosticDescriptor LS1001 = Create("LS1001", DomainCategory, DomainOuterLayers,
         "Domain references an outer-layer concern",
         "Domain uses '{0}' from '{1}', an outer-layer concern",
-        "Domain references only the .NET base class library and project-owned Domain types: no persistence, web, messaging, mediator, logging, configuration, dependency injection, serialization, or Application, Infrastructure or WebApi type.");
+        "Domain references only the .NET base class library and project-owned Domain types: no persistence, web, messaging, mediator, logging, configuration, dependency injection, serialization, or Application, Ports, Infrastructure or WebApi type.");
 
     /// <summary>The LS1002 descriptor: Domain declares an enum.</summary>
     public static readonly DiagnosticDescriptor LS1002 = Create("LS1002", DomainCategory, ClosedSets,
@@ -130,8 +200,8 @@ internal static class Descriptors
     /// <summary>The LS1007 descriptor: Domain event is not an immutable record.</summary>
     public static readonly DiagnosticDescriptor LS1007 = Create("LS1007", DomainCategory, DomainEvents,
         "Domain event is not an immutable record",
-        "Domain event '{0}' must be a record named '{{Aggregate}}{{PastFact}}Event' with no settable members",
-        "A domain event is a public immutable record named {Aggregate}{PastFact}Event implementing IDomainEvent and carrying business data only.");
+        "Domain event '{0}' must be a record named '{{Aggregate}}{{PastFact}}DomainEvent' with no settable members",
+        "A domain event is a public immutable record named {Aggregate}{PastFact}DomainEvent implementing IDomainEvent and carrying business data only.");
 
     /// <summary>The LS1008 descriptor: Domain uses binary floating point.</summary>
     public static readonly DiagnosticDescriptor LS1008 = Create("LS1008", DomainCategory, ExactQuantities,
@@ -169,6 +239,72 @@ internal static class Descriptors
         "Switch on '{0}' leaves '{1}' to its discard arm; handle every sealed case explicitly",
         "A switch over an abstract state or closed-set record gives every sealed case its own arm and keeps the discard arm for values outside the sealed set. The compiler does not check the switch, so a case left to the discard arm reaches it at run time.");
 
+    /// <summary>The LS1014 descriptor: Aggregate part constructed outside its Domain folder.</summary>
+    public static readonly DiagnosticDescriptor LS1014 = Create("LS1014", DomainCategory, AggregateConstruction,
+        "Aggregate part constructed outside its Domain folder",
+        "'{0}' belongs to the '{1}' aggregate; construct it through the root instead of here",
+        "Application, WebApi, reactions and jobs call only the root's named factories and methods with plain inputs. They never construct an entity or value object that belongs to an aggregate.");
+
+    /// <summary>The LS1015 descriptor: Non-root type exposes public mutation.</summary>
+    public static readonly DiagnosticDescriptor LS1015 = Create("LS1015", DomainCategory, ChildEntities,
+        "Non-root type exposes public mutation",
+        "'{0}' is a non-root type of the '{1}' aggregate; {2}",
+        "Only the root changes its aggregate: entities and value objects inside an aggregate have no public setters, no public constructors and no public mutable collections.");
+
+    /// <summary>The LS1016 descriptor: Aggregate references another aggregate by object.</summary>
+    public static readonly DiagnosticDescriptor LS1016 = Create("LS1016", DomainCategory, TypedAggregateRefs,
+        "Aggregate references another aggregate by object",
+        "'{0}' is typed as '{1}' of the '{2}' aggregate; reference it by its typed id",
+        "An aggregate references another aggregate by its typed id only, never by object reference.");
+
+    /// <summary>The LS1017 descriptor: Validated value type offers no non-throwing parse.</summary>
+    public static readonly DiagnosticDescriptor LS1017 = Create("LS1017", DomainCategory, NonThrowingParse,
+        "Validated value type offers no non-throwing parse",
+        "'{0}' validates in its constructor and offers no non-throwing parse; add a TryParse the serializer and the API boundary can call",
+        "A typed identifier or value type whose constructor throws on invalid input offers a non-throwing parse, so the serializer and the API boundary read invalid input without throwing.");
+
+    /// <summary>The LS1018 descriptor: Static helper class in Domain.</summary>
+    public static readonly DiagnosticDescriptor LS1018 = Create("LS1018", DomainCategory, StaticHelpers,
+        "Static helper class in Domain",
+        "'{0}' holds only static members in Domain; make it a value object method, a closed set, a method on the aggregate root, an injected Domain service, or move it out of Domain",
+        "Domain holds no procedural static class. A single-value check or calculation is a method or factory of a value object, a set of named constants is a closed set, a rule over one aggregate is a method on its root, a rule over several aggregates is an injected Domain service, and a report shaper or cross-aggregate read moves to Application. A class that declares only static members counts as a static helper too. A class whose members are all extension methods is allowed.");
+
+    /// <summary>The LS1019 descriptor: Asynchronous method in Domain.</summary>
+    public static readonly DiagnosticDescriptor LS1019 = Create("LS1019", DomainCategory, AsynchronousReads,
+        "Asynchronous method in Domain",
+        "'{0}' returns a task in Domain; only repository interfaces declare asynchronous members",
+        "Domain decides from values already loaded, so no Domain method returns Task, ValueTask or IAsyncEnumerable or is marked async. Only a repository interface named I*Repository declares asynchronous members; Application loads what Domain needs before it calls the root.");
+
+    /// <summary>The LS1020 descriptor: Stateless class instantiated to call a procedure.</summary>
+    public static readonly DiagnosticDescriptor LS1020 = Create("LS1020", DomainCategory, StaticHelpers,
+        "Stateless class instantiated to call a procedure",
+        "'{0}' creates '{1}', a class with no state, only to call it; put the rule on the aggregate root, its value objects, or an injected Domain service",
+        "A Domain or Application file never creates a stateless class to call a procedure on it. The rule lives on the aggregate root or its value objects, or in a Domain service the container injects.");
+
+    /// <summary>The LS1021 descriptor: Static pass-through method on an aggregate root.</summary>
+    public static readonly DiagnosticDescriptor LS1021 = Create("LS1021", DomainCategory, StaticHelpers,
+        "Static pass-through method on an aggregate root",
+        "Aggregate root '{0}' declares static method '{1}', which {2}; move the check into the root's use-case act or inject the Domain service",
+        "An aggregate root declares no public static method that returns or throws a Domain exception or delegates to a Domain service. Factories that return the root stay allowed.");
+
+    /// <summary>The LS1022 descriptor: Domain aggregate type lacks its aggregate root prefix.</summary>
+    public static readonly DiagnosticDescriptor LS1022 = Create("LS1022", DomainCategory, ResultParts,
+        "Domain aggregate type lacks its aggregate root prefix",
+        "Type '{0}' sits under aggregate '{1}' and must start with '{2}'",
+        "Every type declared under Domain/{Plural}/ starts with the aggregate root name (or I{AggregateRoot} for its repository interface), so every aggregate-owned type is globally unambiguous.");
+
+    /// <summary>The LS1023 descriptor: Domain service name or placement is wrong.</summary>
+    public static readonly DiagnosticDescriptor LS1023 = Create("LS1023", DomainCategory, RoleSuffixes,
+        "Domain service name or placement is wrong",
+        "'{0}' {1}",
+        "Every domain service class in Domain/Services/ ends in DomainService, and no type outside Domain/Services/ ends in DomainService.");
+
+    /// <summary>The LS1024 descriptor: Domain exception lacks DomainException suffix.</summary>
+    public static readonly DiagnosticDescriptor LS1024 = Create("LS1024", DomainCategory, DomainExceptions,
+        "Domain exception lacks DomainException suffix",
+        "Domain exception '{0}' must inherit DomainException and end in 'DomainException'",
+        "Every exception in Domain/{Plural}/Exceptions/ inherits DomainException and is named {AggregateRoot}{Refusal}DomainException.");
+
     /// <summary>The LS2001 descriptor: Implementation type is not internal sealed.</summary>
     public static readonly DiagnosticDescriptor LS2001 = Create("LS2001", LayersCategory, InternalImplementations,
         "Implementation type is not internal sealed",
@@ -181,11 +317,11 @@ internal static class Descriptors
         "'{0}' derives from '{1}'; map one IEndpoint per operation instead",
         "A WebApi project never routes requests through MVC controllers or ControllerBase.");
 
-    /// <summary>The LS2004 descriptor: Command handler writes through a document session.</summary>
+    /// <summary>The LS2004 descriptor: Command handler writes through a document session or database context.</summary>
     public static readonly DiagnosticDescriptor LS2004 = Create("LS2004", LayersCategory, RepositoryWrites,
-        "Command handler writes through a document session",
+        "Command handler writes through a document session or database context",
         "Command handler '{0}' uses '{1}'; stage aggregate writes through a Domain repository",
-        "A command handler reaches persistence only through a Domain repository, never through IDocumentSession.");
+        "A command handler reaches persistence only through a Domain repository, never through IDocumentSession or DbContext.");
 
     /// <summary>The LS2005 descriptor: Handler name lacks its command or query suffix.</summary>
     public static readonly DiagnosticDescriptor LS2005 = Create("LS2005", LayersCategory, RoleSuffixes,
@@ -207,9 +343,9 @@ internal static class Descriptors
 
     /// <summary>The LS2009 descriptor: Result part not named after its result.</summary>
     public static readonly DiagnosticDescriptor LS2009 = Create("LS2009", LayersCategory, ResultParts,
-        "Result part not named after its result",
+        "Message part not named after its owner",
         "'{0}' belongs to '{1}' and must start with '{1}'",
-        "A type declared in the same namespace as a {UseCase}QueryResult or {UseCase}CommandResult type is named after that result, as {UseCase}QueryResult{Part} or {UseCase}CommandResult{Part}. The message, handler, validator, definition, and result types keep their own names.");
+        "A type declared in the namespace of a message, read model or transport model, or in its Inputs, Outputs, Requests, Responses or Models child namespace, is named after that owner, as {Owner}{Part}. The owners are the Command, CommandResult, Query, QueryResult, DomainEvent, ModuleEvent, IntegrationEvent, read model, Request, Response, McpToolInput and McpToolOutput types. The handler, validator and definition types keep their own names.");
 
     /// <summary>The LS2010 descriptor: Repository variable not named after its interface.</summary>
     public static readonly DiagnosticDescriptor LS2010 = Create("LS2010", LayersCategory, RepositoryVariables,
@@ -253,23 +389,17 @@ internal static class Descriptors
         "Handler '{0}' takes '{1}', which the pipeline owns",
         "A command or query handler takes no pipeline-owned collaborator through its constructor; the unit of work, idempotency store, outbox, and uniqueness claim service belong to the pipeline.");
 
-    /// <summary>The LS2017 descriptor: LiteSpecLayer names no known layer.</summary>
-    public static readonly DiagnosticDescriptor LS2017 = Create("LS2017", LayersCategory, ApplicationProjects,
-        "LiteSpecLayer names no known layer",
-        "'{0}' names no known layer; use Domain, Application.Abstractions, Application, Infrastructure, WebApi, Worker, Test, or None",
-        "The LiteSpecLayer property names one of the known application projects, Test, or None to opt out.");
-
-    /// <summary>The LS2018 descriptor: Application or WebApi names a type outside its layer.</summary>
+    /// <summary>The LS2018 descriptor: Application, Ports or WebApi names a type outside its layer.</summary>
     public static readonly DiagnosticDescriptor LS2018 = Create("LS2018", LayersCategory, RespectLayerDirection,
         "File names a type outside its layer",
         "{0} uses '{1}', {2}",
-        "An Application file names no Infrastructure or WebApi type, no ASP.NET Core type, and no HttpContext. A WebApi file names no Infrastructure type, no repository, and no Domain type other than typed identifiers and shared-kernel values.");
+        "An Application file names no Infrastructure or WebApi type, no ASP.NET Core type, and no HttpContext. A Ports file names no Application, Infrastructure or WebApi type, no ASP.NET Core type, and no HttpContext. A WebApi file names no Infrastructure or Ports type, no repository, and no Domain type other than typed identifiers and shared-kernel values.");
 
     /// <summary>The LS2019 descriptor: Use case names a type of another use case.</summary>
     public static readonly DiagnosticDescriptor LS2019 = Create("LS2019", LayersCategory, UseCaseIsolation,
         "Use case names a type of another use case",
         "'{0}' lives in use case folder '{1}', which this use case may not name",
-        "A use case folder names no type declared in another use case folder. A reaction folder keeps the same boundary.");
+        "A use case folder names no type declared in another use case folder, the message and result of another use case included. A reaction or job sits in the folder of the use case it runs, so it names no other use case's type either.");
 
     /// <summary>The LS2020 descriptor: Module names a type outside another module's Contracts.</summary>
     public static readonly DiagnosticDescriptor LS2020 = Create("LS2020", LayersCategory, ModuleContracts,
@@ -277,11 +407,270 @@ internal static class Descriptors
         "'{0}' lives in module '{1}' outside its Contracts folder",
         "A module names another module's types only through its Contracts folder, including through global using directives.");
 
+    /// <summary>The LS2021 descriptor: A type holds a mediator its role may not hold.</summary>
+    public static readonly DiagnosticDescriptor LS2021 = Create("LS2021", LayersCategory, CommandHandlerStages,
+        "Message Sent Outside an Entry Point",
+        "'{0}' holds '{1}', {2}",
+        "A command or query handler holds the query mediator to send another module's public query. A reaction, a job, or a process orchestrator holds the command and query mediators. No module type holds the event mediator: only the pipeline publishes events. A use case handler loads, calls one act, and stages; follow-on work runs from a reaction, a job, or a process orchestrator after the commit.");
+
+    /// <summary>The LS2022 descriptor: User code publishes an event.</summary>
+    public static readonly DiagnosticDescriptor LS2022 = Create("LS2022", LayersCategory, EmitAfterCommit,
+        "Event Published by User Code",
+        "'{0}' publishes events from user code; the pipeline publishes the integration event a raised domain event translates",
+        "Only the pipeline publishes an outbound integration event. A use case raises a domain event, and the pipeline stages each integration event that translates it in the same commit. User code holds no event mediator and no event publisher.");
+
+    /// <summary>The LS2023 descriptor: Class implements two message definitions.</summary>
+    public static readonly DiagnosticDescriptor LS2023 = Create("LS2023", LayersCategory, PipelineConcern,
+        "Class implements two message definitions",
+        "'{0}' implements {1} message definitions; {2}",
+        "Each pipeline declaration sits in its own class: one class implements exactly one LiteBus message definition contract, never two concerns such as authorization and audit.");
+
+    /// <summary>The LS2024 descriptor: Module holds platform-owned capability code.</summary>
+    public static readonly DiagnosticDescriptor LS2024 = Create("LS2024", LayersCategory, PlatformContributions,
+        "Module holds platform-owned capability code",
+        "'{0}' {1}",
+        "A module plugs into the platform by contributing data, never by copying platform code: store and serializer setup, guard evaluation and converters live in the platform.");
+
+    /// <summary>The LS2025 descriptor: An adapter names a type outside its layer.</summary>
+    public static readonly DiagnosticDescriptor LS2025 = Create("LS2025", LayersCategory, RespectLayerDirection,
+        "Adapter names a type outside its layer",
+        "Adapter uses '{0}', {1}",
+        "An adapter in Infrastructure/{Port}/ implements its port from platform and library types. It names no Domain type outside typed identifiers, shared-kernel values and the types the interfaces of the ports it implements name in their member signatures, and no WebApi type.");
+
+    /// <summary>The LS2026 descriptor: Model duplicated in two use case folders.</summary>
+    public static readonly DiagnosticDescriptor LS2026 = Create("LS2026", LayersCategory, UseCaseIsolation,
+        "Model duplicated in two use case folders",
+        "'{0}' in use case '{1}' duplicates the model in use case '{2}'{3}",
+        "A shape two use cases need is declared once beside the aggregate they share, or referenced from the Kernel when it is a shared value. Copying it into each use case folder breaks isolation.",
+        compilationEnd: true);
+
+    /// <summary>The LS2027 descriptor: Application does infrastructure work.</summary>
+    public static readonly DiagnosticDescriptor LS2027 = Create("LS2027", LayersCategory, FileFormats,
+        "Application does infrastructure work",
+        "'{0}' from '{1}' does file, archive or document work in Application; move it behind a port into Infrastructure",
+        "Producing a file format, rendering and parsing are Infrastructure behind an Application port, even when they use only the base class library.");
+
+    /// <summary>The LS2028 descriptor: Module exposes a public type outside Contracts.</summary>
+    public static readonly DiagnosticDescriptor LS2028 = Create("LS2028", LayersCategory, ModuleSurface,
+        "Module exposes a public type outside Contracts",
+        "'{0}' is public outside Contracts; keep module types internal behind the '{1}' entry type",
+        "In one project per module only the Contracts project and the module entry type are public. Every other module type stays internal, so the compiler enforces the module boundary.");
+
+    /// <summary>The LS2029 descriptor: File names a contract type outside its layer.</summary>
+    public static readonly DiagnosticDescriptor LS2029 = Create("LS2029", LayersCategory, RespectLayerDirection,
+        "File names a contract type outside its layer",
+        "{0} uses '{1}', {2}",
+        "A handler, a reaction, or a job names another module's public query or query result to send it through the query mediator, and only a reaction or a job names another module's public command or command result. Every other module file names no public query, public command or result of another module's Contracts project. A Platform file names no module identifier.");
+
+    /// <summary>The LS2030 descriptor: Contracts project declares an interface.</summary>
+    public static readonly DiagnosticDescriptor LS2030 = Create("LS2030", LayersCategory, ContractsData,
+        "Contracts project declares an interface",
+        "'{0}' is an interface in a Contracts project; a Contracts project publishes data only",
+        "A Contracts project publishes data only: identifiers, facts, and public queries grouped by aggregate. It declares no interface.");
+
+    /// <summary>The LS2031 descriptor: Event name lacks its kind suffix.</summary>
+    public static readonly DiagnosticDescriptor LS2031 = Create("LS2031", LayersCategory, EventKindSuffixes,
+        "Event name lacks its kind suffix",
+        "'{0}' is a {1} and must end in '{2}'",
+        "A domain event ends in DomainEvent, a module event in ModuleEvent, and an integration event in IntegrationEvent, so the name states which contract the type carries.");
+
+    /// <summary>The LS2032 descriptor: Queryable Contains over typed identifiers.</summary>
+    public static readonly DiagnosticDescriptor LS2032 = Create("LS2032", LayersCategory, TypedIdentifierQueryValues,
+        "Queryable Contains over typed identifiers",
+        "'{0}' is a collection of typed identifier '{1}'; compare the underlying value in the query instead",
+        "A Contains inside a queryable expression compares the underlying value of each typed identifier, never the identifier itself, because the database driver cannot send a typed identifier collection as a parameter.");
+
+    /// <summary>The LS2033 descriptor: LoadMany on a typed-identifier document.</summary>
+    public static readonly DiagnosticDescriptor LS2033 = Create("LS2033", LayersCategory, TypedIdentifierDocumentLoads,
+        "LoadMany on a typed-identifier document",
+        "'{0}' cannot load many '{1}' documents identified by a typed identifier; load one at a time or query by the underlying value",
+        "Marten refuses a multi-load of documents whose id member is a typed identifier, so the read loads one document at a time or queries by the underlying value.");
+
+    /// <summary>The LS2034 descriptor: Mediator call without explicit mediation settings.</summary>
+    public static readonly DiagnosticDescriptor LS2034 = Create("LS2034", LayersCategory, HandlerMediationSettings,
+        "Mediator call without explicit mediation settings",
+        "'{0}' calls '{1}' with no explicit mediation settings; the handler runs with no caller, so name the identity the nested use case runs under",
+        "An event handler runs with no caller, so each command or query it dispatches names the mediation settings carrying the identity the nested use case runs under.");
+
+    /// <summary>The LS2035 descriptor: Unknown record thrown as a generic exception.</summary>
+    public static readonly DiagnosticDescriptor LS2035 = Create("LS2035", LayersCategory, UnknownRecordRefusals,
+        "Unknown record thrown as a generic exception",
+        "'{0}' returned no record; refuse the unknown record instead of throwing '{1}'",
+        "A null check on a value returned by a load, find or lookup call on a repository or session refuses the unknown record with its not-found refusal, never with a generic exception.");
+
+    /// <summary>The LS2036 descriptor: Production code reads the clock directly.</summary>
+    public static readonly DiagnosticDescriptor LS2036 = Create("LS2036", LayersCategory, ProductionClockReads,
+        "Production code reads the clock directly",
+        "'{0}' reads the clock directly; read the pipeline timestamp instead",
+        "Production code outside Domain reads time from the pipeline timestamp or an injected clock, never from the static clock, so one message answers to one time.");
+
+    /// <summary>The LS2037 descriptor: Identity value read in a queryable expression.</summary>
+    public static readonly DiagnosticDescriptor LS2037 = Create("LS2037", LayersCategory, TypedIdentifierUnderlyingValues,
+        "Identity value read in a queryable expression",
+        "'{0}' reads its identity '{1}' by value inside a queryable expression; compare the identifier itself or page in memory",
+        "A queryable expression never reads the underlying value of the document's own typed identifier, because the document store cannot translate the member chain on its identity member.");
+
+    /// <summary>The LS2038 descriptor: Module references a variant set.</summary>
+    public static readonly DiagnosticDescriptor LS2038 = Create("LS2038", LayersCategory, RulebookThroughModel,
+        "Module references a variant set",
+        "'{0}' lives in variant set '{1}'; read rules through the rulebook model",
+        "A module reads rules through the rulebook model, never by naming a type of a variant set project. Only hosts reference a set, to register it.");
+
+    /// <summary>The LS2039 descriptor: Variant set declares logic.</summary>
+    public static readonly DiagnosticDescriptor LS2039 = Create("LS2039", LayersCategory, VariantSetData,
+        "Variant set declares logic",
+        "'{0}' declares logic; a variant set holds only rows built through its model's constructors",
+        "A variant set holds only rows built through its model's constructors: no branches, loops, switches, calls, or throws. A variant that needs behavior selects a strategy the model declares.");
+
+    /// <summary>The LS2040 descriptor: Rulebook key built from a string literal.</summary>
+    public static readonly DiagnosticDescriptor LS2040 = Create("LS2040", LayersCategory, RulebookByRole,
+        "Rulebook key built from a string literal",
+        "'{0}' builds a rulebook key from a string literal; read rules by role and date",
+        "Code outside a variant set reads rules by role and date through the model; it never builds a rulebook key from a string literal.");
+
+    /// <summary>The LS2041 descriptor: Closed-set Code compared or carried as a string literal.</summary>
+    public static readonly DiagnosticDescriptor LS2041 = Create("LS2041", LayersCategory, ClosedSets,
+        "Closed-set Code compared or carried as a string literal",
+        "'{0}' writes the Code of '{1}' as a string literal; {2}",
+        "Code outside a closed set names the typed case or a synced constant, never a string literal: a comparison against Code branches on the case type or compares a CodeValue constant, and a refusal carries its code from the synced refusal constant, so a renamed code fails the build instead of reaching production.");
+
+    /// <summary>The LS2042 descriptor: Result not named after its use case and message kind.</summary>
+    public static readonly DiagnosticDescriptor LS2042 = Create("LS2042", LayersCategory, ResultNames,
+        "Result not named after its use case and message kind",
+        "'{0}' is the result of '{1}' and must be named '{2}'",
+        "The result of a command named {UseCase}Command is named {UseCase}CommandResult, and the result of a query named {UseCase}Query is named {UseCase}QueryResult, so the result type says which use case and which kind of message produced it.");
+
+    /// <summary>The LS2043 descriptor: Handler exceeds constructor dependency budget.</summary>
+    public static readonly DiagnosticDescriptor LS2043 = Create("LS2043", LayersCategory, CommandHandlerStages,
+        "Handler exceeds constructor dependency budget",
+        "Handler '{0}' injects {1} dependencies, exceeding the maximum of {2}",
+        "Keep handlers focused by injecting at most the configured maximum number of business dependencies (excluding IExecutionContext, IParsedMessage<T> and IAuditScope plumbing).");
+
+    /// <summary>The LS2044 descriptor: Ambient execution context read in Application or WebApi.</summary>
+    public static readonly DiagnosticDescriptor LS2044 = Create("LS2044", LayersCategory, InjectedExecutionContext,
+        "Ambient execution context read directly",
+        "'{0}' reads AmbientExecutionContext.Current; inject IExecutionContext instead",
+        "Application and WebApi code injects IExecutionContext through the constructor instead of reading AmbientExecutionContext.Current.");
+
+    /// <summary>The LS2045 descriptor: Procedural static class in Application.</summary>
+    public static readonly DiagnosticDescriptor LS2045 = Create("LS2045", LayersCategory, StaticHelpers,
+        "Procedural static class in Application",
+        "Static class '{0}' in Application is not an allowed role (*Mappings, *Cursor, *Schedule, or extensions); move pure business logic to Domain",
+        "Pure business rules and calculations belong in stateless Domain policy or service classes, not static Application helper classes.");
+
+    /// <summary>The LS2046 descriptor: Asynchronous read inside a loop.</summary>
+    public static readonly DiagnosticDescriptor LS2046 = Create("LS2046", LayersCategory, CommandHandlerStages,
+        "Asynchronous read inside a loop",
+        "'{0}' performs an asynchronous read ('{1}') inside a loop; batch the read before the loop",
+        "Load needed records in one batched query before iterating instead of executing queries or repository reads inside a loop.");
+
+    /// <summary>The LS2047 descriptor: Batch sweep, polling loop, or broad catch inside a command handler.</summary>
+    public static readonly DiagnosticDescriptor LS2047 = Create("LS2047", LayersCategory, PerRecordWork,
+        "Batch sweep, polling loop, or broad catch in command handler",
+        "Command handler '{0}' {1}; move batch sweeps to a Job and drain waits to event-driven signaling or holds",
+        "A command handler executes one targeted business act per transaction; batch iteration belongs in a Job dispatching per-record commands.");
+
+    /// <summary>The LS2048 descriptor: Direct instantiation of a Domain service or policy.</summary>
+    public static readonly DiagnosticDescriptor LS2048 = Create("LS2048", LayersCategory, ContainerBuiltCollaborators,
+        "Direct instantiation of Domain service or policy",
+        "Handler '{0}' instantiates Domain collaborator '{1}' with new; inject it through the constructor",
+        "Resolve stateless Domain policies and services through dependency injection instead of calling new inside Application handlers.");
+
+    /// <summary>The LS2049 descriptor: Impure Application mapper.</summary>
+    public static readonly DiagnosticDescriptor LS2049 = Create("LS2049", LayersCategory, QueryProjection,
+        "Application mapper performs I/O or business decisions",
+        "Mapper '{0}' {1}; Application mappers must stay synchronous and strictly pure",
+        "An Application *Mappings class translates loaded data to results with zero I/O, repositories, sessions, mediators, rulebooks, or DomainException throws.");
+
+    /// <summary>The LS2050 descriptor: Impure inbound message parser.</summary>
+    public static readonly DiagnosticDescriptor LS2050 = Create("LS2050", LayersCategory, CommandHandlerStages,
+        "Inbound message parser performs I/O or domain lookups",
+        "Parser '{0}' depends on '{1}'; message parsers must stay structural and pure",
+        "An IMessageParser implementation parses raw primitives into strongly-typed inputs without repositories, IReadDbContext, IQueryMediator, rulebooks, or external ports.");
+
+    /// <summary>The LS2051 descriptor: Impure read-model projection handler.</summary>
+    public static readonly DiagnosticDescriptor LS2051 = Create("LS2051", LayersCategory, RespectLayerDirection,
+        "Read-model type performs I/O",
+        "Read-model type '{0}' depends on '{1}'; types under ReadModels stay pure",
+        "A class under ReadModels computes read-model writes purely from the event and current state: it implements no IEventHandler, holds no DbContext, session, repository, mediator or port, and is not static. A reader that queries the store lives in Infrastructure.");
+
+    /// <summary>The LS2052 descriptor: Repository crosses aggregate root boundary.</summary>
+    public static readonly DiagnosticDescriptor LS2052 = Create("LS2052", LayersCategory, RepositoryWrites,
+        "Repository crosses its aggregate root boundary",
+        "Repository '{0}' {1}; a repository touches only its own aggregate root",
+        "Keep each aggregate repository focused on its own aggregate root and auxiliary persistence rows, without querying sibling aggregates or calling Domain services.");
+
+    /// <summary>The LS2053 descriptor: Unfiltered full-table load.</summary>
+    public static readonly DiagnosticDescriptor LS2053 = Create("LS2053", LayersCategory, QueryProjection,
+        "Unfiltered full-table load",
+        "'{0}' calls '{1}' directly on an unfiltered table query; add a .Where(...) predicate before loading",
+        "Filter persisted sets with an indexed .Where(...) predicate before calling LoadListAsync or LoadListForWriteAsync to prevent multi-tenant full-table scans.");
+
+    /// <summary>The LS2054 descriptor: Event handler writes a read model by hand.</summary>
+    public static readonly DiagnosticDescriptor LS2054 = Create("LS2054", LayersCategory, ReadModelHome,
+        "Event handler writes a read model by hand",
+        "Handler '{0}' calls '{1}' on read model '{2}'; write read models through a projection in ReadModels/",
+        "An Application event handler never adds, updates, removes or saves a read-model set. Read models change only through projections in the module's ReadModels/ folder, which the projection runtime applies.");
+
+    /// <summary>The LS2055 descriptor: Platform names a module.</summary>
+    public static readonly DiagnosticDescriptor LS2055 = Create("LS2055", LayersCategory, PlatformNamesNoModule,
+        "Platform names a module",
+        "Platform file '{0}' names module '{1}'; let the module contribute it through its entry point",
+        "Platform code references no module namespace and hard-codes no declared module's name in a table, constraint or map; each module contributes its own entries through its entry point.");
+
+    /// <summary>The LS2056 descriptor: MCP tool adapter in WebApi.</summary>
+    public static readonly DiagnosticDescriptor LS2056 = Create("LS2056", LayersCategory, McpToolHome,
+        "MCP tool adapter in WebApi",
+        "'{0}' is an MCP tool adapter or MCP transport type under WebApi/; move it to the module's Mcp/ folder",
+        "MCP tool adapters and their input and output types live in the module's Mcp/ folder, never under WebApi/.");
+
+    /// <summary>The LS2057 descriptor: Endpoint binds a raw Guid identifier.</summary>
+    public static readonly DiagnosticDescriptor LS2057 = Create("LS2057", LayersCategory, ParsableRouteIdentifiers,
+        "Endpoint binds a raw Guid identifier",
+        "Endpoint '{0}' binds parameter '{1}' as Guid; bind the typed identifier, which implements IParsable",
+        "An endpoint binds each route or query identifier as its typed identifier through IParsable, never as a raw Guid.");
+
+    /// <summary>The LS2058 descriptor: Endpoint reads the session by hand.</summary>
+    public static readonly DiagnosticDescriptor LS2058 = Create("LS2058", LayersCategory, SessionBinder,
+        "Endpoint reads the session by hand",
+        "Endpoint '{0}' reads the session through '{1}'; bind the shared verified session or workspace parameter",
+        "An endpoint receives the verified session or workspace through the shared parameter binder and never reads claims or session values itself.");
+
+    /// <summary>The LS2059 descriptor: Endpoint returns an untyped result.</summary>
+    public static readonly DiagnosticDescriptor LS2059 = Create("LS2059", LayersCategory, TypedEndpointResults,
+        "Endpoint returns an untyped result",
+        "Endpoint '{0}' returns '{1}'; return the TypedResults union of every response it sends",
+        "An endpoint handler returns a compile-time TypedResults type or Results<...> union, never IResult or Task<IResult>.");
+
+    /// <summary>The LS2060 descriptor: WebApi QueryString or Route binding violates strict attribute rules.</summary>
+    public static readonly DiagnosticDescriptor LS2060 = Create("LS2060", LayersCategory, ParsableRouteIdentifiers,
+        "WebApi QueryString or Route binding is malformed",
+        "'{0}' {1}",
+        "A WebApi *QueryString record declares [FromQuery(Name = \"camelCase\")] on every property with no [FromRoute] properties; a *Route record declares [FromRoute] properties only; GET query bindings never use *Filter or *Request.");
+
+    /// <summary>The LS2061 descriptor: Architectural suffix placed in the wrong layer folder.</summary>
+    public static readonly DiagnosticDescriptor LS2061 = Create("LS2061", LayersCategory, RoleSuffixes,
+        "Architectural suffix placed in the wrong folder",
+        "'{0}' uses architectural suffix '{1}' and must live under '{2}'",
+        "Every architectural suffix belongs to one fixed folder: I*Port in Ports/{Port}/, *Adapter in Infrastructure/{Port}/, *ReadModel in ReadModels/{Plural}/, *EventHandler in Application/Reactions/On{Event}/, *ProcessOrchestrator and *ProcessState in Application/Processes/{Process}/, and *ModelConfiguration or *StoreConfiguration in Infrastructure/Persistence/.");
+
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
         "Asynchronous method name lacks Async",
         "Method '{0}' returns '{1}' and must end in 'Async'",
         "A method returning Task or ValueTask ends in Async.");
+
+    /// <summary>The LS3002 descriptor: CancellationToken is not the last parameter.</summary>
+    public static readonly DiagnosticDescriptor LS3002 = Create("LS3002", StyleCategory, CancellationTokenLast,
+        "CancellationToken is not the last parameter",
+        "Method '{0}' must take 'CancellationToken cancellationToken' as its last parameter",
+        "A CancellationToken parameter sits last, or second to last before a params array, named cancellationToken.");
+
+    /// <summary>The LS3003 descriptor: File does not match its primary type.</summary>
+    public static readonly DiagnosticDescriptor LS3003 = Create("LS3003", StyleCategory, FileTypeNames,
+        "File does not match its primary type",
+        "Type '{0}' is not the primary type of file '{1}'",
+        "A C# file contains one primary top-level type and takes that type's exact name.");
 
     /// <summary>The LS3004 descriptor: Concrete class is not sealed.</summary>
     public static readonly DiagnosticDescriptor LS3004 = Create("LS3004", StyleCategory, ImplementationStyle,
@@ -290,23 +679,39 @@ internal static class Descriptors
         "Production C# seals every concrete class that nothing derives from.",
         compilationEnd: true);
 
+    /// <summary>The LS3005 descriptor: Class or struct declares a primary constructor.</summary>
+    public static readonly DiagnosticDescriptor LS3005 = Create("LS3005", StyleCategory, NoPrimaryConstructors,
+        "Class or struct declares a primary constructor",
+        "'{0}' declares a primary constructor; declare private readonly fields and an explicit constructor",
+        "Classes and structs state their state with private readonly fields and an explicit constructor. Positional records stay allowed for immutable data.",
+        severity: DiagnosticSeverity.Info);
+
+    /// <summary>The LS3006 descriptor: Member or record exceeds parameter budget.</summary>
+    public static readonly DiagnosticDescriptor LS3006 = Create("LS3006", StyleCategory, ImplementationStyle,
+        "Member or record exceeds parameter budget",
+        "'{0}' declares {1} parameters, exceeding the maximum of {2}; group related values into cohesive sub-records or value objects",
+        "Methods and non-DI constructors take at most 5 parameters (excluding CancellationToken) and positional records take at most 6 parameters.",
+        severity: DiagnosticSeverity.Warning);
+
+    /// <summary>The LS3007 descriptor: Member exceeds nullable parameter budget.</summary>
+    public static readonly DiagnosticDescriptor LS3007 = Create("LS3007", StyleCategory, ImplementationStyle,
+        "Member exceeds nullable parameter budget",
+        "'{0}' declares {1} nullable parameters, exceeding the maximum of 2; group optional fields into a cohesive optional record or closed set",
+        "Avoid flat bags of nullable parameters by grouping optional inputs into cohesive records or closed-set unions.",
+        severity: DiagnosticSeverity.Warning);
+
+    /// <summary>The LS3008 descriptor: Member declares boolean trap parameters.</summary>
+    public static readonly DiagnosticDescriptor LS3008 = Create("LS3008", StyleCategory, ImplementationStyle,
+        "Member declares boolean trap parameters",
+        "'{0}' declares {1} boolean parameters; use a closed set, enum, or distinct named methods",
+        "Avoid passing multiple boolean flags into one method or constructor; name the modes explicitly.",
+        severity: DiagnosticSeverity.Warning);
+
     /// <summary>The LS4001 descriptor: Test contains no assertion.</summary>
     public static readonly DiagnosticDescriptor LS4001 = Create("LS4001", TestsCategory, ScenarioProof,
         "Test contains no assertion",
         "Test '{0}' contains no assertion",
         "A test calls the behavior it proves and asserts the result, so a passing test proves something.");
-
-    /// <summary>The LS5001 descriptor: Code element carries no mark.</summary>
-    public static readonly DiagnosticDescriptor LS5001 = Create("LS5001", TraceabilityCategory, PointToRecords,
-        "Code element carries no mark",
-        "'{0}' carries no mark naming the {1} record it serves",
-        "A code element of a recognized kind carries a mark naming the record it serves, in the style the project declares.");
-
-    /// <summary>The LS5002 descriptor: Mark names no usable record.</summary>
-    public static readonly DiagnosticDescriptor LS5002 = Create("LS5002", TraceabilityCategory, PointToRecords,
-        "Mark names no usable record",
-        "'{0}' marks '{1}', which {2}",
-        "A mark names a record of a type its code element takes, spelled as the record states it.");
 
     /// <summary>The LS5003 descriptor: Code element carries the wrong number of marks.</summary>
     public static readonly DiagnosticDescriptor LS5003 = Create("LS5003", TraceabilityCategory, PointToRecords,
@@ -332,23 +737,25 @@ internal static class Descriptors
         "'{0}' carries a mark and must be declared partial",
         "A marked domain event or rule exception is declared partial, so the generator can add the runtime value as a second part.");
 
-    /// <summary>The LS5007 descriptor: Marked act raises an undeclared event.</summary>
-    public static readonly DiagnosticDescriptor LS5007 = Create("LS5007", TraceabilityCategory, MarkedAct,
-        "Marked act raises an undeclared event",
-        "'{0}' marked with '{1}' raises '{2}', which the use case does not list in 'raises'",
-        "An aggregate method marked with a use case raises only the events the use case lists in raises.");
-
-    /// <summary>The LS5008 descriptor: Declared event is raised by no marked act.</summary>
-    public static readonly DiagnosticDescriptor LS5008 = Create("LS5008", TraceabilityCategory, MarkedAct,
-        "Declared event is raised by no marked act",
-        "'{0}' marked with '{1}' raises no '{2}', which the use case lists in 'raises'",
-        "Every event a use case lists in raises is raised by a root method marked with the use case.");
-
     /// <summary>The LS5011 descriptor: Message maps to two use cases.</summary>
     public static readonly DiagnosticDescriptor LS5011 = Create("LS5011", TraceabilityCategory, PointToRecords,
         "Message maps to two use cases",
         "Message '{0}' is handled by both '{1}' and '{2}' with different use cases",
         "One message maps to one use case, so the pipeline reads the permission and the audit identity from the message; a message two handlers serve with different use cases maps to neither.");
+
+    /// <summary>The message fragment LS5014 uses for a development shortcut compiled into a build without DEBUG.</summary>
+    public static readonly string DevelopmentShortcutWithoutDebug =
+        "compiled into a build without DEBUG; reference its project only in Debug builds and register it behind #if DEBUG (" + DevelopmentShortcuts.HelpLink + ")";
+
+    /// <summary>The message fragment LS5014 uses for a development shortcut whose tag states no reason.</summary>
+    public static readonly string DevelopmentShortcutWithoutReason =
+        "with no reason in its development-shortcut tag; state why the shortcut exists there (" + DevelopmentShortcuts.HelpLink + ")";
+
+    /// <summary>The LS5014 descriptor: Development shortcut compiled without DEBUG, or with no reason.</summary>
+    public static readonly DiagnosticDescriptor LS5014 = Create("LS5014", TraceabilityCategory, DevelopmentShortcuts,
+        "Development shortcut compiled into a build without DEBUG",
+        "'{0}' is a development shortcut {1}",
+        "A type tagged as a development shortcut compiles only into builds that define DEBUG, and its development-shortcut tag states the reason it exists.");
 
     /// <summary>Creates a diagnostic descriptor.</summary>
     /// <param name="id">The diagnostic identifier, such as LS1001.</param>
@@ -358,15 +765,16 @@ internal static class Descriptors
     /// <param name="message">The message format, with placeholders for the reported names.</param>
     /// <param name="description">The full description of the rule the diagnostic enforces.</param>
     /// <param name="compilationEnd">Whether the diagnostic reports at compilation end instead of per element.</param>
+    /// <param name="severity">The severity the diagnostic reports with.</param>
     /// <returns>The diagnostic descriptor.</returns>
     private static DiagnosticDescriptor Create(
-        string id, string category, Provision provision, string title, string message, string description, bool compilationEnd = false) =>
+        string id, string category, Provision provision, string title, string message, string description, bool compilationEnd = false, DiagnosticSeverity severity = DiagnosticSeverity.Error) =>
         new(
             id,
             title,
             message,
             category,
-            DiagnosticSeverity.Error,
+            severity,
             isEnabledByDefault: true,
             description: $"{description} Provision: {provision.Id}",
             helpLinkUri: provision.HelpLink,

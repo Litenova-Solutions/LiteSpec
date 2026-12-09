@@ -1,0 +1,51 @@
+{
+  "name": "@litespec/registry",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "LiteSpec UI Registry Preview interactive preview engine and CI verification harness for registry/blocks.",
+  "imports": {
+    "#lib/*": "./src/lib/*",
+    "#blocks/*": "../../registry/blocks/*"
+  },
+  "scripts": {
+    "dev": "vite dev --port 5181 --host 127.0.0.1",
+    "build": "svelte-kit sync && vite build",
+    "preview": "vite preview --port 4181 --host 127.0.0.1",
+    "prepare": "svelte-kit sync",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "lint": "eslint src ../../registry/blocks",
+    "test:unit": "vitest run",
+    "test:stress": "playwright test"
+  },
+  "dependencies": {
+    "@internationalized/date": "3.12.0",
+    "@lucide/svelte": "1.67.0",
+    "@tanstack/table-core": "8.21.3",
+    "bits-ui": "2.20.3",
+    "clsx": "2.1.1",
+    "layerchart": "2.16.0",
+    "mode-watcher": "1.1.0",
+    "svelte": "catalog:",
+    "svelte-sonner": "1.2.0",
+    "tailwind-merge": "3.7.0",
+    "tailwind-variants": "4.0.2"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@litespec/eslint-plugin": "workspace:*",
+    "@playwright/test": "1.65.2",
+    "@sveltejs/adapter-static": "4.x",
+    "@sveltejs/kit": "3.4.1",
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@tailwindcss/vite": "4.3.4",
+    "@types/node": "26.6.11",
+    "eslint": "10.16.0",
+    "svelte-check": "4.7.8",
+    "tailwindcss": "4.3.4",
+    "tw-animate-css": "1.4.0",
+    "typescript": "catalog:",
+    "vite": "8.3.5",
+    "vitest": "catalog:"
+  }
+}

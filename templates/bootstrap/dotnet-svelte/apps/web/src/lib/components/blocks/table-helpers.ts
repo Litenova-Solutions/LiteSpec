@@ -1,0 +1,442 @@
+import type { Snippet } from 'svelte';
+
+/**
+ * Ledger rows sit on the page surface between hairlines; framed rows sit
+ * in a bordered panel; plain rows sit on the page with no framing.
+ */
+export type DataTableSurface = 'ledger' | 'framed' | 'plain';
+
+/** Compact density tightens row padding; comfortable density loosens it. */
+export type DataTableDensity = 'compact' | 'default' | 'comfortable';
+
+/**
+ * How eagerly a column shows as the container grows: primary columns always
+ * show, secondary columns show from the medium container size, and optional
+ * columns show only in very wide containers.
+ */
+export type DataTableColumnPriority = 'primary' | 'secondary' | 'optional';
+
+export type SortDirection = 'asc' | 'desc';
+
+/** One active sort key of a data table, in priority order. */
+export interface DataTableSortState {
+  id: string;
+  desc: boolean;
+}
+
+/** One data column of a block data table. */
+export interface DataTableColumn<T> {
+  id: string;
+  header: string;
+  accessor?: (row: T) => string | number | null | undefined;
+  align?: 'left' | 'right';
+  numeric?: boolean;
+  sortable?: boolean;
+  sortValue?: (row: T) => string | number;
+  cell?: Snippet<[T]>;
+  headerClass?: string;
+  cellClass?: string;
+  /** Container-size visibility tier. Defaults to primary. */
+  priority?: DataTableColumnPriority;
+  /** Whether the column may be hidden through a column chooser. Defaults to true. */
+  hideable?: boolean | undefined;
+  /** Whether the column starts hidden. Defaults to false. */
+  defaultHidden?: boolean | undefined;
+  /**
+   * Whether long plain text truncates to one line with a title. Defaults
+   * to true for text cells; numeric cells never truncate. Ignored when
+   * wrap is true.
+   */
+  truncate?: boolean;
+  /**
+   * Whether long plain text wraps onto multiple lines instead of
+   * truncating. Wins over truncate.
+   */
+  wrap?: boolean;
+  /** Numeric contribution of a row to the column summary total. */
+  summaryValue?: (row: T) => number;
+  /** Formats the summary total for display. Defaults to the plain number. */
+  summaryFormat?: (total: number) => string;
+}
+
+/** One action offered for a table row. */
+export interface DataTableRowAction {
+  label: string;
+  href?: string;
+  onSelect?: () => void;
+  destructive?: boolean;
+  disabled?: boolean;
+}
+
+/** One contiguous group of table rows sharing a group key. */
+export interface DataTableGroup<T> {
+  key: string;
+  label: string;
+  rows: readonly T[];
+  subtotalText?: string;
+}
+
+/** One rendered summary cell of a table footer. */
+export interface DataTableSummaryCell {
+  columnId: string;
+  text: string;
+}
+
+/** One named data series of a block chart. */
+export interface ChartSeries {
+  key: string;
+  label: string;
+  colorVar?: string;
+}
+
+/** One tab of a block filter bar. */
+export interface FilterTab {
+  value: string;
+  label: string;
+  count?: number;
+  /** Pre-formatted count text for the tab badge. */
+  countText?: string;
+}
+
+/** One selectable option of a facet filter. */
+export interface FacetOption {
+  value: string;
+  label: string;
+  count?: number;
+}
+
+/** One named range shortcut of a range filter. */
+export interface RangePreset {
+  label: string;
+  min?: number;
+  max?: number;
+}
+
+/** One CSV column: a header and the value extractor for each row. */
+export interface CsvColumnSpec<T> {
+  header: string;
+  value: (row: T) => string | number | null | undefined;
+}
+
+/**
+ * Render a cell value as text. Missing values render as an empty string,
+ * never as 'undefined' or 'null'.
+ */
+export function formatCellText(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  return String(value);
+}
+
+/** Right alignment with tabular numerals and no wrapping for numeric columns. */
+export function numericCellClass(numeric?: boolean, align?: 'left' | 'right'): string {
+  return numeric === true || align === 'right'
+    ? 'text-right tabular-nums whitespace-nowrap pr-5'
+    : '';
+}
+
+/**
+ * Container-size visibility class for a column priority. Primary columns
+ * always show; secondary columns show from the medium container size;
+ * optional columns show only in very wide containers.
+ */
+export function columnPriorityClass(priority?: DataTableColumnPriority): string {
+  if (priority === 'secondary') return 'hidden @md:table-cell';
+  if (priority === 'optional') return 'hidden @3xl:table-cell';
+  return '';
+}
+
+/**
+ * Ids of columns that start hidden: declared defaultHidden and allowed to
+ * be hidden. A column declared not hideable never starts hidden. Columns
+ * appear in declaration order, each id once. No columns means no ids.
+ */
+export function defaultHiddenColumnIds<T>(columns: readonly DataTableColumn<T>[]): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const column of columns) {
+    if (column.defaultHidden === true && column.hideable !== false && !seen.has(column.id)) {
+      seen.add(column.id);
+      ids.push(column.id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Hidden column ids after toggling one column: a hidden column becomes
+ * visible and a visible column becomes hidden. The result holds each id
+ * once, in first-appearance order, and never mutates the input. Hiding is
+ * refused, leaving the cleaned current ids unchanged, when the column is
+ * unknown, when the column declares hideable false, or when hiding it
+ * would leave no visible column. Showing a hidden column is always
+ * allowed for a known column, and a column that declares hideable false
+ * counts as visible even when a stale hidden list names it.
+ */
+export function toggleHiddenColumn<T>(
+  current: readonly string[],
+  columnId: string,
+  columns: readonly DataTableColumn<T>[],
+): string[] {
+  const cleaned = [...new Set(current)];
+  const column = columns.find((candidate) => candidate.id === columnId);
+  if (column === undefined) return cleaned;
+  if (cleaned.includes(columnId)) {
+    return cleaned.filter((id) => id !== columnId);
+  }
+  if (column.hideable === false) return cleaned;
+  const hidden = new Set(cleaned);
+  const uniqueColumns: DataTableColumn<T>[] = [];
+  const seen = new Set<string>();
+  for (const candidate of columns) {
+    if (!seen.has(candidate.id)) {
+      seen.add(candidate.id);
+      uniqueColumns.push(candidate);
+    }
+  }
+  const visibleCount = uniqueColumns.filter(
+    (candidate) => candidate.hideable === false || !hidden.has(candidate.id),
+  ).length;
+  if (visibleCount <= 1) return cleaned;
+  return [...cleaned, columnId];
+}
+
+function isMissingValue(value: string | number | null | undefined): boolean {
+  return value === null || value === undefined || (typeof value === 'number' && Number.isNaN(value));
+}
+
+/** Locale-aware text comparison with natural numeric order. */
+const tableValueCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+});
+
+/**
+ * Compare two cell values for ascending order. Missing values (null,
+ * undefined, NaN) compare equal to each other and sort after every present
+ * value. Two numbers compare numerically; anything else compares as
+ * locale-collated text with natural numeric order.
+ */
+export function compareTableValues(
+  a: string | number | null | undefined,
+  b: string | number | null | undefined,
+): number {
+  const aMissing = isMissingValue(a);
+  const bMissing = isMissingValue(b);
+  if (aMissing && bMissing) return 0;
+  if (aMissing) return 1;
+  if (bMissing) return -1;
+  if (typeof a === 'number' && typeof b === 'number') {
+    if (a === b) return 0;
+    return a < b ? -1 : 1;
+  }
+  return tableValueCollator.compare(String(a), String(b));
+}
+
+function readRowField(row: unknown, id: string): unknown {
+  if (row === null || row === undefined) return undefined;
+  if (typeof row !== 'object' && typeof row !== 'function') return undefined;
+  return Reflect.get(row, id);
+}
+
+function defaultFieldValue<T>(row: T, id: string): string | number | null | undefined {
+  const value: unknown = readRowField(row, id);
+  if (typeof value === 'string' || typeof value === 'number') return value;
+  return null;
+}
+
+/**
+ * The value a column sorts by: its explicit sortValue when present, else
+ * its accessor, else the row field named by the column id.
+ */
+function columnSortValue<T>(
+  row: T,
+  column: DataTableColumn<T>,
+): string | number | null | undefined {
+  if (column.sortValue !== undefined) return column.sortValue(row);
+  if (column.accessor !== undefined) return column.accessor(row);
+  return defaultFieldValue(row, column.id);
+}
+
+/**
+ * Sort rows by the given sort keys in order. The sort is stable and never
+ * mutates the input. Sort keys naming an unknown column, or a column
+ * declared not sortable, are ignored. Missing values sort last in both
+ * directions. With no effective sort key the rows keep their input order.
+ */
+export function sortTableRows<T>(
+  rows: readonly T[],
+  columns: readonly DataTableColumn<T>[],
+  sorting: readonly DataTableSortState[],
+): T[] {
+  const copy = [...rows];
+  if (sorting.length === 0) return copy;
+  const keys: { column: DataTableColumn<T>; desc: boolean }[] = [];
+  for (const state of sorting) {
+    const column = columns.find((candidate) => candidate.id === state.id);
+    if (column === undefined || column.sortable === false) continue;
+    keys.push({ column, desc: state.desc });
+  }
+  if (keys.length === 0) return copy;
+  copy.sort((a, b) => {
+    for (const key of keys) {
+      const aValue = columnSortValue(a, key.column);
+      const bValue = columnSortValue(b, key.column);
+      const aMissing = isMissingValue(aValue);
+      const bMissing = isMissingValue(bValue);
+      // Missing values stay last in both directions.
+      if (aMissing || bMissing) {
+        if (aMissing && bMissing) continue;
+        return aMissing ? 1 : -1;
+      }
+      const compared = compareTableValues(aValue, bValue);
+      if (compared !== 0) return key.desc ? -compared : compared;
+    }
+    return 0;
+  });
+  return copy;
+}
+
+/**
+ * Group rows by the key extracted from each row. Groups appear in the
+ * order their key first appears, unless an explicit order list is given:
+ * listed keys come first in list order, unlisted keys follow in
+ * first-appearance order, and listed keys with no rows are omitted. The
+ * label defaults to the key. When a subtotal reducer is given, each group
+ * carries its formatted subtotal text. Input rows are not mutated.
+ */
+export function groupTableRows<T>(
+  rows: readonly T[],
+  getKey: (row: T) => string,
+  getLabel?: (key: string, rows: readonly T[]) => string,
+  order?: readonly string[],
+  subtotal?: { value: (row: T) => number; format: (total: number) => string },
+): DataTableGroup<T>[] {
+  const byKey = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = getKey(row);
+    const bucket = byKey.get(key);
+    if (bucket === undefined) byKey.set(key, [row]);
+    else bucket.push(row);
+  }
+  let keys: string[];
+  if (order === undefined || order.length === 0) {
+    keys = [...byKey.keys()];
+  } else {
+    const listed = order.filter((key) => byKey.has(key));
+    const unlisted = [...byKey.keys()].filter((key) => !listed.includes(key));
+    keys = [...listed, ...unlisted];
+  }
+  return keys.map((key) => {
+    const groupRows = byKey.get(key) ?? [];
+    const group: DataTableGroup<T> = {
+      key,
+      label: getLabel !== undefined ? getLabel(key, groupRows) : key,
+      rows: groupRows,
+    };
+    if (subtotal !== undefined) {
+      let total = 0;
+      for (const row of groupRows) total += subtotal.value(row);
+      group.subtotalText = subtotal.format(total);
+    }
+    return group;
+  });
+}
+
+/** Locale formatter for default summary totals. */
+const summaryNumberFormat = new Intl.NumberFormat(undefined);
+
+/**
+ * Compute one summary cell per column that declares a summaryValue, in
+ * column order. The total is the sum over the given rows (zero for no
+ * rows), formatted with summaryFormat when present, else as a
+ * locale-formatted number. Columns without a summaryValue produce no cell.
+ */
+export function computeSummaryCells<T>(
+  rows: readonly T[],
+  columns: readonly DataTableColumn<T>[],
+): DataTableSummaryCell[] {
+  const cells: DataTableSummaryCell[] = [];
+  for (const column of columns) {
+    if (column.summaryValue === undefined) continue;
+    let total = 0;
+    for (const row of rows) total += column.summaryValue(row);
+    cells.push({
+      columnId: column.id,
+      text:
+        column.summaryFormat !== undefined
+          ? column.summaryFormat(total)
+          : summaryNumberFormat.format(total),
+    });
+  }
+  return cells;
+}
+
+const FORMULA_LEADING_CHARS = new Set(['=', '+', '-', '@', '\t', '\r']);
+
+/**
+ * Escape one CSV cell per RFC 4180: cells containing a comma, a double
+ * quote, CR, or LF are wrapped in double quotes with embedded quotes
+ * doubled. String cells whose first character would start a spreadsheet
+ * formula (`=`, `+`, `-`, `@`, tab, or CR) are neutralized by prefixing a
+ * single quote, applied before quoting. Numeric values are written as
+ * plain numbers, never prefixed, because a number cannot start a formula.
+ * Null and undefined render as an empty cell.
+ */
+export function escapeCsvCell(raw: string | number | null | undefined): string {
+  if (raw === null || raw === undefined) return '';
+  let text = typeof raw === 'string' ? raw : String(raw);
+  if (typeof raw === 'string' && text.length > 0 && FORMULA_LEADING_CHARS.has(text.charAt(0))) {
+    text = `'${text}`;
+  }
+  if (
+    text.includes(',') ||
+    text.includes('"') ||
+    text.includes('\r') ||
+    text.includes('\n')
+  ) {
+    return `"${text.replaceAll('"', '""')}"`;
+  }
+  return text;
+}
+
+/**
+ * Serialize rows to CSV text: one header line from the column specs, then
+ * one line per row, joined by CRLF with no trailing line break. Every
+ * header and cell passes through escapeCsvCell. With no columns the
+ * result is empty; with no rows the result is the header line alone.
+ */
+export function serializeCsv<T>(
+  rows: readonly T[],
+  columns: readonly CsvColumnSpec<T>[],
+): string {
+  if (columns.length === 0) return '';
+  const lines: string[] = [columns.map((column) => escapeCsvCell(column.header)).join(',')];
+  for (const row of rows) {
+    lines.push(columns.map((column) => escapeCsvCell(column.value(row))).join(','));
+  }
+  return lines.join('\r\n');
+}
+
+/**
+ * Download CSV text in the browser: the content gains a UTF-8 byte order
+ * mark (unless it already starts with one) so spreadsheet tools detect
+ * the encoding, then it is saved through a Blob object URL and a
+ * temporary download link, which is removed and its object URL revoked
+ * after the click. Outside a browser document this is a no-op. Returns
+ * true when the download ran and false when it did not.
+ */
+export function downloadCsv(filename: string, csvContent: string): boolean {
+  if (typeof document === 'undefined' || document.body === null) return false;
+  if (typeof URL === 'undefined' || typeof Blob === 'undefined') return false;
+  const content = csvContent.charCodeAt(0) === 0xfeff ? csvContent : `\uFEFF${csvContent}`;
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  return true;
+}

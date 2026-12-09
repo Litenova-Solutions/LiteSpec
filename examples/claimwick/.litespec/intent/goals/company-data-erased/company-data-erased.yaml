@@ -1,0 +1,9 @@
+type: goal
+id: goal/company-data-erased
+title: Company Data Erased
+summary: A closed company leaves no personal data behind in Claimwick.
+statement: The data of a closed company is erased.
+measure: Days from account closure to erased data.
+target: Under 30 days.
+terms:
+- term/erase

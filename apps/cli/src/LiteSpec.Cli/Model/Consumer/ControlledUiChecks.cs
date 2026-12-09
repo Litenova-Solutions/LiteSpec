@@ -8,9 +8,8 @@ namespace LiteSpec.Cli.Model.Consumer;
 ///     The controlled UI delegation of the consumer validator: the UI validator's
 ///     findings carried into this run's own list.
 /// </summary>
-/// <follows>litespec/frontend/ui#select-one-visual-authority</follows>
-/// <follows>litespec/frontend/ui#pin-the-baseline-in-the-shared-package</follows>
-/// <follows>litespec/frontend/web/ui#track-source-changes</follows>
+/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</follows>
+/// <follows>litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry</follows>
 static class ControlledUiChecks
 {
     /// <summary>

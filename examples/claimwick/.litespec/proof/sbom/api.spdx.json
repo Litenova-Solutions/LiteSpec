@@ -43,7 +43,7 @@
     {
       "SPDXID": "SPDXRef-Package-Logging-Abstractions",
       "name": "Microsoft.Extensions.Logging.Abstractions",
-      "versionInfo": "10.0.13",
+      "versionInfo": "11.0.0",
       "supplier": "Organization: Microsoft",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
@@ -54,7 +54,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:nuget/Microsoft.Extensions.Logging.Abstractions@10.0.13"
+          "referenceLocator": "pkg:nuget/Microsoft.Extensions.Logging.Abstractions@11.0.0"
         }
       ]
     },
