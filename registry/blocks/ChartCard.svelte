@@ -127,8 +127,8 @@
 </script>
 
 {#snippet headerRow()}
-  <div class="flex items-start justify-between gap-2">
-    <div class="flex min-w-0 flex-1 flex-col gap-1">
+  <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+    <div class="flex min-w-44 flex-1 flex-col gap-1">
       <Card.Title>{title}</Card.Title>
       {#if description !== undefined}
         <Card.Description>{description}</Card.Description>
