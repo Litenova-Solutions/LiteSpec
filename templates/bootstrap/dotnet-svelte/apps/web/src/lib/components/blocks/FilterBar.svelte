@@ -100,11 +100,11 @@
         aria-hidden="true"
       />
       <Input
-        type="text"
+        type="search"
         bind:value={search}
         placeholder={searchPlaceholder}
         disabled={busy}
-        class="h-8 w-full pr-12 pl-9"
+        class="h-8 w-full pr-12 pl-9 [&::-webkit-search-cancel-button]:hidden"
         aria-label={searchAriaLabel ?? searchPlaceholder}
       />
       {#if search.length > 0}
