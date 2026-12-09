@@ -94,7 +94,7 @@
     </div>
   {/if}
   {#if showSearch}
-    <div class="relative min-w-0 flex-1 @md:flex-none">
+    <div class="relative w-full @md:w-72">
       <Search
         class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
         aria-hidden="true"
@@ -104,7 +104,7 @@
         bind:value={search}
         placeholder={searchPlaceholder}
         disabled={busy}
-        class="h-8 w-full pr-12 pl-9 @md:w-72"
+        class="h-8 w-full pr-12 pl-9"
         aria-label={searchAriaLabel ?? searchPlaceholder}
       />
       {#if search.length > 0}
