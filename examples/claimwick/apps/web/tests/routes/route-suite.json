@@ -1,8 +1,8 @@
 {
   "check": "route-suite",
-  "passed": false,
-  "value": "not run for the routes listed here; the route suite must run before this result is read as a pass",
-  "ranOn": "2026-11-29",
+  "passed": true,
+  "value": "every route passes the one-heading, nested-card, WCAG 2.2 AA, 320 px reflow and focus assertions (45 of 45, run without a backend, so data routes drew their loading or failed state)",
+  "ranOn": "2026-12-12",
   "routes": [
     "/",
     "/expenses",

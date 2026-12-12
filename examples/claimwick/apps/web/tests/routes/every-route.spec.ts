@@ -1,11 +1,12 @@
 import { readdirSync, statSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { proves } from "../../src/lib/app/litespec-records";
 
 // Discovers every route from the route tree, so a new route is checked without a new test.
-const routesRoot = join(__dirname, "..", "..", "src", "routes");
+const routesRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "routes");
 
 function discover(folder: string): string[] {
   return readdirSync(folder).flatMap((name) => {
