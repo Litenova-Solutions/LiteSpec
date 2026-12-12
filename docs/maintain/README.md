@@ -19,3 +19,4 @@ Every command accepts `--help`, and `validate` accepts `--format json` for calle
 - [Generate Provision Changelog](changelog.md): writes the provision changes since a git ref into the changelog.
 - [Publish a Local Toolchain](publish-local.md): packs the checkout's CLI, analyzers and npm packages into a local feed and moves a consumer onto that build.
 - [Add a Stack or an Extension](../guide/add-a-stack-or-extension.md): adds a stack folder or an extension page to the release manifest.
+- [Review the UI Registry](ui-registry-review.md): states who reviews a UI Registry item or page template, the provenance fields and rubric they apply, and when reviews run.

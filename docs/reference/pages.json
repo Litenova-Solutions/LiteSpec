@@ -4187,6 +4187,21 @@
       ]
     },
     {
+      "file": "docs/intent/decisions/0137-render-pages-from-templates/0137-render-pages-from-templates.md",
+      "path": "intent/decisions/0137-render-pages-from-templates/0137-render-pages-from-templates",
+      "style": "decision",
+      "area": "intent",
+      "title": "Render Pages from Templates",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
       "file": "docs/intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence.md",
       "path": "intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence",
       "style": "research",
@@ -4606,6 +4621,24 @@
       "area": "maintain",
       "title": "Publish a Local Toolchain",
       "intent": "\u0060litespec-maintain publish-local\u0060 packs the checkout\u0027s CLI, analyzers and npm packages into a local feed and moves a consumer onto that build, or pins the consumer to a CI-published build instead.",
+      "sections": [
+        "Name",
+        "Synopsis",
+        "Description",
+        "Arguments",
+        "Options",
+        "Exit Codes",
+        "Examples",
+        "Underneath"
+      ]
+    },
+    {
+      "file": "docs/maintain/ui-registry-review.md",
+      "path": "maintain/ui-registry-review",
+      "style": "command",
+      "area": "maintain",
+      "title": "UI Registry Review",
+      "intent": "The UI Registry review is a manual check of one UI Registry item or one page template. It ends in one outcome for that item or template. No command runs it.",
       "sections": [
         "Name",
         "Synopsis",

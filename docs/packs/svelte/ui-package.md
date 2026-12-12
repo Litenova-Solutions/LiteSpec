@@ -376,6 +376,22 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Checked by:** `litespec-maintain validate` confirms every registered UI Registry item has a UI Registry Preview demo loader and matches its starter copy, and `apps/registry` runs `check`, `test:unit`, `build`, and `test:stress` across all registered items.
 
+### Record the Pattern, Source and Departures of Each UI Registry Item
+
+**ID:** `litespec/packs/svelte/ui-package#record-the-pattern-source-and-departures-of-each-ui-registry-item`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Each UI Registry item MUST carry `pattern`, `source` and `departures` in its `registry.json` `meta`, where `source` names one primary source with the date it was read and `departures` lists each place the item differs from that source with what, why and the evidence.
+
+**Rationale:** An item that copies a recognized pattern inherits what many products learned about it, and an item that departs silently loses that without anyone noticing. Naming the pattern, one primary source and each departure lets a reviewer judge the item against the norm instead of re-deriving the norm, and lets an agent that copies the item see where it bends. Settled by [decision/0137-render-pages-from-templates](../../intent/decisions/0137-render-pages-from-templates/0137-render-pages-from-templates.md).
+
+**Example:** The `DataTable` entry in `registry/registry.json` names the pattern `data table`, cites the shadcn-svelte data table page with the date read, and lists the grouping and summary cells it adds as departures, each with the reason and the file that shows it.
+
+**Reviewed for:** Does each item in `registry/registry.json` carry all three fields, with a dated source and a reason for every departure? Where no published norm exists, does `pattern` say so and mark the item a LiteSpec convention at `default` strength?
+
 ## Conventions
 
 None.

@@ -14910,6 +14910,24 @@
       "example": "The Claimwick expense table keeps Description, Amount, and Status visible at phone width, hides Category and Date until md, renders Show more in a footer below the scroll container, sorts Amount through \u0060sortValue: (row) =\u003E Number(row.amount.amount)\u0060, and keeps row links active on custom first cells."
     },
     {
+      "id": "litespec/packs/svelte/ui-package#record-the-pattern-source-and-departures-of-each-ui-registry-item",
+      "heading": "Record the Pattern, Source and Departures of Each UI Registry Item",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "record-the-pattern-source-and-departures-of-each-ui-registry-item",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does each item in \u0060registry/registry.json\u0060 carry all three fields, with a dated source and a reason for every departure? Where no published norm exists, does \u0060pattern\u0060 say so and mark the item a LiteSpec convention at \u0060default\u0060 strength?",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "Each UI Registry item MUST carry \u0060pattern\u0060, \u0060source\u0060 and \u0060departures\u0060 in its \u0060registry.json\u0060 \u0060meta\u0060, where \u0060source\u0060 names one primary source with the date it was read and \u0060departures\u0060 lists each place the item differs from that source with what, why and the evidence.",
+      "rationale": "An item that copies a recognized pattern inherits what many products learned about it, and an item that departs silently loses that without anyone noticing. Naming the pattern, one primary source and each departure lets a reviewer judge the item against the norm instead of re-deriving the norm, and lets an agent that copies the item see where it bends. Settled by [decision/0137-render-pages-from-templates](../../intent/decisions/0137-render-pages-from-templates/0137-render-pages-from-templates.md).",
+      "example": "The \u0060DataTable\u0060 entry in \u0060registry/registry.json\u0060 names the pattern \u0060data table\u0060, cites the shadcn-svelte data table page with the date read, and lists the grouping and summary cells it adds as departures, each with the reason and the file that shows it."
+    },
+    {
       "id": "litespec/packs/svelte/ui-package#refuse-raw-colors-outside-the-stylesheet",
       "heading": "Refuse Raw Colors Outside the Stylesheet",
       "page": "docs/packs/svelte/ui-package.md",

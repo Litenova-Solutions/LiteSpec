@@ -4,7 +4,7 @@ Each provision ID resolves here to its heading, owning page, scope, record layer
 
 Run `litespec-maintain provisions` after any provision change. The repository validator fails when this page and the active standards disagree.
 
-The active release states 871 provisions in 4 groups across 5 areas.
+The active release states 872 provisions in 4 groups across 5 areas.
 
 ## Checked Share by Page
 
@@ -78,7 +78,7 @@ The active release states 871 provisions in 4 groups across 5 areas.
 | [packs/svelte/stack](../packs/svelte/stack.md) | 4 | 1 | 25% |
 | [packs/svelte/structure](../packs/svelte/structure.md) | 18 | 5 | 28% |
 | [packs/svelte/testing](../packs/svelte/testing.md) | 2 | 1 | 50% |
-| [packs/svelte/ui-package](../packs/svelte/ui-package.md) | 17 | 5 | 29% |
+| [packs/svelte/ui-package](../packs/svelte/ui-package.md) | 18 | 5 | 28% |
 | [quality/ci](../quality/ci.md) | 3 | 2 | 67% |
 | [quality/development](../quality/development.md) | 4 | 1 | 25% |
 | [quality/security](../quality/security.md) | 10 | 0 | 0% |
@@ -929,6 +929,7 @@ The active release states 871 provisions in 4 groups across 5 areas.
 | litespec/packs/svelte/ui-package#one-primary-cta-per-screen-view | [One Primary CTA per Screen View](../packs/svelte/ui-package.md#one-primary-cta-per-screen-view) | rule | svelte | frontend-ui | route, component | implementation | no | required | guidance | Does any screen view render more than one `variant="default"` button outside dialogs and row menus, or a destructive confirmation without `variant="destructive"`? Check the route sources and the ConfirmDialog callers. |
 | litespec/packs/svelte/ui-package#pair-horizontal-overflow-with-hidden-vertical-overflow | [Pair Horizontal Overflow with Hidden Vertical Overflow](../packs/svelte/ui-package.md#pair-horizontal-overflow-with-hidden-vertical-overflow) | rule | svelte | frontend-ui | component | implementation | no | required | checkable | `pnpm eslint` fails on unpaired `overflow-x-auto` in a UI Registry item through `@litespec/no-unpaired-overflow-x`. |
 | litespec/packs/svelte/ui-package#prioritize-table-columns-and-outer-pagination | [Prioritize Table Columns and Outer Pagination](../packs/svelte/ui-package.md#prioritize-table-columns-and-outer-pagination) | rule | svelte | frontend-ui | component, route | implementation | no | required | guidance | Does any table hide its identifier, amount, or state at 390px, place pagination inside the scroll container, sort money as text, drop row links on a custom first column, or lose destructive marking on a single row action? Check the table column definitions and the DataTable callers. |
+| litespec/packs/svelte/ui-package#record-the-pattern-source-and-departures-of-each-ui-registry-item | [Record the Pattern, Source and Departures of Each UI Registry Item](../packs/svelte/ui-package.md#record-the-pattern-source-and-departures-of-each-ui-registry-item) | rule | svelte | frontend-ui | component | implementation | no | required | guidance | Does each item in `registry/registry.json` carry all three fields, with a dated source and a reason for every departure? Where no published norm exists, does `pattern` say so and mark the item a LiteSpec convention at `default` strength? |
 | litespec/packs/svelte/ui-package#refuse-raw-colors-outside-the-stylesheet | [Refuse Raw Colors Outside the Stylesheet](../packs/svelte/ui-package.md#refuse-raw-colors-outside-the-stylesheet) | rule | svelte | frontend-ui | component, route | implementation | no | required | checkable | `pnpm eslint` fails on any raw color literal outside the application stylesheet. |
 | litespec/packs/svelte/ui-package#refuse-thin-wrappers-around-upstream-primitives | [Refuse Thin Wrappers Around Upstream Primitives](../packs/svelte/ui-package.md#refuse-thin-wrappers-around-upstream-primitives) | rule | svelte | frontend-ui | component | implementation | no | required | guidance | Does every UI Registry item own state or a cross-screen invariant with no rename-only alias in the tree? Check the UI Registry item folder beside the installed primitives. |
 | litespec/packs/svelte/ui-package#show-progress-through-the-progress-primitive | [Show Progress Through the Progress Primitive](../packs/svelte/ui-package.md#show-progress-through-the-progress-primitive) | rule | svelte | frontend-ui | component | implementation | no | required | guidance | Does any UI Registry item draw determinate progress with an inline width style, an unclamped value, or no accessible label? Check the progress call sites in the UI Registry item folder. |
