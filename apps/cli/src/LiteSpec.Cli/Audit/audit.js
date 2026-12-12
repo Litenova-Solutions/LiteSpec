@@ -12,6 +12,12 @@
   const mode = config.mode || 'audit';
 
   const findings = [];
+  const notes = [];
+
+  // The use-case ids the screen record offers. The command check reads them.
+  const offers = Array.isArray(config.offers)
+    ? config.offers.filter((offer) => typeof offer === 'string' && offer.length > 0)
+    : [];
 
   const report = (code, selector, message, sensor) => {
     const entry = { code, selector, message };
@@ -78,6 +84,16 @@
   };
 
   const overlaySelector = '[role="dialog"],[role="alertdialog"],dialog[open],[data-dialog-content][data-state="open"],[data-slot="dialog-content"],[data-slot="sheet-content"],[data-slot="drawer-content"],[data-cmdk-root],[data-command-palette]';
+
+  // The states a page draws: the value of each visible data-state marker that is not a UI primitive
+  // state (a primitive carries data-slot and reports open, closed, checked and the like).
+  if (mode === 'state-markers') {
+    const markers = Array.from(document.querySelectorAll('[data-state]:not([data-slot])'))
+      .filter(visible)
+      .map((element) => element.getAttribute('data-state') || '');
+
+    return JSON.stringify({ markers });
+  }
 
   if (mode === 'overlay-count') {
     const triggers = Array.from(document.querySelectorAll('[data-dialog-trigger]')).filter(visible);
@@ -292,5 +308,318 @@
     }
   }
 
-  return JSON.stringify(findings);
+  // Route-health checks (ui-verification, 8.2). Each measures the rendered page, so the
+  // markup can live in a module component. Regions and primitives carry data-region.
+  const round = (value) => Math.round(value * 10) / 10;
+  const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const phoneWidth = window.innerWidth < 40 * rootPx;
+  const inOverlay = (element) => element.closest(overlaySelector) !== null;
+  const inMain = (element) => mainEl !== null && mainEl.contains(element);
+  const mainSelector = mainEl ? selectorOf(mainEl) : 'page';
+  const regions = Array.from(document.querySelectorAll('[data-region]'))
+    .filter((element) => visible(element) && inMain(element) && !inOverlay(element));
+  const topRegionsOf = (elements) => elements.filter((element) => element.parentElement === null
+    || element.parentElement.closest('[data-region]') === null);
+  const topRegions = topRegionsOf(regions);
+
+  // text-too-small: visible text under 12 px. Screen-reader text is not visible text.
+  for (const element of Array.from(document.body ? document.body.querySelectorAll('*') : [])) {
+    const hasText = Array.from(element.childNodes).some((node) => node.nodeType === 3 && (node.nodeValue || '').trim().length > 0);
+
+    if (!hasText || !visible(element) || element.closest('.sr-only') !== null) {
+      continue;
+    }
+
+    const size = parseFloat(getComputedStyle(element).fontSize);
+
+    if (size < 12) {
+      report('text-too-small', selectorOf(element), 'Visible text is ' + round(size) + 'px; the minimum is 12px.', 'text-too-small');
+    }
+  }
+
+  // target-too-small: mirrors the target tuning of the component stress harness. A link inside
+  // running text is exempt (WCAG 2.5.8 inline), a toggle counts its label's hit area, and a
+  // target with another target's centre within its radius counts as spaced (2.5.8 spacing).
+  const minimumTarget = phoneWidth ? 44 : 24;
+  const targets = Array.from(document.querySelectorAll(
+    'a[href], button, input:not([type="hidden"]), select, textarea, [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="combobox"]'))
+    .filter((element) => {
+      if (element.getClientRects().length === 0) return false;
+      if (element.tagName === 'A' && element.closest('p, li, td') !== null) return false;
+      if (element.classList.contains('sr-only')) return false;
+      return element.getBoundingClientRect().width > 0;
+    });
+  const targetBoxes = targets.map((element) => element.getBoundingClientRect());
+
+  targets.forEach((element, index) => {
+    const box = targetBoxes[index];
+
+    if (box.width >= minimumTarget && box.height >= minimumTarget) {
+      return;
+    }
+
+    const isToggle = ['checkbox', 'radio', 'switch'].includes(element.getAttribute('role') || '')
+      || (element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type));
+
+    if (isToggle) {
+      const label = (element.id !== '' ? document.querySelector('label[for="' + CSS.escape(element.id) + '"]') : null)
+        || element.closest('label');
+      const labelBox = label ? label.getBoundingClientRect() : null;
+
+      if (labelBox && labelBox.width >= minimumTarget && labelBox.height >= minimumTarget) {
+        return;
+      }
+    }
+
+    const centreX = box.left + box.width / 2;
+    const centreY = box.top + box.height / 2;
+    const radius = minimumTarget / 2;
+    const spaced = targetBoxes.some((other, otherIndex) => {
+      if (otherIndex === index) return false;
+      const nearestX = Math.max(other.left, Math.min(centreX, other.right));
+      const nearestY = Math.max(other.top, Math.min(centreY, other.bottom));
+      return Math.hypot(centreX - nearestX, centreY - nearestY) < radius;
+    });
+
+    if (!spaced) {
+      const name = (element.textContent || element.getAttribute('aria-label') || '').trim().slice(0, 30);
+      report(
+        'target-too-small',
+        selectorOf(element),
+        'Target "' + name + '" is ' + round(box.width) + 'x' + round(box.height) + 'px; the minimum is ' + minimumTarget + 'px.',
+        'target-too-small');
+    }
+  });
+
+  if (regions.length === 0) {
+    notes.push('Region checks skipped: the page has no data-region element.');
+  }
+
+  // frame-left-edge-drift: each top-level region starts on the frame's content edge.
+  if (mainEl && topRegions.length > 0) {
+    // The shell marks the element that holds the page content with data-frame; without it, main is the frame.
+    const frameEl = mainEl.querySelector('[data-frame]');
+    const frameLeft = frameEl
+      ? frameEl.getBoundingClientRect().left + (parseFloat(getComputedStyle(frameEl).paddingLeft) || 0)
+      : mainEl.getBoundingClientRect().left + (parseFloat(getComputedStyle(mainEl).paddingLeft) || 0);
+
+    for (const region of topRegions) {
+      const left = region.getBoundingClientRect().left;
+
+      if (Math.abs(left - frameLeft) > 1) {
+        report(
+          'frame-left-edge-drift',
+          selectorOf(region),
+          'Region starts at ' + round(left) + 'px; the frame edge is ' + round(frameLeft) + 'px.',
+          'frame-left-edge-drift');
+      }
+    }
+  }
+
+  // command-missing: every offered command has a visible control. Anonymous passes permit no
+  // offered command, so they are not checked against the offers. A page that marks no command with
+  // data-command cannot be read, so it is reported as not evaluated and never as passed.
+  const commands = Array.from(document.querySelectorAll('[data-command]'));
+
+  if (!config.isAnonymous && offers.length > 0 && commands.length === 0) {
+    notes.push('Command checks skipped: the page marks no command with data-command.');
+  } else if (!config.isAnonymous) {
+    for (const offer of offers) {
+      const control = commands.find((element) => element.getAttribute('data-command') === offer && visible(element));
+
+      if (!control) {
+        report('command-missing', mainSelector, 'The screen offers ' + offer + ' and shows no control for it.', 'command-missing');
+      }
+    }
+  }
+
+  // spacing-off-scale: a gap between the children of a region is a spacing role. The roles are
+  // read by resolving each role on a hidden probe, so the check follows the token values.
+  const probe = document.createElement('div');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.style.position = 'absolute';
+  probe.style.visibility = 'hidden';
+  document.body.appendChild(probe);
+  const roleGaps = new Set([0]);
+
+  for (const role of ['--spacing-tight', '--spacing-group', '--spacing-section', '--spacing-page']) {
+    probe.style.gap = 'var(' + role + ')';
+    const resolved = parseFloat(getComputedStyle(probe).rowGap);
+
+    if (!Number.isNaN(resolved)) {
+      roleGaps.add(round(resolved));
+    }
+  }
+
+  probe.remove();
+
+  for (const region of regions) {
+    const style = getComputedStyle(region);
+
+    if (!/(flex|grid)/.test(style.display)) {
+      continue;
+    }
+
+    const childCount = Array.from(region.children).filter(visible).length;
+
+    if (childCount < 2) {
+      continue;
+    }
+
+    for (const gap of [parseFloat(style.rowGap), parseFloat(style.columnGap)]) {
+      if (Number.isNaN(gap) || gap <= 0 || roleGaps.has(round(gap))) {
+        continue;
+      }
+
+      report('spacing-off-scale', selectorOf(region), 'A gap of ' + round(gap) + 'px is not a spacing role.', 'spacing-off-scale');
+    }
+  }
+
+  // chrome-doubled: a framed region (a border or shadow on a fill) inside another framed region.
+  const framed = (element) => {
+    const style = getComputedStyle(element);
+    const bordered = ['Top', 'Right', 'Bottom', 'Left'].some((side) => parseFloat(style['border' + side + 'Width']) > 0 && style['border' + side + 'Style'] !== 'none');
+    const shadowed = style.boxShadow !== 'none';
+    const filled = style.backgroundColor !== 'transparent' && style.backgroundColor !== 'rgba(0, 0, 0, 0)';
+
+    return (bordered || shadowed) && filled;
+  };
+
+  for (const region of regions) {
+    if (!framed(region)) {
+      continue;
+    }
+
+    let outer = region.parentElement ? region.parentElement.closest('[data-region]') : null;
+
+    while (outer && !framed(outer)) {
+      outer = outer.parentElement ? outer.parentElement.closest('[data-region]') : null;
+    }
+
+    if (outer) {
+      report('chrome-doubled', selectorOf(region), 'A framed region sits inside another framed region.', 'chrome-doubled');
+    }
+  }
+
+  // fact-repeated: the same figure in two top-level regions of one state. The document viewer and
+  // an error summary (role alert) are exempt: their figures repeat on purpose.
+  const figureRegions = new Map();
+
+  topRegions.forEach((region, index) => {
+    if (region.getAttribute('data-region') === 'document' || region.closest('[role="alert"]') !== null) {
+      return;
+    }
+
+    for (const figure of new Set(region.textContent.match(/\d+(?:[.,:]\d+)*/g) || [])) {
+      if (figure.replace(/\D/g, '').length < 2) {
+        continue;
+      }
+
+      const seen = figureRegions.get(figure) || new Set();
+      seen.add(index);
+      figureRegions.set(figure, seen);
+    }
+  });
+
+  for (const [figure, indexes] of figureRegions) {
+    if (indexes.size > 1) {
+      report('fact-repeated', mainSelector, 'The figure ' + figure + ' appears in ' + indexes.size + ' regions of this state.', 'fact-repeated');
+    }
+  }
+
+  // primary-action-count: a button is primary when its fill is the --primary color. The color is
+  // resolved on a hidden probe, so the check follows the token and needs no variant marker. A
+  // dialog counts its own primary buttons apart from the page.
+  const primaryProbe = document.createElement('div');
+  primaryProbe.setAttribute('aria-hidden', 'true');
+  primaryProbe.style.position = 'absolute';
+  primaryProbe.style.visibility = 'hidden';
+  primaryProbe.style.backgroundColor = 'var(--primary)';
+  document.body.appendChild(primaryProbe);
+  const primaryFill = getComputedStyle(primaryProbe).backgroundColor;
+  primaryProbe.remove();
+
+  if (primaryFill === 'rgba(0, 0, 0, 0)' || primaryFill === 'transparent') {
+    notes.push('Primary action count skipped: the page defines no --primary color.');
+  } else {
+    const primaries = Array.from(document.querySelectorAll('[data-slot="button"]'))
+      .filter((button) => visible(button) && getComputedStyle(button).backgroundColor === primaryFill);
+    const pageLevel = primaries.filter((button) => !inOverlay(button));
+
+    if (pageLevel.length > 1) {
+      report('primary-action-count', mainSelector, 'The view shows ' + pageLevel.length + ' primary buttons.', 'primary-action-count');
+    }
+
+    const perOverlay = new Map();
+
+    for (const button of primaries.filter(inOverlay)) {
+      const overlay = button.closest(overlaySelector);
+      perOverlay.set(overlay, (perOverlay.get(overlay) || 0) + 1);
+    }
+
+    for (const [overlay, count] of perOverlay) {
+      if (count > 1) {
+        report('primary-action-count', selectorOf(overlay), 'The dialog shows ' + count + ' primary buttons.', 'primary-action-count');
+      }
+    }
+  }
+
+  // command-zone: offered commands sit in one zone of the page. Row and bulk commands are zones
+  // of their own, so they are left out of the count.
+  const topRegionOf = (element) => {
+    let region = element.closest('[data-region]');
+
+    while (region && region.parentElement && region.parentElement.closest('[data-region]')) {
+      region = region.parentElement.closest('[data-region]');
+    }
+
+    return region || mainEl || document.body;
+  };
+  const zones = new Set(Array.from(document.querySelectorAll('[data-command]'))
+    .filter((element) => visible(element) && !inOverlay(element) && element.closest('[data-row], [data-region="bulk-bar"]') === null)
+    .map(topRegionOf));
+
+  if (zones.size > 1) {
+    report('command-zone', mainSelector, 'Offered commands sit in ' + zones.size + ' zones of the page.', 'command-zone');
+  }
+
+  // card-row-height: cards in one grid row share a height within 1 px.
+  const rows = new Map();
+
+  for (const card of Array.from(document.querySelectorAll('[data-slot="card"]')).filter(visible)) {
+    const parent = card.parentElement;
+
+    if (!parent || !/grid/.test(getComputedStyle(parent).display)) {
+      continue;
+    }
+
+    const groups = rows.get(parent) || [];
+    const top = card.getBoundingClientRect().top;
+    const group = groups.find((candidate) => Math.abs(candidate.top - top) <= 1);
+
+    if (group) {
+      group.cards.push(card);
+    } else {
+      groups.push({ top, cards: [card] });
+    }
+
+    rows.set(parent, groups);
+  }
+
+  for (const groups of rows.values()) {
+    for (const group of groups) {
+      if (group.cards.length < 2) {
+        continue;
+      }
+
+      const heights = group.cards.map((card) => card.getBoundingClientRect().height);
+      const spread = Math.max(...heights) - Math.min(...heights);
+
+      if (spread > 1) {
+        report('card-row-height', selectorOf(group.cards[0]), 'Cards in one grid row differ in height by ' + round(spread) + 'px.', 'card-row-height');
+      }
+    }
+  }
+
+  return JSON.stringify({ findings, notes });
 };

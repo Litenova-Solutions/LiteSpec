@@ -29,6 +29,12 @@ export const screens = {
     href: (): string => "/loans",
     offers: ["use-case/lending.borrow-copy", "use-case/lending.cancel-hold", "use-case/lending.extend-loan", "use-case/lending.list-loans", "use-case/lending.place-hold", "use-case/lending.register-copy", "use-case/lending.retire-copy", "use-case/lending.return-copy"] as const,
     permissions: ["permission/borrow-copy", "permission/manage-copies", "permission/place-hold", "permission/read-loans"] as const,
+    columns: [
+      { name: "loan", kind: "id" },
+      { name: "copy", kind: "id" },
+      { name: "reader", kind: "text" },
+      { name: "dueDate", kind: "date" },
+    ] as const,
     leadsTo: {
       "screen/library-app.loan": (params: { loan: string | number }): string => `/loans/${params.loan}`,
       "screen/library-app.place-hold": (): string => "/holds/new",

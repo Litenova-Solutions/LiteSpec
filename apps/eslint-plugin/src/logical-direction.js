@@ -10,6 +10,8 @@
 // since every mapping keeps the same left and right meaning in left-to-right
 // text.
 
+import { baseOf, stringsInExpression } from "./markup.js";
+
 /** Physical classes with no value, mapped to their logical class. */
 const EXACT = {
   "text-left": "text-start",
@@ -49,28 +51,6 @@ const PREFIXES = [
   ["rounded-bl-", "rounded-es-"],
   ["rounded-br-", "rounded-ee-"],
 ];
-
-/**
- * The base class of a token: the part after the last variant separator that
- * sits outside square brackets.
- * @param {string} token the class token as written.
- * @returns {string} the base class, with any leading `!` or `-` still on it.
- */
-function baseOf(token) {
-  let depth = 0;
-  let start = 0;
-  for (let index = 0; index < token.length; index += 1) {
-    const char = token[index];
-    if (char === "[") {
-      depth += 1;
-    } else if (char === "]") {
-      depth = Math.max(0, depth - 1);
-    } else if (char === ":" && depth === 0) {
-      start = index + 1;
-    }
-  }
-  return token.slice(start);
-}
 
 /**
  * The logical replacement of a physical class core, without its variant, its
@@ -129,50 +109,6 @@ function physicalTokensIn(value) {
     }
   }
   return found;
-}
-
-/**
- * Every static string inside an expression: string literals, template text,
- * and object keys, wherever they sit. Inside a `class` attribute every such
- * string is a class name, whichever helper or branch produces it.
- * @param {unknown} node an expression node, or a list of them.
- * @param {string[]} [found] the strings found so far.
- * @returns {string[]} the static strings in the expression, in written order.
- */
-function stringsInExpression(node, found = []) {
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      stringsInExpression(child, found);
-    }
-    return found;
-  }
-  if (!node || typeof node !== "object" || typeof node.type !== "string") {
-    return found;
-  }
-  if (node.type === "Literal" && typeof node.value === "string") {
-    found.push(node.value);
-    return found;
-  }
-  if (node.type === "TemplateLiteral") {
-    found.push(...templateStrings(node));
-    stringsInExpression(node.expressions, found);
-    return found;
-  }
-  for (const key of Object.keys(node)) {
-    if (key !== "parent" && key !== "loc" && key !== "range") {
-      stringsInExpression(node[key], found);
-    }
-  }
-  return found;
-}
-
-/**
- * The cooked text of each quasi of a template literal.
- * @param {object} node the template literal node.
- * @returns {string[]} the static text of the template.
- */
-function templateStrings(node) {
-  return (node.quasis ?? []).map((quasi) => quasi.value?.cooked ?? quasi.value?.raw ?? "");
 }
 
 /**

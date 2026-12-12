@@ -15,10 +15,22 @@ static class AuditRoutes
     internal static IReadOnlyList<AuditRoute> Collect(IReadOnlyList<Record> records) =>
         [.. records
             .Where(record => !record.Derived && !record.IsEntry && record.Type == RecordTypes.Screen)
-            .Select(record => (Id: record.Id, Route: record.Field(RecordFields.Route)))
+            .Select(record => (Id: record.Id, Route: record.Field(RecordFields.Route), Offers: record.Ids(RecordFields.Offers), States: StateNames(record)))
             .Where(entry => entry.Route is { Length: > 0 } && !HasParameters(entry.Route))
             .OrderBy(entry => entry.Route, StringComparer.Ordinal)
-            .Select(entry => new AuditRoute(entry.Route!, entry.Id))];
+            .Select(entry => new AuditRoute(entry.Route!, entry.Id, entry.Offers, entry.States))];
+
+    /// <summary>Reads the names of the states a screen record declares, in record order.</summary>
+    /// <param name="record">The screen record.</param>
+    /// <returns>The declared state names; empty when the record declares none.</returns>
+    internal static IReadOnlyList<string> StateNames(Record record) =>
+        record.Raw.ValueKind == System.Text.Json.JsonValueKind.Object
+        && record.Raw.TryGetProperty(RecordFields.States, out var states)
+        && states.ValueKind == System.Text.Json.JsonValueKind.Array
+            ? [.. states.EnumerateArray()
+                .Where(state => state.ValueKind == System.Text.Json.JsonValueKind.Object && state.TryGetProperty("name", out var name) && name.ValueKind == System.Text.Json.JsonValueKind.String)
+                .Select(state => state.GetProperty("name").GetString()!)]
+            : [];
 
     /// <summary>Whether the route holds a parameter the audit cannot fill: braces, brackets, a colon, or a star.</summary>
     /// <param name="path">The route path.</param>

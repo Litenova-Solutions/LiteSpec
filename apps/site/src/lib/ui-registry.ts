@@ -139,6 +139,11 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
     ],
   },
   {
+    id: "layout-primitives",
+    label: "Layout Primitives",
+    slugs: ["litespec-stack", "litespec-cluster", "litespec-grid", "litespec-split", "litespec-section"],
+  },
+  {
     id: "data-display",
     label: "Data Display",
     slugs: ["litespec-data-table", "litespec-chart-card", "litespec-metric-strip", "litespec-breakdown-list", "litespec-queue-list", "litespec-empty-state", "litespec-status-badge"],
@@ -168,6 +173,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
       "litespec-combobox-helpers",
       "litespec-date-input-helpers",
       "litespec-layout-flow-helpers",
+      "litespec-layout-helpers",
       "litespec-layout-list-detail-helpers",
       "litespec-overlay-helpers",
       "litespec-shell-helpers",
@@ -210,6 +216,7 @@ const standardNotes: Record<string, string> = {
 const categoryStandardPages: Record<string, string[]> = {
   "application-shells": [UI_PACKAGE_PAGE, UI_IA_PAGE],
   "page-layouts": [UI_PACKAGE_PAGE, UI_IA_PAGE],
+  "layout-primitives": [UI_PACKAGE_PAGE, UI_IA_PAGE],
   "data-display": [UI_PACKAGE_PAGE, DATA_PAGE, COMPONENTS_PAGE],
   "filters-and-pagination": [UI_PACKAGE_PAGE, DATA_PAGE, COMPONENTS_PAGE],
   "input-controls": [UI_PACKAGE_PAGE, COMPONENTS_PAGE],

@@ -459,7 +459,7 @@
 
 {#snippet shellContent()}
 	<!-- The shell owns the frame: one left-aligned width and one left edge on every route. -->
-	<div class="w-full max-w-7xl min-w-0">
+	<div data-frame class="w-full max-w-7xl min-w-0">
 		{@render children()}
 	</div>
 {/snippet}

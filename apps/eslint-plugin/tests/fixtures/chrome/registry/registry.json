@@ -1,0 +1,23 @@
+{
+  "name": "litespec-chrome-fixture",
+  "items": [
+    {
+      "name": "chrome-free-panel",
+      "type": "registry:block",
+      "files": [{ "path": "registry/blocks/chrome-free-panel.svelte", "type": "registry:block" }],
+      "meta": { "ownsChrome": false }
+    },
+    {
+      "name": "chrome-owner-scroller",
+      "type": "registry:block",
+      "files": [{ "path": "registry/blocks/chrome-owner-scroller.svelte", "type": "registry:block" }],
+      "meta": { "ownsChrome": true }
+    },
+    {
+      "name": "chrome-no-contract",
+      "type": "registry:block",
+      "files": [{ "path": "registry/blocks/chrome-no-contract.svelte", "type": "registry:block" }],
+      "meta": {}
+    }
+  ]
+}

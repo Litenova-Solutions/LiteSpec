@@ -1,4 +1,8 @@
 // Written by litespec sync from the records. Edit the records, then run litespec sync.
+export const entryPointFormats = {
+  money: "code-and-the-currency-s-own-decimals",
+  moment: "one-form-per-table-with-the-zone-stated-once",
+} as const;
 export const screens = {
   "screen/claimwick-app.home": {
     id: "screen/claimwick-app.home",
@@ -7,6 +11,14 @@ export const screens = {
     href: (): string => "/",
     offers: ["use-case/spending.list-expenses"] as const,
     permissions: ["permission/list-expenses"] as const,
+    columns: [
+      { name: "expenseId", kind: "id" },
+      { name: "description", kind: "text" },
+      { name: "amount", kind: "money" },
+      { name: "state", kind: "text" },
+      { name: "submittedAt", kind: "date-time" },
+      { name: "hasReceipt", kind: "text" },
+    ] as const,
     leadsTo: {
       "screen/claimwick-app.expense-list": (): string => "/expenses",
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
@@ -22,6 +34,14 @@ export const screens = {
     href: (): string => "/expenses",
     offers: ["use-case/spending.list-expenses", "use-case/spending.submit-expense"] as const,
     permissions: ["permission/list-expenses", "permission/request-expense"] as const,
+    columns: [
+      { name: "expenseId", kind: "id" },
+      { name: "description", kind: "text" },
+      { name: "amount", kind: "money" },
+      { name: "state", kind: "text" },
+      { name: "submittedAt", kind: "date-time" },
+      { name: "hasReceipt", kind: "text" },
+    ] as const,
     leadsTo: {
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
       "screen/claimwick-app.new-expense": (): string => "/expenses/new",
@@ -34,6 +54,14 @@ export const screens = {
     href: (): string => "/expenses/new",
     offers: ["use-case/spending.list-expenses", "use-case/spending.submit-expense"] as const,
     permissions: ["permission/list-expenses", "permission/request-expense"] as const,
+    columns: [
+      { name: "expenseId", kind: "id" },
+      { name: "description", kind: "text" },
+      { name: "amount", kind: "money" },
+      { name: "state", kind: "text" },
+      { name: "submittedAt", kind: "date-time" },
+      { name: "hasReceipt", kind: "text" },
+    ] as const,
     leadsTo: {
       "screen/claimwick-app.expense-list": (): string => "/expenses",
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
@@ -47,6 +75,14 @@ export const screens = {
     href: (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
     offers: ["use-case/spending.approve-expense", "use-case/spending.attach-receipt", "use-case/spending.list-expenses", "use-case/spending.read-expense", "use-case/spending.refuse-expense", "use-case/spending.reimburse-expense"] as const,
     permissions: ["permission/approve-expense", "permission/list-expenses", "permission/post-reimbursement", "permission/read-expense", "permission/request-expense"] as const,
+    columns: [
+      { name: "expenseId", kind: "id" },
+      { name: "description", kind: "text" },
+      { name: "amount", kind: "money" },
+      { name: "state", kind: "text" },
+      { name: "submittedAt", kind: "date-time" },
+      { name: "hasReceipt", kind: "text" },
+    ] as const,
     leadsTo: {
       "screen/claimwick-app.expense-decision": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}/decision`,
       "screen/claimwick-app.expense-erasure": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}/erasure`,
@@ -60,6 +96,14 @@ export const screens = {
     href: (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}/decision`,
     offers: ["use-case/spending.approve-expense", "use-case/spending.list-expenses", "use-case/spending.read-expense", "use-case/spending.refuse-expense"] as const,
     permissions: ["permission/approve-expense", "permission/list-expenses", "permission/read-expense"] as const,
+    columns: [
+      { name: "expenseId", kind: "id" },
+      { name: "description", kind: "text" },
+      { name: "amount", kind: "money" },
+      { name: "state", kind: "text" },
+      { name: "submittedAt", kind: "date-time" },
+      { name: "hasReceipt", kind: "text" },
+    ] as const,
     leadsTo: {
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
     } as const,
@@ -83,6 +127,14 @@ export const screens = {
     href: (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}/submitted`,
     offers: ["use-case/spending.list-expenses"] as const,
     permissions: ["permission/list-expenses"] as const,
+    columns: [
+      { name: "expenseId", kind: "id" },
+      { name: "description", kind: "text" },
+      { name: "amount", kind: "money" },
+      { name: "state", kind: "text" },
+      { name: "submittedAt", kind: "date-time" },
+      { name: "hasReceipt", kind: "text" },
+    ] as const,
     leadsTo: {
       "screen/claimwick-app.expense-list": (): string => "/expenses",
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
@@ -95,6 +147,13 @@ export const screens = {
     href: (): string => "/reports",
     offers: ["use-case/reporting.list-reimbursed-expenses", "use-case/spending.export-expenses"] as const,
     permissions: ["permission/export-expenses", "permission/list-reimbursed-expenses"] as const,
+    columns: [
+      { name: "expenseId", kind: "id" },
+      { name: "employeeId", kind: "id" },
+      { name: "amount", kind: "quantity" },
+      { name: "currency", kind: "text" },
+      { name: "reimbursedAt", kind: "date-time" },
+    ] as const,
     leadsTo: {
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
     } as const,

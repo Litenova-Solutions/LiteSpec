@@ -17,8 +17,10 @@
       ],
       "meta": {
         "pattern": "pure helpers of the shell-helpers item",
-        "source": "LiteSpec convention, no published pattern",
-        "departures": []
+        "source": "LiteSpec convention, no published pattern, read 2026-12-12",
+        "departures": [],
+        "whenToUse": "Shell code that builds navigation entries, the shell context key and attention counts.",
+        "whenNotToUse": "Code outside the shell that needs the navigation data."
       }
     },
     {
@@ -61,7 +63,30 @@
             "why": "The source describes the icon mode as collapsing to icons and does not address badges; a collapsed rail would otherwise hide the signal that a record needs attention.",
             "evidence": "registry/blocks/AppShell.svelte (showCollapsedBadge, attentionDot)"
           }
-        ]
+        ],
+        "regions": [
+          "shell"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": true,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "home",
+          "list",
+          "detail",
+          "form",
+          "workbench",
+          "wizard",
+          "report",
+          "settings",
+          "auth",
+          "outcome",
+          "landing",
+          "custom"
+        ],
+        "whenToUse": "The app has a left navigation with groups, badges and a collapsed icon rail.",
+        "whenNotToUse": "The app navigates through a top bar only, or the screen is a sign-in page."
       }
     },
     {
@@ -92,7 +117,30 @@
             "why": "The source says header links collapse into a left-panel hamburger menu at narrow widths. The item keeps each destination one tap away with no extra open step.",
             "evidence": "registry/blocks/ShellTopbar.svelte (navigation row with overflow-x-auto overflow-y-hidden and basis-full at narrow widths)"
           }
-        ]
+        ],
+        "regions": [
+          "shell"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": true,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "home",
+          "list",
+          "detail",
+          "form",
+          "workbench",
+          "wizard",
+          "report",
+          "settings",
+          "auth",
+          "outcome",
+          "landing",
+          "custom"
+        ],
+        "whenToUse": "The app has a few top-level destinations and no need for a side navigation.",
+        "whenNotToUse": "The app has many destinations in groups; use the sidebar shell."
       }
     },
     {
@@ -122,7 +170,19 @@
             "why": "The shell is a layout and does not know the field types. The source guidance on autocomplete values and a show-password toggle with type=\"button\" applies to the route field markup.",
             "evidence": "registry/blocks/ShellAuth.svelte (authCard snippet, recoveryHref prop, errorId passed to children)"
           }
-        ]
+        ],
+        "regions": [
+          "shell"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [],
+        "archetypes": [
+          "auth"
+        ],
+        "whenToUse": "A sign-in, sign-up or reset screen that shows one centered card with one h1.",
+        "whenNotToUse": "A screen inside the signed-in app; use a shell with the page frame."
       }
     },
     {
@@ -160,7 +220,36 @@
             "why": "The UI standard caps offered commands at four outside a hub screen. The source gives no limit.",
             "evidence": "registry/blocks/PageFrame.svelte (commandCap check in the actions effect)"
           }
-        ]
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error",
+          "forbidden"
+        ],
+        "archetypes": [
+          "home",
+          "list",
+          "detail",
+          "form",
+          "workbench",
+          "wizard",
+          "report",
+          "settings",
+          "auth",
+          "outcome",
+          "landing",
+          "custom"
+        ],
+        "whenToUse": "Every route page draws its h1, header commands and state (ready, loading, empty, error, forbidden) through it.",
+        "whenNotToUse": "A region inside a page; the frame is the outer layer of a page only."
       }
     },
     {
@@ -211,7 +300,26 @@
             "why": "A route that sorts on the server keeps the order in its own query. The recipe keeps sort state inside the table.",
             "evidence": "registry/blocks/DataTable.svelte (sorting prop, effectiveSorting)"
           }
-        ]
+        ],
+        "regions": [
+          "results"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": true,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "empty",
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "list",
+          "report",
+          "workbench"
+        ],
+        "whenToUse": "Rows of typed records that the user sorts, selects, groups or acts on, with exact totals.",
+        "whenNotToUse": "A few facts about one record (use a fact list) or cards of unlike items."
       }
     },
     {
@@ -228,8 +336,10 @@
       ],
       "meta": {
         "pattern": "pure helpers of the overlay-helpers item",
-        "source": "LiteSpec convention, no published pattern",
-        "departures": []
+        "source": "LiteSpec convention, no published pattern, read 2026-12-12",
+        "departures": [],
+        "whenToUse": "Code that decides whether an overlay dismisses on outside click or confirms a typed name.",
+        "whenNotToUse": "Code that draws an overlay; use the overlay items."
       }
     },
     {
@@ -274,7 +384,26 @@
             "why": "An irreversible delete of a named record asks the user to type the name before the action runs. The source has no such gate.",
             "evidence": "registry/blocks/ConfirmDialog.svelte (confirmName, placeholder); registry/blocks/overlay-helpers.ts (confirmNameMatches)"
           }
-        ]
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": true,
+        "headingPolicy": "section",
+        "states": [
+          "ready",
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "list",
+          "detail",
+          "settings",
+          "workbench"
+        ],
+        "whenToUse": "A command that needs a yes or no before it runs, such as a delete or an irreversible change.",
+        "whenNotToUse": "A reversible removal; offer Undo instead."
       }
     },
     {
@@ -314,7 +443,30 @@
             "why": "A long status label at a phone width is either cut off or takes two lines. The source gives no guidance on truncating or wrapping, so the route picks the mode.",
             "evidence": "registry/blocks/StatusBadge.svelte (labelMode prop)"
           }
-        ]
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "home",
+          "list",
+          "detail",
+          "form",
+          "workbench",
+          "wizard",
+          "report",
+          "settings",
+          "auth",
+          "outcome",
+          "landing",
+          "custom"
+        ],
+        "whenToUse": "A record's status as a label with a tone and an icon.",
+        "whenNotToUse": "A count or a figure; use a metric strip."
       }
     },
     {
@@ -331,8 +483,10 @@
       ],
       "meta": {
         "pattern": "pure helpers of the combobox-helpers item",
-        "source": "LiteSpec convention, no published pattern",
-        "departures": []
+        "source": "LiteSpec convention, no published pattern, read 2026-12-12",
+        "departures": [],
+        "whenToUse": "Code that filters, groups and selects options for a combobox.",
+        "whenNotToUse": "Code that draws options; use the combobox item."
       }
     },
     {
@@ -366,7 +520,27 @@
             "why": "The APG editable combobox puts the textbox in the combobox element. This item is select-only: the trigger shows the value, and typing filters options after the popup opens.",
             "evidence": "registry/blocks/Combobox.svelte (trigger role combobox, aria-haspopup listbox, lines 138-145; Command.Input aria-label searchLabel inside the popup, line 174)"
           }
-        ]
+        ],
+        "regions": [
+          "field-groups",
+          "parameters"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": true,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "empty",
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "form",
+          "list",
+          "workbench"
+        ],
+        "whenToUse": "Choosing one value from a long list in a form or a filter, with a search field in the popup.",
+        "whenNotToUse": "A choice among a few fixed options that fit on screen."
       }
     },
     {
@@ -383,8 +557,10 @@
       ],
       "meta": {
         "pattern": "pure helpers of the chart-helpers item",
-        "source": "LiteSpec convention, no published pattern",
-        "departures": []
+        "source": "LiteSpec convention, no published pattern, read 2026-12-12",
+        "departures": [],
+        "whenToUse": "Code that builds chart series, scales and labels from numbers.",
+        "whenNotToUse": "Code that draws a chart; use the chart card."
       },
       "registryDependencies": [
         "litespec-status-badge"
@@ -431,7 +607,27 @@
             "why": "The source Card does not describe charts. A chart needs a text alternative that a screen reader can read, and the table gives the exact values.",
             "evidence": "registry/blocks/ChartCard.svelte (role img with chartLabel, line 253; table view item, line 166)"
           }
-        ]
+        ],
+        "regions": [
+          "summary",
+          "sections"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": true,
+        "headingPolicy": "section",
+        "states": [
+          "ready",
+          "empty",
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "home",
+          "report",
+          "detail"
+        ],
+        "whenToUse": "One chart with a text alternative and a table view of the same values.",
+        "whenNotToUse": "A single figure; use a metric strip."
       }
     },
     {
@@ -465,7 +661,9 @@
             "why": "The file holds the same cells the screen shows and must parse back to them. The recipe has no export.",
             "evidence": "registry/blocks/table-helpers.ts (escapeCsvCell, serializeCsv)"
           }
-        ]
+        ],
+        "whenToUse": "Code that sorts, groups, totals and exports table rows with exact decimal sums.",
+        "whenNotToUse": "Code that draws a table; use the data table."
       }
     },
     {
@@ -482,8 +680,10 @@
       ],
       "meta": {
         "pattern": "pure helpers of the table-toolbar-helpers item",
-        "source": "LiteSpec convention, no published pattern",
-        "departures": []
+        "source": "LiteSpec convention, no published pattern, read 2026-12-12",
+        "departures": [],
+        "whenToUse": "Code that reads and writes table query state: filters, views and the page.",
+        "whenNotToUse": "Code that draws the toolbar; use the table toolbar."
       },
       "registryDependencies": [
         "litespec-table-helpers"
@@ -556,7 +756,20 @@
             "why": "The source makes pagination the final toolbar item and moves it to the footer on mobile. The pager takes its page and total count from the route, so the route places it.",
             "evidence": "registry/blocks/TableToolbar.svelte (no PaginationBar import); registry/blocks/PaginationBar.svelte (totalCount, page props)"
           }
-        ]
+        ],
+        "regions": [
+          "toolbar"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "list",
+          "report"
+        ],
+        "whenToUse": "The row of views, search, filters, view controls and export above a data table.",
+        "whenNotToUse": "A page with no table to filter."
       }
     },
     {
@@ -594,7 +807,21 @@
             "why": "The dl element holds no help. Help is optional per figure, so a figure with no help draws no button.",
             "evidence": "registry/blocks/MetricStrip.svelte (helpControl snippet and Popover.Root, lines 119-141; dt with helpControl, line 157)"
           }
-        ]
+        ],
+        "regions": [
+          "summary"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "home",
+          "report",
+          "detail"
+        ],
+        "whenToUse": "A row of named summary figures, each with an optional change and help text.",
+        "whenNotToUse": "A list of many values; use a table or a breakdown list."
       }
     },
     {
@@ -611,8 +838,10 @@
       ],
       "meta": {
         "pattern": "pure helpers of the workflow-helpers item",
-        "source": "LiteSpec convention, no published pattern",
-        "departures": []
+        "source": "LiteSpec convention, no published pattern, read 2026-12-12",
+        "departures": [],
+        "whenToUse": "Code that orders wizard steps and works out the progress figure.",
+        "whenNotToUse": "Visual step lists; use the wizard stepper."
       },
       "registryDependencies": [
         "litespec-status-badge"
@@ -647,7 +876,21 @@
             "why": "Carbon defines no percentage for steps; one count drives both the bar and the figure, so they cannot disagree",
             "evidence": "registry/blocks/WizardStepper.svelte (stepProgressPercent, progressPercent)"
           }
-        ]
+        ],
+        "regions": [
+          "steps"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "error"
+        ],
+        "archetypes": [
+          "wizard"
+        ],
+        "whenToUse": "The steps of a multi-step task, showing done, current, upcoming and failed steps with a progress figure.",
+        "whenNotToUse": "A single form with no ordered steps."
       },
       "registryDependencies": [
         "litespec-workflow-helpers"
@@ -684,7 +927,24 @@
             "why": "The GOV.UK task list defines no progress measure, and the bar shows how many steps remain without counting the rows",
             "evidence": "registry/blocks/ReadinessChecklist.svelte (Progress, readinessPercent)"
           }
-        ]
+        ],
+        "regions": [
+          "review"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "section",
+        "states": [
+          "ready",
+          "empty",
+          "loading"
+        ],
+        "archetypes": [
+          "form",
+          "wizard"
+        ],
+        "whenToUse": "A checklist of what must be true before a command can run, with each step done, to do or blocked.",
+        "whenNotToUse": "A list of records or a to-do list the user ticks."
       }
     },
     {
@@ -722,7 +982,19 @@
             "why": "The chips link to the lists they count, and the action that shows every item links to the full list too",
             "evidence": "registry/blocks/AttentionChips.svelte (action)"
           }
-        ]
+        ],
+        "regions": [
+          "attention"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "home"
+        ],
+        "whenToUse": "Counts of records that need attention, as chips that open a filtered list.",
+        "whenNotToUse": "A full queue of records; use the queue list."
       }
     },
     {
@@ -762,7 +1034,26 @@
             "why": "The source Item has no comparison field. A share alone does not show a trend, so the prior value and the change sit on the row.",
             "evidence": "registry/blocks/BreakdownList.svelte (priorText and delta, lines 109-117)"
           }
-        ]
+        ],
+        "regions": [
+          "summary",
+          "sections"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "empty",
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "home",
+          "report"
+        ],
+        "whenToUse": "Ranked parts of a total, each with its amount and share.",
+        "whenNotToUse": "Records the user acts on one by one; use the queue list or a table."
       }
     },
     {
@@ -804,7 +1095,24 @@
             "why": "The source Item Actions slot takes every action as given. A menu keeps one primary action visible on a phone and keeps the row from overflowing.",
             "evidence": "registry/blocks/QueueList.svelte (splitRowActions, line 161; DropdownMenu.Root, lines 185-210)"
           }
-        ]
+        ],
+        "regions": [
+          "attention"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": true,
+        "headingPolicy": "section",
+        "states": [
+          "ready",
+          "empty",
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "home"
+        ],
+        "whenToUse": "The work queue on a home page: records that need an action, each with one command.",
+        "whenNotToUse": "A full list of records with filters and sorting; use a data table."
       }
     },
     {
@@ -851,7 +1159,24 @@
             "why": "The source sets aria-busy while streaming and announces no text. Streamed text updates an existing message, so a screen reader hears it only if the log is told to report text changes.",
             "evidence": "registry/blocks/CompanionSheet.svelte (role log, aria-live polite and aria-relevant additions text, lines 376-378)"
           }
-        ]
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": true,
+        "headingPolicy": "section",
+        "states": [
+          "ready",
+          "empty",
+          "error"
+        ],
+        "archetypes": [
+          "workbench",
+          "detail"
+        ],
+        "whenToUse": "A side panel for a conversation or a log beside the page.",
+        "whenNotToUse": "A confirmation or a form that must finish first; use a dialog."
       }
     },
     {
@@ -868,8 +1193,10 @@
       ],
       "meta": {
         "pattern": "pure helpers of the date-input-helpers item",
-        "source": "LiteSpec convention, no published pattern",
-        "departures": []
+        "source": "LiteSpec convention, no published pattern, read 2026-12-12",
+        "departures": [],
+        "whenToUse": "Code that parses, formats and validates calendar dates.",
+        "whenNotToUse": "Code that draws a calendar; use the date input."
       },
       "dependencies": [
         "@internationalized/date"
@@ -913,7 +1240,23 @@
             "why": "The source says to mark only the field that causes an error. A reversed range is a fault of the pair, so one message names the fix and does not repeat on each edge.",
             "evidence": "registry/blocks/DateRangePicker.svelte (FieldError rangeErrorId, line 372; rangeErrorLabel and invalidLabel, lines 45-46)"
           }
-        ]
+        ],
+        "regions": [
+          "toolbar",
+          "parameters"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": true,
+        "headingPolicy": "none",
+        "states": [
+          "error"
+        ],
+        "archetypes": [
+          "list",
+          "report"
+        ],
+        "whenToUse": "Choosing a start and end date for a filter or a report period.",
+        "whenNotToUse": "One date; use the date input."
       }
     },
     {
@@ -954,7 +1297,24 @@
             "why": "The source advises against a calendar picker when users may not know the exact date. The calendar is optional (showCalendarTrigger), and a typed date stays the primary path.",
             "evidence": "registry/blocks/DateInput.svelte (Popover.Root and calendar trigger with aria-haspopup dialog, lines 248-279; showCalendarTrigger, line 38)"
           }
-        ]
+        ],
+        "regions": [
+          "field-groups",
+          "parameters"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": true,
+        "headingPolicy": "none",
+        "states": [
+          "error"
+        ],
+        "archetypes": [
+          "form",
+          "report",
+          "settings"
+        ],
+        "whenToUse": "Typing or picking one calendar date in a form or a parameter.",
+        "whenNotToUse": "A date with a time, which this item does not take."
       }
     },
     {
@@ -994,7 +1354,27 @@
             "why": "The APG page defines no multi-select, so the chip field and its keyboard rule are additions. Keeping the chips in the field shows what the field holds.",
             "evidence": "registry/blocks/MultiSelectCombobox.svelte (chipDisplay chips, remove buttons size-6, lines 209-220)"
           }
-        ]
+        ],
+        "regions": [
+          "field-groups",
+          "parameters",
+          "toolbar"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": true,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "empty",
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "form",
+          "list"
+        ],
+        "whenToUse": "Choosing several values from a long list, shown as chips.",
+        "whenNotToUse": "One value; use the combobox."
       }
     },
     {
@@ -1034,7 +1414,32 @@
             "why": "The source Command has no recent-items or badge feature. Recent commands shorten repeat use, and a badge shows a state such as a new feature.",
             "evidence": "registry/blocks/CommandPalette.svelte (recentEntries and recent group, lines 75-97; Badge, line 154)"
           }
-        ]
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": true,
+        "headingPolicy": "section",
+        "states": [
+          "empty"
+        ],
+        "archetypes": [
+          "home",
+          "list",
+          "detail",
+          "form",
+          "workbench",
+          "wizard",
+          "report",
+          "settings",
+          "auth",
+          "outcome",
+          "landing",
+          "custom"
+        ],
+        "whenToUse": "A keyboard-first list of commands and pages, opened from anywhere.",
+        "whenNotToUse": "A set of commands for one record; put them in the page header."
       }
     },
     {
@@ -1072,7 +1477,24 @@
             "why": "The Alert page has no count element; one count is drawn in one control, shared with the attention chips",
             "evidence": "registry/blocks/ActionBannerStrip.svelte (pillToChip); registry/blocks/AttentionChips.svelte"
           }
-        ]
+        ],
+        "regions": [
+          "attention"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "home",
+          "list",
+          "detail",
+          "form",
+          "workbench",
+          "settings"
+        ],
+        "whenToUse": "A full-width notice above the content with one action, for a state the user must see.",
+        "whenNotToUse": "A notice the user can ignore for good; use an inline message."
       }
     },
     {
@@ -1100,11 +1522,31 @@
             "evidence": "registry/blocks/EmptyState.svelte (kind prop, kindIcon)"
           },
           {
-            "what": "Density variants and an unbordered option, which pass classes to the stock Empty root.",
-            "why": "A dense page needs a smaller state without a border. The source offers no density or border option.",
-            "evidence": "registry/blocks/EmptyState.svelte (density and bordered props, densityClass)"
+            "what": "A density variant, which passes padding classes to the stock Empty root, and no border.",
+            "why": "A dense page needs a smaller state. The region the state sits in supplies any frame, so the item draws none; the stock dashed border style is left to the region.",
+            "evidence": "registry/blocks/EmptyState.svelte (density prop, densityClass, border-0 on the root)"
           }
-        ]
+        ],
+        "regions": [
+          "results",
+          "content"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "empty",
+          "first-use",
+          "no-results"
+        ],
+        "archetypes": [
+          "list",
+          "home",
+          "detail",
+          "report"
+        ],
+        "whenToUse": "A region with no records: first use (nothing exists yet) or no results (a filter matches nothing).",
+        "whenNotToUse": "A failed load; use the error state of the page frame."
       },
       "registryDependencies": [
         "empty"
@@ -1136,7 +1578,21 @@
             "why": "The APG gives the tab role to an element that controls a tabpanel and says nothing about links; each item moves to another address, so tab roles would promise panels",
             "evidence": "registry/blocks/UnderlineTabs.svelte (navigation mode, aria-current)"
           }
-        ]
+        ],
+        "regions": [
+          "modes",
+          "section-rail"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": true,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "workbench",
+          "settings"
+        ],
+        "whenToUse": "Switching between views of one record or sections of one page, in a row of underlined tabs.",
+        "whenNotToUse": "A navigation between pages; use the shell navigation."
       },
       "registryDependencies": [
         "tabs",
@@ -1183,7 +1639,20 @@
             "why": "The source Sheet has no link to an address. Each record has one detail page, and the drawer does not change the page address, so the link is the only route to the full page.",
             "evidence": "registry/blocks/DetailDrawer.svelte (detailHref link, lines 70-71)"
           }
-        ]
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": true,
+        "headingPolicy": "section",
+        "states": [],
+        "archetypes": [
+          "list",
+          "detail"
+        ],
+        "whenToUse": "A record's detail in a side drawer opened from a list, so the list stays in view.",
+        "whenNotToUse": "A detail the user needs to bookmark or share; use a detail page."
       }
     },
     {
@@ -1200,8 +1669,10 @@
       ],
       "meta": {
         "pattern": "pure helpers of the layout-list-detail-helpers item",
-        "source": "LiteSpec convention, no published pattern",
-        "departures": []
+        "source": "LiteSpec convention, no published pattern, read 2026-12-12",
+        "departures": [],
+        "whenToUse": "Code that decides which pane shows and how the list and the detail link.",
+        "whenNotToUse": "Code that draws a pane; use the master-detail layout."
       }
     },
     {
@@ -1225,7 +1696,29 @@
       "meta": {
         "pattern": "list page (one toolbar and results group, an optional metric strip, a bulk bar and a pager shown only past one page)",
         "source": "docs/core/ui-page-types.md, List, read 2026-12-12",
-        "departures": []
+        "departures": [],
+        "regions": [
+          "header",
+          "toolbar",
+          "results",
+          "bulk-bar",
+          "pager"
+        ],
+        "minContainerWidth": "md",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error",
+          "forbidden"
+        ],
+        "archetypes": [
+          "list"
+        ],
+        "whenToUse": "A list page with a header, a toolbar, results, a bulk bar and a pager.",
+        "whenNotToUse": "A page with no list of records."
       }
     },
     {
@@ -1258,7 +1751,27 @@
             "why": "The list stays visible while the reader compares records, and the record keeps one canonical address reached through the link",
             "evidence": "registry/blocks/MasterDetailLayout.svelte (paneState, detailHref, openDetailLabel)"
           }
-        ]
+        ],
+        "regions": [
+          "header",
+          "panes"
+        ],
+        "minContainerWidth": "lg",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error",
+          "forbidden"
+        ],
+        "archetypes": [
+          "list",
+          "detail"
+        ],
+        "whenToUse": "A list and the selected record side by side on wide frames, one pane at a time on narrow ones.",
+        "whenNotToUse": "A list with no detail to show beside it."
       }
     },
     {
@@ -1275,8 +1788,10 @@
       ],
       "meta": {
         "pattern": "pure helpers of the layout-flow-helpers item",
-        "source": "LiteSpec convention, no published pattern",
-        "departures": []
+        "source": "LiteSpec convention, no published pattern, read 2026-12-12",
+        "departures": [],
+        "whenToUse": "Code that decides the order of a flow's regions and steps.",
+        "whenNotToUse": "Code that draws a flow; use a page layout."
       },
       "registryDependencies": [
         "litespec-attention-chips"
@@ -1309,7 +1824,27 @@
             "why": "One column keeps one reading order at every width, so the queues follow the attention chips and the figures on a phone and on a desktop alike",
             "evidence": "registry/blocks/DashboardLayout.svelte (the space-y-6 stack of chips, controls, banner, MetricStrip, queues)"
           }
-        ]
+        ],
+        "regions": [
+          "attention",
+          "summary",
+          "content"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error",
+          "forbidden"
+        ],
+        "archetypes": [
+          "home"
+        ],
+        "whenToUse": "A home page with attention items first, then summary figures and content.",
+        "whenNotToUse": "A list or a record page."
       }
     },
     {
@@ -1344,7 +1879,28 @@
             "why": "A step holds a value the reader gives, while a check such as a missing approval is a condition the reader cannot fill in, so it needs its own list",
             "evidence": "registry/blocks/WizardPageLayout.svelte (readiness prop, ReadinessChecklist)"
           }
-        ]
+        ],
+        "regions": [
+          "header",
+          "steps",
+          "current-step",
+          "review"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error",
+          "forbidden"
+        ],
+        "archetypes": [
+          "wizard"
+        ],
+        "whenToUse": "A multi-step task page with one step list and a review before the last command.",
+        "whenNotToUse": "A single form with no steps."
       }
     },
     {
@@ -1366,7 +1922,28 @@
       "meta": {
         "pattern": "record page (one status and one command zone in the header, facts beside the document, activity below)",
         "source": "docs/core/ui-page-types.md, Detail, read 2026-12-12",
-        "departures": []
+        "departures": [],
+        "regions": [
+          "header",
+          "facts",
+          "document",
+          "activity"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error",
+          "forbidden"
+        ],
+        "archetypes": [
+          "detail"
+        ],
+        "whenToUse": "One record's page with its status and commands, a fact list, its document and its activity.",
+        "whenNotToUse": "A list of records or a page with no single record."
       }
     },
     {
@@ -1397,7 +1974,343 @@
             "why": "beforeunload does not run for a link that changes the route inside the app, so the item asks in its own dialog for that case",
             "evidence": "registry/blocks/SettingsPageLayout.svelte (navigationNeedsGuard, AlertDialog.Root, svelte:window onbeforeunload)"
           }
-        ]
+        ],
+        "regions": [
+          "header",
+          "section-rail",
+          "sections"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error",
+          "forbidden"
+        ],
+        "archetypes": [
+          "settings"
+        ],
+        "whenToUse": "A settings page with a rail of sections and a save model per section.",
+        "whenNotToUse": "A page that changes one record's data; use a form page."
+      }
+    },
+    {
+      "name": "litespec-stack",
+      "type": "registry:block",
+      "title": "LiteSpec Stack",
+      "description": "Vertical rhythm primitive: children carry no margin, and the gap comes from a spacing role (tight, group, section, page).",
+      "dependencies": [],
+      "registryDependencies": [
+        "litespec-layout-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/Stack.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/Stack.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "stack: vertical rhythm set by the parent, not by each child",
+        "source": "Every Layout, Stack, https://every-layout.dev/layouts/stack/, read 2026-12-12",
+        "departures": [
+          {
+            "what": "Spaces children with a flex column gap, not with margin-block-start on each sibling.",
+            "why": "a child never sets its own outer margin. The gap sits on the parent alone, so no child needs the sibling selector and no margin leaks to an edge. The source uses margin, which the rule forbids.",
+            "evidence": "registry/blocks/Stack.svelte (flex flex-col, gapClass)"
+          },
+          {
+            "what": "Takes its gap from a closed set of four spacing roles, not from a length.",
+            "why": "gaps come only from the spacing roles. A length prop would let a route pick its own rhythm.",
+            "evidence": "registry/blocks/layout-roles.ts (gapClass), registry/blocks/Stack.svelte (gap prop)"
+          }
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "home",
+          "list",
+          "detail",
+          "form",
+          "workbench",
+          "wizard",
+          "report",
+          "settings",
+          "auth",
+          "outcome",
+          "landing",
+          "custom"
+        ],
+        "whenToUse": "Children of one region that stack in a column with one gap.",
+        "whenNotToUse": "Items side by side (use Cluster, Grid or Split) or a titled group (use Section)."
+      }
+    },
+    {
+      "name": "litespec-cluster",
+      "type": "registry:block",
+      "title": "LiteSpec Cluster",
+      "description": "Wrapping inline group for toolbars, chips and action rows, with a closed justify set and spacing-role gaps.",
+      "dependencies": [],
+      "registryDependencies": [
+        "litespec-layout-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/Cluster.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/Cluster.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "cluster: a wrapping inline group with a gap between items and lines",
+        "source": "MDN, gap (flex containers), https://developer.mozilla.org/en-US/docs/Web/CSS/gap, read 2026-12-12",
+        "departures": [
+          {
+            "what": "Justify takes one of four values (start, center, end, between) and no other alignment.",
+            "why": "The closed props are gap and justify only. A route that needs another alignment is a different template region, not a Cluster option.",
+            "evidence": "registry/blocks/layout-roles.ts (justifyClass), registry/blocks/Cluster.svelte (justify prop)"
+          },
+          {
+            "what": "Allows the nav element as its root, besides div, ul and ol.",
+            "why": "A toolbar of links is a navigation landmark; the source gives no element choice.",
+            "evidence": "registry/blocks/Cluster.svelte (as prop)"
+          }
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "home",
+          "list",
+          "detail",
+          "form",
+          "workbench",
+          "wizard",
+          "report",
+          "settings",
+          "auth",
+          "outcome",
+          "landing",
+          "custom"
+        ],
+        "whenToUse": "A toolbar, chip row or action row that wraps onto more lines when it runs out of room.",
+        "whenNotToUse": "A column of blocks (use Stack) or equal cards (use Grid)."
+      }
+    },
+    {
+      "name": "litespec-grid",
+      "type": "registry:block",
+      "title": "LiteSpec Grid",
+      "description": "Equal items by container width, auto-fit to a minimum item width with no fixed column count; the minimum is one of four tokens.",
+      "dependencies": [],
+      "registryDependencies": [
+        "litespec-layout-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/Grid.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/Grid.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "auto-fit grid: as many minimum-width tracks as fit, each growing to fill the row",
+        "source": "MDN, repeat(), auto-fit, https://developer.mozilla.org/en-US/docs/Web/CSS/repeat, read 2026-12-12",
+        "departures": [
+          {
+            "what": "Clamps the minimum track with min(100%, token) so one item never overflows a narrow container.",
+            "why": "A fixed minimum wider than a 320 px container would overflow at the reflow width (WCAG 1.4.10). The source does not guard the minimum.",
+            "evidence": "registry/blocks/layout-roles.ts (gridMinClass)"
+          },
+          {
+            "what": "The minimum width is one of four tokens (xs, sm, md, lg) mapped to rem values, not a length.",
+            "why": "The Grid takes an item width token, not a column count. Each token names the content one item needs: xs a figure and its label, sm a short form field, md a card with a heading and a line of text, lg a panel with a small table or chart.",
+            "evidence": "registry/blocks/layout-roles.ts (gridMinClass), registry/blocks/Grid.svelte (min prop)"
+          }
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "home",
+          "list",
+          "detail",
+          "form",
+          "workbench",
+          "wizard",
+          "report",
+          "settings",
+          "auth",
+          "outcome",
+          "landing",
+          "custom"
+        ],
+        "whenToUse": "Equal items, such as cards or figures, that fit as many to a row as the container allows.",
+        "whenNotToUse": "Items of different sizes or a main region with an aside (use Split), or one column (use Stack)."
+      }
+    },
+    {
+      "name": "litespec-split",
+      "type": "registry:block",
+      "title": "LiteSpec Split",
+      "description": "Main column and aside column side by side from a container width of 32rem, stacked below it. The aside starts or ends, and its width is one of three tokens.",
+      "dependencies": [],
+      "registryDependencies": [
+        "litespec-layout-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/Split.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/Split.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "sidebar: a main and an aside that sit side by side and stack when the main is too narrow",
+        "source": "Every Layout, Sidebar, https://every-layout.dev/layouts/sidebar/, read 2026-12-12",
+        "departures": [
+          {
+            "what": "Stacks on a container query (@lg, a container width of 32rem), not on a min-inline-size of the main element.",
+            "why": "Split stacks below a container width and uses a container query, not a viewport query, so the same Split works in a page and in a narrow panel. The source sets the threshold on the main element.",
+            "evidence": "registry/blocks/layout-roles.ts (splitColumnsClass), registry/blocks/Split.svelte (@container root)"
+          },
+          {
+            "what": "The aside takes a logical start or end, and its width is one of three tokens (sm 16rem, md 20rem, lg 24rem).",
+            "why": "The logical-direction rule: start and end follow the writing direction, so a right-to-left page needs no change. A fixed left or right side is not allowed.",
+            "evidence": "registry/blocks/layout-roles.ts (splitColumnsClass, splitMainPlacementClass, splitAsidePlacementClass)"
+          }
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "home",
+          "list",
+          "detail",
+          "form",
+          "workbench",
+          "wizard",
+          "report",
+          "settings",
+          "auth",
+          "outcome",
+          "landing",
+          "custom"
+        ],
+        "whenToUse": "A main region beside an aside, which stack when the container is narrow.",
+        "whenNotToUse": "Equal columns (use Grid) or a list of items in one column (use Stack)."
+      }
+    },
+    {
+      "name": "litespec-section",
+      "type": "registry:block",
+      "title": "LiteSpec Section",
+      "description": "Titled region whose heading level comes from its nesting depth (h2 at the top, h6 at most), with an optional description, actions and a text measure.",
+      "dependencies": [],
+      "registryDependencies": [
+        "litespec-layout-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/Section.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/Section.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "titled region: a section labelled by its heading, with heading ranks that nest by depth",
+        "source": "W3C WAI, Page Structure Tutorial, Headings, https://www.w3.org/WAI/tutorials/page-structure/headings/, read 2026-12-12",
+        "departures": [
+          {
+            "what": "Reads its depth from Svelte context and sets the next depth for its children; the top level is h2 because the route template owns h1.",
+            "why": "The source ranks headings from h1 to h6 and does not say who owns h1. The page frame holds the one h1 (PageFrame), so the first section starts at h2.",
+            "evidence": "registry/blocks/Section.svelte (sectionDepthKey, headingLevelForDepth)"
+          },
+          {
+            "what": "Owns the description and the text measure (prose or form) through props.",
+            "why": "A section needs a description line and a text measure, and a route that sets those with its own classes breaks the route vocabulary rule. The description is content and the measure is a named width, not a layout choice, so the props stay closed.",
+            "evidence": "registry/blocks/Section.svelte (description and measure props)"
+          },
+          {
+            "what": "Stops at h6: a Section nested deeper than five levels keeps the h6 rank.",
+            "why": "The source's range ends at h6; a deeper Section cannot go lower.",
+            "evidence": "registry/blocks/layout-roles.ts (headingLevelForDepth)"
+          }
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": false,
+        "headingPolicy": "section",
+        "states": [],
+        "archetypes": [
+          "home",
+          "list",
+          "detail",
+          "form",
+          "workbench",
+          "wizard",
+          "report",
+          "settings",
+          "auth",
+          "outcome",
+          "landing",
+          "custom"
+        ],
+        "whenToUse": "A titled group inside a region, with an optional description and actions.",
+        "whenNotToUse": "The page title, which the page frame or template draws as the h1."
+      }
+    },
+    {
+      "name": "litespec-layout-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Layout Helpers",
+      "description": "Pure maps from layout roles to static Tailwind classes, and the heading level for a Section depth.",
+      "files": [
+        {
+          "path": "registry/blocks/layout-roles.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/layout-roles.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "role-to-class maps written out in full so the build generates every class",
+        "source": "Tailwind CSS, Detecting classes in source files, https://tailwindcss.com/docs/detecting-classes-in-source-files, read 2026-12-12",
+        "departures": [
+          {
+            "what": "Every class string is written out in full in one map; no class is built from parts or from a prop value.",
+            "why": "The source says Tailwind scans source as plain text and cannot see concatenated class names. The maps keep each class whole.",
+            "evidence": "registry/blocks/layout-roles.ts (all maps)"
+          },
+          {
+            "what": "Grid and Split lengths are written into the class strings as rem values.",
+            "why": "A class must be static, so each token's length is written out as a fixed class string in the helper module, not computed from a number.",
+            "evidence": "registry/blocks/layout-roles.ts (gridMinClass, splitColumnsClass)"
+          }
+        ],
+        "whenToUse": "Code that needs the class and heading level of a layout primitive from one place.",
+        "whenNotToUse": "Code that draws a layout; use Stack, Cluster, Grid, Split or Section."
       }
     }
   ]

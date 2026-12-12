@@ -1,27 +1,9 @@
+import { fileNameOf, isBlockFile } from "./markup.js";
+
 // The block import refusal. A reusable block is composed from upstream
 // primitives, domain pieces, and app glue, so it never imports a module
 // internal or a route. Data enters a block as props from the route that
 // composes it.
-
-/**
- * The file name the rule runs on, with separators normalized.
- * @param {object} context the rule context of the file under lint.
- * @returns {string} the file name, or an empty string when unknown.
- */
-function fileNameOf(context) {
-  const name = context.physicalFilename ?? context.filename ?? "";
-  return String(name).replace(/\\/g, "/");
-}
-
-/**
- * Whether the file is a reusable block file.
- * @param {string} fileName the normalized file name.
- * @returns {boolean} true for a file under src/lib/components/blocks or
- * registry/blocks.
- */
-function isBlockFile(fileName) {
-  return /(^|\/)(src\/lib\/components\/blocks|registry\/blocks)\//.test(fileName);
-}
 
 /**
  * Whether an import source reaches a module internal or a route file. The

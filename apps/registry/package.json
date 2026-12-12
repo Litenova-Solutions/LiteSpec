@@ -16,7 +16,9 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "lint": "cd ../.. && eslint -c apps/registry/eslint.config.js apps/registry/src registry/blocks",
     "test:unit": "vitest run",
-    "test:stress": "playwright test"
+    "test:stress": "playwright test tests/component-stress.spec.ts",
+    "test:goldens": "playwright test tests/pages-golden.spec.ts",
+    "test:goldens:update": "playwright test tests/pages-golden.spec.ts --update-snapshots"
   },
   "dependencies": {
     "@internationalized/date": "3.12.0",

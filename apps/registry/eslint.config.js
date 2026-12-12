@@ -39,7 +39,9 @@ export default [
 			'@litespec/no-unpaired-overflow-x': 'error',
 			'@litespec/no-sm-container-in-blocks': 'error',
 			'@litespec/block-imports': 'error',
-			'@litespec/logical-direction': 'error'
+			'@litespec/logical-direction': 'error',
+			'@litespec/no-block-outer-margin': 'warn',
+			'@litespec/block-chrome': 'warn'
 		}
 	},
 	{
@@ -53,7 +55,10 @@ export default [
 		files: ['apps/registry/src/routes/**'],
 		plugins: { '@litespec': litespec },
 		rules: {
-			'@litespec/route-imports': ['error', { allow: ['#lib/catalog.js', '#lib/demos/index.js'] }]
+			'@litespec/route-imports': ['error', { allow: ['#lib/catalog.js', '#lib/demos/index.js', '#lib/pages/PagesIndex.svelte', '#lib/pages/GalleryPage.svelte', '#lib/pages/gallery.js'] }],
+			// The routes here draw the UI Registry Preview itself, not a product page, so the
+			// layout vocabulary of a product route does not apply to them.
+			'@litespec/route-layout-vocabulary': 'off'
 		}
 	}
 ];

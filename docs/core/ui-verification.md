@@ -23,9 +23,11 @@ The instant static gates are:
 - `dotnet litespec sync --check`.
 - `dotnet litespec agent sync --check`.
 - `knip`, reporting no unused files, dead exports, or orphaned module exports.
-- `eslint`, with the eight `@litespec` rules in the recommended config, each scoped to the files it governs: `no-raw-color` on `src/**/*.{svelte,ts}` except `app.css`; `route-imports` on `src/routes/**`; `no-non-const-assertions` on `src/routes/**`, `src/lib/modules/**`, and `src/lib/domain/**` except generated files and `src/lib/app/api/**`; `no-style-element` on `src/routes/**` and `src/lib/components/blocks/**`; `no-unpaired-overflow-x` on `src/lib/components/blocks/**` except `role="region"` scroll containers carrying `tabindex`; `no-sm-container-in-blocks` on `src/lib/components/blocks/**`; `no-iso-date-constructor` on `src/**/*.{svelte,ts}`; and `block-imports` on `src/lib/components/blocks/**`.
+- `eslint`, with the twelve `@litespec` rules in the recommended config, each scoped to the files it governs: `no-raw-color` on `src/**/*.{svelte,ts}` except `app.css`; `route-imports` on `src/routes/**`; `no-non-const-assertions` on `src/routes/**`, `src/lib/modules/**`, and `src/lib/domain/**` except generated files and `src/lib/app/api/**`; `no-style-element` on `src/routes/**` and `src/lib/components/blocks/**`; `no-unpaired-overflow-x` on `src/lib/components/blocks/**` except `role="region"` scroll containers carrying `tabindex`; `no-sm-container-in-blocks` on `src/lib/components/blocks/**`; `no-iso-date-constructor` on `src/**/*.{svelte,ts}`; `block-imports`, `no-block-outer-margin`, `block-chrome`, and `logical-direction` on `src/lib/components/blocks/**`; and `route-layout-vocabulary` on `src/routes/**/*.svelte`. A project that holds an archetype-to-template mapping also enables `route-template` on `src/routes/**/+page.svelte`.
 
-The `no-raw-color` rule exempts `app.css`. The `route-imports` rule allows `#lib/components/ui/`, `#lib/components/blocks/`, `#lib/domain/`, `#lib/app/`, and `#lib/modules/<m>/index.ts`. The `no-non-const-assertions` rule rejects assertions except `as const`, exempting generated files and the API client folder. The `no-style-element` rule rejects `<style>` blocks in routes and blocks. The `block-imports` rule forbids a block from importing a module internal or a route file. No other `eslint` rules are added.
+The `no-raw-color` rule exempts `app.css`. The `route-imports` rule allows `#lib/components/ui/`, `#lib/components/blocks/`, `#lib/domain/`, `#lib/app/`, and `#lib/modules/<m>/index.ts`. The `no-non-const-assertions` rule rejects assertions except `as const`, exempting generated files and the API client folder. The `no-style-element` rule rejects `<style>` blocks in routes and blocks. The `block-imports` rule forbids a block from importing a module internal or a route file.
+
+The `route-layout-vocabulary` rule rejects spacing, sizing, typography, color, border, radius, and shadow utilities, arbitrary values, and inline styles in route markup, and leaves arrangement classes such as `flex`, `grid`, and `items-center` open. The `no-block-outer-margin` rule rejects an outer margin, `mx-auto`, or a fixed width on the root of an item. The `block-chrome` rule rejects a frame on the root of an item whose usage contract says `ownsChrome` is false. The `route-template` rule rejects a route that does not render the template its screen's archetype maps to. The `logical-direction` rule rejects physical direction classes. No other `eslint` rules are added.
 
 ### Fast Playwright Structural and Accessibility Sweep
 
@@ -47,6 +49,26 @@ The seven surgical DOM invariants are:
 5. `default-locale-mismatch`: `document.documentElement.lang` matches the expected locale.
 6. `overlay-escape-failed`, `overlay-scroll-locked`, `overlay-focus-lost`, `focus-visible-missing`: `Escape` closes open dialogs and sheets, unlocks body scroll, restores focus, and leaves visible focus.
 7. No unintended inner vertical scrollbar: no element outside a `role="region"` scroll container shows a `scrollHeight` more than 1px above its `clientHeight`.
+
+### Route Health Codes
+
+Beyond the seven DOM invariants, the sweep measures the rendered page against the layout contract with eleven codes. Each code names what was measured, and a finding carries the number, the selector, and the route. A region is a template region or a layout primitive marked with `data-region`, and the page marks its state with `data-state` and each offered command with `data-command`.
+
+| Code | Meaning | Level |
+|:---|:---|:---|
+| `frame-left-edge-drift` | A top-level region inside `main` starts more than 1 px from the content edge of the frame, which is the element the shell marks with `data-frame`, or `main` when none is marked | Blocks |
+| `text-too-small` | Visible text, other than text only a screen reader reads, is under 12 px | Blocks |
+| `target-too-small` | An interactive element is under 24 px, or under 44 px below 40 rem; a checkbox, radio, or switch counts its label, and a link inside running text is exempt | Blocks |
+| `command-missing` | A command the screen record offers has no visible control marked `data-command` with its use case identifier | Blocks |
+| `state-missing` | A state the screen record declares is not drawn when the page is visited with `litespec-state=<state>` | Blocks |
+| `spacing-off-scale` | The gap between the children of a region is not a spacing role | Warns |
+| `chrome-doubled` | A framed region sits inside another framed region | Warns |
+| `fact-repeated` | The same figure appears in two regions of one state, except in a document region or an alert | Warns |
+| `primary-action-count` | A page, or a dialog, holds more than one primary button | Warns |
+| `command-zone` | Offered commands appear in more than one top-level region, row and bulk commands excepted | Warns |
+| `card-row-height` | Cards in one grid row differ in height by more than 1 px | Warns |
+
+A state root is an element with `data-state` and no `data-slot`, because UI primitives use `data-state` for open, closed, and checked. A page that offers commands and marks none with `data-command` gets a note for `command-missing` and `command-zone`, and a page whose default view marks no state gets one for `state-missing`, so a page that does not carry the markers is reported as not evaluated and never as passed. A project cannot lower a code's level through `ui.verification.checks`.
 
 ### Application States
 
@@ -121,13 +143,13 @@ A project can tune copy casing, breadcrumbs, and screen composition limits. How 
 
 **Applies to:** artifact: route
 
-**Statement:** Every route MUST pass `route-health.spec.ts`, which checks runtime failures, `@axe-core/playwright` critical or serious violations, seven DOM invariants, `light` and `dark`, `1440x900` and `390x844`, shared-component containers at `390px` and `768px`, a `prefers-reduced-motion: reduce` rendering, `en` and `nl`, a `TZ=America/New_York` rendering, `anonymous` and `authenticated`, and every applicable route state.
+**Statement:** Every route MUST pass `route-health.spec.ts`, which checks runtime failures, `@axe-core/playwright` critical or serious violations, seven DOM invariants, the eleven route health codes, `light` and `dark`, `1440x900` and `390x844`, shared-component containers at `390px` and `768px`, a `prefers-reduced-motion: reduce` rendering, `en` and `nl`, a `TZ=America/New_York` rendering, `anonymous` and `authenticated`, and every applicable route state.
 
 **Rationale:** The checks read observable browser health rather than pixel accuracy, so they catch broken pages, inaccessible controls, raw leaks, duplicate headings, overflow, unintended inner scrollbars, invalid nesting, locale mismatches, motion under reduced-motion rendering, dates that shift with the time zone, and broken overlays without brittle visual noise.
 
 **Example:** Claimwick's mileage claim form passes in light and dark modes, at desktop and mobile widths, in `390px` and `768px` containers, under reduced-motion rendering and `TZ=America/New_York`, and in English and Dutch, with one `<h1>`, no raw i18n keys, no Card-in-Card nesting, no horizontal overflow, no unintended inner vertical scrollbar, and no console or request errors; its confirmation dialog also restores scroll and focus after `Escape`.
 
-**Checked by:** `route-health.spec.ts` reports each failed runtime check, accessibility violation, DOM invariant, viewport, container width, color scheme, motion rendering, locale, time-zone rendering, and route state for every route.
+**Checked by:** `route-health.spec.ts` and `litespec ui audit` report each failed runtime check, accessibility violation, DOM invariant, route health code, viewport, container width, color scheme, motion rendering, locale, time-zone rendering, and route state for every route.
 
 ### Audit Each Route in Its Application States
 

@@ -49,7 +49,6 @@
 		title="No archived items"
 		description="Items you archive will appear here."
 		density="compact"
-		bordered={false}
 	/>
 
 	<EmptyState title="Nothing to show yet" density="page">

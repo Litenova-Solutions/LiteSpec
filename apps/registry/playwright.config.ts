@@ -8,6 +8,18 @@ const config: PlaywrightTestConfig = {
 	// A matrix test renders up to 40 rows of one preview (stress-matrix.ts), so it needs more than the 30 s of a single render.
 	timeout: 180_000,
 	retries: 0,
+	// Golden screenshots compare pixels, which differ by operating system, so each
+	// platform keeps its own baseline. On one platform and one browser a rendering is
+	// repeatable, so the tolerance is a count of pixels, small enough that a changed word fails.
+	expect: {
+		toHaveScreenshot: {
+			maxDiffPixels: 100,
+			animations: 'disabled',
+			caret: 'hide',
+			scale: 'css'
+		}
+	},
+	snapshotPathTemplate: '{testDir}/goldens/{arg}-{platform}{ext}',
 	workers: 2,
 	use: {
 		baseURL: process.env.REGISTRY_BASE_URL ?? 'http://127.0.0.1:4181',

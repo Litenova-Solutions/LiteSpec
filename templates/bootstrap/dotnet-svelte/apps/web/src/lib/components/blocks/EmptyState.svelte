@@ -33,7 +33,6 @@
 		description = undefined,
 		kind = 'first-use',
 		density = 'default',
-		bordered = true,
 		icon = undefined,
 		actions = undefined,
 		class: className = ''
@@ -42,7 +41,6 @@
 		description?: string;
 		kind?: EmptyStateKind;
 		density?: EmptyStateDensity;
-		bordered?: boolean;
 		icon?: Snippet;
 		actions?: Snippet;
 		class?: string;
@@ -51,7 +49,7 @@
 	const KindIcon = $derived(kindIcon[kind]);
 </script>
 
-<Empty class={cn('min-w-0', densityClass[density], bordered ? 'border' : 'border-0', className)}>
+<Empty class={cn('min-w-0 border-0', densityClass[density], className)}>
 	<EmptyHeader>
 		<EmptyMedia variant="icon">
 			{#if icon !== undefined}

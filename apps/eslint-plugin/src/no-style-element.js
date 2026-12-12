@@ -1,26 +1,8 @@
+import { fileNameOf, isBlockFile } from "./markup.js";
+
 // The style element refusal. Layout and state styling come from stock
 // primitives and the Tailwind stylesheet, so a route or a reusable block
 // carries no `<style>` block of its own.
-
-/**
- * The file name the rule runs on, with separators normalized.
- * @param {object} context the rule context of the file under lint.
- * @returns {string} the file name, or an empty string when unknown.
- */
-function fileNameOf(context) {
-  const name = context.physicalFilename ?? context.filename ?? "";
-  return String(name).replace(/\\/g, "/");
-}
-
-/**
- * Whether the file is a reusable block file.
- * @param {string} fileName the normalized file name.
- * @returns {boolean} true for a file under src/lib/components/blocks or
- * registry/blocks.
- */
-function isBlockFile(fileName) {
-  return /(^|\/)(src\/lib\/components\/blocks|registry\/blocks)\//.test(fileName);
-}
 
 /**
  * Whether the file is a route or a reusable block file.

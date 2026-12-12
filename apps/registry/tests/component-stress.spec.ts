@@ -1921,3 +1921,95 @@ test.describe("configurable option interaction contracts", () => {
   });
 
 });
+
+test.describe("layout primitive behavior", () => {
+  // Expected values come from the layout contract: a Split puts the aside beside
+  // the main column from a container width of 32rem and stacks it below that;
+  // a Grid fits as many equal items to a row as its minimum width allows, and one
+  // item to a row when the container is narrower than that width; a Section's
+  // heading is one level below its parent's, starting at h2.
+  test("litespec-split puts the aside beside the main column in a wide container and below it in a narrow one", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-split", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const splits = page.locator('[data-region="split"]');
+    // The demo lists aside end then start for sm, md and lg widths, then a narrow container.
+    const sideBySide = async (index: number) => {
+      const split = splits.nth(index);
+      const main = await split.locator('[data-region="split-main"]').boundingBox();
+      const aside = await split.locator('[data-region="split-aside"]').boundingBox();
+      return { main, aside };
+    };
+    const end = await sideBySide(0);
+    expect(end.main, "split-main-missing").not.toBeNull();
+    expect(end.aside, "split-aside-missing").not.toBeNull();
+    expect(end.aside!.x, "split-end-aside-not-after-main").toBeGreaterThan(
+      end.main!.x + end.main!.width - 1,
+    );
+    expect(Math.abs(end.aside!.y - end.main!.y), "split-end-aside-not-on-main-row").toBeLessThan(2);
+    expect(end.aside!.width, "split-sm-aside-width").toBeCloseTo(256, 0);
+
+    const start = await sideBySide(3);
+    expect(start.aside!.x, "split-start-aside-not-before-main").toBeLessThan(start.main!.x);
+    expect(Math.abs(start.aside!.y - start.main!.y), "split-start-aside-not-on-main-row").toBeLessThan(2);
+
+    const narrow = await sideBySide(6);
+    expect(narrow.aside!.y, "split-narrow-aside-not-below-main").toBeGreaterThanOrEqual(
+      narrow.main!.y + narrow.main!.height - 1,
+    );
+
+    await page.setViewportSize(VIEWPORTS[0]);
+    const phone = await sideBySide(0);
+    expect(phone.aside!.y, "split-phone-aside-not-below-main").toBeGreaterThanOrEqual(
+      phone.main!.y + phone.main!.height - 1,
+    );
+    expectNoCollectedErrors(collected, "litespec-split");
+  });
+
+  test("litespec-grid fits several items to a row when wide and one to a row when narrow", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-grid", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const rowsOf = async (index: number): Promise<number> => {
+      const items = await page
+        .locator('[data-region="grid"]')
+        .nth(index)
+        .locator(":scope > *")
+        .evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
+      return new Set(items).size;
+    };
+    // The first grid holds three items at min xs: all three fit on one row at 1280 px.
+    expect(await rowsOf(0), "grid-wide-items-not-on-one-row").toBe(1);
+    await page.setViewportSize(VIEWPORTS[0]);
+    // At 390 px the md and lg grids hold one item to a row, so three items take three rows.
+    expect(await rowsOf(2), "grid-phone-md-not-one-per-row").toBe(3);
+    expect(await rowsOf(3), "grid-phone-lg-not-one-per-row").toBe(3);
+    expectNoCollectedErrors(collected, "litespec-grid");
+  });
+
+  test("litespec-section sets each heading one level below its parent, starting at h2", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-section", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await expect(page.getByRole("heading", { level: 2, name: "Project overview" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3, name: "Activity" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 4, name: "Owners" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 5, name: "Reviewers and approvers" })).toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-section");
+  });
+});

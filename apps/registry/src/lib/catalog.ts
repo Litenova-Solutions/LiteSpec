@@ -57,6 +57,11 @@ const categoryByItem: Record<string, RegistryCategoryId> = {
 	'litespec-shell-topbar': 'shells',
 	'litespec-shell-auth': 'shells',
 	'litespec-page-frame': 'layouts',
+	'litespec-stack': 'layouts',
+	'litespec-cluster': 'layouts',
+	'litespec-grid': 'layouts',
+	'litespec-split': 'layouts',
+	'litespec-section': 'layouts',
 	'litespec-underline-tabs': 'layouts',
 	'litespec-rich-list-layout': 'layouts',
 	'litespec-master-detail-layout': 'layouts',
@@ -93,7 +98,8 @@ const categoryByItem: Record<string, RegistryCategoryId> = {
 	'litespec-workflow-helpers': 'library',
 	'litespec-date-input-helpers': 'library',
 	'litespec-layout-list-detail-helpers': 'library',
-	'litespec-layout-flow-helpers': 'library'
+	'litespec-layout-flow-helpers': 'library',
+	'litespec-layout-helpers': 'library'
 };
 
 export function categoryOf(item: RegistryItem): RegistryCategoryId {
@@ -980,6 +986,16 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('MasterDetailPaneState', "'hidden' | 'empty' | 'selected'", true, 'State of the detail pane of a master detail layout.'),
 		prop('showsPager', '(totalCount, pageSize) => boolean', false, 'Whether a list shows its pager: only when its rows need more than one page.'),
 		prop('masterDetailPaneState', '(hasDetail, hasSelection) => MasterDetailPaneState', false, 'State of the detail pane from whether it is shown and whether an item is selected.')
+	],
+	'litespec-layout-helpers': [
+		prop('gapClass', 'Record<GapRole, string>', false, 'Gap role to the spacing class: tight, group, section, page.'),
+		prop('justifyClass', 'Record<JustifyRole, string>', false, 'Justify role to the flex class: start, center, end, between.'),
+		prop('gridMinClass', 'Record<GridMin, string>', false, 'Grid minimum item width to the auto-fit track class.'),
+		prop('splitColumnsClass', '(side, width) => string', false, 'Split aside side and width to the container-query column class.'),
+		prop('splitMainPlacementClass', 'Record<AsideSide, string>', false, 'Places the main column second when the aside starts.'),
+		prop('splitAsidePlacementClass', 'Record<AsideSide, string>', false, 'Places the aside first when it starts.'),
+		prop('measureClass', 'Record<MeasureRole, string>', false, 'Section measure to the text width class: prose or form.'),
+		prop('headingLevelForDepth', '(depth) => HeadingLevel', false, 'Heading level of a Section at a nesting depth: h2 at depth 1, h6 at most.')
 	],
 	'litespec-layout-flow-helpers': [
 		prop('wizardIsLastStep', '(currentStep, stepCount, finished) => boolean', false, 'Whether the wizard is on its last step.'),

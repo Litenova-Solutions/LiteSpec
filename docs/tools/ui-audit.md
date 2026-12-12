@@ -16,6 +16,8 @@ The model check reads records and code, but some defects only show in the runnin
 
 The audit checks three groups with no pixel comparison. The browser channel reports uncaught page exceptions, console errors, and failed same-origin requests. The `axe-core` ruleset reports critical and serious violations. Six structural invariants hold on every route state: exactly one visible `h1`, zero horizontal overflow, zero card-in-card nesting, zero leaked raw text, a document language matching the expected locale, and `Escape` closing open dialogs and sheets with scroll unlock and focus restore.
 
+A fourth group measures the rendered layout against the composition contract with eleven route health codes. Regions and layout primitives carry `data-region`, an offered command carries `data-command` with its use case identifier, and the root of each page state carries `data-state` on an element that is not a UI primitive. The audit visits each state a screen record declares at the first width and scheme with `litespec-state=<state>` added to the address, so a page draws the requested state from that parameter. A check that cannot read a page, because it marks no command or no state, is written as a note in `route-suite.json` and is never counted as passed.
+
 Without `--routes`, the routes come from the screen records: the `route` of every screen, skipping routes with parameters (a path holding `{`, `}`, `[`, `]`, `:`, or `*`, which the audit cannot fill). With `--routes`, the routes come from the named file instead, a YAML or JSON list of entries with a `path` and an optional `name`:
 
 ```yaml
@@ -50,6 +52,17 @@ The audit codes are:
 | `overlay-scroll-locked` | The body scroll stays locked after the dialog or sheet closes. | Unlock the body scroll when the dialog or sheet closes. |
 | `overlay-focus-lost` | Focus does not return to the invoking control after the dialog or sheet closes. | Restore focus to the invoking control on close. |
 | `focus-visible-missing` | A keyboard-focusable element shows no visible focus indicator while focused. | Show a visible focus indicator on every focusable element while it is focused. |
+| `frame-left-edge-drift` | A top-level region starts more than 1 px from the content edge of the frame, the element the shell marks with `data-frame`. | Place the region directly in the page template with no margin or width of its own. |
+| `text-too-small` | Visible text is under 12 px. | Draw the text through a type role, the smallest of which is 12 px. |
+| `target-too-small` | An interactive element is under 24 px, or under 44 px below 40 rem. | Draw the control through a UI Registry item, which takes its size from the touch rule of the token block. |
+| `command-missing` | A command the screen record offers has no visible control marked `data-command` with its use case identifier. | Draw a control for each offered command in the command zone of the template and mark it with `data-command`. |
+| `state-missing` | A state the screen record declares is not drawn when the page is visited with `litespec-state=<state>`. | Draw the declared state through the template and mark its root with `data-state`. |
+| `spacing-off-scale` | The gap between the children of a region is not a spacing role. | Arrange the region with a layout primitive, which takes its gap from a spacing role. |
+| `chrome-doubled` | A framed region sits inside another framed region. | Leave the frame to the outer region and draw the inner content without a border or shadow. |
+| `fact-repeated` | The same figure appears in two regions of one state. | Show the figure once, in the region that owns it. |
+| `primary-action-count` | A page, or one dialog, holds more than one primary button. | Keep one primary button in the view and draw the other commands as secondary. |
+| `command-zone` | Offered commands appear in more than one region. | Draw the offered commands in the one command zone of the template. |
+| `card-row-height` | Cards in one grid row differ in height by more than 1 px. | Draw the cards through a Grid so that cards in a row take the height of the tallest. |
 
 `audit.json` in the output folder holds the base URL, the routes, the widths, the schemes, every finding, and the screenshot file names. Screenshots follow the capture pattern `{route}--{scheme}--{width}.png`, with the route slugged and the root route named `home`, so `expenses-new--light--390.png` shows `/expenses/new` at phone width in the light scheme.
 

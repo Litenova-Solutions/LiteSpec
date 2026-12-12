@@ -64,6 +64,7 @@ static class AuditBrowser
 
         var raw = new List<AuditRawFinding>();
         var shots = new List<string>();
+        var notes = new List<string>();
 
         // The axe-core script comes from the consumer's own node_modules: when the sensor runs
         // and the consumer has no axe-core, the audit fails naming the package to install.
@@ -88,7 +89,7 @@ static class AuditBrowser
                     foreach (var scheme in options.Schemes)
                     {
                         var pageFindings = await AuditPageAsync(
-                            cdp, options, effectiveStorage, seeded, route, width, scheme, stateTag, isAnonymous, script, outDir, axeScript).ConfigureAwait(false);
+                            cdp, options, effectiveStorage, seeded, route, width, scheme, stateTag, isAnonymous, script, outDir, axeScript, notes).ConfigureAwait(false);
                         raw.AddRange(pageFindings);
 
                         shots.Add(AuditReport.FileName(route.Path, scheme, width, stateTag));
@@ -97,7 +98,7 @@ static class AuditBrowser
             }
         }
 
-        return new Run(raw, shots);
+        return new Run(raw, shots, [.. notes.Distinct(StringComparer.Ordinal)]);
     }
 
     /// <summary>Filters storage state for one session state pass: anonymous drops all state, no-workspace drops workspace selection cookies and keys.</summary>
@@ -153,6 +154,7 @@ static class AuditBrowser
     /// <param name="script">The audit script text.</param>
     /// <param name="outDir">The folder receiving the screenshot.</param>
     /// <param name="axeScript">The axe-core script text, or null when the sensor does not run.</param>
+    /// <param name="notes">The run's notes; the page appends the checks it could not run.</param>
     /// <returns>The script findings at this width, the measured main width when present, and the header geometry when present.</returns>
     static async Task<List<AuditRawFinding>> AuditPageAsync(
         AuditCdp cdp,
@@ -166,7 +168,8 @@ static class AuditBrowser
         bool isAnonymous,
         string script,
         string outDir,
-        string? axeScript)
+        string? axeScript,
+        List<string> notes)
     {
         var url = options.BaseUrl + (route.Path.StartsWith('/') ? route.Path : "/" + route.Path);
         string? targetId = null;
@@ -286,15 +289,26 @@ static class AuditBrowser
                     expectedLang = options.DefaultLanguage;
                 }
 
+                var offers = new JsonArray([.. route.OfferedIds.Select(offer => (JsonNode)offer)]);
+
                 var scriptInput = new JsonObject
                 {
                     ["expectedLang"] = isAnonymous ? expectedLang : null,
                     ["isAnonymous"] = isAnonymous,
                     ["policy"] = options.Policy?.DeepClone(),
+                    ["offers"] = offers,
                 };
 
                 var json = await EvaluateScriptAsync(cdp, sessionId, script, scriptInput).ConfigureAwait(false);
-                var findings = ReadScriptFindings(json, route.Path, scheme, width, stateTag);
+                var findings = ReadScriptFindings(json, route.Path, scheme, width, stateTag, notes);
+
+                // The state check reads the markers of the default view first, at the first width and scheme only.
+                var checkStates = route.DeclaredStates.Count > 0
+                    && width == options.Widths[0]
+                    && string.Equals(scheme, options.Schemes[0], StringComparison.Ordinal);
+                var defaultMarkers = checkStates
+                    ? await ReadStateMarkersAsync(cdp, sessionId, script).ConfigureAwait(false)
+                    : [];
 
                 var file = AuditReport.FileName(route.Path, scheme, width, stateTag);
                 await CaptureScreenshotAsync(cdp, sessionId, Path.Combine(outDir, file)).ConfigureAwait(false);
@@ -328,6 +342,12 @@ static class AuditBrowser
                         findings.Add(new AuditRawFinding(
                             "page-request-failed", "page", message, route.Path, scheme, width, stateTag));
                     }
+                }
+
+                // The declared states are visited last, so their console and request noise stays out of the lists above.
+                if (checkStates)
+                {
+                    await AuditStatesAsync(cdp, sessionId, route, url, scheme, width, stateTag, script, defaultMarkers, findings, notes).ConfigureAwait(false);
                 }
 
                 await CloseTargetAsync(cdp, targetId).ConfigureAwait(false);
@@ -455,6 +475,82 @@ static class AuditBrowser
                 new JsonObject { ["mode"] = "overlay-close-check" }).ConfigureAwait(false);
             findings.AddRange(ReadScriptFindings(closeJson, route, scheme, width, stateTag));
         }
+    }
+
+    /// <summary>The query parameter that asks a page to draw one declared state.</summary>
+    internal const string StateParameter = "litespec-state";
+
+    /// <summary>Visits the route once for each state its screen record declares and reports a state the page does not draw.</summary>
+    /// <remarks>
+    ///     A page marks the state it draws with a <c>data-state</c> attribute on an element that is not a UI primitive.
+    ///     A page whose default view carries no such marker cannot be read, so it gets a note and no finding.
+    /// </remarks>
+    /// <param name="cdp">The browser connection.</param>
+    /// <param name="sessionId">The page session.</param>
+    /// <param name="route">The audited route.</param>
+    /// <param name="url">The route address without a state parameter.</param>
+    /// <param name="scheme">The color scheme.</param>
+    /// <param name="width">The viewport width.</param>
+    /// <param name="stateTag">The session state tag, or null.</param>
+    /// <param name="script">The audit script text.</param>
+    /// <param name="defaultMarkers">The states the default view draws.</param>
+    /// <param name="findings">The list the findings are added to.</param>
+    /// <param name="notes">The list the notes are added to.</param>
+    /// <returns>A task that completes when every declared state has been visited.</returns>
+    static async Task AuditStatesAsync(
+        AuditCdp cdp,
+        string sessionId,
+        AuditRoute route,
+        string url,
+        string scheme,
+        int width,
+        string? stateTag,
+        string script,
+        IReadOnlyList<string> defaultMarkers,
+        List<AuditRawFinding> findings,
+        List<string> notes)
+    {
+        if (defaultMarkers.Count == 0)
+        {
+            notes.Add($"State-missing not evaluated for {route.Subject}: the page marks no state with data-state.");
+            return;
+        }
+
+        foreach (var state in route.DeclaredStates)
+        {
+            var separator = url.Contains('?', StringComparison.Ordinal) ? "&" : "?";
+            await NavigateAsync(cdp, sessionId, $"{url}{separator}{StateParameter}={Uri.EscapeDataString(state)}").ConfigureAwait(false);
+            await WaitForSettledAsync(cdp, sessionId).ConfigureAwait(false);
+
+            var drawn = await ReadStateMarkersAsync(cdp, sessionId, script).ConfigureAwait(false);
+
+            if (!drawn.Contains(state, StringComparer.Ordinal))
+            {
+                findings.Add(new AuditRawFinding(
+                    "state-missing",
+                    "page",
+                    $"The screen declares the state '{state}' and the page does not draw it when visited with {StateParameter}={state}.",
+                    route.Path,
+                    scheme,
+                    width,
+                    stateTag,
+                    "state-missing"));
+            }
+        }
+    }
+
+    /// <summary>Reads the states the current page draws, as the values of its visible state markers.</summary>
+    /// <param name="cdp">The browser connection.</param>
+    /// <param name="sessionId">The page session.</param>
+    /// <param name="script">The audit script text.</param>
+    /// <returns>The marker values, empty when the page marks no state.</returns>
+    static async Task<IReadOnlyList<string>> ReadStateMarkersAsync(AuditCdp cdp, string sessionId, string script)
+    {
+        var json = await EvaluateScriptAsync(cdp, sessionId, script, new JsonObject { ["mode"] = "state-markers" }).ConfigureAwait(false);
+
+        return JsonNode.Parse(json) is JsonObject { } result && result["markers"] is JsonArray markers
+            ? [.. markers.Select(marker => marker?.GetValue<string>() ?? string.Empty).Where(marker => marker.Length > 0)]
+            : [];
     }
 
     /// <summary>The approved accessibility package carrying the axe-core script in a consumer.</summary>
@@ -1007,8 +1103,9 @@ static class AuditBrowser
     /// <param name="scheme">The color scheme the findings were read in.</param>
     /// <param name="width">The viewport width the findings were read at.</param>
     /// <param name="state">The session state tag, or null.</param>
+    /// <param name="notes">The list the page audit adds its notes to, or null to drop them.</param>
     /// <returns>The raw findings the script reported.</returns>
-    static List<AuditRawFinding> ReadScriptFindings(string json, string route, string scheme, int width, string? state = null)
+    static List<AuditRawFinding> ReadScriptFindings(string json, string route, string scheme, int width, string? state = null, List<string>? notes = null)
     {
         JsonNode? root;
 
@@ -1024,6 +1121,17 @@ static class AuditBrowser
         if (root is JsonArray array)
         {
             return ReadFindingEntries(array, route, scheme, width, state);
+        }
+
+        // The page audit returns { findings, notes }: notes name the checks the page could not run.
+        if (root is JsonObject result && result["findings"] is JsonArray entries)
+        {
+            if (notes is not null && result["notes"] is JsonArray noteEntries)
+            {
+                notes.AddRange(noteEntries.Select(note => note?.GetValue<string>() ?? string.Empty).Where(note => note.Length > 0));
+            }
+
+            return ReadFindingEntries(entries, route, scheme, width, state);
         }
 
         throw new InvalidOperationException("The audit script returned no findings array.");
@@ -1282,5 +1390,6 @@ static class AuditBrowser
     /// <summary>One browser run: the raw findings and the screenshot file names.</summary>
     /// <param name="Raw">Every script finding, each at its own width.</param>
     /// <param name="Screenshots">The screenshot file names inside the output folder, in run order.</param>
-    internal sealed record Run(IReadOnlyList<AuditRawFinding> Raw, IReadOnlyList<string> Screenshots);
+    /// <param name="Notes">The checks the pages could not run and why; null when the run reports none.</param>
+    internal sealed record Run(IReadOnlyList<AuditRawFinding> Raw, IReadOnlyList<string> Screenshots, IReadOnlyList<string>? Notes = null);
 }

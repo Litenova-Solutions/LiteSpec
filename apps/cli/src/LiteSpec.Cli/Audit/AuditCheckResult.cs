@@ -19,7 +19,8 @@ static class AuditCheckResult
     /// <param name="config">The consumer configuration holding the check results folder.</param>
     /// <param name="routes">The audited routes the audit visited.</param>
     /// <param name="findings">The merged findings the audit reported.</param>
-    internal static void Write(ConsumerConfig config, IReadOnlyList<AuditRoute> routes, IReadOnlyList<AuditFinding> findings)
+    /// <param name="notes">The checks the audit could not run and why, such as a state the sweep cannot drive.</param>
+    internal static void Write(ConsumerConfig config, IReadOnlyList<AuditRoute> routes, IReadOnlyList<AuditFinding> findings, IReadOnlyList<string>? notes = null)
     {
         var blocking = findings.Count(finding => IsBlocking(config, finding.Sensor));
         var passed = blocking == 0;
@@ -47,12 +48,20 @@ static class AuditCheckResult
             routeNodes.Add((JsonNode)entry);
         }
 
+        var noteNodes = new JsonArray();
+
+        foreach (var note in notes ?? [])
+        {
+            noteNodes.Add((JsonNode)JsonValue.Create(note)!);
+        }
+
         var json = new JsonObject
         {
             ["check"] = CheckName,
             ["passed"] = passed,
             ["value"] = value,
             ["routes"] = routeNodes,
+            ["notes"] = noteNodes,
         };
 
         try
@@ -69,14 +78,11 @@ static class AuditCheckResult
         }
     }
 
-    /// <summary>The level one sensor reads: the stated block, warn or off, or block for a finding the policy does not name.</summary>
+    /// <summary>The level one sensor or code reads: the project level, the fixed code level, or block.</summary>
     /// <param name="config">The consumer configuration holding the sensor levels.</param>
     /// <param name="sensor">The policy sensor id, or null when the finding names none.</param>
     /// <returns>The sensor level: block, warn or off.</returns>
-    internal static string LevelOf(ConsumerConfig config, string? sensor) =>
-        sensor is { Length: > 0 } id && config.UiVerification.Checks.TryGetValue(id, out var level)
-            ? level
-            : "block";
+    internal static string LevelOf(ConsumerConfig config, string? sensor) => AuditPolicy.LevelOf(config, sensor);
 
     /// <summary>Whether a finding fails the audit: its sensor reads block.</summary>
     /// <param name="config">The consumer configuration holding the sensor levels.</param>

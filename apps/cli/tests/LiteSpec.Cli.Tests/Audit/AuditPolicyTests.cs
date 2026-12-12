@@ -69,6 +69,35 @@ public sealed class AuditPolicyTests
         }
     }
 
+    /// <summary>Each route-health code reads the level the 8.2 table states: the enforced codes block and the warn codes warn.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "route-health codes read the level the table states")]
+    public void RouteHealthCodesReadTheStatedLevel()
+    {
+        var config = Load(string.Empty);
+
+        foreach (var code in new[] { "frame-left-edge-drift", "text-too-small", "target-too-small", "command-missing" })
+        {
+            Assert.Equal("block", AuditPolicy.LevelOf(config, code));
+        }
+
+        foreach (var code in new[] { "spacing-off-scale", "chrome-doubled", "fact-repeated", "primary-action-count", "command-zone", "card-row-height" })
+        {
+            Assert.Equal("warn", AuditPolicy.LevelOf(config, code));
+        }
+    }
+
+    /// <summary>A code the table does not name reads block, so a finding with no stated level never passes silently.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "a code the table does not name reads block")]
+    public void UnnamedCodeReadsBlock()
+    {
+        var config = Load(string.Empty);
+
+        Assert.Equal("block", AuditPolicy.LevelOf(config, "not-a-route-health-code"));
+        Assert.Equal("block", AuditPolicy.LevelOf(config, null));
+    }
+
     /// <summary>Builds the policy for a consumer declaration holding the given top-level YAML.</summary>
     /// <param name="tail">The YAML appended after a minimal project head.</param>
     /// <returns>The built policy object.</returns>

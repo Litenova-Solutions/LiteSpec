@@ -1,0 +1,10 @@
+# The Pages gallery routes for `litespec ui audit --routes`. One entry per
+# gallery page and state; the controls strip is hidden with controls=0.
+- path: "/pages/"
+  name: "Pages gallery index"
+- path: "/pages/custom-expense-overview/?state=ready&theme=light&controls=0"
+  name: "custom-expense-overview, ready"
+- path: "/pages/custom-expense-overview/?state=empty&theme=light&controls=0"
+  name: "custom-expense-overview, empty"
+- path: "/pages/custom-expense-overview/?state=error&theme=light&controls=0"
+  name: "custom-expense-overview, error"

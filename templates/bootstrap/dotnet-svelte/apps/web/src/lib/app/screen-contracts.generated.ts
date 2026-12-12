@@ -7,6 +7,12 @@ export const screens = {
     href: (): string => "/",
     offers: ["use-case/health.list-check-ins"] as const,
     permissions: [] as const,
+    columns: [
+      { name: "checkInId", kind: "id" },
+      { name: "recordedAt", kind: "date-time" },
+      { name: "note", kind: "text" },
+      { name: "state", kind: "text" },
+    ] as const,
     leadsTo: {
       "screen/__SCOPE__-app.check-in-list": (): string => "/check-ins",
     } as const,
@@ -18,6 +24,12 @@ export const screens = {
     href: (): string => "/check-ins",
     offers: ["use-case/health.list-check-ins"] as const,
     permissions: [] as const,
+    columns: [
+      { name: "checkInId", kind: "id" },
+      { name: "recordedAt", kind: "date-time" },
+      { name: "note", kind: "text" },
+      { name: "state", kind: "text" },
+    ] as const,
     leadsTo: {
       "screen/__SCOPE__-app.check-in-record": (params: { checkInId: string | number }): string => `/check-ins/${params.checkInId}`,
       "screen/__SCOPE__-app.home": (): string => "/",

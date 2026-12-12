@@ -157,7 +157,7 @@ static class AuditCommand
 
         try
         {
-            AuditCheckResult.Write(config, routes, findings);
+            AuditCheckResult.Write(config, routes, findings, run.Notes ?? []);
         }
         catch (InvalidOperationException exception)
         {

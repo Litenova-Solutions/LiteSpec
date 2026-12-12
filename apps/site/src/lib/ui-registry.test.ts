@@ -37,9 +37,9 @@ function fileWithContent(pathName: string, content: string): RegistryFileWithCon
 }
 
 describe("the catalog on disk", () => {
-  it("holds every registry item exactly once, in the eight categories", () => {
+  it("holds every registry item exactly once, in the nine categories", () => {
     const registry = loadRegistry();
-    assert.strictEqual(registry.items.length, 41);
+    assert.strictEqual(registry.items.length, 47);
     assert.strictEqual(catalog.byName.has("litespec-date-picker"), false);
     assert.strictEqual(catalog.byName.has("litespec-filter-bar"), false);
     assert.strictEqual(catalog.items.length, registry.items.length);
@@ -48,6 +48,7 @@ describe("the catalog on disk", () => {
       [
         "application-shells",
         "page-layouts",
+        "layout-primitives",
         "data-display",
         "filters-and-pagination",
         "input-controls",
@@ -61,6 +62,7 @@ describe("the catalog on disk", () => {
       [
         "Application Shells",
         "Page Layouts",
+        "Layout Primitives",
         "Data Display",
         "Filters and Pagination",
         "Input Controls",
@@ -71,7 +73,7 @@ describe("the catalog on disk", () => {
     );
     assert.deepStrictEqual(
       catalog.categories.map((category) => category.items.length),
-      [3, 8, 7, 1, 4, 4, 4, 10],
+      [3, 8, 5, 7, 1, 4, 4, 4, 11],
     );
 
     const categorized = catalog.categories.flatMap((category) => category.items.map((entry) => entry.name));
@@ -93,6 +95,7 @@ describe("the catalog on disk", () => {
       [
         "litespec-shell-sidebar",
         "litespec-page-frame",
+        "litespec-stack",
         "litespec-data-table",
         "litespec-table-toolbar",
         "litespec-combobox",

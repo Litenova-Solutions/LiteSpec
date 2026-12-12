@@ -34,6 +34,11 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Page Layouts | DetailPageLayout | `litespec-detail-page-layout` | Detail page inside PageFrame with one status, header command zone, facts, document body, and activity |
 | Page Layouts | SettingsPageLayout | `litespec-settings-page-layout` | Settings page inside PageFrame with one section navigation, a save and discard bar while changes are unsaved, and a leave guard |
 | Page Layouts | UnderlineTabs | `litespec-underline-tabs` | Underline tab row in tabs mode (stock Tabs with panels) or navigation mode (links with `aria-current`) |
+| Layout Primitives | Stack | `litespec-stack` | Vertical rhythm with one gap from a spacing role and no margin on any child |
+| Layout Primitives | Cluster | `litespec-cluster` | Wrapping inline group for toolbars, chip rows, and action rows, with a gap role and a justify value |
+| Layout Primitives | Grid | `litespec-grid` | Equal items that fit as many to a row as a minimum item width allows, with no fixed column count |
+| Layout Primitives | Split | `litespec-split` | Main region beside an aside, stacked below a container width of 32 rem, with the aside at the start or the end |
+| Layout Primitives | Section | `litespec-section` | Titled region with a heading level taken from its nesting depth, an optional description and actions, and an optional text measure |
 | Data Display | DataTable | `litespec-data-table` | Sortable table with column kinds, exact decimal totals, group subtotals, row links, row selection named by row text, inline or menu row actions decided per table, a status column that stays visible, fixed row height by density, and an announced error state |
 | Data Display | ChartCard | `litespec-chart-card` | Chart with a text alternative and a table view, chart type and view switches as toggle groups, and loading, empty, and error states |
 | Data Display | MetricStrip | `litespec-metric-strip` | Figure list of any count with an optional typed comparison, badges, help text, and a truncate or wrap label mode |
@@ -54,13 +59,42 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Workflow and Feedback | ReadinessChecklist | `litespec-readiness-checklist` | Task list with a visible state word per step, a progress bar over the step counts, and an optional dismiss action |
 | Workflow and Feedback | AttentionChips | `litespec-attention-chips` | Count chips that link to the lists they count or call a handler, and an optional View all action |
 | Workflow and Feedback | ActionBannerStrip | `litespec-action-banner-strip` | Tonal banner, as an inline alert or a call-to-action bar, with a title, description, attention-chip pills, and actions |
+| Headless Library | Layout Helpers | `litespec-layout-helpers` | Pure maps from gap, justify, item width, and aside width tokens to static class strings, and the heading level of a nesting depth |
 | Headless Library | Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers that read column kinds and sum money exactly, plus the client table query for bounded in-memory data |
 
 The table above names each UI Registry item with the behavior that earns its place, grouped by the job a route reaches for first. Date entry is one UI Registry item, DateInput, because typed entry and the calendar are two ways to set one value and share one validation. Combobox chooses one grouped value, MultiSelectCombobox chooses many values shown as removable badges, and DateRangePicker chooses a start and end with presets.
 
-Nine helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-toolbar-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, and `layout-flow-helpers` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
+Ten helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-toolbar-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, `layout-flow-helpers`, and `layout-roles` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
 
 The six generic page layouts (RichListLayout, MasterDetailLayout, DashboardLayout, WizardPageLayout, DetailPageLayout, and SettingsPageLayout) compose PageFrame with named slots, so a route fills slots instead of hand-drawing the page frame again. A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
+
+### How the Token Block Sets Spacing, Type, and Touch Size
+
+The application stylesheet carries one token block between the markers `litespec-tokens:start` and `litespec-tokens:end`, beside the brand palette. The block defines four spacing roles (`tight` 8 px, `group` 12 px, `section` 24 px, and `page` 16, 24, or 32 px by width), five type roles (`page-title`, `section-title`, `body`, `meta`, and `badge`), two content widths (`frame` at 80 rem and `form-body` at 40 rem), and the touch rule that gives every control a 44 px target below 40 rem. The spacing roles become the utilities `gap-tight`, `gap-group`, `gap-section`, and `p-page`, and the type roles become `text-page-title`, `text-body`, and the rest.
+
+A product sets its colors, radii, and font beside the block and leaves the block alone, so every product spaces and sizes text the same way. The starter and the UI Registry Preview carry the same block, and `litespec-maintain validate` fails when they differ. The block declares the roles with `@theme static inline`, so every role exists as a custom property such as `var(--spacing-group)` even when no class uses it, and the route health sweep reads the roles from those properties.
+
+### How the Layout Primitives Arrange a Page
+
+Stack, Cluster, Grid, Split, and Section arrange content inside a template region, and each takes its gaps only from the spacing roles. Stack lays children in one column, Cluster wraps a row of controls or chips, Grid fits equal items to a minimum width with no fixed column count, Split puts an aside beside the main region and stacks it below a container width of 32 rem, and Section draws a titled group whose heading level follows its nesting depth from `h2` to `h6`.
+
+A page that fits no template is a `custom` page built from the frame and these five. A Claimwick expense list built this way places its status filter chips in a Cluster and its summary figures in a Grid, and its route sets no gap class of its own.
+
+### How a UI Registry Item States Its Usage
+
+Each item in `registry/registry.json` carries a usage contract in `meta` beside its pattern, source, and departures, so a person or an agent chooses an item without opening its source. `litespec ui registry show <name>` prints one contract, `litespec ui registry list` prints the regions and archetypes of every item, and the task packet of a screen lists the items whose archetypes include the screen's archetype.
+
+| Field | Meaning | Values |
+|:---|:---|:---|
+| `regions` | The template regions the item may occupy | One or more of `attention`, `summary`, `content`, `header`, `toolbar`, `results`, `bulk-bar`, `pager`, `facts`, `document`, `activity`, `error-summary`, `field-groups`, `review`, `actions`, `modes`, `panes`, `decision`, `steps`, `current-step`, `parameters`, `sections`, `section-rail`, `exports`, `form`, `recovery`, `result`, `next`, `lead`, `shell`, or `any` |
+| `minContainerWidth` | The narrowest container the item stays usable in | A width token or `none` |
+| `ownsChrome` | True when the item draws its own frame because it owns a scroll container or an overlay | `true` or `false` |
+| `headingPolicy` | Whether the item draws a heading | `none`, `section`, or `page` |
+| `states` | The states the item draws itself | Any of `ready`, `empty`, `loading`, `error`, `forbidden`, `first-use`, `no-results` |
+| `archetypes` | The screen archetypes the item serves | Any of the twelve archetypes, `custom` included |
+| `whenToUse` and `whenNotToUse` | One plain sentence each | Text |
+
+A helper module carries `whenToUse` and `whenNotToUse` beside its provenance, because it draws nothing. The `DataTable` contract says it owns its chrome, serves the `results` region of the `list`, `report`, and `workbench` archetypes, and is not for a few facts about one record.
 
 ### How UI Registry Items Adapt to Their Container
 
@@ -102,8 +136,12 @@ export default [...litespec.configs.recommended];
 | `@litespec/no-iso-date-constructor` | A `new Date("YYYY-MM-DD")` literal call, which parses as UTC midnight and shifts the calendar day by timezone | `src/**/*.{svelte,ts}` |
 | `@litespec/block-imports` | A UI Registry item importing `#lib/modules/*` or `src/routes/*` | `src/lib/components/blocks/**` |
 | `@litespec/logical-direction` | A physical direction class, such as `pl-4` or `text-left`, where a logical class exists, such as `ps-4` or `text-start` | `src/lib/components/blocks/**` and `registry/blocks/**` |
+| `@litespec/route-layout-vocabulary` | A spacing, sizing, typography, color, border, radius, or shadow utility, an arbitrary value, or an inline style in route markup | `src/routes/**/*.svelte` |
+| `@litespec/no-block-outer-margin` | An outer margin, `mx-auto`, or a fixed width on the root of a UI Registry item | `src/lib/components/blocks/**` and `registry/blocks/**` |
+| `@litespec/block-chrome` | A frame on the root of an item whose usage contract says it owns no chrome | `src/lib/components/blocks/**` and `registry/blocks/**` |
+| `@litespec/route-template` | A route that does not render the template its screen's archetype maps to; a project enables it with its archetype-to-template mapping as options | `src/routes/**/+page.svelte` |
 
-The table above names each of the nine rules with what it fails on and the files it covers, and the recommended config applies all nine with strict file scoping so installed primitives under `ui/**` and generated files never false-positive. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
+The table above names each of the thirteen rules with what it fails on and the files it covers. The recommended config applies the first twelve with strict file scoping so installed primitives under `ui/**` and generated files never false-positive, and `route-template` stays out of it until a project supplies the mapping. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
 
 ## Standards
 
@@ -570,6 +608,118 @@ The table above names each of the nine rules with what it fails on and the files
 **Example:** The Claimwick expense table's Amount column aligns its figures with `text-end`.
 
 **Checked by:** `pnpm --dir apps/registry lint` fails on a physical direction class in a UI Registry item through `@litespec/logical-direction`.
+
+### Compose Regions from the Layout Primitives
+
+**ID:** `litespec/packs/svelte/ui-package#compose-regions-from-the-layout-primitives`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A route or template MUST arrange the content of a region with Stack, Cluster, Grid, Split, and Section, draw each gap from a spacing role, and leave every child without its own outer margin or fixed width.
+
+**Rationale:** When each author sets gaps and widths by hand, two pages built from the same items drift apart by a few pixels and no check can say which one is wrong. The primitives take a closed set of props, so the rhythm of a page is the same wherever the page is built.
+
+**Example:** The Claimwick expense list stacks its toolbar and table in a Stack at the `section` gap, and the route passes no gap, margin, or width class.
+
+**Reviewed for:** Does a region set its own gap, margin, padding, or width instead of using a primitive? Check each template region and each `custom` route.
+
+### Keep Route Markup to the Layout Vocabulary
+
+**ID:** `litespec/packs/svelte/ui-package#keep-route-markup-to-the-layout-vocabulary`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** A route MUST NOT set a spacing, sizing, typography, color, border, radius, or shadow utility, an arbitrary value, or an inline style on its markup.
+
+**Rationale:** Those choices belong to the template regions, the layout primitives, and the items, which draw them the same way on every page. A route that sets them redraws the page, and the next route draws it differently. Arrangement classes such as `flex`, `grid`, and `items-center` stay open, because they choose no size.
+
+**Example:** The Claimwick expense list route renders the list template and passes its columns and rows, so its markup carries no `mt-4`, `gap-3`, or `text-lg`.
+
+**Checked by:** `pnpm lint` reports `@litespec/route-layout-vocabulary` for each such class token or inline style in `src/routes/**/*.svelte`, with the class token, its category, and the template region or primitive that draws it.
+
+### Carry the Token Block in the Application Stylesheet
+
+**ID:** `litespec/packs/svelte/ui-package#carry-the-token-block-in-the-application-stylesheet`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** The application stylesheet MUST carry the token block of the starter between the markers `litespec-tokens:start` and `litespec-tokens:end`, with its spacing roles, type roles, content widths, and touch rule unchanged.
+
+**Rationale:** The roles and the touch rule give every product the same rhythm and the same target sizes, and a product that edits them separates its pages from every item that reads them. Brand colors, radii, and the font sit beside the block, so a product keeps its look.
+
+**Example:** The Claimwick console stylesheet holds the starter's block untouched and sets its own palette and font above it.
+
+**Checked by:** `litespec-maintain validate` reports `SCHEMA_INVALID` when the starter stylesheet or the UI Registry Preview stylesheet holds no token block, or when the two blocks differ.
+
+### Reach 44 Pixels at Phone Width Through the Touch Rule
+
+**ID:** `litespec/packs/svelte/ui-package#reach-44-pixels-at-phone-width-through-the-touch-rule`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** Every interactive control MUST reach 44 px of height at a viewport narrower than 40 rem through the touch rule of the token block, and a checkbox, radio, or switch takes its 44 px target from its label.
+
+**Rationale:** A fingertip covers about 9 mm, and a smaller target is mis-tapped often enough to make a form feel broken. One rule in the base layer sets the size for the buttons, tabs, comboboxes, menu items, and inputs of every item and route, so no item repeats it and no route lowers it.
+
+**Example:** The `DataTable` row checkboxes in the Claimwick expense list sit in a 44 px label target at 390 px, and its filter buttons reach 44 px without a class on the route.
+
+**Checked by:** `litespec ui audit` reports `target-too-small` for an interactive element under 24 px, or under 44 px below 40 rem, and `pnpm --dir apps/registry test:stress` measures every UI Registry item at 390 px.
+
+### Keep Visible Text at 12 Pixels or Larger
+
+**ID:** `litespec/packs/svelte/ui-package#keep-visible-text-at-12-pixels-or-larger`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** Visible text MUST be at least 12 px, drawn through the type roles `page-title`, `section-title`, `body`, `meta`, and `badge`.
+
+**Rationale:** Text under 12 px is hard to read on a phone and fails more readers than any other single choice, and a closed set of roles keeps each size tied to its job. The smallest role, `badge`, is 12 px.
+
+**Example:** The Claimwick expense table sets its figures and labels in `body` at 14 px and its column hints in `meta` at 13 px.
+
+**Checked by:** `litespec ui audit` reports `text-too-small` for visible text under 12 px, skipping text only a screen reader reads.
+
+### Declare the Usage Contract of Each UI Registry Item
+
+**ID:** `litespec/packs/svelte/ui-package#declare-the-usage-contract-of-each-ui-registry-item`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Each UI Registry item MUST carry the usage contract fields in its `registry.json` `meta`, taking every value from the closed vocabulary the usage table states, and each helper module MUST carry `whenToUse` and `whenNotToUse`.
+
+**Rationale:** A template and an agent choose an item from its contract, so a field left out or a value outside the vocabulary makes the choice a guess. A closed vocabulary lets a tool list the items for a region or an archetype and lets the lint rules read whether an item owns chrome.
+
+**Example:** The `litespec-data-table` entry names the region `results`, sets `ownsChrome` to true because the table owns its scroll container, and lists the `list`, `report`, and `workbench` archetypes.
+
+**Checked by:** `litespec-maintain validate` reports `SCHEMA_INVALID` for each UI Registry item with a missing or blank field, a value outside its vocabulary, an undated source, or a departure without `what`, `why`, and `evidence`, scoped to `registry/registry.json`.
+
+### Mark Each Region and Primitive with Its Data Region
+
+**ID:** `litespec/packs/svelte/ui-package#mark-each-region-and-primitive-with-its-data-region`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Each template region and each layout primitive MUST carry a `data-region` attribute that names it.
+
+**Rationale:** The route health checks measure the rendered page by region, such as the left edge of the first region and the gaps between regions, and an unmarked region is invisible to them. A name on the element lets a check tell a page region from a stock part inside an item.
+
+**Example:** Stack renders `data-region="stack"`, Section renders `data-region="section"`, and the Claimwick list template marks its toolbar and results regions.
+
+**Reviewed for:** Does each template region and each primitive carry a `data-region` value that names it? Check the root element of each primitive in `registry/blocks` and each region of each template.
 
 ### Verify Every Registry Block and Its Configurable Options
 

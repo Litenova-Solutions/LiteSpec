@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LiteSpec.Cli.Audit;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Links;
@@ -208,6 +209,15 @@ static class ServeTools
             {
                 lines.AppendLine(line);
             }
+
+            var archetype = ArchetypeOf(screen);
+            var items = UiRegistryCommand.ItemsServing(archetype);
+            lines.AppendLine($"UI Registry items for archetype {archetype} ({items.Count}):");
+
+            foreach (var item in items)
+            {
+                lines.AppendLine($"- {item}");
+            }
         }
         else
         {
@@ -250,6 +260,12 @@ static class ServeTools
 
         return (Cap(lines.ToString()), false);
     }
+
+    /// <summary>The archetype a screen declares; a screen that states none is custom, as the scaffold reads it.</summary>
+    /// <param name="screen">The screen record.</param>
+    /// <returns>The declared archetype, or custom.</returns>
+    static string ArchetypeOf(Record screen) =>
+        screen.Raw.TryGetProperty("archetype", out var node) && node.ValueKind == JsonValueKind.String ? node.GetString()! : "custom";
 
     /// <summary>The open findings text for the paths, or for every path when none are named.</summary>
     /// <param name="state">The warm model the findings are read from.</param>

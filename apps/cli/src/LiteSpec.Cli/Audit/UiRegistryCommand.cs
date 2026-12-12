@@ -11,15 +11,17 @@ static class UiRegistryCommand
     /// <summary>The usage text for the registry command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage: litespec ui registry list [--format json|text] [--help]
+               litespec ui registry show <name> [--help]
                litespec ui registry add <name> [--root <folder>] [--format json|text] [--help]
                litespec ui registry diff [<name>] [--root <folder>] [--format json|text] [--help]
                litespec ui registry --help
 
         Reads the UI Registry this LiteSpec release carries, with no network access:
-        list names every UI Registry item, add copies one UI Registry item into a consumer folder, and diff
-        compares the copied files with the copies this release carries.
+        list names every UI Registry item with its regions and archetypes, show prints one item's usage contract
+        and provenance, add copies one UI Registry item into a consumer folder, and diff compares the copied files
+        with the copies this release carries.
 
-          <name>            A UI Registry item name, such as litespec-data-table. diff without a name checks every UI Registry item.
+          <name>            A UI Registry item name, such as litespec-data-table. show requires it; diff without a name checks every UI Registry item.
           --root            The consumer folder add writes to and diff reads from. Defaults to the working directory.
           --format          text (the default) or json.
           --help            Print this text and exit.
@@ -39,7 +41,8 @@ static class UiRegistryCommand
     /// <param name="Title">The display title of the UI Registry item.</param>
     /// <param name="Description">What the UI Registry item is.</param>
     /// <param name="Files">The files the UI Registry item copies.</param>
-    sealed record RegistryItem(string Name, string Type, string Title, string Description, IReadOnlyList<RegistryFile> Files);
+    /// <param name="Meta">The meta object: pattern provenance and the usage contract, or null when the item carries none.</param>
+    sealed record RegistryItem(string Name, string Type, string Title, string Description, IReadOnlyList<RegistryFile> Files, JsonObject? Meta);
 
     /// <summary>Runs the registry subcommand its first argument names.</summary>
     /// <param name="args">The command arguments after registry, the operation first.</param>
@@ -48,7 +51,7 @@ static class UiRegistryCommand
     {
         if (args.Length == 0)
         {
-            return CommandFailure.UsageError("Name a registry operation: list, add or diff.", Usage, json: false);
+            return CommandFailure.UsageError("Name a registry operation: list, show, add or diff.", Usage, json: false);
         }
 
         if (args is ["--help"] or ["-h"] or ["help"])
@@ -60,9 +63,10 @@ static class UiRegistryCommand
         return args[0] switch
         {
             "list" => List(args[1..]),
+            "show" => Show(args[1..]),
             "add" => Add(args[1..]),
             "diff" => Diff(args[1..]),
-            var verb => CommandFailure.UsageError($"Unknown registry operation '{verb}'. Use list, add or diff.", Usage, json: false),
+            var verb => CommandFailure.UsageError($"Unknown registry operation '{verb}'. Use list, show, add or diff.", Usage, json: false),
         };
     }
 
@@ -101,7 +105,7 @@ static class UiRegistryCommand
                 continue;
             }
 
-            CliHost.Out.WriteLine(item.Title.Length > 0 ? $"{item.Name}\t{item.Title}\t{item.Type}" : $"{item.Name}\t{item.Type}");
+            CliHost.Out.WriteLine(ListLine(item));
         }
 
         if (parsed.Json)
@@ -115,6 +119,7 @@ static class UiRegistryCommand
                     ["type"] = item.Type,
                     ["title"] = item.Title.Length > 0 ? item.Title : null,
                     ["description"] = item.Description.Length > 0 ? item.Description : null,
+                    ["meta"] = item.Meta?.DeepClone(),
                 });
             }
 
@@ -123,6 +128,112 @@ static class UiRegistryCommand
 
         return 0;
     }
+
+    /// <summary>Prints one UI Registry item's usage contract and provenance as plain text.</summary>
+    /// <param name="args">The arguments after show: the UI Registry item name.</param>
+    /// <returns>Exit code 0, or 2 for a usage error or an unknown item.</returns>
+    static int Show(string[] args)
+    {
+        var parsed = CliArgs.Parse(args, [], [], maxPositionals: 1);
+        if (parsed.Help)
+        {
+            CliHost.Out.WriteLine(Usage);
+            return 0;
+        }
+
+        if (parsed.Error is { } error)
+        {
+            return CommandFailure.UsageError(error, Usage, json: false);
+        }
+
+        if (parsed.Positionals.Count == 0)
+        {
+            return CommandFailure.UsageError("The show operation needs a UI Registry item name.", Usage, json: false);
+        }
+
+        var name = parsed.Positionals[0];
+        var load = Load(out var items);
+        if (load is { } failure)
+        {
+            return failure(false);
+        }
+
+        var item = Find(items, name);
+        if (item is null)
+        {
+            return CommandFailure.UsageError($"Unknown UI Registry item '{name}'.", Usage, json: false);
+        }
+
+        var meta = item.Meta;
+        var lines = new List<string>
+        {
+            item.Name,
+            $"Title: {Or(item.Title)}",
+            $"Type: {item.Type}",
+            $"Description: {Or(item.Description)}",
+            $"Pattern: {Or(Text(meta, "pattern"))}",
+            $"Source: {Or(Text(meta, "source"))}",
+        };
+        if (item.Type != "registry:lib")
+        {
+            lines.Add($"Regions: {Words(meta, "regions")}");
+            lines.Add($"Minimum container width: {Or(Text(meta, "minContainerWidth"))}");
+            lines.Add($"Owns chrome: {(meta?["ownsChrome"] is JsonValue owns && owns.TryGetValue<bool>(out var ownsValue) && ownsValue ? "yes" : "no")}");
+            lines.Add($"Heading policy: {Or(Text(meta, "headingPolicy"))}");
+            lines.Add($"States: {Words(meta, "states")}");
+            lines.Add($"Archetypes: {Words(meta, "archetypes")}");
+        }
+
+        lines.Add($"When to use: {Or(Text(meta, "whenToUse"))}");
+        lines.Add($"When not to use: {Or(Text(meta, "whenNotToUse"))}");
+        lines.Add("Departures:");
+        if (meta?["departures"] is JsonArray departures && departures.Count > 0)
+        {
+            foreach (var departure in departures.OfType<JsonObject>())
+            {
+                lines.Add($"  - What: {Or(Text(departure, "what"))}");
+                lines.Add($"    Why: {Or(Text(departure, "why"))}");
+                lines.Add($"    Evidence: {Or(Text(departure, "evidence"))}");
+            }
+        }
+        else
+        {
+            lines.Add("  -");
+        }
+
+        lines.Add("Files:");
+        foreach (var file in item.Files)
+        {
+            lines.Add($"  {file.Path} -> {file.Target}");
+        }
+
+        foreach (var line in lines)
+        {
+            CliHost.Out.WriteLine(line);
+        }
+
+        return 0;
+    }
+
+    /// <summary>One line of the list operation: the name, the title, the type, and the regions and archetypes the item serves.</summary>
+    /// <param name="item">The UI Registry item.</param>
+    /// <returns>The tab-separated line.</returns>
+    static string ListLine(RegistryItem item) =>
+        string.Join('\t', item.Name, Or(item.Title), item.Type, $"regions: {Words(item.Meta, "regions")}", $"archetypes: {Words(item.Meta, "archetypes")}");
+
+    /// <summary>Joins the string entries of one list field of a meta object.</summary>
+    /// <param name="meta">The meta object, or null.</param>
+    /// <param name="key">The list field.</param>
+    /// <returns>The entries separated by commas, or "-" when the field is absent or empty.</returns>
+    static string Words(JsonObject? meta, string key) =>
+        meta?[key] is JsonArray values && values.Count > 0
+            ? string.Join(", ", values.Select(value => value?.GetValue<string>() ?? "-"))
+            : "-";
+
+    /// <summary>Shows a value, or "-" when it is empty.</summary>
+    /// <param name="value">The value, or null.</param>
+    /// <returns>The value, or "-".</returns>
+    static string Or(string? value) => string.IsNullOrEmpty(value) ? "-" : value;
 
     /// <summary>Copies one UI Registry item of this release into the consumer folder.</summary>
     /// <param name="args">The arguments after add: the UI Registry item name, then the options.</param>
@@ -318,6 +429,22 @@ static class UiRegistryCommand
     static RegistryItem? Find(IReadOnlyList<RegistryItem> items, string name) =>
         items.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.Ordinal));
 
+    /// <summary>The UI Registry items whose usage contract serves one archetype, one task packet line each.</summary>
+    /// <param name="archetype">The archetype the screen declares.</param>
+    /// <returns>One line per item in registry order: its name, its regions and its when-to-use sentence; empty when this release carries no readable UI Registry.</returns>
+    internal static IReadOnlyList<string> ItemsServing(string archetype)
+    {
+        if (Load(out var items) is not null)
+        {
+            return [];
+        }
+
+        return items
+            .Where(item => item.Meta?["archetypes"] is JsonArray serves && serves.Any(value => value?.GetValue<string>() == archetype))
+            .Select(item => $"{item.Name}: regions {Words(item.Meta, "regions")}. {Or(Text(item.Meta, "whenToUse"))}")
+            .ToList();
+    }
+
     /// <summary>The consumer folder the operation reads or writes.</summary>
     /// <param name="parsed">The parsed arguments.</param>
     /// <returns>The full consumer root.</returns>
@@ -396,7 +523,8 @@ static class UiRegistryCommand
                     Text(item, "type") ?? "",
                     Text(item, "title") ?? "",
                     Text(item, "description") ?? "",
-                    files));
+                    files,
+                    item["meta"] as JsonObject));
             }
         }
 
@@ -405,9 +533,9 @@ static class UiRegistryCommand
     }
 
     /// <summary>Reads one string property of a UI Registry entry.</summary>
-    /// <param name="entry">The UI Registry entry.</param>
+    /// <param name="entry">The UI Registry entry, or null.</param>
     /// <param name="key">The property name.</param>
     /// <returns>The string value, or null.</returns>
-    static string? Text(JsonObject entry, string key) =>
-        entry[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    static string? Text(JsonObject? entry, string key) =>
+        entry?[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 }

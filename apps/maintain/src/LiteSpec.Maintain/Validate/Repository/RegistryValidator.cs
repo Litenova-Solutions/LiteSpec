@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Standards;
@@ -56,6 +57,37 @@ internal sealed class RegistryValidator
 
     /// <summary>The consumer target prefix a UI Registry item file lands at in a consumer.</summary>
     private const string BlockTargetPrefix = "src/lib/components/blocks/";
+
+    /// <summary>The template regions a UI Registry item may occupy (plan 5.4, plus the app shell and any region).</summary>
+    private static readonly string[] RegionTokens =
+    [
+        "attention", "summary", "content", "header", "toolbar", "results", "bulk-bar", "pager", "facts", "document",
+        "activity", "error-summary", "field-groups", "review", "actions", "modes", "panes", "decision", "steps",
+        "current-step", "parameters", "sections", "section-rail", "exports", "form", "recovery", "result", "next",
+        "lead", "shell", "any",
+    ];
+
+    /// <summary>The narrowest container width a UI Registry item may declare, from none to xl.</summary>
+    private static readonly string[] ContainerWidthTokens = ["none", "xs", "sm", "md", "lg", "xl"];
+
+    /// <summary>The heading policies a UI Registry item may declare.</summary>
+    private static readonly string[] HeadingPolicyTokens = ["none", "section", "page"];
+
+    /// <summary>The states a UI Registry item may draw itself (plan 5.5 rule 7).</summary>
+    private static readonly string[] StateTokens = ["ready", "empty", "loading", "error", "forbidden", "first-use", "no-results"];
+
+    /// <summary>The archetypes a UI Registry item may serve (plan 5.4).</summary>
+    private static readonly string[] ArchetypeTokens =
+        ["home", "list", "detail", "form", "workbench", "wizard", "report", "settings", "auth", "outcome", "landing", "custom"];
+
+    /// <summary>The usage contract fields a registry:lib helper item does not carry.</summary>
+    private static readonly string[] UsageFields = ["regions", "minContainerWidth", "ownsChrome", "headingPolicy", "states", "archetypes"];
+
+    /// <summary>The fields one departures entry must name.</summary>
+    private static readonly string[] DepartureFields = ["what", "why", "evidence"];
+
+    /// <summary>The read date a source names, such as read 2026-12-12.</summary>
+    private static readonly Regex SourceReadDate = new(@"\bread (\d{4}-\d{2}-\d{2})\b");
 
     // A published UI Registry item names no consumer product and no jurisdiction-specific
     // code set. Each term is spelled in two parts so this validator's own
@@ -179,6 +211,7 @@ internal sealed class RegistryValidator
             add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry names `{name}` twice");
         }
 
+        CheckItemMeta(item, name);
         var dependencies = ReadStringArray(item, "dependencies", name);
         var registryDependencies = ReadStringArray(item, "registryDependencies", name);
         var files = new List<RegistryFileRecord>();
@@ -257,6 +290,173 @@ internal sealed class RegistryValidator
         }
 
         return result;
+    }
+
+    /// <summary>Checks the meta object of one UI Registry item: its pattern provenance and its usage contract (plan 5.5 rule 3, 8.8).</summary>
+    /// <param name="item">The registry item.</param>
+    /// <param name="name">The item name, for the diagnostic.</param>
+    private void CheckItemMeta(JsonElement item, string name)
+    {
+        var add = Context.Add;
+        if (!item.TryGetProperty("meta", out var meta) || meta.ValueKind != JsonValueKind.Object)
+        {
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names no meta object");
+            return;
+        }
+
+        ReadText(meta, name, "pattern");
+        var source = ReadText(meta, name, "source");
+        if (source is not null && !HasReadDate(source))
+        {
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds `source` with no valid `read YYYY-MM-DD` date");
+        }
+
+        CheckDepartures(meta, name);
+        var libraryHelper = item.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "registry:lib";
+        if (libraryHelper)
+        {
+            foreach (var field in UsageFields)
+            {
+                if (meta.TryGetProperty(field, out _))
+                {
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds `{field}`, which a registry:lib item does not carry");
+                }
+            }
+        }
+        else
+        {
+            CheckTokenList(meta, name, "regions", RegionTokens, minimum: 1);
+            CheckToken(meta, name, "minContainerWidth", ContainerWidthTokens);
+            CheckBoolean(meta, name, "ownsChrome");
+            CheckToken(meta, name, "headingPolicy", HeadingPolicyTokens);
+            CheckTokenList(meta, name, "states", StateTokens, minimum: 0);
+            CheckTokenList(meta, name, "archetypes", ArchetypeTokens, minimum: 1);
+        }
+
+        ReadText(meta, name, "whenToUse");
+        ReadText(meta, name, "whenNotToUse");
+    }
+
+    /// <summary>Reads one text field of a UI Registry item meta object, reporting a missing or blank field once.</summary>
+    /// <param name="meta">The meta object.</param>
+    /// <param name="name">The item name, for the diagnostic.</param>
+    /// <param name="field">The field to read.</param>
+    /// <returns>The text, or null when the field is missing, not text or blank.</returns>
+    private string? ReadText(JsonElement meta, string name, string field)
+    {
+        if (!meta.TryGetProperty(field, out var node))
+        {
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names no `{field}`");
+            return null;
+        }
+
+        if (node.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(node.GetString()))
+        {
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds `{field}` that is no text");
+            return null;
+        }
+
+        return node.GetString();
+    }
+
+    /// <summary>Reports whether a source names a real calendar date after the word read, such as read 2026-12-12.</summary>
+    /// <param name="source">The source text.</param>
+    /// <returns>True when the source carries a valid read date.</returns>
+    private static bool HasReadDate(string source)
+    {
+        var match = SourceReadDate.Match(source);
+        return match.Success && DateOnly.TryParseExact(match.Groups[1].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+    }
+
+    /// <summary>Checks the departures array of a UI Registry item: each entry names what differs, why, and the evidence.</summary>
+    /// <param name="meta">The meta object.</param>
+    /// <param name="name">The item name, for the diagnostic.</param>
+    private void CheckDepartures(JsonElement meta, string name)
+    {
+        if (!meta.TryGetProperty("departures", out var departures) || departures.ValueKind != JsonValueKind.Array)
+        {
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names no `departures` array");
+            return;
+        }
+
+        foreach (var entry in departures.EnumerateArray())
+        {
+            var missing = DepartureFields.FirstOrDefault(field =>
+                entry.ValueKind != JsonValueKind.Object
+                || !entry.TryGetProperty(field, out var value)
+                || value.ValueKind != JsonValueKind.String
+                || string.IsNullOrWhiteSpace(value.GetString()));
+            if (missing is not null)
+            {
+                Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds a `departures` entry with no `{missing}`");
+            }
+        }
+    }
+
+    /// <summary>Checks a single-value vocabulary field of a UI Registry item meta object.</summary>
+    /// <param name="meta">The meta object.</param>
+    /// <param name="name">The item name, for the diagnostic.</param>
+    /// <param name="field">The field to read.</param>
+    /// <param name="tokens">The accepted values.</param>
+    private void CheckToken(JsonElement meta, string name, string field, string[] tokens)
+    {
+        if (!meta.TryGetProperty(field, out var node))
+        {
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names no `{field}`");
+            return;
+        }
+
+        if (node.ValueKind != JsonValueKind.String || Array.IndexOf(tokens, node.GetString()) < 0)
+        {
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds `{field}` {node.GetRawText()}, which is no accepted value");
+        }
+    }
+
+    /// <summary>Checks a list vocabulary field of a UI Registry item meta object: every entry is accepted and the list holds at least the minimum count.</summary>
+    /// <param name="meta">The meta object.</param>
+    /// <param name="name">The item name, for the diagnostic.</param>
+    /// <param name="field">The field to read.</param>
+    /// <param name="tokens">The accepted values.</param>
+    /// <param name="minimum">The fewest entries the list may hold.</param>
+    private void CheckTokenList(JsonElement meta, string name, string field, string[] tokens, int minimum)
+    {
+        if (!meta.TryGetProperty(field, out var node))
+        {
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names no `{field}`");
+            return;
+        }
+
+        if (node.ValueKind != JsonValueKind.Array || node.GetArrayLength() < minimum)
+        {
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds `{field}` that is no list of at least {minimum} accepted value(s)");
+            return;
+        }
+
+        foreach (var entry in node.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.String || Array.IndexOf(tokens, entry.GetString()) < 0)
+            {
+                Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds `{field}` value {entry.GetRawText()}, which is no accepted value");
+            }
+        }
+    }
+
+    /// <summary>Checks a boolean field of a UI Registry item meta object.</summary>
+    /// <param name="meta">The meta object.</param>
+    /// <param name="name">The item name, for the diagnostic.</param>
+    /// <param name="field">The field to read.</param>
+    private void CheckBoolean(JsonElement meta, string name, string field)
+    {
+        if (!meta.TryGetProperty(field, out var node))
+        {
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names no `{field}`");
+            return;
+        }
+
+        if (node.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds `{field}` that is no boolean");
+        }
     }
 
     /// <summary>Reports every UI Registry item file on disk that no UI Registry item registers.</summary>

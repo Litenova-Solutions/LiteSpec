@@ -104,7 +104,7 @@
 	{:else}
 		<div
 			data-region="header"
-			class="mb-6 flex flex-col gap-3 @md:flex-row @md:flex-wrap @md:items-start @md:justify-between @md:gap-4"
+			class="mb-6 flex flex-col gap-3 @md:flex-row @md:flex-wrap @md:items-start @md:justify-between"
 		>
 			<div class="min-w-0 flex-1">
 				{#if backHref}

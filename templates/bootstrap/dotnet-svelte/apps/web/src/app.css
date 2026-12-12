@@ -203,7 +203,8 @@
   }
 }
 
-@theme inline {
+/* static emits every role as a custom property, so a check or a route can read var(--spacing-group) even when no class uses it. */
+@theme static inline {
   --spacing-tight: calc(var(--spacing) * 2);
   --spacing-group: calc(var(--spacing) * 3);
   --spacing-section: calc(var(--spacing) * 6);

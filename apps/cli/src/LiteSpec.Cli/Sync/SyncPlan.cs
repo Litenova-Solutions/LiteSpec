@@ -198,7 +198,7 @@ static class SyncPlan
             {
                 files.Add(new SyncedFile(
                     Path.Combine(frontend.FrameRoot, "screen-contracts.generated.ts"),
-                    ScreenContractsRenderer.RenderTypeScript(contracts)));
+                    ScreenContractsRenderer.RenderTypeScript(contracts, EntryPointFormatsOf(model, frontend))));
             }
         }
 
@@ -269,10 +269,149 @@ static class SyncPlan
                 screen.Field(ArchetypeField) ?? "",
                 offers,
                 [.. permissions],
-                leadsTo));
+                leadsTo,
+                ListColumnsOf(model, offers)));
         }
 
         return contracts;
+    }
+
+    /// <summary>
+    ///     The columns of the list query a screen offers: the fields of the first list output of the first
+    ///     offered query that has one, in output order, each with the kind its record type gives.
+    /// </summary>
+    /// <param name="model">The built project model holding the use case and aggregate records.</param>
+    /// <param name="offers">The offered use-case ids in identifier order.</param>
+    /// <returns>The columns, or null when no offered query returns a list.</returns>
+    private static List<ScreenContractsRenderer.ScreenColumn>? ListColumnsOf(ProjectModel model, IReadOnlyList<string> offers)
+    {
+        foreach (var offered in offers)
+        {
+            if (!model.ById.TryGetValue(offered, out var query)
+                || query.Type != RecordTypes.UseCase
+                || query.Field(RecordFields.Kind) != "query"
+                || !query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
+                || !outputs.TryGetProperty(RecordFields.Include, out var include)
+                || include.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var readStates = StatesOfReads(model, query);
+
+            foreach (var group in include.EnumerateObject())
+            {
+                foreach (var listField in ObjectsIn(group.Value, RecordFields.Fields))
+                {
+                    if (JsonString(listField, RecordFields.Type) != "list"
+                        || !listField.TryGetProperty(RecordFields.Items, out var items)
+                        || items.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    return ObjectsIn(items, RecordFields.Fields)
+                        .Select(field => new ScreenContractsRenderer.ScreenColumn(
+                            JsonString(field, RecordFields.Name) ?? "",
+                            ScreenContractsRenderer.ColumnKindOf(
+                                JsonString(field, RecordFields.Type),
+                                IsLifecycleChoice(field, readStates))))
+                        .ToList();
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether a choice field holds only lifecycle states of the aggregates its query reads.</summary>
+    /// <param name="field">The output field record node.</param>
+    /// <param name="readStates">The state names of every aggregate the query reads.</param>
+    /// <returns>True when the field is a non-empty choice whose every choice is a read lifecycle state.</returns>
+    private static bool IsLifecycleChoice(JsonElement field, IReadOnlySet<string> readStates)
+    {
+        if (JsonString(field, RecordFields.Type) != RecordFields.Choice
+            || !field.TryGetProperty(RecordFields.Choices, out var choices)
+            || choices.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        var values = choices.EnumerateArray()
+            .Where(choice => choice.ValueKind == JsonValueKind.String)
+            .Select(choice => choice.GetString()!)
+            .ToList();
+
+        return values.Count > 0 && values.All(readStates.Contains);
+    }
+
+    /// <summary>The lifecycle state names of every aggregate a use case reads.</summary>
+    /// <param name="model">The built project model holding the aggregate records.</param>
+    /// <param name="useCase">The use case record whose reads are named.</param>
+    /// <returns>The distinct state names with ordinal comparison.</returns>
+    private static HashSet<string> StatesOfReads(ProjectModel model, Record useCase)
+    {
+        var states = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var id in useCase.Ids(RecordFields.Reads))
+        {
+            if (!model.ById.TryGetValue(id, out var aggregate))
+            {
+                continue;
+            }
+
+            foreach (var state in ObjectsIn(aggregate.Raw, RecordFields.States))
+            {
+                if (JsonString(state, RecordFields.Name) is { Length: > 0 } name)
+                {
+                    states.Add(name);
+                }
+            }
+        }
+
+        return states;
+    }
+
+    /// <summary>The object entries of one array property, in order.</summary>
+    /// <param name="node">The object holding the array.</param>
+    /// <param name="key">The array property name.</param>
+    /// <returns>The object entries, or none when the property is absent or not an array.</returns>
+    private static IEnumerable<JsonElement> ObjectsIn(JsonElement node, string key)
+    {
+        if (node.ValueKind != JsonValueKind.Object
+            || !node.TryGetProperty(key, out var array)
+            || array.ValueKind != JsonValueKind.Array)
+        {
+            yield break;
+        }
+
+        foreach (var entry in array.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.Object)
+            {
+                yield return entry;
+            }
+        }
+    }
+
+    /// <summary>The entry point formats of a frontend: the money and moment patterns its first entry point declares.</summary>
+    /// <param name="model">The built project model holding the entry point records.</param>
+    /// <param name="frontend">The frontend whose entry points are read.</param>
+    /// <returns>The formats, or null when no entry point of the frontend declares both patterns.</returns>
+    private static ScreenContractsRenderer.EntryPointFormats? EntryPointFormatsOf(ProjectModel model, FrontendConfig frontend)
+    {
+        foreach (var point in FrontendRecords.EntryPointsOf(model, frontend))
+        {
+            if (model.ById.TryGetValue(point, out var entry)
+                && entry.Raw.TryGetProperty(RecordFields.Formats, out var formats)
+                && JsonString(formats, "money") is { Length: > 0 } money
+                && JsonString(formats, "moment") is { Length: > 0 } moment)
+            {
+                return new ScreenContractsRenderer.EntryPointFormats(money, moment);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The screen field holding the advisory intent family.</summary>

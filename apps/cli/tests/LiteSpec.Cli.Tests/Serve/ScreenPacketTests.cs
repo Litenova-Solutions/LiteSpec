@@ -11,12 +11,14 @@ public sealed class ScreenPacketTests
 {
     const string ScreenId = "screen/library-app.loans";
     const string CustomScreenId = "screen/library-app.reading-room";
+    const string AuthScreenId = "screen/library-app.sign-in";
 
     static IReadOnlyList<string> Serve(params string[] lines)
     {
         using var prepared = ModelFixture.Prepare("small");
         WriteScreen(prepared.Path, "library-app.loans", ScreenYaml);
         WriteScreen(prepared.Path, "library-app.reading-room", CustomScreenYaml);
+        WriteScreen(prepared.Path, "library-app.sign-in", AuthScreenYaml);
         var config = ConsumerConfig.Load(prepared.Path);
         using var input = new StringReader(string.Join("\n", lines));
         using var output = new StringWriter();
@@ -93,6 +95,54 @@ public sealed class ScreenPacketTests
         Assert.Contains("archetype: custom", text, StringComparison.Ordinal);
         Assert.Contains("offers: use-case/lending.list-loans", text, StringComparison.Ordinal);
     }
+
+    /// <summary>The task packet for a list screen lists the UI Registry items whose usage contract serves the list archetype, with their regions.</summary>
+    [Fact]
+    public void TaskPacketForListScreenListsItemsServingList()
+    {
+        var (text, isError) = CallPacket(Serve(Request(1, "tools/call", $"{{\"name\":\"litespec_task_packet\",\"arguments\":{{\"target\":\"{ScreenId}\"}}}}")));
+
+        Assert.False(isError);
+        Assert.Contains("UI Registry items for archetype list (", text, StringComparison.Ordinal);
+        Assert.Contains("- litespec-data-table: regions results.", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The task packet for an auth screen does not list an item that serves only the list, workbench and report archetypes.</summary>
+    [Fact]
+    public void TaskPacketForAuthScreenOmitsItemsThatDoNotServeAuth()
+    {
+        var (text, isError) = CallPacket(Serve(Request(1, "tools/call", $"{{\"name\":\"litespec_task_packet\",\"arguments\":{{\"target\":\"{AuthScreenId}\"}}}}")));
+
+        Assert.False(isError);
+        Assert.Contains("UI Registry items for archetype auth (", text, StringComparison.Ordinal);
+        Assert.Contains("- litespec-shell-auth: regions shell.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("litespec-data-table", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The task packet for a custom screen lists the items that serve every archetype, such as the page frame.</summary>
+    [Fact]
+    public void TaskPacketForCustomScreenListsItemsServingEveryArchetype()
+    {
+        var (text, isError) = CallPacket(Serve(Request(1, "tools/call", $"{{\"name\":\"litespec_task_packet\",\"arguments\":{{\"target\":\"{CustomScreenId}\"}}}}")));
+
+        Assert.False(isError);
+        Assert.Contains("UI Registry items for archetype custom (", text, StringComparison.Ordinal);
+        Assert.Contains("- litespec-page-frame: regions any.", text, StringComparison.Ordinal);
+    }
+
+    const string AuthScreenYaml = """
+        type: screen
+        id: screen/library-app.sign-in
+        title: Sign In
+        route: /sign-in
+        archetype: auth
+        job: The librarian signs in with a name and a password.
+        offers:
+        - use-case/lending.list-loans
+        states:
+        - name: Loading
+          shows: The form shows as placeholders while the session loads.
+        """;
 
     const string ScreenYaml = """
         type: screen

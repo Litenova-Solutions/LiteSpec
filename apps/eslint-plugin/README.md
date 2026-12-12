@@ -29,6 +29,57 @@ export default [...litespec.configs.recommended];
 | `@litespec/logical-direction` | a physical direction class where a logical one exists: `pl-*`, `pr-*`, `ml-*`, `mr-*`, `scroll-p[lr]-*`, `scroll-m[lr]-*`, `left-*`, `right-*`, `text-left`, `text-right`, `float-*`, `clear-*`, `border-l`, `border-r` and their `-*` forms, `rounded-l`, `rounded-r`, `rounded-tl`, `rounded-tr`, `rounded-bl`, `rounded-br` and their `-*` forms, with any variant, leading `!` or `-`. Tokens inside an arbitrary value are not refused. | `src/lib/components/blocks/**` (the recommended config); the UI Registry enables it for `registry/blocks/**` and `apps/registry/src/**` |
 | `@litespec/no-iso-date-constructor` | `new Date("YYYY-MM-DD")` with a date-only string literal | every `src/**/*.svelte` and `src/**/*.ts` of the app |
 | `@litespec/block-imports` | a block file importing `#lib/modules/*` or a route file under `src/routes/*` | `src/lib/components/blocks/**`, `registry/blocks/**` |
+| `@litespec/route-layout-vocabulary` | in a route, a class that sets spacing (`m*`, `p*`, `gap-*`, `space-*`), a width or height (`w-*`, `h-*`, `min-*`, `max-*`), typography (`text-<size>`, `font-*`, `leading-*`, `tracking-*`), a color (including `text-left` and `text-right`), a border, a radius, a shadow, an arbitrary value, or an inline `style`. Arrangement classes (`flex`, `grid`, `grid-cols-*`, `items-*`, `justify-*`) are allowed. Variants and `!` are ignored when the class is read. A template literal is read through its static text. Warns. | `src/routes/**/*.svelte` |
+| `@litespec/route-template` | a route whose screen archetype maps to a template that the route does not render. Takes the options `archetypeTemplates` and `screenArchetypes`; does nothing without them. Not in the recommended config. | `src/routes/**/+page.svelte` |
+| `@litespec/no-block-outer-margin` | on the root element of a UI Registry item, an outer margin (`m*`, `mx-*`, `my-*`, `mt-*`, `mb-*`, `ms-*`, `me-*`, negative forms, `mx-auto`) or a fixed width (`w-<number>`, `w-px`, `w-[...]`). Only the root of a component with one root is read; each branch of a top-level `{#if}` counts. Warns. | `src/lib/components/blocks/**/*.svelte`, `registry/blocks/**/*.svelte` |
+| `@litespec/block-chrome` | on the root of a UI Registry item whose `meta.ownsChrome` is `false` in `registry/registry.json`, a frame: a border (`border`, `border-<width>`, `border-x`), a shadow, a ring, or a card background on a rounded root. An item with no `ownsChrome` value is not checked. Option `registryPath` names the registry file; without it the file is found by walking up from the linted file. Warns. | `src/lib/components/blocks/**/*.svelte`, `registry/blocks/**/*.svelte` |
+
+## Layout Rules
+
+The four layout rules keep a route to content and keep a UI Registry item to
+its own content. They warn first. A route composes a template and passes it
+content; the template or a layout primitive (Stack, Cluster, Grid, Split,
+Section) sets the spacing and the width.
+
+Route vocabulary. A route in a Claimwick expense list sets its own gap:
+
+```svelte
+<!-- src/routes/expenses/+page.svelte: refused -->
+<div class="mt-4 space-y-2">...</div>
+
+<!-- the list template owns the rhythm, the route passes content -->
+<ListPage title="Expenses">...</ListPage>
+```
+
+Route template. A route whose screen archetype is `list` renders `ListPage`,
+with options that name the mapping:
+
+```js
+rules: {
+  "@litespec/route-template": ["error", {
+    archetypeTemplates: { list: "ListPage" },
+    screenArchetypes: { expenses: "list" },
+  }],
+},
+```
+
+Outer margin. A UI Registry item keeps its root to its own content, so the
+parent sets the gap and the root fills its container:
+
+```svelte
+<!-- registry/blocks/MetricStrip.svelte: refused on the root -->
+<section class="mx-auto w-96">...</section>
+
+<section class="w-full max-w-prose">...</section>
+```
+
+Block chrome. An item whose usage contract says it owns no chrome leaves the
+frame to its region, so its root draws no card frame:
+
+```svelte
+<!-- an item with meta.ownsChrome: false -->
+<div class="rounded-md border bg-card">...</div>
+```
 
 Each message names the replacement: the theme in `app.css`, one of the
 allowed route import sources, the type at the declaration, the class

@@ -20,12 +20,17 @@ public sealed class AuditRoutesTests
 
         var routes = AuditRoutes.Collect(records);
 
+        // The static screens of the Claimwick records, with the use cases each one offers. Routes
+        // with a parameter (expense-record, expense-decision, and so on) are skipped.
         Assert.Equal(
             [
-                new AuditRoute("/expenses", "screen/claimwick-app.expense-list"),
-                new AuditRoute("/expenses/new", "screen/claimwick-app.new-expense"),
+                "/ screen/claimwick-app.home use-case/spending.list-expenses",
+                "/expenses screen/claimwick-app.expense-list use-case/spending.list-expenses,use-case/spending.submit-expense",
+                "/expenses/new screen/claimwick-app.new-expense use-case/spending.submit-expense,use-case/spending.list-expenses",
+                "/reports screen/claimwick-app.report use-case/reporting.list-reimbursed-expenses,use-case/spending.export-expenses",
+                "/settings screen/claimwick-app.settings use-case/spending.change-receipt-threshold,use-case/spending.change-reminder-preference",
             ],
-            routes);
+            routes.Select(route => $"{route.Path} {route.Subject} {string.Join(",", route.OfferedIds)}").ToArray());
     }
 
     /// <summary>A route holding a parameter marker is skipped.</summary>

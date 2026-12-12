@@ -13,8 +13,10 @@
 
 import * as svelteParser from "svelte-eslint-parser";
 import tseslint from "typescript-eslint";
+import blockChrome from "./src/block-chrome.js";
 import blockImports from "./src/block-imports.js";
 import logicalDirection from "./src/logical-direction.js";
+import noBlockOuterMargin from "./src/no-block-outer-margin.js";
 import noIsoDateConstructor from "./src/no-iso-date-constructor.js";
 import noNonConstAssertions from "./src/no-non-const-assertions.js";
 import noRawColor from "./src/no-raw-color.js";
@@ -22,6 +24,8 @@ import noSmContainerInBlocks from "./src/no-sm-container-in-blocks.js";
 import noStyleElement from "./src/no-style-element.js";
 import noUnpairedOverflowX from "./src/no-unpaired-overflow-x.js";
 import routeImports from "./src/route-imports.js";
+import routeLayoutVocabulary from "./src/route-layout-vocabulary.js";
+import routeTemplate from "./src/route-template.js";
 
 /**
  * @typedef {import("eslint").ESLint.Plugin} Plugin
@@ -38,6 +42,10 @@ const rules = {
   "no-iso-date-constructor": noIsoDateConstructor,
   "block-imports": blockImports,
   "logical-direction": logicalDirection,
+  "route-layout-vocabulary": routeLayoutVocabulary,
+  "route-template": routeTemplate,
+  "no-block-outer-margin": noBlockOuterMargin,
+  "block-chrome": blockChrome,
 };
 
 /** @type {Plugin} */
@@ -131,6 +139,21 @@ const recommended = [
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/logical-direction": "error",
+    },
+  },
+  {
+    files: ["src/routes/**/*.svelte"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/route-layout-vocabulary": "warn",
+    },
+  },
+  {
+    files: ["src/lib/components/blocks/**/*.svelte"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/no-block-outer-margin": "warn",
+      "@litespec/block-chrome": "warn",
     },
   },
 ];

@@ -24,7 +24,7 @@ public sealed class UiRegistryCommandTests
         var result = TestCli.Run("ui", "registry");
 
         Assert.Equal(2, result.Status);
-        Assert.Contains("Name a registry operation: list, add or diff.", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("Name a registry operation: list, show, add or diff.", result.Stderr, StringComparison.Ordinal);
     }
 
     /// <summary>An unknown registry operation is a usage error.</summary>
@@ -48,6 +48,80 @@ public sealed class UiRegistryCommandTests
         Assert.Equal(0, result.Status);
         Assert.Contains("litespec-data-table", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("litespec-status-badge", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>List prints each item with the regions and archetypes its usage contract names.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "list prints each item with the regions and archetypes its usage contract names")]
+    public void ListPrintsRegionsAndArchetypes()
+    {
+        var result = TestCli.Run("ui", "registry", "list");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("litespec-data-table", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("regions: results", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("archetypes: list, report, workbench", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>List in JSON carries each item's whole meta object.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "list in JSON carries each item's whole meta object")]
+    public void ListJsonCarriesMeta()
+    {
+        var result = TestCli.Run("ui", "registry", "list", "--format", "json");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("\"minContainerWidth\"", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("\"whenNotToUse\"", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Show prints one UI Registry item's usage contract and provenance.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "show prints one UI Registry item's usage contract and provenance")]
+    public void ShowPrintsTheUsageContract()
+    {
+        var result = TestCli.Run("ui", "registry", "show", "litespec-data-table");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("litespec-data-table", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Regions: results", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Archetypes: list, report, workbench", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Source: shadcn-svelte, Data Table", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("  - What:", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Show of a registry:lib helper prints no usage lines, because a helper carries none.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "show of a library helper prints no usage lines")]
+    public void ShowOfLibraryHelperPrintsNoUsageLines()
+    {
+        var result = TestCli.Run("ui", "registry", "show", "litespec-shell-helpers");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("When to use:", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("Regions:", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Show without a UI Registry item name is a usage error.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "show without a UI Registry item name is a usage error")]
+    public void ShowWithoutNameIsAUsageError()
+    {
+        var result = TestCli.Run("ui", "registry", "show");
+
+        Assert.Equal(2, result.Status);
+        Assert.Contains("The show operation needs a UI Registry item name.", result.Stderr, StringComparison.Ordinal);
+    }
+
+    /// <summary>Showing an unknown UI Registry item is a usage error.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "showing an unknown UI Registry item is a usage error")]
+    public void ShowUnknownItemIsAUsageError()
+    {
+        var result = TestCli.Run("ui", "registry", "show", "no-such-block");
+
+        Assert.Equal(2, result.Status);
+        Assert.Contains("Unknown UI Registry item 'no-such-block'.", result.Stderr, StringComparison.Ordinal);
     }
 
     /// <summary>List in JSON prints the UI Registry item names as data.</summary>

@@ -14,6 +14,16 @@ static class ScreenContractsRenderer
     /// <param name="Route">The target screen route, or null when the target names no route.</param>
     public sealed record LeadsToTarget(string Id, string? Route);
 
+    /// <summary>One column of a list screen: a field of the list query's rows and the table column kind its record type gives.</summary>
+    /// <param name="Name">The output field name.</param>
+    /// <param name="Kind">The column kind, one of the kinds the table helper accepts.</param>
+    public sealed record ScreenColumn(string Name, string Kind);
+
+    /// <summary>The entry point formats a frontend renders its tables with.</summary>
+    /// <param name="Money">The money pattern name the entry point declares.</param>
+    /// <param name="Moment">The moment pattern name the entry point declares.</param>
+    public sealed record EntryPointFormats(string Money, string Moment);
+
     /// <summary>One screen the contract file covers, with everything its contract binds.</summary>
     /// <param name="Id">The screen record id.</param>
     /// <param name="Route">The screen route, with {parameter} segments.</param>
@@ -21,31 +31,62 @@ static class ScreenContractsRenderer
     /// <param name="Offers">The offered use-case ids in identifier order.</param>
     /// <param name="Permissions">The required permission ids in identifier order.</param>
     /// <param name="LeadsTo">The screens reached in one step with their routes, in identifier order.</param>
+    /// <param name="Columns">The columns of the screen's list query in output order, or null when the screen offers no list query.</param>
     public sealed record ScreenContract(
         string Id,
         string Route,
         string Archetype,
         IReadOnlyList<string> Offers,
         IReadOnlyList<string> Permissions,
-        IReadOnlyList<LeadsToTarget> LeadsTo);
+        IReadOnlyList<LeadsToTarget> LeadsTo,
+        IReadOnlyList<ScreenColumn>? Columns = null);
+
+    /// <summary>
+    ///     Maps the type of one record field to the table column kind a list shows it with. This is the only
+    ///     place the mapping lives: money to money; decimal and integer to quantity; date, date-time and id to
+    ///     themselves; a choice that is the lifecycle state of the aggregate a query reads to status; every other
+    ///     type, including boolean and duration, to text.
+    /// </summary>
+    /// <param name="recordType">The record field type, such as money or date-time.</param>
+    /// <param name="isLifecycleState">Whether a choice field holds the lifecycle state of the aggregate the query reads.</param>
+    /// <returns>The column kind text.</returns>
+    public static string ColumnKindOf(string? recordType, bool isLifecycleState) =>
+        recordType switch
+        {
+            "money" => "money",
+            "decimal" or "integer" => "quantity",
+            "date" => "date",
+            "date-time" => "date-time",
+            "id" => "id",
+            "choice" when isLifecycleState => "status",
+            _ => "text",
+        };
 
     /// <summary>
     ///     Renders every screen contract as TypeScript: one contract object per screen
-    ///     under its record id, with a typed href builder per route.
+    ///     under its record id, with a typed href builder per route, the columns of each
+    ///     list screen, and the entry point formats of the frontend.
     /// </summary>
     /// <param name="screens">Every screen contract in route then identifier order.</param>
+    /// <param name="formats">The entry point formats of the frontend, or null when its entry point declares none.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderTypeScript(IReadOnlyList<ScreenContract> screens)
+    public static string RenderTypeScript(IReadOnlyList<ScreenContract> screens, EntryPointFormats? formats = null)
     {
         var ordered = screens
             .OrderBy(screen => screen.Route, StringComparer.Ordinal)
             .ThenBy(screen => screen.Id, StringComparer.Ordinal)
             .ToList();
-        var lines = new List<string>
+        var lines = new List<string> { SyncNaming.HeaderLine };
+
+        if (formats is not null)
         {
-            SyncNaming.HeaderLine,
-            "export const screens = {",
-        };
+            lines.Add("export const entryPointFormats = {");
+            lines.Add($"  money: \"{SyncNaming.EscapeLiteral(formats.Money)}\",");
+            lines.Add($"  moment: \"{SyncNaming.EscapeLiteral(formats.Moment)}\",");
+            lines.Add("} as const;");
+        }
+
+        lines.Add("export const screens = {");
 
         foreach (var screen in ordered)
         {
@@ -56,6 +97,11 @@ static class ScreenContractsRenderer
             lines.Add($"    href: {HrefBuilder(screen.Route)},");
             lines.Add($"    offers: [{OffersList(screen.Offers)}] as const,");
             lines.Add($"    permissions: [{OffersList(screen.Permissions)}] as const,");
+
+            if (screen.Columns is not null)
+            {
+                lines.AddRange(ColumnsLines(screen.Columns));
+            }
 
             if (screen.LeadsTo.Count == 0)
             {
@@ -161,6 +207,27 @@ static class ScreenContractsRenderer
         }
 
         return $"(params: {{ {signature} }}): string => `{built}`";
+    }
+
+    /// <summary>The columns line block of one list screen: one object per column in output order.</summary>
+    /// <param name="columns">The columns in output order.</param>
+    /// <returns>The lines of the columns property.</returns>
+    private static List<string> ColumnsLines(IReadOnlyList<ScreenColumn> columns)
+    {
+        if (columns.Count == 0)
+        {
+            return ["    columns: [] as const,"];
+        }
+
+        var lines = new List<string> { "    columns: [" };
+
+        foreach (var column in columns)
+        {
+            lines.Add($"      {{ name: \"{SyncNaming.EscapeLiteral(column.Name)}\", kind: \"{SyncNaming.EscapeLiteral(column.Kind)}\" }},");
+        }
+
+        lines.Add("    ] as const,");
+        return lines;
     }
 
     /// <summary>The quoted literal list of one identifier array.</summary>

@@ -12,17 +12,22 @@ public sealed partial class StandardsValidatorTests
     static string RegistryDocument(params string[] items) =>
         $$"""{"name": "litespec", "items": [{{string.Join(", ", items)}}]}""";
 
+    /// <summary>A complete meta object of a block item: its provenance and every usage contract field.</summary>
+    const string ValidBlockMeta = """{"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}""";
+
     /// <summary>Builds one registry item object.</summary>
     /// <param name="name">The item name.</param>
     /// <param name="files">The files array JSON.</param>
     /// <param name="dependencies">The dependencies array JSON, when the item declares it.</param>
     /// <param name="registryDependencies">The registryDependencies array JSON, when the item declares it.</param>
+    /// <param name="meta">The meta object JSON; a complete block meta when omitted.</param>
     /// <returns>The item JSON.</returns>
-    static string RegistryItem(string name, string files, string? dependencies = null, string? registryDependencies = null) =>
+    static string RegistryItem(string name, string files, string? dependencies = null, string? registryDependencies = null, string? meta = null) =>
         "{\"name\": \"" + name + "\", \"type\": \"registry:block\""
         + (dependencies is null ? "" : ", \"dependencies\": " + dependencies)
         + (registryDependencies is null ? "" : ", \"registryDependencies\": " + registryDependencies)
-        + ", \"files\": " + files + "}";
+        + ", \"files\": " + files
+        + ", \"meta\": " + (meta ?? ValidBlockMeta) + "}";
 
     /// <summary>Builds one registry file entry object.</summary>
     /// <param name="path">The registry-relative block path.</param>
@@ -38,7 +43,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}]}]}""");
+            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}], "meta": {"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
         },
         []);
 
@@ -46,7 +51,7 @@ public sealed partial class StandardsValidatorTests
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
     [Fact(DisplayName = "registry item naming a block file the checkout lacks")]
     public void RegistryItemNamingABlockFileTheCheckoutLacks() => Check(
-        root => StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Missing.svelte", "target": "src/lib/components/blocks/Missing.svelte"}]}]}"""),
+        root => StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Missing.svelte", "target": "src/lib/components/blocks/Missing.svelte"}], "meta": {"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}"""),
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
     /// <summary>Registry payload that is not valid JSON.</summary>
@@ -123,7 +128,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}]}]}""");
+            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}], "meta": {"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -386,6 +391,136 @@ public sealed partial class StandardsValidatorTests
         {
             StandardsFixture.Write(root, "apps/registry/src/app.css", "/* litespec-tokens:start */\n:root { --page-gutter: 1rem; }\n/* litespec-tokens:end */\n");
             StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/app.css", "@import \"tailwindcss\";\n");
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Writes one block file and one registry document whose only item carries the given meta object JSON.</summary>
+    /// <param name="meta">The meta object JSON.</param>
+    /// <returns>The fixture writer.</returns>
+    static Action<string> BlockItemWithMeta(string meta) => root =>
+    {
+        StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+        StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", meta: meta)));
+    };
+
+    /// <summary>Block item whose complete usage contract holds empty states and departures lists.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item whose usage contract holds empty states and departures lists")]
+    public void BlockItemWithEmptyStatesAndDepartures() => Check(
+        BlockItemWithMeta("""{"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["any"], "minContainerWidth": "none", "ownsChrome": true, "headingPolicy": "page", "states": [], "archetypes": ["custom"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}"""),
+        []);
+
+    /// <summary>Block item with no meta object.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item with no meta object")]
+    public void BlockItemWithNoMetaObject() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}]}]}""");
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block item whose meta names no regions.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item whose meta names no regions")]
+    public void BlockItemWithNoRegions() => Check(
+        BlockItemWithMeta("""{"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}"""),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block item whose regions list is empty.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item whose regions list is empty")]
+    public void BlockItemWithEmptyRegions() => Check(
+        BlockItemWithMeta("""{"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": [], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}"""),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block item whose states name a state outside the vocabulary.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item whose states name a state outside the vocabulary")]
+    public void BlockItemWithUnknownState() => Check(
+        BlockItemWithMeta("""{"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["busy"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}"""),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block item whose archetypes name an archetype outside the vocabulary.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item whose archetypes name an archetype outside the vocabulary")]
+    public void BlockItemWithUnknownArchetype() => Check(
+        BlockItemWithMeta("""{"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["dashboard"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}"""),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block item whose ownsChrome is text rather than a boolean.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item whose ownsChrome is text rather than a boolean")]
+    public void BlockItemWithTextOwnsChrome() => Check(
+        BlockItemWithMeta("""{"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": "false", "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}"""),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block item whose minimum container width is outside the vocabulary.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item whose minimum container width is outside the vocabulary")]
+    public void BlockItemWithUnknownContainerWidth() => Check(
+        BlockItemWithMeta("""{"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "tiny", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}"""),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block item whose source names no read date.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item whose source names no read date")]
+    public void BlockItemWithUndatedSource() => Check(
+        BlockItemWithMeta("""{"pattern": "sample pattern", "source": "Sample source", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}"""),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block item whose source names a read date that is not a calendar day.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item whose source names a read date that is not a calendar day")]
+    public void BlockItemWithImpossibleReadDate() => Check(
+        BlockItemWithMeta("""{"pattern": "sample pattern", "source": "Sample source, read 2026-02-30", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}"""),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block item whose departures entry names no evidence.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item whose departures entry names no evidence")]
+    public void BlockItemWithDepartureNoEvidence() => Check(
+        BlockItemWithMeta("""{"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [{"what": "Sample change.", "why": "Sample reason."}], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}"""),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Block item whose when-to-use sentence is blank.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "block item whose when-to-use sentence is blank")]
+    public void BlockItemWithBlankWhenToUse() => Check(
+        BlockItemWithMeta("""{"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "", "whenNotToUse": "Sample refusal."}"""),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Library helper item carrying only its provenance and its two usage sentences.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "library helper item carrying only its provenance and usage sentences")]
+    public void LibraryItemWithOnlyItsFields() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
+            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-helper", "type": "registry:lib", "files": [{"path": "registry/blocks/helper.ts", "target": "src/lib/components/blocks/helper.ts"}], "meta": {"pattern": "pure helpers", "source": "LiteSpec convention, read 2026-12-12", "departures": [], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
+        },
+        []);
+
+    /// <summary>Library helper item that carries a usage contract field.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "library helper item that carries a usage contract field")]
+    public void LibraryItemWithRegions() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
+            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-helper", "type": "registry:lib", "files": [{"path": "registry/blocks/helper.ts", "target": "src/lib/components/blocks/helper.ts"}], "meta": {"pattern": "pure helpers", "source": "LiteSpec convention, read 2026-12-12", "departures": [], "regions": ["results"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Library helper item that names no when-not-to-use sentence.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "library helper item that names no when-not-to-use sentence")]
+    public void LibraryItemWithNoWhenNotToUse() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
+            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-helper", "type": "registry:lib", "files": [{"path": "registry/blocks/helper.ts", "target": "src/lib/components/blocks/helper.ts"}], "meta": {"pattern": "pure helpers", "source": "LiteSpec convention, read 2026-12-12", "departures": [], "whenToUse": "Sample use."}}]}""");
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 }
