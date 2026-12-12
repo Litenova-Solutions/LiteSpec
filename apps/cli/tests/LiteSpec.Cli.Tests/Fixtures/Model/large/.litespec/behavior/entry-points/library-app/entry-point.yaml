@@ -9,3 +9,4 @@ entryPoints:
   audience:
   - actor/reader
   - actor/librarian
+  anonymous: landing

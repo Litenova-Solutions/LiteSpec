@@ -36,8 +36,8 @@ internal sealed class ListExpensesEndpoint : IEndpoint
             result.Expenses
                 .Select(expense => new ListExpensesResponseItem(
                     expense.ExpenseId.Value,
+                    expense.Description,
                     expense.Amount,
-                    expense.Currency,
                     expense.State,
                     expense.SubmittedAt,
                     expense.HasReceipt))

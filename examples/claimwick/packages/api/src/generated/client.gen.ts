@@ -7,6 +7,7 @@ export type RequestResult<TData, TError, ThrowOnError extends boolean> = ThrowOn
 export type Client = {
   get<TData, TError, ThrowOnError extends boolean>(options: { url: string } & Record<string, unknown>): RequestResult<TData, TError, ThrowOnError>;
   post<TData, TError, ThrowOnError extends boolean>(options: { url: string } & Record<string, unknown>): RequestResult<TData, TError, ThrowOnError>;
+  put<TData, TError, ThrowOnError extends boolean>(options: { url: string } & Record<string, unknown>): RequestResult<TData, TError, ThrowOnError>;
 };
 
 export type Options<TData, ThrowOnError extends boolean> = Partial<TData> & {
@@ -30,4 +31,5 @@ async function send(method: string, options: { url: string; body?: BodyInit | nu
 export const client: Client = {
   get: (options) => send("GET", options) as never,
   post: (options) => send("POST", options) as never,
+  put: (options) => send("PUT", options) as never,
 };

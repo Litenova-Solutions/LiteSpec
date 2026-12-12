@@ -4,7 +4,7 @@
 // case record states.
 import { refusalSentence, refusalSentences } from "#lib/app/i18n/en.ts";
 
-export type ExpenseCommand = "approve" | "refuse" | "attach" | "reimburse" | "erase" | "submit";
+export type ExpenseCommand = "approve" | "refuse" | "attach" | "reimburse" | "erase" | "submit" | "threshold" | "reminder" | "export";
 
 // The refusal sentence for a failed command, or the fallback when the
 // failure is not a recorded refusal, such as a lost connection.

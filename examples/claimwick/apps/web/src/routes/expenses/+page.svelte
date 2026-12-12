@@ -31,6 +31,7 @@
   const rows = $derived(toListExpensesRows(expenses.data?.expenses ?? []));
   const columns = $derived<DataTableColumn<ListExpensesRow>[]>([
     { id: "submittedAt", header: screen.columns.submittedAt, accessor: (row) => row.submittedAt },
+    { id: "description", header: screen.columns.description, accessor: (row) => row.description },
     {
       id: "amount",
       header: screen.columns.amount,

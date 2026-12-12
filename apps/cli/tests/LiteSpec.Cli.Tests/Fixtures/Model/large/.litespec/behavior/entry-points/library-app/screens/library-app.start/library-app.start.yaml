@@ -1,0 +1,16 @@
+type: screen
+id: screen/library-app.start
+title: Start
+summary: A reader who is not signed in sees the library app and signs in to reach their loans.
+route: /
+offers: []
+serves: []
+fulfills:
+- requirement/borrowing.reader-signs-in
+leadsTo:
+- screen/library-app.sign-in
+job: The anonymous reader signs in to reach their loans.
+archetype: landing
+states:
+- name: Ready
+  shows: The screen names the library app and offers one button to sign in.

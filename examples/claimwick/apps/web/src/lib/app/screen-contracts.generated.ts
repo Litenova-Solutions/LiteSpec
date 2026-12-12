@@ -1,5 +1,20 @@
 // Written by litespec sync from the records. Edit the records, then run litespec sync.
 export const screens = {
+  "screen/claimwick-app.home": {
+    id: "screen/claimwick-app.home",
+    route: "/",
+    archetype: "home",
+    href: (): string => "/",
+    offers: ["use-case/spending.list-expenses"] as const,
+    permissions: ["permission/list-expenses"] as const,
+    leadsTo: {
+      "screen/claimwick-app.expense-list": (): string => "/expenses",
+      "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
+      "screen/claimwick-app.new-expense": (): string => "/expenses/new",
+      "screen/claimwick-app.report": (): string => "/reports",
+      "screen/claimwick-app.settings": (): string => "/settings",
+    } as const,
+  },
   "screen/claimwick-app.expense-list": {
     id: "screen/claimwick-app.expense-list",
     route: "/expenses",
@@ -22,6 +37,7 @@ export const screens = {
     leadsTo: {
       "screen/claimwick-app.expense-list": (): string => "/expenses",
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
+      "screen/claimwick-app.expense-submitted": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}/submitted`,
     } as const,
   },
   "screen/claimwick-app.expense-record": {
@@ -58,6 +74,40 @@ export const screens = {
     leadsTo: {
       "screen/claimwick-app.expense-list": (): string => "/expenses",
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
+    } as const,
+  },
+  "screen/claimwick-app.expense-submitted": {
+    id: "screen/claimwick-app.expense-submitted",
+    route: "/expenses/{expenseId}/submitted",
+    archetype: "outcome",
+    href: (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}/submitted`,
+    offers: ["use-case/spending.list-expenses"] as const,
+    permissions: ["permission/list-expenses"] as const,
+    leadsTo: {
+      "screen/claimwick-app.expense-list": (): string => "/expenses",
+      "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
+    } as const,
+  },
+  "screen/claimwick-app.report": {
+    id: "screen/claimwick-app.report",
+    route: "/reports",
+    archetype: "report",
+    href: (): string => "/reports",
+    offers: ["use-case/reporting.list-reimbursed-expenses", "use-case/spending.export-expenses"] as const,
+    permissions: ["permission/export-expenses", "permission/list-reimbursed-expenses"] as const,
+    leadsTo: {
+      "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
+    } as const,
+  },
+  "screen/claimwick-app.settings": {
+    id: "screen/claimwick-app.settings",
+    route: "/settings",
+    archetype: "settings",
+    href: (): string => "/settings",
+    offers: ["use-case/spending.change-receipt-threshold", "use-case/spending.change-reminder-preference"] as const,
+    permissions: ["permission/manage-policy", "permission/manage-reminder-preference"] as const,
+    leadsTo: {
+      "screen/claimwick-app.expense-list": (): string => "/expenses",
     } as const,
   },
 } as const;

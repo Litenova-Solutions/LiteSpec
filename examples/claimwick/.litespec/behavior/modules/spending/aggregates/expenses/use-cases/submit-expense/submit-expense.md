@@ -4,7 +4,7 @@ Submit Expense is how an employee files a work cost so that a manager can decide
 
 ## Flow
 
-1. The employee sends the amount, currency and receipt.
+1. The employee sends the description, amount, currency and receipt.
 2. Spending checks the receipt rule against the threshold.
 3. Spending refuses the submission with `spending.receipt-missing` when the receipt is missing.
 4. Spending stores the expense as Submitted and raises the submitted event.

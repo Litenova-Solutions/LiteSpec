@@ -26,6 +26,7 @@ internal sealed class SubmitExpenseCommandHandler : ICommandHandler<SubmitExpens
         var policy = await _policies.GetForGuardAsync(cancellationToken);
         var input = new SubmitExpenseInput(
             command.EmployeeId,
+            command.Description,
             Money.Create(command.Amount, command.Currency),
             command.ReceiptId,
             policy.ReceiptThreshold);

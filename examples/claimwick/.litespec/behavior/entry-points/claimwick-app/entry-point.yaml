@@ -29,12 +29,20 @@ detailLevelStorage: person
 navigation:
 - name: Expenses
   items:
+  - label: Home
+    screen: screen/claimwick-app.home
   - label: Expenses
     screen: screen/claimwick-app.expense-list
   - label: New expense
     screen: screen/claimwick-app.new-expense
+- name: Settings
+  items:
+  - label: Settings
+    screen: screen/claimwick-app.settings
 - name: Finance audit
   detailLevel: finance
   items:
+  - label: Reimbursements
+    screen: screen/claimwick-app.report
   - label: Personal data erasure
     screen: screen/claimwick-app.expense-erasure

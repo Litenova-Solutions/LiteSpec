@@ -18,7 +18,7 @@ internal sealed partial class Expense
             throw new ExpenseReceiptMissingDomainException();
         }
 
-        var expense = new Expense(id, input.EmployeeId, input.Total, input.ReceiptId);
+        var expense = new Expense(id, input.EmployeeId, input.Description, input.Total, input.ReceiptId);
         expense.RaiseDomainEvent(new ExpenseSubmittedDomainEvent(id, input.Total.Amount, input.Total.Currency, input.EmployeeId));
         return expense;
     }

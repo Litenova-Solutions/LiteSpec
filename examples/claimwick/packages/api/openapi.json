@@ -190,17 +190,175 @@
           }
         }
       }
+    },
+    "/api/reimbursed-expenses": {
+      "get": {
+        "summary": "List the reimbursed expenses with the employee each one was paid to, newest first.",
+        "operationId": "listReimbursedExpenses",
+        "x-litespec-use-case": "use-case/reporting.list-reimbursed-expenses",
+        "responses": {
+          "200": {
+            "description": "The reimbursed expenses, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListReimbursedExpensesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expenses:export": {
+      "post": {
+        "summary": "Export the approved expenses of the period.",
+        "operationId": "exportExpenses",
+        "x-litespec-use-case": "use-case/spending.export-expenses",
+        "responses": {
+          "200": {
+            "description": "The approved expenses, one row each.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportExpensesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No approved expense awaits the export.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/policies/receipt-threshold": {
+      "put": {
+        "summary": "Change the receipt threshold.",
+        "operationId": "changeReceiptThreshold",
+        "x-litespec-use-case": "use-case/spending.change-receipt-threshold",
+        "parameters": [
+          {
+            "name": "threshold",
+            "in": "query",
+            "required": true,
+            "description": "The new threshold as a decimal amount, such as 10.00.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The receipt threshold is set."
+          },
+          "422": {
+            "description": "The threshold is negative.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reminder-preferences/{managerId}": {
+      "parameters": [
+        {
+          "name": "managerId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "summary": "Change a manager's reminder preference.",
+        "operationId": "changeReminderPreference",
+        "x-litespec-use-case": "use-case/spending.change-reminder-preference",
+        "parameters": [
+          {
+            "name": "receivesReminders",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The reminder preference is set."
+          },
+          "422": {
+            "description": "The changer is neither the manager the preference belongs to nor finance.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
-      "SubmitExpenseRequest": {
+      "Money": {
         "type": "object",
         "required": [
           "amount",
           "currency"
         ],
         "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          }
+        }
+      },
+      "SubmitExpenseRequest": {
+        "type": "object",
+        "required": [
+          "description",
+          "amount",
+          "currency"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
           "amount": {
             "type": "string"
           },
@@ -230,8 +388,8 @@
         "type": "object",
         "required": [
           "expenseId",
+          "description",
           "amount",
-          "currency",
           "state",
           "submittedAt",
           "hasReceipt"
@@ -240,11 +398,11 @@
           "expenseId": {
             "type": "string"
           },
-          "amount": {
+          "description": {
             "type": "string"
           },
-          "currency": {
-            "type": "string"
+          "amount": {
+            "$ref": "#/components/schemas/Money"
           },
           "state": {
             "type": "string"
@@ -254,6 +412,111 @@
           },
           "hasReceipt": {
             "type": "boolean"
+          }
+        }
+      },
+      "ReimbursedExpenseRow": {
+        "type": "object",
+        "required": [
+          "expenseId",
+          "employeeId",
+          "amount",
+          "currency",
+          "reimbursedAt"
+        ],
+        "properties": {
+          "expenseId": {
+            "type": "string"
+          },
+          "employeeId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "reimbursedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "ListReimbursedExpensesResponse": {
+        "type": "object",
+        "required": [
+          "expenses"
+        ],
+        "properties": {
+          "expenses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReimbursedExpenseRow"
+            }
+          }
+        }
+      },
+      "ExportExpenseRow": {
+        "type": "object",
+        "required": [
+          "expenseId",
+          "amount",
+          "currency",
+          "approver",
+          "approvedAt"
+        ],
+        "properties": {
+          "expenseId": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "approver": {
+            "type": "string"
+          },
+          "approvedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "ExportExpensesResponse": {
+        "type": "object",
+        "required": [
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportExpenseRow"
+            }
+          }
+        }
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
           }
         }
       },

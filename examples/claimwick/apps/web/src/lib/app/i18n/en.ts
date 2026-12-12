@@ -32,6 +32,7 @@ export const words = {
       primary: "New expense",
       columns: {
         submittedAt: "Submitted",
+        description: "Description",
         amount: "Amount",
         state: "State",
         hasReceipt: "Receipt",
@@ -86,6 +87,7 @@ export const words = {
       sections: {
         expense: {
           title: "Expense",
+          description: "Description",
           amount: "Amount",
           currency: "Currency",
           receipt: "Receipt",
@@ -133,6 +135,81 @@ export const words = {
         },
       },
     },
+    home: {
+      title: "Home",
+      description: "What waits for a decision, and what was recently paid out.",
+      primary: "New expense",
+      links: {
+        reports: "Reimbursements",
+        settings: "Settings",
+      },
+      columns: {
+        submittedAt: "Submitted",
+        description: "Description",
+        amount: "Amount",
+      },
+      waiting: {
+        title: "Waiting for a decision",
+        empty: "No expense waits for a decision.",
+      },
+      reimbursed: {
+        title: "Recently reimbursed",
+        empty: "No expense is reimbursed yet.",
+      },
+      failed: "The expenses could not be loaded. Try again in a moment.",
+    },
+    report: {
+      title: "Reimbursement Report",
+      description: "Every reimbursed expense, newest first, with the employee it was paid to.",
+      export: "Export approved expenses",
+      exporting: "Exporting",
+      columns: {
+        reimbursedAt: "Paid on",
+        employee: "Employee",
+        amount: "Amount",
+      },
+      empty: "No expense is reimbursed yet.",
+      failed: "The report could not be loaded. Try again in a moment.",
+      exportFailed: "The approved expenses could not be exported. Try again in a moment.",
+    },
+    settings: {
+      title: "Settings",
+      description: "The receipt threshold for the company and your approval reminders.",
+      threshold: {
+        title: "Receipt threshold",
+        description: "An expense above this amount needs its receipt attached.",
+        amount: "Amount",
+        currency: "Currency",
+        command: "Save threshold",
+        saved: "The receipt threshold is saved.",
+      },
+      reminders: {
+        title: "Approval reminders",
+        receives: "Send me a reminder for a waiting expense",
+        reason: "Reason",
+        command: "Save preference",
+        saved: "Your reminder preference is saved.",
+        signedOut: "Sign in as a manager to change your reminder preference.",
+      },
+      working: "Saving",
+      failed: "The setting could not be saved. Try again in a moment.",
+    },
+    "expense-submitted": {
+      title: "Expense submitted",
+      heading: "Your expense was submitted",
+      body: "It waits for a manager's decision.",
+      viewExpense: "View expense",
+      backToList: "Back to expenses",
+      missing: "This expense does not exist.",
+      failed: "The expense could not be loaded. Try again in a moment.",
+      sections: {
+        expense: {
+          description: "Description",
+          amount: "Amount",
+          state: "State",
+        },
+      },
+    },
   },
 };
 
@@ -167,6 +244,18 @@ export const refusalSentences: Record<string, Record<string, string>> = {
     "https://claimwick.dev/problems/retention-not-ended":
       "The retention of this expense has not ended, so its personal data stays.",
     "spending.retention-not-ended": "The retention of this expense has not ended, so its personal data stays.",
+  },
+  threshold: {
+    "https://claimwick.dev/problems/negative-threshold": "Enter a threshold of zero or more.",
+    "spending.negative-threshold": "Enter a threshold of zero or more.",
+  },
+  reminder: {
+    "https://claimwick.dev/problems/not-preference-owner": "Only the manager this preference belongs to, or finance, may change it.",
+    "spending.not-preference-owner": "Only the manager this preference belongs to, or finance, may change it.",
+  },
+  export: {
+    "https://claimwick.dev/problems/nothing-approved": "No approved expense awaits export, so there is no batch to send.",
+    "spending.nothing-approved": "No approved expense awaits export, so there is no batch to send.",
   },
 };
 

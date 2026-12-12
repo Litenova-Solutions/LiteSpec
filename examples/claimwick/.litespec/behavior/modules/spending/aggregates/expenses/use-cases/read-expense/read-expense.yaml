@@ -27,6 +27,9 @@ outputs:
         meaning: The read expense.
         type: id
         identifies: aggregate/spending.expense
+      - name: description
+        meaning: The employee's words for what the expense was for.
+        type: text
       - name: state
         meaning: The latest lifecycle state of the expense.
         type: text

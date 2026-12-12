@@ -18,7 +18,8 @@ Before adding, designing, or restructuring an Application use case, handler, rea
 
 Before adding, designing, or restructuring a Svelte route, screen composition, contract binding, query mutation, refusal mapping, or i18n dictionary, read `.agents/skills/litespec-svelte-design/SKILL.md`.
 For Svelte 5 runes, snippets, Tailwind v4 theme tokens, the `shadcn-svelte` CLI, and `bits-ui` mechanics, install the official Tier A skills with `npx skills add sveltejs/ai-tools --skill svelte-code-writer` and `pnpm dlx skills add huntabyte/shadcn-svelte`.
-Svelte UI MUST use stock `shadcn-svelte` primitives, established upstream templates (`sidebar-07`, `dashboard-01`), and one stable left-aligned shell frame width (`Sidebar.Inset`, capping form width on the inner body/card rather than jumping the page container): custom CSS, `<style>` blocks, and wrapper prop bags fight upstream updates, hide root causes, and cause cross-page drift, so customization is strictly a last resort only after exhausting stock defaults.
+Svelte UI uses stock `shadcn-svelte` primitives, established upstream templates (`sidebar-07`, `dashboard-01`), and one stable left-aligned shell frame width (`Sidebar.Inset`, capping form width on the inner body/card rather than jumping the page container): custom CSS, `<style>` blocks, and wrapper prop bags fight upstream updates, hide root causes, and cause cross-page drift, so start with stock defaults and introduce intentional layout composition, Tailwind tokens, or a shared UI Registry block only where a user job or a UX reference requires it, keeping zero `<style>` hacks, zero raw colors outside `app.css`, and zero thin prop-bag wrappers.
+Before reporting UI work done, run multi-viewport browser stress checks at phone, tablet, and desktop widths in light and dark themes and visually inspect the rendered routes in the filmstrip or route health output.
 
 Golden slices that show the intended shape:
 - `docs/packs/dotnet/golden-slice.md`
@@ -32,7 +33,7 @@ When this file disagrees with `litespec rules`, `litespec model query` or a reco
 
 This project follows LiteSpec 7.0.0: size large, shape server, stacks dotnet, svelte, extensions none.
 Layers: intent and behavior: litespec, implementation and proof: litespec.
-Before a task, read the LiteSpec pages of this release at ../../docs and open only the pages the task touches.
+Before a task, read the LiteSpec pages of this release at ~/AppData/Local/Temp/claude/s/897312558610/scratchpad/litespec-cli/docs and open only the pages the task touches.
 Read this release only: never substitute another version when a page is missing.
 
 Read `.litespec/project.yaml` before changing the project. (litespec/core/agent#select-task-context)
@@ -58,6 +59,10 @@ Declare every edge between use cases, reactions, jobs, notifications, module eve
 Every finding about a missing, unknown or unused link blocks, and planned Intent blocks in every run; only a live waiver covers one. (litespec/core/model#mark-every-check-with-its-level)
 
 A project waiver sets a Standard aside only when it names the provision ID, states its kind, and, for a gap, names the expiry date, the `exitWhen` and the closing records in `closedBy`. (litespec/core/agent#apply-guidance-precedence, litespec/core/waivers#state-the-kind-of-every-waiver, litespec/core/waivers#name-the-records-that-close-a-gap) An explicit project convention in `.litespec/governance/conventions/` can replace a baseline Convention when it cites the Convention's ID. (litespec/core/agent#apply-guidance-precedence)
+
+An authorized structural or UX redesign updates `.litespec/` records, contracts, code, and proving tests together in one change. (litespec/core/agent#make-coherent-scoped-changes)
+
+Before reporting UI work done, run multi-viewport browser stress checks at phone, tablet, and desktop widths in light and dark themes and visually inspect the rendered routes in the filmstrip or route health output. (litespec/core/ui-verification#run-route-health-on-every-route, litespec/core/ui-verification#render-cast-seeded-html-filmstrip)
 
 Before reporting done, run the model check over the change set and `hook pre-stop`, and state in the completion report what ran, what each judged provision decided, and what stays red. (litespec/core/agent#exercise-changed-use-cases-through-the-running-stack, litespec/core/agent#check-your-own-change-before-handing-it-back)
 <!-- /generated:agent-protocol -->

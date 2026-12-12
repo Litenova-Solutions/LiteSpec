@@ -9,7 +9,7 @@ import { readExpenseQueryKey } from "../read-expense/query.ts";
 export async function submitExpenseCommand(input: SubmitExpenseInput, queryClient?: QueryClient): Promise<string> {
   const result = await submitExpense({
     throwOnError: true,
-    body: { amount: input.amount, currency: input.currency, receiptId: input.receiptId },
+    body: { description: input.description, amount: input.amount, currency: input.currency, receiptId: input.receiptId },
   });
   if (queryClient) {
     await queryClient.invalidateQueries({ queryKey: listExpensesQueryKey });

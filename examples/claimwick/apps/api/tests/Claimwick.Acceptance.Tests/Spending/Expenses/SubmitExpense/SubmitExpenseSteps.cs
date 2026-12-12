@@ -11,6 +11,7 @@ public sealed class SubmitExpenseSteps
         ExpensesWorld.SignInAs(employee);
         await ExpensesWorld.PostAsync("/api/expenses", new
         {
+            description = "Train fare to the client visit",
             amount = 48.90m,
             currency = "EUR",
             receiptId = ExpensesWorld.IdOf("receipt-1"),
@@ -25,6 +26,7 @@ public sealed class SubmitExpenseSteps
         ExpensesWorld.SignInAs(employee);
         await ExpensesWorld.PostAsync("/api/expenses", new
         {
+            description = "Train fare to the client visit",
             amount = 48.90m,
             currency = "EUR",
         });

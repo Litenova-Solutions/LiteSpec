@@ -10,7 +10,7 @@ finishedWhen: The employee holds the reimbursement.
 steps:
 - id: step/submit-and-reimburse.submit-expense
   title: Submit Expense
-  statement: The employee submits the expense with its amount and currency.
+  statement: The employee submits the expense with its description, amount and currency.
   actor: actor/employee
   carries:
   - requirement/approval.above-threshold-receipt

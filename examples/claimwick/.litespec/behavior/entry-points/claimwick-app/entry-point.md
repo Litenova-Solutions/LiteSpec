@@ -12,6 +12,6 @@ The app signs each person in with a session. The records do not say how a sessio
 
 ## Navigation
 
-The topbar opens on the everyday level with one group, Expenses, which opens the expense list and the new expense form. One expense and its decision screen open from the list, so they hold no navigation item.
+The topbar opens on the everyday level with two groups. Expenses opens the home page, the expense list and the new expense form. Settings opens the settings page, where a manager sets the receipt threshold and their reminder preference. One expense, its decision screen and the expense submitted confirmation open from the list or the form, so they hold no navigation item.
 
-Finance audit is the second group and shows at the finance level, which finance staff keep with their person. It opens the personal data erasure screen, a job only finance does. Turning the finance level off hides the link and leaves a saved erasure address working.
+Finance audit is the third group and shows at the finance level, which finance staff keep with their person. It opens the reimbursements report, where finance reads the reimbursed expenses and exports the approved batch, and the personal data erasure screen, jobs only finance does. Turning the finance level off hides the group and leaves saved addresses working.

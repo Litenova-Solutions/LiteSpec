@@ -38,6 +38,10 @@ data:
   meaning: The employee who submitted the expense.
   classification: personal
   dataClass: submitter-contact
+- name: description
+  meaning: The employee's words for what the expense was for.
+  classification: internal
+  dataClass: expense-ledger
 - name: amount
   meaning: The exact amount with its currency.
   classification: internal
@@ -66,6 +70,7 @@ dataClasses:
 - name: expense-ledger
   classification: internal
   fields:
+  - description
   - amount
   - receipt
   - state

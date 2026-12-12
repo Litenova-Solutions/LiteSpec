@@ -1,10 +1,12 @@
 // Written by litespec sync from the records. Edit the records, then run litespec sync.
 export interface NavigationItem {
-  href: string;
+  href?: string;
   label: string;
   active: boolean;
   detailLevel?: string;
   icon?: string;
+  defaultOpen?: boolean;
+  children?: NavigationItem[];
 }
 export interface NavigationGroup {
   id: string;

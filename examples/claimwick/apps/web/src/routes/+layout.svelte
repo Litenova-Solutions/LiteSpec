@@ -11,7 +11,7 @@
 
   let { data, children }: LayoutProps = $props();
 
-  setSessionContext({ workspaceId: null });
+  setSessionContext({ workspaceId: null, managerId: null });
 
   const words = readerWords();
   const shell = $derived(words.current.shell);

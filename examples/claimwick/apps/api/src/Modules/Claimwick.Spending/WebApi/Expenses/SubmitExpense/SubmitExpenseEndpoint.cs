@@ -35,7 +35,7 @@ internal sealed class SubmitExpenseEndpoint : IEndpoint
         // The submitter is the signed-in employee, read from the verified session, never from the request body.
         var employeeId = session.EmployeeId;
         var result = await mediator.SendAsync(
-            new SubmitExpenseCommand(ExpenseId.From(Guid.CreateVersion7()), employeeId, request.Amount, request.Currency, ToReceiptId(request.ReceiptId)),
+            new SubmitExpenseCommand(ExpenseId.From(Guid.CreateVersion7()), employeeId, request.Description, request.Amount, request.Currency, ToReceiptId(request.ReceiptId)),
             cancellationToken);
 
         return TypedResults.Created(

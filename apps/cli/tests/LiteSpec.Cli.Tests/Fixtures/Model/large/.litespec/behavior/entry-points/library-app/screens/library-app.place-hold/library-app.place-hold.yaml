@@ -1,0 +1,22 @@
+type: screen
+id: screen/library-app.place-hold
+title: Place Hold
+summary: A reader places a hold on a lent copy in two steps, choosing the copy and then reviewing it before the hold is placed.
+route: /holds/new
+offers:
+- use-case/lending.place-hold
+serves:
+- step/borrow-and-return.place-hold
+leadsTo:
+- screen/library-app.loans
+job: The reader chooses a lent copy and places a hold on it.
+archetype: wizard
+states:
+- name: Choose Copy
+  shows: The screen lists the lent copies the reader can hold and offers to continue to review.
+- name: Review
+  shows: The screen names the chosen copy and the reader, and offers to place the hold or go back to the copy choice.
+- name: Placed
+  shows: The screen says the hold is placed and links back to the loans.
+- name: Hold Already Waiting
+  shows: The screen says the reader already has a hold waiting for this copy.

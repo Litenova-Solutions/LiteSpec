@@ -20,7 +20,7 @@
   const screen = $derived(words.current.screens["new-expense"]);
 
   const queryClient = useQueryClient();
-  const form = createSharedForm(submitExpenseSchema, { amount: "", currency: "", receiptId: null });
+  const form = createSharedForm(submitExpenseSchema, { description: "", amount: "", currency: "", receiptId: null });
   let receipt = $state("");
 
   let failed = $state<string | null>(null);
@@ -33,10 +33,10 @@
     failed = null;
     try {
       const expenseId = await submitExpenseCommand(
-        { amount: form.values.amount, currency: form.values.currency, receiptId: form.values.receiptId },
+        { description: form.values.description, amount: form.values.amount, currency: form.values.currency, receiptId: form.values.receiptId },
         queryClient,
       );
-      await goto(resolve("/expenses/[expenseId]", { expenseId }));
+      await goto(resolve("/expenses/[expenseId]/submitted", { expenseId }));
     } catch (error) {
       failed = sentenceFor("submit", error, screen.failed);
     } finally {
@@ -59,6 +59,16 @@
         void submit();
       }}
     >
+      <div class="grid gap-2">
+        <Label for="new-description">{screen.sections.expense.description}</Label>
+        <Input
+          id="new-description"
+          value={form.values.description}
+          oninput={(event) => form.set("description", event.currentTarget.value)}
+          aria-invalid={form.errors.description == null ? undefined : true}
+        />
+        {#if form.errors.description != null}<p class="text-destructive text-sm">{form.errors.description}</p>{/if}
+      </div>
       <div class="grid gap-2">
         <Label for="new-amount">{screen.sections.expense.amount}</Label>
         <Input

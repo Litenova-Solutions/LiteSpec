@@ -38,6 +38,12 @@ inputs:
   required: true
   origin: caller
   classification: internal
+- name: description
+  meaning: The employee's words for what the expense was for.
+  type: text
+  required: true
+  origin: caller
+  classification: internal
 - name: receipt
   meaning: The proof of payment, required above the threshold.
   type: id
@@ -83,7 +89,7 @@ audit:
     field: expenseId
   targetKind: aggregate/spending.expense
 steps:
-- statement: The employee sends the amount, currency and receipt.
+- statement: The employee sends the description, amount, currency and receipt.
   cites:
   - aggregate/spending.policy
 - statement: Spending checks the receipt rule against the threshold.
@@ -132,6 +138,7 @@ scenarios:
       path: /api/expenses
       body:
         expenseId: "{expense}"
+        description: Train fare to the client visit
         amount: 48.9
         currency: EUR
     expect:

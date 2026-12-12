@@ -53,12 +53,12 @@
 </script>
 
 <svelte:head>
-  <title>{record === null ? screen.missing : `${screen.title} ${record.expenseId}`}</title>
+  <title>{record === null ? screen.missing : record.description}</title>
   <meta name="robots" content="noindex" />
 </svelte:head>
 
 <PageFrame
-  title={record === null ? screen.missing : `${screen.title} ${record.expenseId}`}
+  title={record === null ? screen.missing : record.description}
   state={frameState}
   backHref={listHref}
   backLabel={screen.backToList}

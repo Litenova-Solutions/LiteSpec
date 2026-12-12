@@ -1,7 +1,7 @@
 // The rows of the Claimwick expense list: one display row per stored
 // expense, newest first. Each state carries the badge tone the record page
 // renders beside the label, so the list and the record name each state once.
-import type { ExpenseRow, ListExpensesResponse } from "@claimwick/api";
+import type { ExpenseRow, ListExpensesResponse, Money } from "@claimwick/api";
 
 export type ExpenseStateTone = "info" | "positive" | "destructive" | "caution";
 
@@ -12,8 +12,9 @@ export type ExpenseState = {
 
 export type ListExpensesRow = {
   expenseId: string;
+  description: string;
   submittedAt: string;
-  amount: { amount: string; currency: string };
+  amount: Money;
   state: ExpenseState;
   hasReceipt: boolean;
 };
@@ -21,8 +22,9 @@ export type ListExpensesRow = {
 export function toListExpensesRows(expenses: ExpenseRow[]): ListExpensesRow[] {
   return expenses.map((expense) => ({
     expenseId: expense.expenseId,
+    description: expense.description,
     submittedAt: expense.submittedAt,
-    amount: { amount: expense.amount, currency: expense.currency },
+    amount: expense.amount,
     state: toExpenseState(expense.state),
     hasReceipt: expense.hasReceipt,
   }));
@@ -55,8 +57,9 @@ export function toExpenseState(state: string): ExpenseState {
 // carries only the values.
 export type ListExpensesRecord = {
   expenseId: string;
+  description: string;
   submittedAt: string;
-  amount: { amount: string; currency: string };
+  amount: Money;
   state: ExpenseState;
 };
 
@@ -67,8 +70,9 @@ export function toListExpensesRecord(response: ListExpensesResponse): ListExpens
   }
   return {
     expenseId: found.expenseId,
+    description: found.description,
     submittedAt: found.submittedAt,
-    amount: { amount: found.amount, currency: found.currency },
+    amount: found.amount,
     state: toExpenseState(found.state),
   };
 }

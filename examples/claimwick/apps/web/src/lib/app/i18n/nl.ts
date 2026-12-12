@@ -28,6 +28,7 @@ export const words = {
       primary: "Nieuwe declaratie",
       columns: {
         submittedAt: "Ingediend",
+        description: "Omschrijving",
         amount: "Bedrag",
         state: "Status",
         hasReceipt: "Bon",
@@ -82,6 +83,7 @@ export const words = {
       sections: {
         expense: {
           title: "Declaratie",
+          description: "Omschrijving",
           amount: "Bedrag",
           currency: "Valuta",
           receipt: "Bon",
@@ -126,6 +128,81 @@ export const words = {
           reason: "Reden",
           refused: "De declaratie is afgewezen.",
           failed: "De declaratie kon niet worden afgewezen. Probeer het zo opnieuw.",
+        },
+      },
+    },
+    home: {
+      title: "Start",
+      description: "Wat wacht op een beslissing en wat onlangs is uitbetaald.",
+      primary: "Nieuwe declaratie",
+      links: {
+        reports: "Uitbetalingen",
+        settings: "Instellingen",
+      },
+      columns: {
+        submittedAt: "Ingediend",
+        description: "Omschrijving",
+        amount: "Bedrag",
+      },
+      waiting: {
+        title: "Wacht op een beslissing",
+        empty: "Geen declaratie wacht op een beslissing.",
+      },
+      reimbursed: {
+        title: "Onlangs uitbetaald",
+        empty: "Nog geen declaratie is uitbetaald.",
+      },
+      failed: "De declaraties konden niet worden geladen. Probeer het zo opnieuw.",
+    },
+    report: {
+      title: "Uitbetalingsoverzicht",
+      description: "Elke uitbetaalde declaratie, nieuwste eerst, met de medewerker aan wie zij is betaald.",
+      export: "Goedgekeurde declaraties exporteren",
+      exporting: "Exporteren",
+      columns: {
+        reimbursedAt: "Uitbetaald op",
+        employee: "Medewerker",
+        amount: "Bedrag",
+      },
+      empty: "Nog geen declaratie is uitbetaald.",
+      failed: "Het overzicht kon niet worden geladen. Probeer het zo opnieuw.",
+      exportFailed: "De goedgekeurde declaraties konden niet worden geexporteerd. Probeer het zo opnieuw.",
+    },
+    settings: {
+      title: "Instellingen",
+      description: "De bondrempel voor het bedrijf en uw herinneringen voor goedkeuring.",
+      threshold: {
+        title: "Bondrempel",
+        description: "Een declaratie boven dit bedrag heeft een bon nodig.",
+        amount: "Bedrag",
+        currency: "Valuta",
+        command: "Drempel opslaan",
+        saved: "De bondrempel is opgeslagen.",
+      },
+      reminders: {
+        title: "Herinneringen voor goedkeuring",
+        receives: "Stuur mij een herinnering voor een wachtende declaratie",
+        reason: "Reden",
+        command: "Voorkeur opslaan",
+        saved: "Uw herinneringsvoorkeur is opgeslagen.",
+        signedOut: "Meld u aan als manager om uw herinneringsvoorkeur te wijzigen.",
+      },
+      working: "Opslaan",
+      failed: "De instelling kon niet worden opgeslagen. Probeer het zo opnieuw.",
+    },
+    "expense-submitted": {
+      title: "Declaratie ingediend",
+      heading: "Uw declaratie is ingediend",
+      body: "Zij wacht op een beslissing van een manager.",
+      viewExpense: "Declaratie bekijken",
+      backToList: "Terug naar declaraties",
+      missing: "Deze declaratie bestaat niet.",
+      failed: "De declaratie kon niet worden geladen. Probeer het zo opnieuw.",
+      sections: {
+        expense: {
+          description: "Omschrijving",
+          amount: "Bedrag",
+          state: "Status",
         },
       },
     },

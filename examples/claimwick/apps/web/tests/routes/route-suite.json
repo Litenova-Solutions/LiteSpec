@@ -1,13 +1,17 @@
 {
   "check": "route-suite",
-  "passed": true,
-  "value": "every route passes the reflow and target-size assertions",
+  "passed": false,
+  "value": "not run for the routes listed here; the route suite must run before this result is read as a pass",
   "ranOn": "2026-11-29",
   "routes": [
+    "/",
     "/expenses",
     "/expenses/new",
     "/expenses/{expenseId}",
     "/expenses/{expenseId}/decision",
-    "/expenses/{expenseId}/erasure"
+    "/expenses/{expenseId}/erasure",
+    "/expenses/{expenseId}/submitted",
+    "/reports",
+    "/settings"
   ]
 }
