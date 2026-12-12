@@ -36,10 +36,8 @@
 				]
 	);
 
-	let selectedId = $state('p1');
+	let selectedId = $state<string | null>('p1');
 	let narrowView = $state<'list' | 'detail'>('list');
-	let layoutRatio = $state<'split-5-7' | 'split-4-8'>('split-5-7');
-	let stickyDetail = $state(true);
 	let status = $state('');
 
 	const selected = $derived(projects.find((project) => project.id === selectedId) ?? null);
@@ -51,54 +49,19 @@
 	}
 </script>
 
-<div class="space-y-4">
-	<div class="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6 sm:pt-6" role="group" aria-label="Master detail options">
-		<span class="text-sm font-medium">Ratio</span>
-		<Button
-			size="sm"
-			variant={layoutRatio === 'split-5-7' ? 'secondary' : 'outline'}
-			aria-pressed={layoutRatio === 'split-5-7'}
-			onclick={() => (layoutRatio = 'split-5-7')}
-		>
-			Split 5-7
-		</Button>
-		<Button
-			size="sm"
-			variant={layoutRatio === 'split-4-8' ? 'secondary' : 'outline'}
-			aria-pressed={layoutRatio === 'split-4-8'}
-			onclick={() => (layoutRatio = 'split-4-8')}
-		>
-			Split 4-8
-		</Button>
-		<span class="text-sm font-medium">Detail</span>
-		<Button
-			size="sm"
-			variant={stickyDetail ? 'secondary' : 'outline'}
-			aria-pressed={stickyDetail}
-			onclick={() => (stickyDetail = !stickyDetail)}
-		>
-			Sticky detail
-		</Button>
-	</div>
-	<p class="px-4 text-sm text-muted-foreground sm:px-6" aria-live="polite">
-		Ratio: {layoutRatio}. Sticky detail: {stickyDetail ? 'on' : 'off'}.
-	</p>
-
 <MasterDetailLayout
 	title="Projects"
 	description="Select a project to see its details. On a narrow container the detail replaces the list, with a back button."
 	listLabel="Project list"
 	detailLabel="Project details"
-	ratio={layoutRatio}
-	{stickyDetail}
+	detailHref={selected === null ? undefined : `/projects/${selected.id}`}
 	bind:narrowView
 >
 	{#snippet summary()}
 		<MetricStrip
-			density="meta"
 			items={[
 				{ id: 'count', label: 'Projects', value: formatCountText(locale, projects.length) },
-				{ id: 'total', label: 'Total budget', value: formatAmountText(locale, totalAmount), mono: true },
+				{ id: 'total', label: 'Total budget', value: formatAmountText(locale, totalAmount) },
 				{
 					id: 'active',
 					label: 'Active',
@@ -116,14 +79,14 @@
 						type="button"
 						aria-current={project.id === selectedId ? 'true' : undefined}
 						class={[
-							'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left',
+							'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-start',
 							project.id === selectedId ? 'bg-muted font-medium' : 'hover:bg-muted'
 						].join(' ')}
 						onclick={() => selectProject(project.id)}
 					>
 						<span class="min-w-0">
 							<span class="block truncate text-sm">{project.name}</span>
-							<span class="block text-xs text-muted-foreground">{project.owner}, {project.status}</span>
+							<span class="block text-xs text-muted-foreground">{project.owner}</span>
 						</span>
 						<span class="shrink-0 text-sm tabular-nums">{formatAmountText(locale, project.amount)}</span>
 					</button>
@@ -171,4 +134,3 @@
 		{/if}
 	{/snippet}
 </MasterDetailLayout>
-</div>

@@ -86,4 +86,39 @@ import { load } from "./$types";`,
       invalid: [],
     });
   });
+
+  it("allows the import sources named in the allow option, matched exactly", () => {
+    ruleTester.run("route-imports", routeImports, {
+      valid: [
+        {
+          code: `<script>import { PreviewLocale } from "#lib/catalog.js";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          options: [{ allow: ["#lib/catalog.js"] }],
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `<script>import { PreviewLocale } from "#lib/catalog.js";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "#lib/catalog.js" } }],
+        },
+        {
+          code: `<script>import { PreviewLocale } from "#lib/other.js";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          options: [{ allow: ["#lib/catalog.js"] }],
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "#lib/other.js" } }],
+        },
+        {
+          code: `<script>import { PreviewLocale } from "#lib/catalog.jsx";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          options: [{ allow: ["#lib/catalog.js"] }],
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "#lib/catalog.jsx" } }],
+        },
+      ],
+    });
+  });
 });

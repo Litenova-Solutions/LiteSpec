@@ -169,11 +169,11 @@ Read the full provision before you apply any of these:
 
 ## User Interfaces
 
-Each screen record names one job and one archetype, and each browser entry point declares its navigation. A route binds its screen contract from `screen-contracts.generated.ts`, renders through the shared frame with one `h1` per state, offers at most four commands outside a hub, and stays small. Money renders neutral and right-aligned with `tabular-nums`, row actions live in a trailing kebab menu, and destructive commands confirm through a dialog. Every route passes the static gates and the route health sweep, and changed routes go to an independent visual review of the rendered filmstrip.
+Each screen record names one job and one archetype, and each browser entry point declares its navigation. A route binds its screen contract from `screen-contracts.generated.ts`, renders through the shared frame with one `h1` per state, offers at most four commands outside a hub, and stays small. Money renders neutral and right-aligned with `tabular-nums`, row actions are decided per table (inline for up to two actions, a menu from three), a reversible removal offers Undo, and an irreversible command confirms through a dialog. Every route passes the static gates and the route health sweep, and changed routes go to an independent visual review of the rendered filmstrip.
 
 Defer unrequested opportunistic polish during narrow fixes. When a frame, layout, or UI Registry item blocks requested UX, stress checks, or visual consistency, upgrade the shared UI Registry item in the same change and verify it across phone, tablet, and desktop widths in light and dark themes.
 
-Sources: `litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point`, `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`, `litespec/core/ui-ia#read-dashboard-summaries-from-module-owned-queries`, `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`, `litespec/core/ui-verification#run-route-health-on-every-route`, `litespec/core/ui-verification#render-cast-seeded-html-filmstrip`.
+Sources: `litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point`, `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`, `litespec/core/ui-ia#read-dashboard-summaries-from-module-owned-queries`, `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`, `litespec/packs/svelte/ui-package#decide-row-actions-per-table`, `litespec/packs/svelte/components#undo-reversible-removals-and-confirm-irreversible-commands`, `litespec/core/ui-verification#run-route-health-on-every-route`, `litespec/core/ui-verification#render-cast-seeded-html-filmstrip`.
 
 ## UI Registry
 
@@ -183,13 +183,13 @@ Design every UI Registry item to stay stock-first on shadcn-svelte primitives wi
 
 Every addition or change to a UI Registry item ships complete in one change:
 
-1. **Source, manifest, and starter parity:** Update `registry/blocks/`, `registry/registry.json` (`dependencies`, `registryDependencies`, `target`), any mirrored copy under `templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/`, and the catalog table in `docs/packs/svelte/ui-package.md`. Keep zero consumer names, zero `<style>` elements, zero raw colors, zero `@sm:` container breakpoints, paired `overflow-x-auto overflow-y-hidden` (or focusable `role="region"`), and Svelte 5 reactive collections (`SvelteMap`, `SvelteSet`).
+1. **Source, manifest, and starter parity:** Update `registry/blocks/`, `registry/registry.json` (`dependencies`, `registryDependencies`, `target`, and the `meta` fields `pattern`, `source` and `departures`), any mirrored copy under `templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/`, and the catalog table in `docs/packs/svelte/ui-package.md`. Keep zero consumer names, zero `<style>` elements, zero raw colors, zero `@sm:` container breakpoints, paired `overflow-x-auto overflow-y-hidden` (or focusable `role="region"`), and Svelte 5 reactive collections (`SvelteMap`, `SvelteSet`).
 2. **UI Registry Preview coverage:** Add or update the demo in `apps/registry/src/lib/demos/` and register its loader in `apps/registry/src/lib/demos/index.ts` and `apps/registry/src/lib/catalog.ts`, exercising every supported variant, density, slot, empty/loading/error/refusal state, and long-text stress case.
 3. **Unit tests:** Add positive, negative, and boundary Vitest cases in `apps/registry/` for every pure helper and state transition.
 4. **Browser stress and accessibility checks:** Run `apps/registry/tests/component-stress.spec.ts` across narrow (390px), tablet (768px), and desktop (1280px+) viewports in light and dark themes, verifying zero console or page errors, zero horizontal page overflow, zero serious or critical axe-core violations, keyboard navigation and focus return, and interactive coverage of every configurable mode.
 5. **Visual verification:** Inspect rendered screenshots of every new or changed UI Registry item in light and dark modes at narrow and desktop widths for alignment, border symmetry, truncation, touch target sizing, and spacing.
 
-Sources: `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options`, `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source`, `litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing`, `litespec/core/authoring#use-one-term-for-one-concept`.
+Sources: `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options`, `litespec/packs/svelte/ui-package#record-the-pattern-source-and-departures-of-each-ui-registry-item`, `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source`, `litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing`, `litespec/core/authoring#use-one-term-for-one-concept`.
 
 ## The Book
 

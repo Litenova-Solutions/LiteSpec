@@ -5,7 +5,8 @@ const systemChrome = '/usr/bin/google-chrome';
 
 const config: PlaywrightTestConfig = {
 	testDir: './tests',
-	timeout: 30_000,
+	// A matrix test renders up to 40 rows of one preview (stress-matrix.ts), so it needs more than the 30 s of a single render.
+	timeout: 180_000,
 	retries: 0,
 	workers: 2,
 	use: {

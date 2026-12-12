@@ -11,23 +11,8 @@
 	let { stress = false, locale = 'en' }: DemoProps = $props();
 
 	let activeId = $state('profile');
-	let mobileNav = $state<'pills' | 'select'>('pills');
 	let saving = $state(false);
 	let status = $state('');
-
-	const mobileNavOptions: { value: 'pills' | 'select'; label: string }[] = [
-		{ value: 'pills', label: 'Pill bar' },
-		{ value: 'select', label: 'Select menu' }
-	];
-
-	function toggleClass(active: boolean): string {
-		return [
-			'inline-flex h-8 items-center rounded-md border px-2.5 text-xs font-medium',
-			active
-				? 'border-border bg-secondary text-secondary-foreground'
-				: 'border-input bg-background text-muted-foreground hover:text-foreground'
-		].join(' ');
-	}
 
 	interface SettingsValues {
 		displayName: string;
@@ -58,17 +43,17 @@
 	const navItems: SettingsNavItem[] = $derived(
 		stress
 			? [
-					{ id: 'profile', label: 'Profile and account details', description: 'Name and sign-in email' },
-					{ id: 'workspace', label: 'Workspace', description: 'Name shown to every member', badge: '12' },
-					{ id: 'notifications', label: 'Notifications for the whole team', description: 'Frequency of updates' },
-					{ id: 'billing', label: 'Billing and subscription', description: 'Plan and invoices' },
-					{ id: 'integrations', label: 'Integrations', description: 'Connected services' }
+					{ id: 'profile', label: 'Profile and account details', description: 'Name and sign-in email', href: '#settings-profile' },
+					{ id: 'workspace', label: 'Workspace', description: 'Name shown to every member', badge: '12', href: '#settings-workspace' },
+					{ id: 'notifications', label: 'Notifications for the whole team', description: 'Frequency of updates', href: '#settings-notifications' },
+					{ id: 'billing', label: 'Billing and subscription', description: 'Plan and invoices', href: '#settings-billing' },
+					{ id: 'integrations', label: 'Integrations', description: 'Connected services', href: '#settings-integrations' }
 				]
 			: [
-					{ id: 'profile', label: 'Profile', description: 'Name and sign-in email' },
-					{ id: 'workspace', label: 'Workspace', description: 'Name shown to every member' },
-					{ id: 'notifications', label: 'Notifications', description: 'Frequency of updates' },
-					{ id: 'billing', label: 'Billing', description: 'Plan and invoices' }
+					{ id: 'profile', label: 'Profile', description: 'Name and sign-in email', href: '#settings-profile' },
+					{ id: 'workspace', label: 'Workspace', description: 'Name shown to every member', href: '#settings-workspace' },
+					{ id: 'notifications', label: 'Notifications', description: 'Frequency of updates', href: '#settings-notifications' },
+					{ id: 'billing', label: 'Billing', description: 'Plan and invoices', href: '#settings-billing' }
 				]
 	);
 
@@ -89,26 +74,11 @@
 	}
 </script>
 
-<div class="space-y-3">
-	<div class="flex flex-wrap items-center gap-2" role="group" aria-label="Mobile navigation">
-		{#each mobileNavOptions as option (option.value)}
-			<button
-				type="button"
-				aria-pressed={mobileNav === option.value}
-				class={toggleClass(mobileNav === option.value)}
-				onclick={() => (mobileNav = option.value)}
-			>
-				{option.label}
-			</button>
-		{/each}
-	</div>
-
-	<SettingsPageLayout
-		title="Workspace settings"
-	description="Change a field, then save or discard from the unsaved changes bar."
+<SettingsPageLayout
+	title="Workspace settings"
+	description="Change a field, then save or discard from the unsaved changes bar. Leaving through a section link asks first."
 	{navItems}
 	bind:activeId
-	mobileNav={mobileNav}
 	{dirty}
 	{saving}
 	onSave={() => void save()}
@@ -177,4 +147,3 @@
 		{/if}
 	</div>
 </SettingsPageLayout>
-</div>

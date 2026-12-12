@@ -49,24 +49,61 @@
 	);
 </script>
 
-<div class="max-w-md space-y-2">
-	<span class="text-sm font-medium">Reporting period</span>
+<div class="max-w-md space-y-4">
 	<DateRangePicker
 		bind:value
+		label={stress ? 'Reporting period for the project summary' : 'Reporting period'}
 		{presets}
 		{locale}
 		{minValue}
 		{maxValue}
 		clearable
-		placeholder={stress ? 'Select a reporting period start and end date' : 'Select date range'}
+		placeholder={stress ? 'Day, month, year' : undefined}
+		startLabel="Period start"
+		endLabel="Period end"
+		id="demo-date-range"
 	/>
-	<p class="text-sm text-muted-foreground">
-		Bounds: {formatIsoDate(minValue)} to {formatIsoDate(maxValue)}.
-	</p>
 	<p class="text-sm text-muted-foreground" aria-live="polite">
 		Selected range: <span class="font-medium text-foreground">{rangeText}</span>
 	</p>
 	<p class="font-mono text-sm text-muted-foreground">
 		{value.start || '(no start)'} / {value.end || '(no end)'}
 	</p>
+
+	<DateRangePicker
+		label="Range with the end before the start"
+		value={{ start: '2026-03-20', end: '2026-03-02' }}
+		{presets}
+		{locale}
+		{minValue}
+		{maxValue}
+		rangeErrorLabel="The end date comes before the start date. Pick an end date on or after the start."
+		id="demo-date-range-error"
+	/>
+
+	<DateRangePicker
+		label="Range the consumer marks invalid"
+		value={{ start: '2026-05-01', end: '2026-05-31' }}
+		{presets}
+		{locale}
+		{minValue}
+		{maxValue}
+		ariaInvalid
+		invalidLabel="Confirm the reporting period before you save."
+		id="demo-date-range-invalid"
+	/>
+
+	<DateRangePicker
+		label="Disabled range"
+		value={{ start: '2026-02-01', end: '2026-02-28' }}
+		{locale}
+		{minValue}
+		{maxValue}
+		disabled
+		applyLabel="Save period"
+		cancelLabel="Discard"
+		presetsLabel="Shortcuts"
+		calendarLabel="Open range calendar"
+		id="demo-date-range-disabled"
+	/>
 </div>

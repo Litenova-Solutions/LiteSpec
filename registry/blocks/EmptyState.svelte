@@ -1,9 +1,21 @@
+<script lang="ts" module>
+	export type EmptyStateKind = 'first-use' | 'no-results';
+	export type EmptyStateDensity = 'compact' | 'default' | 'page';
+</script>
+
 <script lang="ts">
 	import InboxIcon from '@lucide/svelte/icons/inbox';
-	import { cn } from '#lib/utils.js';
+	import SearchXIcon from '@lucide/svelte/icons/search-x';
 	import type { Snippet } from 'svelte';
-
-	type EmptyStateDensity = 'compact' | 'default' | 'page';
+	import { cn } from '#lib/utils.js';
+	import {
+		Empty,
+		EmptyContent,
+		EmptyDescription,
+		EmptyHeader,
+		EmptyMedia,
+		EmptyTitle
+	} from '#lib/components/ui/empty/index.js';
 
 	const densityClass: Record<EmptyStateDensity, string> = {
 		compact: 'py-6 px-4',
@@ -11,9 +23,15 @@
 		page: 'py-14 px-6'
 	};
 
+	const kindIcon: Record<EmptyStateKind, typeof InboxIcon> = {
+		'first-use': InboxIcon,
+		'no-results': SearchXIcon
+	};
+
 	let {
 		title,
 		description = undefined,
+		kind = 'first-use',
 		density = 'default',
 		bordered = true,
 		icon = undefined,
@@ -22,39 +40,36 @@
 	}: {
 		title: string;
 		description?: string;
+		kind?: EmptyStateKind;
 		density?: EmptyStateDensity;
 		bordered?: boolean;
 		icon?: Snippet;
 		actions?: Snippet;
 		class?: string;
 	} = $props();
+
+	const KindIcon = $derived(kindIcon[kind]);
 </script>
 
-<div class={cn('@container', className)}>
-	<div
-		class={cn(
-			'flex min-w-0 flex-col items-center justify-center text-center',
-			densityClass[density],
-			bordered && 'rounded-xl border border-dashed border-border'
-		)}
-	>
-		<span
-			class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-muted-foreground [&>svg]:size-5"
-		>
+<Empty class={cn('min-w-0', densityClass[density], bordered ? 'border' : 'border-0', className)}>
+	<EmptyHeader>
+		<EmptyMedia variant="icon">
 			{#if icon !== undefined}
 				{@render icon()}
 			{:else}
-				<InboxIcon class="size-5" aria-hidden="true" />
+				<KindIcon aria-hidden="true" />
 			{/if}
-		</span>
-		<p class="mt-3 max-w-md text-sm font-semibold break-words">{title}</p>
+		</EmptyMedia>
+		<EmptyTitle class="break-words">{title}</EmptyTitle>
 		{#if description !== undefined && description !== ''}
-			<p class="mt-1 max-w-md text-sm text-muted-foreground break-words">{description}</p>
+			<EmptyDescription class="break-words">{description}</EmptyDescription>
 		{/if}
-		{#if actions !== undefined}
-			<div class="mt-4 flex max-w-full flex-wrap items-center justify-center gap-2">
+	</EmptyHeader>
+	{#if actions !== undefined}
+		<EmptyContent>
+			<div class="flex max-w-full flex-wrap items-center justify-center gap-2">
 				{@render actions()}
 			</div>
-		{/if}
-	</div>
-</div>
+		</EmptyContent>
+	{/if}
+</Empty>

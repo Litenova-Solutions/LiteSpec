@@ -77,12 +77,12 @@
 			if (window.location.origin !== 'null' && event.origin !== window.location.origin) return;
 			const payload: unknown = event.data;
 			if (typeof payload !== 'object' || payload === null) return;
-			const message = payload as {
+			const message: {
 				type?: unknown;
 				theme?: unknown;
 				stress?: unknown;
 				locale?: unknown;
-			};
+			} = payload;
 			if (message.type !== 'litespec-preview-state') return;
 			if (message.theme === 'light' || message.theme === 'dark') {
 				overrideTheme = message.theme;
@@ -179,7 +179,7 @@
 		<p class="min-w-0 truncate text-sm font-medium">{data.title}</p>
 		<a
 			href={resolve('/')}
-			class="shrink-0 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+			class="inline-flex min-h-11 shrink-0 items-center text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline sm:min-h-8"
 		>
 			Back to catalog
 		</a>

@@ -80,11 +80,11 @@ None.
 
 ## Examples
 
-An illustrative answer for a filter bar on a list screen:
+An illustrative answer for a table toolbar on a list screen:
 
 ```text
-Subject: litespec-filter-bar, on an expense list in Claimwick
-Provenance: pattern, source (dated 2026-12-12), departures (2 listed)
+Subject: litespec-table-toolbar, on an expense list in Claimwick
+Provenance: pattern, source (dated 2026-12-12), departures (4 listed)
 Sibling: the approvals list in Claimwick, same archetype
 Reference: the loans list in the library product
 1. One task per screen: Pass

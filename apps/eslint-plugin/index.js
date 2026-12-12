@@ -2,8 +2,9 @@
 // route files import only components, domain pieces, app glue, module entry
 // points, and generated contracts, assertions stay const, blocks carry no
 // style element, scroll sideways only as keyboard regions, switch layout at
-// the medium or large container width, dates never come from a date-only
-// literal, and blocks never import module internals or routes, so the
+// the medium or large container width, direction classes stay logical, dates
+// never come from a date-only literal, and blocks never import module
+// internals or routes, so the
 // recommended flat config applies each rule to the app files it covers. A
 // consumer enables the set with one spread:
 //
@@ -13,6 +14,7 @@
 import * as svelteParser from "svelte-eslint-parser";
 import tseslint from "typescript-eslint";
 import blockImports from "./src/block-imports.js";
+import logicalDirection from "./src/logical-direction.js";
 import noIsoDateConstructor from "./src/no-iso-date-constructor.js";
 import noNonConstAssertions from "./src/no-non-const-assertions.js";
 import noRawColor from "./src/no-raw-color.js";
@@ -35,6 +37,7 @@ const rules = {
   "no-sm-container-in-blocks": noSmContainerInBlocks,
   "no-iso-date-constructor": noIsoDateConstructor,
   "block-imports": blockImports,
+  "logical-direction": logicalDirection,
 };
 
 /** @type {Plugin} */
@@ -49,9 +52,9 @@ const plugin = {
  * the spread works on its own. Each rule then applies only to the files it
  * covers: raw colors and date-only constructor strings are refused in every
  * app file, route imports and style elements in route files, non-const
- * assertions in routes, modules, and domain files, and the block rules in
- * reusable blocks. Generated contracts and the app API client keep their
- * assertions.
+ * assertions in routes, modules, and domain files, and the block rules and
+ * the logical direction rule in reusable blocks. Generated contracts and the
+ * app API client keep their assertions.
  * @type {FlatConfig[]}
  */
 const recommended = [
@@ -121,6 +124,13 @@ const recommended = [
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/block-imports": "error",
+    },
+  },
+  {
+    files: ["src/lib/components/blocks/**"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/logical-direction": "error",
     },
   },
 ];

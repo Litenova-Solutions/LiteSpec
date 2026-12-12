@@ -17,6 +17,7 @@
 	import * as Command from '#lib/components/ui/command/index.js';
 	import { Kbd, KbdGroup } from '#lib/components/ui/kbd/index.js';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { isBrowserReservedShortcut, isPaletteToggle } from './overlay-helpers.js';
 	import { cn } from '#lib/utils.js';
 
 	let {
@@ -60,7 +61,7 @@
 		typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '');
 
 	function shortcutLabels(shortcut: readonly string[] | undefined): string[] {
-		if (shortcut === undefined) {
+		if (shortcut === undefined || isBrowserReservedShortcut(shortcut)) {
 			return [];
 		}
 		return shortcut
@@ -101,6 +102,14 @@
 		return result;
 	});
 
+	function handleWindowKeydown(event: KeyboardEvent): void {
+		if (!isPaletteToggle(event)) {
+			return;
+		}
+		event.preventDefault();
+		open = !open;
+	}
+
 	function handleSelect(item: CommandPaletteItem): void {
 		open = false;
 		item.onSelect?.();
@@ -112,6 +121,8 @@
 		}
 	}
 </script>
+
+<svelte:window onkeydown={handleWindowKeydown} />
 
 <Command.Dialog
 	bind:open

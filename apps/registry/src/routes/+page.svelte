@@ -118,7 +118,7 @@
 
 	onMount(() => {
 		function onMessage(event: MessageEvent): void {
-			const message = event.data as { type?: unknown; slug?: unknown; height?: unknown } | null;
+			const message: { type?: unknown; slug?: unknown; height?: unknown } | null = event.data;
 			if (message === null || typeof message !== 'object') return;
 			if (message.type !== 'litespec-preview-height') return;
 			if (typeof message.slug !== 'string' || typeof message.height !== 'number') return;
@@ -201,7 +201,7 @@
 
 <div class="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-start">
 	<aside
-		class="border-b bg-background px-4 py-4 sm:px-6 lg:sticky lg:top-0 lg:max-h-screen lg:overflow-y-auto lg:border-r lg:border-b-0"
+		class="border-b bg-background px-4 py-4 sm:px-6 lg:sticky lg:top-0 lg:max-h-screen lg:overflow-y-auto lg:border-e lg:border-b-0"
 		aria-label="Catalog navigation"
 	>
 		<div class="space-y-4">
@@ -213,7 +213,7 @@
 			</div>
 			<div class="relative">
 				<Search
-					class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+					class="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground"
 					aria-hidden="true"
 				/>
 				<Input
@@ -221,7 +221,7 @@
 					bind:value={query}
 					placeholder="Search blocks"
 					aria-label="Search blocks"
-					class="pl-9"
+					class="ps-9"
 				/>
 			</div>
 			<nav aria-label="Blocks by category" class="space-y-4">
@@ -230,7 +230,7 @@
 						type="button"
 						aria-pressed={category === 'all'}
 						class={joinClasses(
-							'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm font-medium',
+							'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-start text-sm font-medium',
 							category === 'all' ? 'bg-secondary text-secondary-foreground' : 'hover:bg-muted'
 						)}
 						onclick={() => (category = 'all')}
@@ -245,7 +245,7 @@
 							type="button"
 							aria-pressed={category === cat.id}
 							class={joinClasses(
-								'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm font-medium',
+								'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-start text-sm font-medium',
 								category === cat.id ? 'bg-secondary text-secondary-foreground' : 'hover:bg-muted'
 							)}
 							onclick={() => (category = category === cat.id ? 'all' : cat.id)}
@@ -513,7 +513,7 @@
 									<col class="w-[36%]" />
 								</colgroup>
 								<thead>
-									<tr class="border-b bg-muted/50 text-left">
+									<tr class="border-b bg-muted/50 text-start">
 										<th scope="col" class="px-3 py-2 font-medium">Name</th>
 										<th scope="col" class="px-3 py-2 font-medium">Type</th>
 										<th scope="col" class="px-3 py-2 font-medium">Required</th>

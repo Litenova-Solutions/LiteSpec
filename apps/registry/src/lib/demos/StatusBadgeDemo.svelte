@@ -17,10 +17,17 @@
 		<StatusBadge
 			label={stress ? 'Needs review from the workspace owner before it can continue' : 'Needs review'}
 			tone="caution"
-			truncateLabel={true}
+			labelMode="truncate"
+		/>
+	</div>
+	<div class="flex flex-wrap items-center gap-2">
+		<StatusBadge
+			label={stress ? 'Needs review from the workspace owner before it can continue' : 'Needs review'}
+			tone="caution"
+			labelMode="wrap"
 		/>
 	</div>
 	<p class="text-sm text-muted-foreground">
-		The caution badge truncates its long label inside a narrow container and keeps the full text in its title.
+		The truncate badge cuts its long label to the container width. The wrap badge shows the full label on as many lines as it needs.
 	</p>
 </div>

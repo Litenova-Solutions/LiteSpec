@@ -1,6 +1,7 @@
 <script lang="ts">
 	import EmptyState from '#blocks/EmptyState.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
 	import type { DemoProps } from './types.js';
 
 	let { stress = false }: DemoProps = $props();
@@ -37,9 +38,26 @@
 	{/if}
 
 	<EmptyState
+		kind="no-results"
+		title={stress ? 'No projects match the current search and filters in this workspace' : 'No matching projects'}
+		description={stress
+			? 'Change the search terms or clear one of the filters to bring projects back into the list.'
+			: 'Change the search or clear a filter to see more projects.'}
+	/>
+
+	<EmptyState
 		title="No archived items"
 		description="Items you archive will appear here."
 		density="compact"
 		bordered={false}
 	/>
+
+	<EmptyState title="Nothing to show yet" density="page">
+		{#snippet icon()}
+			<FolderPlusIcon aria-hidden="true" />
+		{/snippet}
+		{#snippet actions()}
+			<Button size="sm" variant="outline">Add a folder</Button>
+		{/snippet}
+	</EmptyState>
 </div>

@@ -4,7 +4,8 @@
 		formatCellText,
 		serializeCsv,
 		sortTableRows,
-		type DataTableColumn
+		type DataTableColumn,
+		type DecimalText
 	} from '#blocks/table-helpers.js';
 	import { formatAmountText, formatCountText } from '#lib/catalog.js';
 	import type { DemoProps } from './types.js';
@@ -14,7 +15,7 @@
 	interface DemoRow {
 		id: string;
 		name: string;
-		amount: number;
+		amount: DecimalText;
 	}
 
 	// Stress expands the row set, so the sorted table, the total, and the
@@ -22,32 +23,31 @@
 	const rows: DemoRow[] = $derived(
 		stress
 			? [
-					{ id: 'r1', name: 'Quarterly report', amount: 1240.5 },
-					{ id: 'r2', name: 'Team offsite', amount: 860 },
-					{ id: 'r3', name: 'Software licences', amount: 432.99 },
-					{ id: 'r4', name: 'Office supplies', amount: 148.25 },
-					{ id: 'r5', name: 'Travel to client site', amount: 612.4 },
-					{ id: 'r6', name: 'Website maintenance', amount: 980 },
-					{ id: 'r7', name: 'Conference tickets', amount: 2150 },
-					{ id: 'r8', name: 'Hardware replacement', amount: 1899.99 }
+					{ id: 'r1', name: 'Quarterly report', amount: '1240.50' },
+					{ id: 'r2', name: 'Team offsite', amount: '860.00' },
+					{ id: 'r3', name: 'Software licences', amount: '432.99' },
+					{ id: 'r4', name: 'Office supplies', amount: '148.25' },
+					{ id: 'r5', name: 'Travel to client site', amount: '612.40' },
+					{ id: 'r6', name: 'Website maintenance', amount: '980.00' },
+					{ id: 'r7', name: 'Conference tickets', amount: '2150.00' },
+					{ id: 'r8', name: 'Hardware replacement', amount: '1899.99' }
 				]
 			: [
-					{ id: 'r1', name: 'Quarterly report', amount: 1240.5 },
-					{ id: 'r2', name: 'Team offsite', amount: 860 },
-					{ id: 'r3', name: 'Software licences', amount: 432.99 }
+					{ id: 'r1', name: 'Quarterly report', amount: '1240.50' },
+					{ id: 'r2', name: 'Team offsite', amount: '860.00' },
+					{ id: 'r3', name: 'Software licences', amount: '432.99' }
 				]
 	);
 
 	const columns: DataTableColumn<DemoRow>[] = $derived([
-		{ id: 'name', header: 'Item', accessor: (row) => row.name },
+		{ id: 'name', header: 'Item', kind: 'text', accessor: (row) => row.name },
 		{
 			id: 'amount',
 			header: 'Amount',
 			accessor: (row) => row.amount,
-			align: 'right',
-			numeric: true,
+			kind: 'money',
 			summaryValue: (row) => row.amount,
-			summaryFormat: (total) => formatAmountText(locale, total)
+			summaryFormat: (total) => formatAmountText(locale, Number(total))
 		}
 	]);
 
@@ -66,8 +66,12 @@
 
 	const helperNames = [
 		'formatCellText',
-		'numericCellClass',
+		'columnKindCellClass',
+		'columnTruncates',
+		'isSummableColumnKind',
 		'columnPriorityClass',
+		'compareDecimalText',
+		'sumDecimalText',
 		'compareTableValues',
 		'sortTableRows',
 		'groupTableRows',
@@ -98,29 +102,30 @@
 		<table class="w-full text-sm">
 			<caption class="sr-only">Sample rows sorted by amount, descending</caption>
 			<thead>
-				<tr class="border-b bg-muted/50 text-left">
+				<tr class="border-b bg-muted/50 text-start">
 					<th scope="col" class="px-3 py-2 font-medium">Item</th>
-					<th scope="col" class="px-3 py-2 text-right font-medium tabular-nums">Amount</th>
+					<th scope="col" class="px-3 py-2 text-end font-medium tabular-nums">Amount</th>
 				</tr>
 			</thead>
 			<tbody>
 				{#each sortedRows as row (row.id)}
 					<tr class="border-b last:border-b-0">
 						<td class="px-3 py-2">{formatCellText(row.name)}</td>
-						<td class="px-3 py-2 text-right tabular-nums">{formatAmountText(locale, row.amount)}</td>
+						<td class="px-3 py-2 text-end tabular-nums">{formatAmountText(locale, Number(row.amount))}</td>
 					</tr>
 				{/each}
 			</tbody>
 			<tfoot>
 				<tr>
-					<th scope="row" class="px-3 py-2 text-left font-medium">Total</th>
-					<td class="px-3 py-2 text-right font-medium tabular-nums">{totalText}</td>
+					<th scope="row" class="px-3 py-2 text-start font-medium">Total</th>
+					<td class="px-3 py-2 text-end font-medium tabular-nums">{totalText}</td>
 				</tr>
 			</tfoot>
 		</table>
 	</div>
 
-	<div class="overflow-x-auto rounded-lg border bg-muted/40">
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -- focusable keyboard scroll container -->
+	<div role="region" tabindex={0} aria-label="CSV output" class="overflow-x-auto rounded-lg border bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
 		<pre class="p-3 font-mono text-xs whitespace-pre">{csvText}</pre>
 	</div>
 </div>

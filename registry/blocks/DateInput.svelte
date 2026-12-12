@@ -1,19 +1,40 @@
 <script lang="ts">
-	import { CalendarDate, parseDate, toCalendarDate, type DateValue } from '@internationalized/date';
+	import type { CalendarDate, DateValue } from '@internationalized/date';
+	import {
+		calendarSelectionIso,
+		dateFormatPattern,
+		formatTypedDate,
+		isWithinBounds,
+		localeIsDayFirst,
+		parseIsoDate,
+		parseTypedDate,
+		stepTypedDate,
+		typedValueState
+	} from './date-input-helpers.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { Calendar } from '#lib/components/ui/calendar/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import {
+		Field,
+		FieldDescription,
+		FieldError,
+		FieldLabel
+	} from '#lib/components/ui/field/index.js';
 	import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { cn } from '#lib/utils.js';
 
 	let {
 		value = $bindable(''),
+		label,
 		locale,
 		minValue,
 		maxValue,
+		defaultMonthIso,
 		placeholder,
+		showHint = true,
+		invalidLabel,
 		showCalendarTrigger = true,
 		calendarLabel = 'Open calendar',
 		clearable = false,
@@ -21,6 +42,8 @@
 		disabled = false,
 		readonly = false,
 		id,
+		ariaLabel,
+		describedBy,
 		name,
 		ariaInvalid = false,
 		onValueChange,
@@ -28,10 +51,14 @@
 		class: className
 	}: {
 		value?: string;
+		label?: string;
 		locale?: string;
 		minValue?: string;
 		maxValue?: string;
+		defaultMonthIso?: string;
 		placeholder?: string;
+		showHint?: boolean;
+		invalidLabel?: string;
 		showCalendarTrigger?: boolean;
 		calendarLabel?: string;
 		clearable?: boolean;
@@ -39,6 +66,8 @@
 		disabled?: boolean;
 		readonly?: boolean;
 		id?: string;
+		ariaLabel?: string;
+		describedBy?: string;
 		name?: string;
 		ariaInvalid?: boolean;
 		onValueChange?: (iso: string) => void;
@@ -48,6 +77,8 @@
 
 	const generatedId = $props.id();
 	const inputId = $derived(id ?? generatedId);
+	const hintId = $derived(`${inputId}-hint`);
+	const errorId = $derived(`${inputId}-error`);
 
 	let open = $state(false);
 	let inputRef = $state<HTMLInputElement | null>(null);
@@ -55,115 +86,42 @@
 	let draft = $state('');
 	let invalid = $state(false);
 
-	function strictCalendarDate(year: number, month: number, day: number): CalendarDate | undefined {
-		if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) {
-			return undefined;
-		}
-		if (month < 1 || month > 12 || day < 1 || day > 31) {
-			return undefined;
-		}
-		const candidate = new CalendarDate(year, month, day);
-		// CalendarDate clamps an impossible day (31 February becomes 28 February)
-		// instead of throwing, so only an exact round trip is a real calendar date.
-		if (candidate.year !== year || candidate.month !== month || candidate.day !== day) {
-			return undefined;
-		}
-		return candidate;
-	}
-
-	function parseIsoDate(iso: string | undefined): CalendarDate | undefined {
-		if (iso === undefined || iso === '') return undefined;
-		try {
-			return parseDate(iso);
-		} catch {
-			return undefined;
-		}
-	}
-
-	function localeIsDayFirst(activeLocale: string | undefined): boolean {
-		try {
-			const probe = new CalendarDate(2000, 1, 2).toDate('UTC');
-			const parts = new Intl.DateTimeFormat(activeLocale, {
-				day: 'numeric',
-				month: 'numeric',
-				year: 'numeric',
-				timeZone: 'UTC'
-			}).formatToParts(probe);
-			const dayIndex = parts.findIndex((part) => part.type === 'day');
-			const monthIndex = parts.findIndex((part) => part.type === 'month');
-			if (dayIndex === -1 || monthIndex === -1) return true;
-			return dayIndex < monthIndex;
-		} catch {
-			return true;
-		}
-	}
-
 	const dayFirst = $derived(localeIsDayFirst(locale));
-
-	function parseTypedDate(raw: string, preferDayFirst: boolean): CalendarDate | undefined {
-		const trimmed = raw.trim();
-		if (trimmed === '') return undefined;
-		const isoParts = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(trimmed);
-		if (isoParts) {
-			const padded = `${isoParts[1]}-${isoParts[2].padStart(2, '0')}-${isoParts[3].padStart(2, '0')}`;
-			try {
-				return parseDate(padded);
-			} catch {
-				return undefined;
-			}
-		}
-		const parts = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(trimmed);
-		if (!parts) return undefined;
-		const first = Number(parts[1]);
-		const second = Number(parts[2]);
-		const year = Number(parts[3]);
-		const orders: readonly boolean[] = preferDayFirst ? [true, false] : [false, true];
-		for (const isDayFirst of orders) {
-			const candidate = strictCalendarDate(
-				year,
-				isDayFirst ? second : first,
-				isDayFirst ? first : second
-			);
-			if (candidate !== undefined) return candidate;
-		}
-		return undefined;
-	}
-
-	function formatDisplay(date: CalendarDate, preferDayFirst: boolean): string {
-		const iso = date.toString();
-		try {
-			const formatted = new Intl.DateTimeFormat(locale, {
-				day: '2-digit',
-				month: '2-digit',
-				year: 'numeric',
-				timeZone: 'UTC'
-			}).format(date.toDate('UTC'));
-			const reparsed = parseTypedDate(formatted, preferDayFirst);
-			return reparsed !== undefined && reparsed.toString() === iso ? formatted : iso;
-		} catch {
-			return iso;
-		}
-	}
-
+	const pattern = $derived(dateFormatPattern(locale));
 	const selected = $derived(parseTypedDate(value, dayFirst));
 	const minDate = $derived(parseIsoDate(minValue));
 	const maxDate = $derived(parseIsoDate(maxValue));
+	const defaultMonth = $derived(parseIsoDate(defaultMonthIso));
 	const draftDate = $derived(parseTypedDate(draft, dayFirst));
-	const calendarPlaceholder = $derived(draftDate ?? selected);
+	const calendarPlaceholder = $derived(draftDate ?? selected ?? defaultMonth);
+	// A value set from outside that is not a date, or lies outside the bounds, is invalid.
+	const valueState = $derived(typedValueState(value, dayFirst, minDate, maxDate));
 	const displayFromValue = $derived(
-		selected === undefined ? '' : formatDisplay(selected, dayFirst)
+		selected === undefined ? value : formatTypedDate(selected, locale, dayFirst)
 	);
 	const shownText = $derived(editing || invalid ? draft : displayFromValue);
-	const effectiveInvalid = $derived(ariaInvalid || invalid);
+	const effectiveInvalid = $derived(ariaInvalid || invalid || valueState === 'invalid');
+	// A consumer's ariaInvalid shows its own error text only when invalidLabel is set; the range
+	// passes ariaInvalid without it so its one error text is not repeated on each edge.
+	const showError = $derived(
+		invalid || valueState === 'invalid' || (ariaInvalid && invalidLabel !== undefined)
+	);
 	const showClear = $derived(
 		clearable && !disabled && !readonly && (value !== '' || shownText !== '')
 	);
-
-	function isWithinBounds(date: CalendarDate): boolean {
-		if (minDate !== undefined && date.compare(minDate) < 0) return false;
-		if (maxDate !== undefined && date.compare(maxDate) > 0) return false;
-		return true;
-	}
+	const hintText = $derived(
+		showCalendarTrigger
+			? `Format ${pattern}, or YYYY-MM-DD. Use the calendar to pick a date.`
+			: `Format ${pattern}, or YYYY-MM-DD.`
+	);
+	const errorText = $derived(
+		invalidLabel ?? `Enter a real date in the format ${pattern} within the allowed dates.`
+	);
+	const describedByIds = $derived(
+		[describedBy, showHint ? hintId : undefined, showError ? errorId : undefined]
+			.filter((part) => part !== undefined && part !== '')
+			.join(' ')
+	);
 
 	function applyIso(iso: string): void {
 		if (iso !== value) {
@@ -175,7 +133,7 @@
 	}
 
 	function applyDate(date: CalendarDate): void {
-		draft = formatDisplay(date, dayFirst);
+		draft = formatTypedDate(date, locale, dayFirst);
 		applyIso(date.toString());
 	}
 
@@ -187,7 +145,7 @@
 			return;
 		}
 		const parsed = parseTypedDate(trimmed, dayFirst);
-		if (parsed !== undefined && isWithinBounds(parsed)) {
+		if (parsed !== undefined && isWithinBounds(parsed, minDate, maxDate)) {
 			applyDate(parsed);
 		} else {
 			invalid = true;
@@ -202,17 +160,16 @@
 	}
 
 	function handleSelect(next: DateValue | undefined): void {
-		if (next == null) return;
-		applyDate(toCalendarDate(next));
+		const picked = parseIsoDate(calendarSelectionIso(next));
+		if (picked === undefined) return;
+		applyDate(picked);
 		open = false;
 		inputRef?.focus();
 	}
 
 	function stepDay(days: number): boolean {
-		const base = draftDate ?? selected;
-		if (base === undefined) return false;
-		const stepped = base.add({ days });
-		if (!isWithinBounds(stepped)) return false;
+		const stepped = stepTypedDate(draftDate ?? selected, days, minDate, maxDate);
+		if (stepped === undefined) return false;
 		applyDate(stepped);
 		return true;
 	}
@@ -244,10 +201,13 @@
 	}
 </script>
 
-<div class={cn('@container w-full min-w-0', className)}>
+<Field data-invalid={effectiveInvalid} class={cn('min-w-0', className)}>
+	{#if label !== undefined}
+		<FieldLabel for={inputId}>{label}</FieldLabel>
+	{/if}
 	<div
 		class={cn(
-			'flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-background pr-1 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring',
+			'flex h-11 w-full min-w-0 items-center rounded-md border border-input bg-background pe-1 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring md:h-9',
 			effectiveInvalid && 'border-destructive'
 		)}
 	>
@@ -260,9 +220,11 @@
 			{disabled}
 			{readonly}
 			aria-invalid={effectiveInvalid}
+			aria-label={ariaLabel}
+			aria-describedby={describedByIds === '' ? undefined : describedByIds}
 			autocomplete="off"
 			spellcheck={false}
-			class="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent px-2.5 focus-visible:border-0 focus-visible:ring-0 aria-invalid:border-transparent aria-invalid:ring-0 dark:bg-transparent"
+			class="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent px-2.5 text-base md:text-sm focus-visible:border-0 focus-visible:ring-0 aria-invalid:border-transparent aria-invalid:ring-0 dark:bg-transparent"
 			onfocus={handleFocus}
 			onblur={handleBlur}
 			onkeydown={handleKeydown}
@@ -278,7 +240,7 @@
 				aria-label={clearLabel}
 				title={clearLabel}
 				onclick={handleClear}
-				class="shrink-0 text-muted-foreground hover:text-foreground"
+				class="size-11 shrink-0 text-muted-foreground hover:text-foreground md:size-8"
 			>
 				<XIcon class="size-4" aria-hidden="true" />
 			</Button>
@@ -295,7 +257,7 @@
 							aria-haspopup="dialog"
 							title={calendarLabel}
 							disabled={disabled || readonly}
-							class="shrink-0 text-muted-foreground hover:text-foreground"
+							class="size-11 shrink-0 text-muted-foreground hover:text-foreground md:size-8"
 						>
 							<CalendarDaysIcon class="size-4" aria-hidden="true" />
 						</Button>
@@ -317,7 +279,13 @@
 			</Popover.Root>
 		{/if}
 	</div>
+	{#if showHint}
+		<FieldDescription id={hintId}>{hintText}</FieldDescription>
+	{/if}
+	{#if showError}
+		<FieldError id={errorId}>{errorText}</FieldError>
+	{/if}
 	{#if name !== undefined}
 		<input type="hidden" {name} value={value} />
 	{/if}
-</div>
+</Field>

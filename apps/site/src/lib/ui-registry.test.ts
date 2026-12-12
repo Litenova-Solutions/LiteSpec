@@ -39,7 +39,9 @@ function fileWithContent(pathName: string, content: string): RegistryFileWithCon
 describe("the catalog on disk", () => {
   it("holds every registry item exactly once, in the eight categories", () => {
     const registry = loadRegistry();
-    assert.strictEqual(registry.items.length, 34);
+    assert.strictEqual(registry.items.length, 41);
+    assert.strictEqual(catalog.byName.has("litespec-date-picker"), false);
+    assert.strictEqual(catalog.byName.has("litespec-filter-bar"), false);
     assert.strictEqual(catalog.items.length, registry.items.length);
     assert.deepStrictEqual(
       catalog.categories.map((category) => category.id),
@@ -69,7 +71,7 @@ describe("the catalog on disk", () => {
     );
     assert.deepStrictEqual(
       catalog.categories.map((category) => category.items.length),
-      [3, 8, 7, 2, 5, 4, 4, 1],
+      [3, 8, 7, 1, 4, 4, 4, 10],
     );
 
     const categorized = catalog.categories.flatMap((category) => category.items.map((entry) => entry.name));
@@ -92,7 +94,7 @@ describe("the catalog on disk", () => {
         "litespec-shell-sidebar",
         "litespec-page-frame",
         "litespec-data-table",
-        "litespec-filter-bar",
+        "litespec-table-toolbar",
         "litespec-combobox",
         "litespec-confirm-dialog",
         "litespec-wizard-stepper",
@@ -180,16 +182,12 @@ describe("the catalog on disk", () => {
       }
     }
     assert.deepStrictEqual(
-      catalogEntry("litespec-date-picker").whenToUse.alternatives.map((alternative) => alternative.name),
-      ["litespec-date-input", "litespec-date-range-picker"],
-    );
-    assert.deepStrictEqual(
       catalogEntry("litespec-date-input").whenToUse.alternatives.map((alternative) => alternative.name),
-      ["litespec-date-picker", "litespec-date-range-picker"],
+      ["litespec-date-range-picker"],
     );
     assert.deepStrictEqual(
       catalogEntry("litespec-date-range-picker").whenToUse.alternatives.map((alternative) => alternative.name),
-      ["litespec-date-picker", "litespec-date-input"],
+      ["litespec-date-input"],
     );
     assert.deepStrictEqual(
       catalogEntry("litespec-combobox").whenToUse.alternatives.map((alternative) => alternative.name),
@@ -207,7 +205,7 @@ describe("the catalog on disk", () => {
       catalogEntry("litespec-detail-page-layout").whenToUse.alternatives.map((alternative) => alternative.name),
       ["litespec-detail-drawer"],
     );
-    assert.ok(catalogEntry("litespec-date-picker").whenToUse.note.includes("Pick one date"));
+    assert.ok(catalogEntry("litespec-date-input").whenToUse.note.includes("litespec-date-range-picker"));
     assert.ok(catalogEntry("litespec-metric-strip").whenToUse.note.includes("strip"));
     assert.ok(catalogEntry("litespec-metric-strip").whenToUse.note.includes("cards variant"));
     assert.ok(catalogEntry("litespec-confirm-dialog").whenToUse.note.includes("standard"));
@@ -239,8 +237,7 @@ describe("API extraction from the real block sources", () => {
     assert.strictEqual(variant.required, false);
     assert.ok(variant.type.includes("'inset'"));
 
-    const contentWidth = apiEntry(shell, "contentWidth", "AppShell.svelte");
-    assert.strictEqual(contentWidth.defaultValue, "'default'");
+    assert.strictEqual(shell.api.some((api) => api.name === "contentWidth"), false);
     assert.strictEqual(apiEntry(shell, "paletteVariant", "AppShell.svelte").defaultValue, "'outline'");
 
     const navigation = apiEntry(shell, "navigation", "AppShell.svelte");
@@ -272,9 +269,9 @@ describe("API extraction from the real block sources", () => {
 
   it("reads props from every file of the table toolbar", () => {
     const toolbar = catalogEntry("litespec-table-toolbar");
-    assert.strictEqual(toolbar.files.length, 5);
+    assert.strictEqual(toolbar.files.length, 6);
     const sourceFiles = new Set(toolbar.api.map((api) => api.sourceFile));
-    for (const fileName of ["FacetPopover.svelte", "RangePopover.svelte", "ActiveFilterChips.svelte", "TableViewControls.svelte", "PaginationBar.svelte"]) {
+    for (const fileName of ["TableToolbar.svelte", "FacetPopover.svelte", "RangePopover.svelte", "ActiveFilterChips.svelte", "TableViewControls.svelte", "PaginationBar.svelte"]) {
       assert.ok(sourceFiles.has(fileName), fileName);
     }
     assert.strictEqual(apiEntry(toolbar, "hiddenColumns", "TableViewControls.svelte").defaultValue, "[] (bindable)");
@@ -309,7 +306,7 @@ describe("API extraction from the real block sources", () => {
     for (const primitive of table.primitiveDependencies) assert.ok(!catalog.byName.has(primitive), primitive);
 
     const strip = catalogEntry("litespec-metric-strip");
-    assert.deepStrictEqual(strip.internalDependencies.map((dependency) => dependency.name), ["litespec-status-badge"]);
+    assert.deepStrictEqual(strip.internalDependencies.map((dependency) => dependency.name), ["litespec-status-badge", "litespec-chart-helpers"]);
     assert.strictEqual(strip.internalDependencies[0].pageUrl, `/${version}/ui-registry/litespec-status-badge/`);
 
     for (const entry of catalog.items) {
@@ -458,10 +455,10 @@ describe("highlighting", () => {
 
   it("renders every file of the table toolbar and the table helpers", async () => {
     const toolbar = await renderBlockFiles(catalogEntry("litespec-table-toolbar"));
-    assert.strictEqual(toolbar.length, 5);
+    assert.strictEqual(toolbar.length, 6);
     assert.deepStrictEqual(
       toolbar.map((file) => file.fileName),
-      ["FacetPopover.svelte", "RangePopover.svelte", "ActiveFilterChips.svelte", "TableViewControls.svelte", "PaginationBar.svelte"],
+      ["TableToolbar.svelte", "FacetPopover.svelte", "RangePopover.svelte", "ActiveFilterChips.svelte", "TableViewControls.svelte", "PaginationBar.svelte"],
     );
     for (const [index, rendered] of toolbar.entries()) {
       assert.ok(rendered.html.startsWith('<pre class="astro-code'), rendered.fileName);

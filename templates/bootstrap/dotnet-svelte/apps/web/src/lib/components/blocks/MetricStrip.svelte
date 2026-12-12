@@ -1,66 +1,60 @@
 <script lang="ts" module>
   import type { StatusTone } from './StatusBadge.svelte';
 
+  export type MetricComparisonTrend = 'up' | 'down' | 'flat';
+
+  /**
+   * A comparison with an earlier period. The figure is required, so a
+   * comparison always shows the number it compares.
+   */
+  export interface MetricComparison {
+    figure: string;
+    label: string;
+    trend: MetricComparisonTrend;
+    tone?: StatusTone | undefined;
+  }
+
   export interface MetricStripItem {
     id: string;
     label: string;
-    value?: string;
-    subtext?: string;
-    badge?: { label: string; tone: StatusTone };
-    helpTitle?: string;
-    helpBody?: string;
-    href?: string;
-    mono?: boolean;
+    value?: string | undefined;
+    comparison?: MetricComparison | undefined;
+    subtext?: string | undefined;
+    badge?: { label: string; tone: StatusTone } | undefined;
+    helpTitle?: string | undefined;
+    helpBody?: string | undefined;
+    href?: string | undefined;
   }
 </script>
 
 <script lang="ts">
   import CircleHelpIcon from '@lucide/svelte/icons/circle-question-mark';
+  import Minus from '@lucide/svelte/icons/minus';
+  import TrendingDown from '@lucide/svelte/icons/trending-down';
+  import TrendingUp from '@lucide/svelte/icons/trending-up';
   import { cn } from '#lib/utils.js';
   import * as Button from '#lib/components/ui/button/index.js';
-  import * as Card from '#lib/components/ui/card/index.js';
   import * as Popover from '#lib/components/ui/popover/index.js';
   import StatusBadge from './StatusBadge.svelte';
+  import { comparisonFigure, comparisonTone } from './chart-helpers.js';
 
   let {
     items,
-    density = 'kpi',
-    columns = 'auto',
-    variant = 'strip',
     explainLabel = (label: string) => `Explain ${label}`,
     class: className = '',
   }: {
     items: readonly MetricStripItem[];
-    density?: 'kpi' | 'meta' | undefined;
-    columns?: 'auto' | 2 | 3 | 4 | undefined;
-    variant?: 'strip' | 'cards' | undefined;
     explainLabel?: ((label: string) => string) | undefined;
     class?: string | undefined;
   } = $props();
 
-  const gridClass = $derived(
-    columns === 2
-      ? 'grid-cols-1 @md:grid-cols-2'
-      : columns === 3
-        ? 'grid-cols-1 @md:grid-cols-2 @xl:grid-cols-3'
-        : columns === 4
-          ? 'grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-4'
-          : items.length >= 4
-            ? 'grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-4'
-            : items.length === 3
-              ? 'grid-cols-1 @md:grid-cols-2 @xl:grid-cols-3'
-              : items.length === 2
-                ? 'grid-cols-1 @md:grid-cols-2'
-                : 'grid-cols-1',
-  );
-
-  function valueClass(item: MetricStripItem): string {
-    return cn(
-      'mt-1 tracking-tight break-words tabular-nums',
-      density === 'kpi' ? 'text-xl font-semibold @md:text-2xl' : 'text-sm font-semibold',
-      item.mono === true && 'font-mono',
-    );
-  }
+  const comparisonToneClass: Record<StatusTone, string> = {
+    neutral: 'text-status-neutral-fg',
+    positive: 'text-status-positive-fg',
+    caution: 'text-status-caution-fg',
+    destructive: 'text-status-destructive-fg',
+    info: 'text-status-info-fg',
+  };
 </script>
 
 {#snippet metricValue(item: MetricStripItem)}
@@ -68,14 +62,14 @@
     {#if item.href !== undefined}
       <a
         href={item.href}
-        class="mt-1 block w-fit max-w-full rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        class="mt-1 flex min-h-11 w-fit max-w-full items-center rounded-md @md:min-h-6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         <span class="sr-only">{item.label}: </span>
         <StatusBadge
           label={item.badge.label}
           tone={item.badge.tone}
-          truncateLabel={false}
-          class="max-w-full whitespace-normal break-words"
+          labelMode="wrap"
+          class="max-w-full"
         />
       </a>
     {:else}
@@ -83,8 +77,8 @@
         <StatusBadge
           label={item.badge.label}
           tone={item.badge.tone}
-          truncateLabel={false}
-          class="max-w-full whitespace-normal break-words"
+          labelMode="wrap"
+          class="max-w-full"
         />
       </div>
     {/if}
@@ -92,16 +86,25 @@
     {#if item.href !== undefined}
       <a
         href={item.href}
-        class={cn(
-          valueClass(item),
-          'block underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-        )}
+        class="mt-1 flex min-h-11 items-center text-xl font-semibold tracking-tight tabular-nums break-words underline-offset-4 @md:min-h-6 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @md:text-2xl"
       >
         <span class="sr-only">{item.label}: </span>{item.value}
       </a>
     {:else}
-      <p class={valueClass(item)}>{item.value}</p>
+      <p class="mt-1 text-xl font-semibold tracking-tight tabular-nums break-words @md:text-2xl">
+        {item.value}
+      </p>
     {/if}
+  {/if}
+  {#if item.comparison !== undefined}
+    {@const comparison = item.comparison}
+    {@const Trend =
+      comparison.trend === 'up' ? TrendingUp : comparison.trend === 'down' ? TrendingDown : Minus}
+    <p class={cn('mt-1 flex flex-wrap items-center gap-x-1.5 text-sm', comparisonToneClass[comparisonTone(comparison)])}>
+      <Trend class="size-3.5 shrink-0" aria-hidden="true" />
+      <span class="font-medium tabular-nums">{comparisonFigure(comparison)}</span>
+      <span class="text-muted-foreground">{comparison.label}</span>
+    </p>
   {/if}
   {#if item.subtext !== undefined}
     <p
@@ -113,7 +116,7 @@
   {/if}
 {/snippet}
 
-{#snippet helpControl(item: MetricStripItem, align: 'start' | 'end', buttonClass: string)}
+{#snippet helpControl(item: MetricStripItem)}
   {#if item.helpBody !== undefined && item.helpBody !== ''}
     <Popover.Root>
       <Popover.Trigger>
@@ -122,14 +125,14 @@
             {...props}
             variant="ghost"
             size="icon-sm"
-            class={buttonClass}
+            class="shrink-0"
             aria-label={explainLabel(item.label)}
           >
             <CircleHelpIcon class="size-3.5 text-muted-foreground" aria-hidden="true" />
           </Button.Root>
         {/snippet}
       </Popover.Trigger>
-      <Popover.Content align={align} class="w-72 max-w-[calc(100vw-2rem)] text-xs">
+      <Popover.Content align="start" class="w-72 max-w-[calc(100vw-2rem)] text-xs">
         {#if item.helpTitle !== undefined && item.helpTitle !== ''}
           <Popover.Title class="font-medium">{item.helpTitle}</Popover.Title>
         {/if}
@@ -140,37 +143,10 @@
 {/snippet}
 
 {#if items.length > 0}
-  {#if variant === 'cards'}
-    <div class="@container">
-      <div class={cn('grid gap-4', gridClass, className)}>
-        {#each items as item (item.id)}
-          <Card.Root class="min-w-0">
-            <Card.Header class="flex flex-row items-start justify-between gap-2">
-              <Card.Title
-                class="line-clamp-2 min-w-0 flex-1 text-sm font-medium break-words text-muted-foreground"
-                title={item.label}
-              >
-                {item.label}
-              </Card.Title>
-              {@render helpControl(item, 'end', 'size-7 shrink-0')}
-            </Card.Header>
-            <Card.Content class="min-w-0">
-              {@render metricValue(item)}
-              {#if item.badge !== undefined && item.value !== undefined}
-                <div class="mt-2">
-                  <StatusBadge label={item.badge.label} tone={item.badge.tone} />
-                </div>
-              {/if}
-            </Card.Content>
-          </Card.Root>
-        {/each}
-      </div>
-    </div>
-  {:else}
-  <div class={cn('@container overflow-hidden border-y border-border', className)}>
-    <dl class={cn('-mr-px -mb-px grid', gridClass)}>
+  <div class={cn('@container min-w-0', className)}>
+    <dl class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-x-6 gap-y-5">
       {#each items as item (item.id)}
-        <div class="min-w-0 border-r border-b border-border bg-background px-4 py-4">
+        <div class="min-w-0">
           <dt class="flex items-start justify-between gap-1.5">
             <span
               class="line-clamp-2 min-w-0 flex-1 text-xs font-medium break-words text-muted-foreground"
@@ -178,19 +154,13 @@
             >
               {item.label}
             </span>
-            {@render helpControl(item, 'start', 'shrink-0')}
+            {@render helpControl(item)}
           </dt>
           <dd class="min-w-0">
             {@render metricValue(item)}
-            {#if item.badge !== undefined && item.value !== undefined}
-              <div class="mt-1.5">
-                <StatusBadge label={item.badge.label} tone={item.badge.tone} />
-              </div>
-            {/if}
           </dd>
         </div>
       {/each}
     </dl>
   </div>
-  {/if}
 {/if}

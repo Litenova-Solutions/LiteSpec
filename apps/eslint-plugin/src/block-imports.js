@@ -16,10 +16,11 @@ function fileNameOf(context) {
 /**
  * Whether the file is a reusable block file.
  * @param {string} fileName the normalized file name.
- * @returns {boolean} true for a file under src/lib/components/blocks.
+ * @returns {boolean} true for a file under src/lib/components/blocks or
+ * registry/blocks.
  */
 function isBlockFile(fileName) {
-  return fileName.includes("src/lib/components/blocks/");
+  return /(^|\/)(src\/lib\/components\/blocks|registry\/blocks)\//.test(fileName);
 }
 
 /**

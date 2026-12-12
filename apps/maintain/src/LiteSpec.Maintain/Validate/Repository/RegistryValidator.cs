@@ -39,6 +39,18 @@ internal sealed class RegistryValidator
     /// <summary>The starter UI Registry item copies directory, relative to the repository root.</summary>
     private const string StarterBlocksRelative = StarterWebRelative + "/src/lib/components/blocks";
 
+    /// <summary>The UI Registry Preview stylesheet that holds the L0 token block, relative to the repository root.</summary>
+    private const string PreviewStylesRelative = "apps/registry/src/app.css";
+
+    /// <summary>The starter stylesheet that holds the L0 token block, relative to the repository root.</summary>
+    private const string StarterStylesRelative = StarterWebRelative + "/src/app.css";
+
+    /// <summary>The marker that opens the L0 token block in a stylesheet.</summary>
+    private const string TokensStartMarker = "litespec-tokens:start";
+
+    /// <summary>The marker that closes the L0 token block in a stylesheet.</summary>
+    private const string TokensEndMarker = "litespec-tokens:end";
+
     /// <summary>The UI Registry Preview demo loader map, relative to the repository root.</summary>
     private const string ShowcaseDemosRelative = "apps/registry/src/lib/demos/index.ts";
 
@@ -73,6 +85,7 @@ internal sealed class RegistryValidator
     internal void CheckRegistry()
     {
         CheckConsumerNames();
+        CheckTokenParity();
         var add = Context.Add;
         var file = JoinRoot(Context.Root, RegistryRelative);
         if (!File.Exists(file))
@@ -604,6 +617,47 @@ internal sealed class RegistryValidator
                 add(relative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"starter UI Registry item copy has no UI Registry item in `{RegistryRelative}`; remove it or register its item");
             }
         }
+    }
+
+    /// <summary>Reports a starter stylesheet whose L0 token block differs from the UI Registry Preview token block.</summary>
+    private void CheckTokenParity()
+    {
+        var previewText = TryReadNormalized(JoinRoot(Context.Root, PreviewStylesRelative));
+        var starterText = TryReadNormalized(JoinRoot(Context.Root, StarterStylesRelative));
+        if (previewText is null || starterText is null)
+        {
+            return;
+        }
+
+        var add = Context.Add;
+        var previewBlock = TokenBlock(previewText);
+        var starterBlock = TokenBlock(starterText);
+        if (previewBlock is null)
+        {
+            add(PreviewStylesRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"stylesheet holds no L0 token block between the `{TokensStartMarker}` and `{TokensEndMarker}` markers");
+            return;
+        }
+
+        if (starterBlock is null)
+        {
+            add(StarterStylesRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"starter stylesheet holds no L0 token block between the `{TokensStartMarker}` and `{TokensEndMarker}` markers");
+            return;
+        }
+
+        if (!string.Equals(previewBlock, starterBlock, StringComparison.Ordinal))
+        {
+            add(StarterStylesRelative, FirstDifferenceLine(previewBlock, starterBlock), MaintainerDiagnostics.Codes.SchemaInvalid, $"starter L0 token block differs from the one in `{PreviewStylesRelative}`; copy the block between the markers so both hold the same tokens");
+        }
+    }
+
+    /// <summary>Extracts the L0 token block, markers included, from a stylesheet.</summary>
+    /// <param name="stylesheet">The normalized stylesheet text.</param>
+    /// <returns>The block text, or null when the stylesheet holds no complete block.</returns>
+    private static string? TokenBlock(string stylesheet)
+    {
+        var start = stylesheet.IndexOf(TokensStartMarker, StringComparison.Ordinal);
+        var end = stylesheet.IndexOf(TokensEndMarker, StringComparison.Ordinal);
+        return start < 0 || end < start ? null : stylesheet[start..(end + TokensEndMarker.Length)];
     }
 
     /// <summary>Reports each registered UI Registry item missing a demo loader in the UI Registry Preview.</summary>

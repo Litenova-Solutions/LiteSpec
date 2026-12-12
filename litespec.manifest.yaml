@@ -183,7 +183,6 @@ packages:
     "@tanstack/svelte-query": 6.x
     "@tanstack/svelte-query-devtools": 6.x
     "@tanstack/svelte-table": 8.x
-    "@tanstack/table-core": 8.x
     "@testing-library/svelte": 5.x
     "@types/node": 26.x
     bits-ui: 2.x
@@ -198,7 +197,7 @@ packages:
     layerchart: 2.x
     mode-watcher: 1.x
     msw: 3.x
-    shadcn-svelte: 1.7.0
+    shadcn-svelte: 1.8.2
     svelte: 5.x
     svelte-check: 4.x
     svelte-eslint-parser: 1.x
@@ -214,6 +213,8 @@ packages:
     yaml: 2.x
     zod: 4.x
 # The baseline values name the upstream Svelte baseline this release builds on. A project keeps them or sets its own values.
+# The upstream shadcn-svelte primitives match 1.8.2 except this named exception:
+#   card-header: the action grid track is a local minmax(0,1fr) (Preview and starter, card/card-header.svelte).
 uiBaseline:
   platform: svelte
   system: shadcn-svelte

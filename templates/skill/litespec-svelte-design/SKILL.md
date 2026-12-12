@@ -42,14 +42,14 @@ A route never hard-codes a sibling path, never parses a route parameter by hand,
 
 ## Compose Every Route Through PageFrame
 
-Every route renders through `PageFrame` from `lib/components/blocks/`, which owns the single visible `h1`, the optional subtitle, back travel, supporting actions, and the shared state branches.
+Every route renders through `PageFrame` from `lib/components/blocks/`, which owns the single visible `h1`, the optional description, back travel, supporting actions, and the shared state branches.
 
 `PageFrame` handles `loading`, `empty`, `signedOut`, `noBusiness`, `forbidden`, `error` with trace id and retry, and `ready` so no route hand-rolls its own guards or duplicates header calls to action.
 
-The Claimwick expense detail passes one title, one subtitle, at most four trailing actions, and one state flag, and the frame picks the branch:
+The Claimwick expense detail passes one title, one description, at most four trailing actions, and one state flag, and the frame picks the branch:
 
 ```svelte
-<PageFrame title={words.detailTitle} subtitle={expense.title} actions={detailActions} state={pageState}>
+<PageFrame title={words.detailTitle} description={expense.title} actions={detailActions} state={pageState}>
   {#snippet children()}...{/snippet}
 </PageFrame>
 ```
@@ -101,7 +101,7 @@ Every export has an importer. When a route stops using a table, filter, dialog, 
 
 Build screens from verbatim upstream primitives under `lib/components/ui/` first, then from the minimal stateful blocks under `lib/components/blocks/`, then from domain pieces. Copy a LiteSpec registry block into source only when it adds behavior primitives cannot hold.
 
-Inline primitives own buttons, cards, badges, tables, fields, inputs, selects, calendars, tabs, dialogs, sheets, dropdown menus, tooltips, alerts, skeletons, breadcrumbs, progress, and `cn()` in `utils.ts`. Blocks own `AppShell`, `ShellTopbar`, `ShellAuth`, `PageFrame`, `DataTable`, `FilterBar`, the table toolbar pieces (`FacetPopover`, `RangePopover`, `ActiveFilterChips`, `PaginationBar`), `ConfirmDialog`, `StatusBadge`, `Combobox`, `DatePicker`, `ChartCard`, `MetricStrip`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `BreakdownList`, `QueueList`, `CompanionSheet`, `DateRangePicker`, `DateInput`, `MultiSelectCombobox`, `CommandPalette`, `ActionBannerStrip`, `EmptyState`, `UnderlineTabs`, `DetailDrawer`, `RichListLayout`, `MasterDetailLayout`, `DashboardLayout`, `WizardPageLayout`, `DetailPageLayout`, and `SettingsPageLayout`. The six page layouts compose `PageFrame` with named slots, and `UnderlineTabs` covers link and button section strips. The shared `table-helpers.ts` functions and the `createClientTableQuery` helper from `client-table-query.svelte.ts` sit beside the blocks for sorting, grouping, summaries, CSV output, and paging of held rows.
+Inline primitives own buttons, cards, badges, tables, fields, inputs, selects, calendars, tabs, dialogs, sheets, dropdown menus, tooltips, alerts, skeletons, breadcrumbs, progress, and `cn()` in `utils.ts`. Blocks own `AppShell`, `ShellTopbar`, `ShellAuth`, `PageFrame`, `DataTable`, `TableToolbar` (which holds the search, view tabs, filters, chips, export controls and `PaginationBar`, with `FacetPopover`, `RangePopover`, `ActiveFilterChips` and `TableViewControls` beside it), `ConfirmDialog`, `StatusBadge`, `Combobox`, `MultiSelectCombobox`, `DateInput` (which holds the calendar popover and the typed entry), `DateRangePicker`, `ChartCard`, `MetricStrip`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `BreakdownList`, `QueueList`, `CompanionSheet`, `CommandPalette`, `ActionBannerStrip`, `EmptyState`, `UnderlineTabs`, `DetailDrawer`, `RichListLayout`, `MasterDetailLayout`, `DashboardLayout`, `WizardPageLayout`, `DetailPageLayout`, and `SettingsPageLayout`. The six page layouts compose `PageFrame` with named slots, and a route chooses content and state, not a layout variant. `UnderlineTabs` covers a tab row that switches panels and a navigation row of links. The shared `table-helpers.ts` functions and the `createClientTableQuery` helper from `client-table-query.svelte.ts` sit beside the blocks for sorting, grouping, summaries, CSV output, and paging of held rows.
 
 Never wrap a primitive in a prop-bag alias that adds no state and no cross-screen invariant. Compose `Alert`, `Card`, `Sheet`, and semantic definition lists directly instead of adding one-off wrappers around them.
 
@@ -132,7 +132,7 @@ Design each screen with one clear next step, honest defaults, readable tables, h
 
 1. One primary action per view. Keep one `variant="default"` button outside dialogs and row menus; route row commands through the kebab menu and confirm destructive commands with `variant="destructive"`. The Claimwick expense list keeps one primary New expense action with Delete behind ConfirmDialog.
 2. Smart workbench defaults and honest controls. Open on the mode that can act on the selected row, hide mode controls when empty, and ship no search or chat control that ignores its query. The Claimwick reconciliation workbench opens Record directly when no open item fits and shows an Empty card when the open count is zero.
-3. Prioritized columns and outer pagination. Keep identifier, amount, and state visible at 390px, hide secondary columns until the `@md:` container breakpoint, place Show more below the scroll container, sort money by numeric `sortValue`, keep `rowHref` on custom first cells, and honor `action.destructive`. The Claimwick expense table keeps Description, Amount, and Status visible at phone width.
+3. Prioritized columns and outer pagination. Keep identifier, amount, and state visible at 390px, hide secondary columns until the `@md:` container breakpoint, place Show more below the scroll container, sort money by its column `kind`, which compares exact decimal text, keep `rowHref` on custom first cells, and honor `action.destructive`. The Claimwick expense table keeps Description, Amount, and Status visible at phone width.
 4. Help out of the work path. Keep permanent help cards and explainer boxes out of workbenches, dialogs, and forms; use a header Popover help icon, `Card.Description` or field hint, or one Accordion, and render each disclosure only with detail content. The Claimwick expense record shows its rule explanation in one Accordion item in the header area.
 5. No double wrapped inputs and no buttons in alert text. Render `MoneyInput`, `AccountField`, and `IbanField` with no outer `Field`, and put alert buttons in `Alert.Action`, not `Alert.Description`. The Claimwick credit form renders `MoneyInput` directly in the row.
 6. Localized selects for closed sets. Render each closed set enum through `Select` or `RadioGroup` with dictionary labels in the trigger and a muted placeholder when empty, not a free text `Input` or raw wire code. The Claimwick business form shows the matched Legal form label in the trigger.

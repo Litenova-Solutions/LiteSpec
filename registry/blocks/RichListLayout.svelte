@@ -22,6 +22,7 @@
 	import MetricStrip from './MetricStrip.svelte';
 	import type { MetricStripItem } from './MetricStrip.svelte';
 	import PaginationBar from './PaginationBar.svelte';
+	import { showsPager } from './layout-list-detail-helpers.js';
 	import { cn } from '#lib/utils.js';
 	import type { Snippet } from 'svelte';
 
@@ -31,7 +32,6 @@
 		backHref = undefined,
 		backLabel = 'Back',
 		state = 'ready',
-		width = 'default',
 		actions = undefined,
 		badge = undefined,
 		emptyTitle = 'Nothing here yet',
@@ -47,15 +47,12 @@
 		guardActionHref = undefined,
 		guardActionLabel = 'Back to home',
 		metricsItems = undefined,
-		metricsDensity = 'kpi',
-		metricsVariant = undefined,
-		metricsColumns = undefined,
 		tabs = undefined,
 		toolbar = undefined,
-		footer = undefined,
+		results = undefined,
+		bulkBar = undefined,
 		pagination = undefined,
 		detailDrawer = undefined,
-		children = undefined,
 		class: className = ''
 	}: {
 		title: string;
@@ -63,7 +60,6 @@
 		backHref?: string | undefined;
 		backLabel?: string | undefined;
 		state?: PageFrameState | undefined;
-		width?: 'default' | 'narrow' | 'wide' | undefined;
 		actions?: Snippet | undefined;
 		badge?: Snippet | undefined;
 		emptyTitle?: string | undefined;
@@ -79,15 +75,12 @@
 		guardActionHref?: string | undefined;
 		guardActionLabel?: string | undefined;
 		metricsItems?: readonly MetricStripItem[] | undefined;
-		metricsDensity?: 'kpi' | 'meta' | undefined;
-		metricsVariant?: 'strip' | 'cards' | undefined;
-		metricsColumns?: 'auto' | 2 | 3 | 4 | undefined;
 		tabs?: Snippet | undefined;
 		toolbar?: Snippet | undefined;
-		footer?: Snippet | undefined;
+		results?: Snippet | undefined;
+		bulkBar?: Snippet | undefined;
 		pagination?: RichListPaginationProps | undefined;
 		detailDrawer?: Snippet | undefined;
-		children?: Snippet | undefined;
 		class?: string | undefined;
 	} = $props();
 </script>
@@ -99,7 +92,6 @@
 		{backHref}
 		{backLabel}
 		{state}
-		{width}
 		{actions}
 		{badge}
 		{emptyTitle}
@@ -115,52 +107,50 @@
 		{guardActionHref}
 		{guardActionLabel}
 	>
-		<div class="min-w-0 space-y-6">
+		<div class="flex min-w-0 flex-col gap-3">
 			{#if metricsItems !== undefined && metricsItems.length > 0}
-				<MetricStrip
-					items={metricsItems}
-					density={metricsDensity}
-					variant={metricsVariant}
-					columns={metricsColumns}
-				/>
+				<MetricStrip items={metricsItems} />
 			{/if}
-			<!-- Tabs render here, after the metrics row, not through the PageFrame tabs slot. -->
 			{#if tabs !== undefined}
 				<div class="min-w-0">
 					{@render tabs()}
 				</div>
 			{/if}
-			{#if toolbar !== undefined}
-				<div class="min-w-0">
-					{@render toolbar()}
+			<div class="flex min-w-0 flex-col gap-3">
+				{#if toolbar !== undefined}
+					<div data-region="toolbar" class="min-w-0">
+						{@render toolbar()}
+					</div>
+				{/if}
+				{#if results !== undefined}
+					<div data-region="results" class="min-w-0">
+						{@render results()}
+					</div>
+				{/if}
+				{#if bulkBar !== undefined}
+					<div data-region="bulk-bar" class="min-w-0">
+						{@render bulkBar()}
+					</div>
+				{/if}
+			</div>
+			{#if pagination !== undefined && showsPager(pagination.totalCount, pagination.pageSize)}
+				<div data-region="pager" class="min-w-0">
+					<PaginationBar
+						pageIndex={pagination.pageIndex}
+						pageSize={pagination.pageSize}
+						totalCount={pagination.totalCount}
+						pageSizeOptions={pagination.pageSizeOptions}
+						onPageChange={pagination.onPageChange}
+						onPageSizeChange={pagination.onPageSizeChange}
+						showingLabel={pagination.showingLabel}
+						previousLabel={pagination.previousLabel}
+						nextLabel={pagination.nextLabel}
+						firstLabel={pagination.firstLabel}
+						lastLabel={pagination.lastLabel}
+						rowsPerPageLabel={pagination.rowsPerPageLabel}
+						pageLabel={pagination.pageLabel}
+					/>
 				</div>
-			{/if}
-			{#if children !== undefined}
-				<div class="min-w-0">
-					{@render children()}
-				</div>
-			{/if}
-			{#if footer !== undefined}
-				<div class="min-w-0">
-					{@render footer()}
-				</div>
-			{/if}
-			{#if pagination !== undefined}
-				<PaginationBar
-					pageIndex={pagination.pageIndex}
-					pageSize={pagination.pageSize}
-					totalCount={pagination.totalCount}
-					pageSizeOptions={pagination.pageSizeOptions}
-					onPageChange={pagination.onPageChange}
-					onPageSizeChange={pagination.onPageSizeChange}
-					showingLabel={pagination.showingLabel}
-					previousLabel={pagination.previousLabel}
-					nextLabel={pagination.nextLabel}
-					firstLabel={pagination.firstLabel}
-					lastLabel={pagination.lastLabel}
-					rowsPerPageLabel={pagination.rowsPerPageLabel}
-					pageLabel={pagination.pageLabel}
-				/>
 			{/if}
 		</div>
 	</PageFrame>

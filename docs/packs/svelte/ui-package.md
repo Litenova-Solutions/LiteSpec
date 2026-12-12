@@ -9,7 +9,9 @@ A Svelte frontend builds every route from upstream primitives and small copied U
 
 ### Where Upstream Primitives Live
 
-A Svelte frontend installs upstream shadcn-svelte v1 primitives verbatim into its own component tree with the UI Registry install command, with no wrapper package between routes and the installed output. The manifest pins each upstream version, so this page names the packages without repeating their numbers. Near-upstream code merges cleanly on each release, while a forked input internal multiplies upgrade cost and hides intent from review.
+A Svelte frontend installs upstream shadcn-svelte v1 primitives verbatim into its own component tree with the UI Registry install command, with no wrapper package between routes and the installed output. The manifest pins the upstream release in `uiBaseline`. Near-upstream code merges cleanly on each release, while a forked input internal multiplies upgrade cost and hides intent from review.
+
+The starter and the UI Registry Preview carry the same 44 upstream primitives, pinned at shadcn-svelte 1.8.2. They include `accordion`, `avatar`, `field`, `radio-group`, `range-calendar`, `scroll-area`, `sonner`, `switch`, `toggle`, `toggle-group`, `pagination`, `item`, `button-group`, and `native-select`, which UI Registry items build on. Each matches its upstream source in the `nova` style, with the registry command's substitutions applied, except `card-header`. The `sonner` primitive imports the `svelte-sonner` package.
 
 ### How the Theme Reaches the Page
 
@@ -21,42 +23,42 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 
 | Group | UI Registry Item | Registry Name | One job |
 |:---|:---|:---|:---|
-| Application Shells | AppShell | `litespec-shell-sidebar` | Sidebar shell with breadcrumbs, switcher, palette trigger, theme toggle, and skip link |
+| Application Shells | AppShell | `litespec-shell-sidebar` | Sidebar shell with one main landmark, breadcrumbs, current path, palette trigger, theme toggle, skip link, and navigation badges |
 | Application Shells | ShellTopbar | `litespec-shell-topbar` | Topbar shell with horizontal navigation, skip link, and theme toggle |
-| Application Shells | ShellAuth | `litespec-shell-auth` | Centered single-card sign-in layout with one heading and zero card nesting |
-| Page Layouts | PageFrame | `litespec-page-frame` | Single heading page frame with subtitle, actions, and every state branch |
-| Page Layouts | RichListLayout | `litespec-rich-list-layout` | Rich list page layout with metric, toolbar, content, and pagination slots inside PageFrame |
-| Page Layouts | MasterDetailLayout | `litespec-master-detail-layout` | Master-detail page layout with list and detail slots and a narrow list-detail switch inside PageFrame |
-| Page Layouts | DashboardLayout | `litespec-dashboard-layout` | Dashboard page layout with metric, banner, attention, and content slots inside PageFrame |
-| Page Layouts | WizardPageLayout | `litespec-wizard-page-layout` | Wizard page layout with step indicator, readiness checklist, and footer actions inside PageFrame |
-| Page Layouts | DetailPageLayout | `litespec-detail-page-layout` | Detail page layout with status badge, aside, and footer slots inside PageFrame |
-| Page Layouts | SettingsPageLayout | `litespec-settings-page-layout` | Settings page layout with section navigation rail and save and discard controls inside PageFrame |
-| Page Layouts | UnderlineTabs | `litespec-underline-tabs` | Underline tab strip with optional counts and link or button items for page sections |
-| Data Display | DataTable | `litespec-data-table` | Sortable table with row links, kebab menus, selection bar, grouping, summaries, and loading and error states |
-| Data Display | ChartCard | `litespec-chart-card` | Chart wrapper with loading and error states and a table fallback toggle |
-| Data Display | MetricStrip | `litespec-metric-strip` | Strip of key figures, any count, with optional links, badges, and help |
-| Data Display | BreakdownList | `litespec-breakdown-list` | Amount breakdown as bars, a stacked share, or a variance against a prior figure |
-| Data Display | QueueList | `litespec-queue-list` | Sectioned or tabbed work queues with per-section loading, empty, and error states |
-| Data Display | EmptyState | `litespec-empty-state` | Standalone empty state with density variants, optional icon and description, and an actions slot |
-| Data Display | StatusBadge | `litespec-status-badge` | Closed state to badge mapping with one icon per state |
-| Filters and Pagination | FilterBar | `litespec-filter-bar` | Search and filter toggles with collapsible extras, active filter chips, and reset |
-| Filters and Pagination | Table Toolbar | `litespec-table-toolbar` | Facet popover, range popover, active filter chips, and pagination bar for table screens |
-| Input Controls | Combobox | `litespec-combobox` | Searchable grouped list built on popover and command primitives |
-| Input Controls | MultiSelectCombobox | `litespec-multi-select-combobox` | Multi-select grouped list with removable badges, built on popover and command primitives |
-| Input Controls | DatePicker | `litespec-date-picker` | Date choice built on popover and calendar primitives |
-| Input Controls | DateRangePicker | `litespec-date-range-picker` | Date range choice with presets and a clear control, built on popover and range-calendar primitives |
-| Input Controls | DateInput | `litespec-date-input` | Editable date entry with typed validation and a popover calendar, built on popover and calendar primitives |
-| Overlays and Commands | ConfirmDialog | `litespec-confirm-dialog` | Standard and destructive confirmation dialog with pending state and refusal display |
-| Overlays and Commands | CompanionSheet | `litespec-companion-sheet` | Assistant sheet with messages, starter prompts, and stop and reset controls |
-| Overlays and Commands | CommandPalette | `litespec-command-palette` | Searchable command palette with grouped and recent items, shortcuts, and badges |
-| Overlays and Commands | DetailDrawer | `litespec-detail-drawer` | Detail drawer with title, optional status badge, sized panel, and close control, built on the sheet primitive |
-| Workflow and Feedback | WizardStepper | `litespec-wizard-stepper` | Step sequence with an explicit finished state and a progress announcement |
-| Workflow and Feedback | ReadinessChecklist | `litespec-readiness-checklist` | Checklist with a progress bar, step states, and an optional dismiss action |
-| Workflow and Feedback | AttentionChips | `litespec-attention-chips` | Count chips that link to the records needing attention |
-| Workflow and Feedback | ActionBannerStrip | `litespec-action-banner-strip` | Tonal banner strip with title, optional description, and action pills or actions |
-| Headless Library | Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers shared by the table UI Registry items |
+| Application Shells | ShellAuth | `litespec-shell-auth` | Centered single-card sign-in layout with one heading, an error association, and a recovery link, built on Card and Field |
+| Page Layouts | PageFrame | `litespec-page-frame` | Page header with one heading, description, back link, badge, actions, and tabs, plus a state surface for ready, loading, empty, error, signed out, no business, and forbidden; no width option |
+| Page Layouts | RichListLayout | `litespec-rich-list-layout` | List page with tabs, toolbar, results, bulk bar, and a pager shown past one page, with optional metrics (off by default), inside PageFrame |
+| Page Layouts | MasterDetailLayout | `litespec-master-detail-layout` | List and detail panes inside PageFrame, with a narrow view switch at `@lg:` and a link to the record's canonical detail address |
+| Page Layouts | DashboardLayout | `litespec-dashboard-layout` | Home page inside PageFrame: attention chips first, then banner, metric strip, work queues, and a chart and breakdown row of equal height |
+| Page Layouts | WizardPageLayout | `litespec-wizard-page-layout` | Wizard page inside PageFrame with one step list, an optional readiness checklist, and footer actions; title required |
+| Page Layouts | DetailPageLayout | `litespec-detail-page-layout` | Detail page inside PageFrame with one status, header command zone, facts, document body, and activity |
+| Page Layouts | SettingsPageLayout | `litespec-settings-page-layout` | Settings page inside PageFrame with one section navigation, a save and discard bar while changes are unsaved, and a leave guard |
+| Page Layouts | UnderlineTabs | `litespec-underline-tabs` | Underline tab row in tabs mode (stock Tabs with panels) or navigation mode (links with `aria-current`) |
+| Data Display | DataTable | `litespec-data-table` | Sortable table with column kinds, exact decimal totals, group subtotals, row links, row selection named by row text, inline or menu row actions decided per table, a status column that stays visible, fixed row height by density, and an announced error state |
+| Data Display | ChartCard | `litespec-chart-card` | Chart with a text alternative and a table view, chart type and view switches as toggle groups, and loading, empty, and error states |
+| Data Display | MetricStrip | `litespec-metric-strip` | Figure list of any count with an optional typed comparison, badges, help text, and a truncate or wrap label mode |
+| Data Display | BreakdownList | `litespec-breakdown-list` | Amount breakdown with a share bar per row and an optional prior value with a change badge |
+| Data Display | QueueList | `litespec-queue-list` | Work queue in sections shown as tabs, each row with one inline action and the rest in a menu, with per-section loading, empty, and error states |
+| Data Display | EmptyState | `litespec-empty-state` | Empty state with a first-use or no-results kind, density variants, an optional icon and description, and an actions slot, built on the stock Empty parts |
+| Data Display | StatusBadge | `litespec-status-badge` | Closed state to badge mapping with one icon per state and a truncate or wrap label mode |
+| Filters and Pagination | Table Toolbar | `litespec-table-toolbar` | Search, view tabs, faceted and range filters, applied chips, view and export controls, group-by over the whole filtered set, and pagination for table screens; the range filter applies on Apply |
+| Input Controls | Combobox | `litespec-combobox` | Single-select grouped list in a popover with a search field; the label is required and description and error sit in a Field |
+| Input Controls | MultiSelectCombobox | `litespec-multi-select-combobox` | Multi-select grouped list with removable badges, an optional maximum, and an error state; the label is required and sits in a Field |
+| Input Controls | DateRangePicker | `litespec-date-range-picker` | ISO date range with presets, a clear control, and a range check, built on popover and range-calendar primitives with Date Input for its ends |
+| Input Controls | DateInput | `litespec-date-input` | Typed date entry in the locale's date format or ISO `YYYY-MM-DD`, with an optional calendar popover, min and max bounds, and an invalid state |
+| Overlays and Commands | ConfirmDialog | `litespec-confirm-dialog` | Standard and destructive confirmation with a typed-name gate for irreversible deletes, pending state, and refusal display; an outside click does not dismiss a destructive confirm |
+| Overlays and Commands | CompanionSheet | `litespec-companion-sheet` | Assistant sheet with messages, sourced answers, starter prompts, and ask, stop, and retry controls; the Stop control stays visible while an answer is in flight |
+| Overlays and Commands | CommandPalette | `litespec-command-palette` | Searchable command dialog opened by Mod+K, with grouped and recent items, shortcuts, and badges; a shortcut that a browser owns is not shown |
+| Overlays and Commands | DetailDrawer | `litespec-detail-drawer` | Right-side sheet for one record with a title, optional status badge, a sized panel (`sm`, `md`, or `lg`), and an open-full-page link to the record's canonical detail address |
+| Workflow and Feedback | WizardStepper | `litespec-wizard-stepper` | Step list with complete, current, upcoming, error, skipped, and disabled states, one list at every width, and a progress bar counted over the same steps |
+| Workflow and Feedback | ReadinessChecklist | `litespec-readiness-checklist` | Task list with a visible state word per step, a progress bar over the step counts, and an optional dismiss action |
+| Workflow and Feedback | AttentionChips | `litespec-attention-chips` | Count chips that link to the lists they count or call a handler, and an optional View all action |
+| Workflow and Feedback | ActionBannerStrip | `litespec-action-banner-strip` | Tonal banner, as an inline alert or a call-to-action bar, with a title, description, attention-chip pills, and actions |
+| Headless Library | Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers that read column kinds and sum money exactly, plus the client table query for bounded in-memory data |
 
-The table above names each UI Registry item with the behavior that earns its place, grouped by the job a route reaches for first. The date and combobox variants stay separate UI Registry items because each owns a different value shape and interaction: DatePicker chooses one date from a calendar, DateRangePicker chooses a start and end with presets, DateInput accepts typed entry with validation, Combobox chooses one grouped value, and MultiSelectCombobox chooses many values shown as removable badges.
+The table above names each UI Registry item with the behavior that earns its place, grouped by the job a route reaches for first. Date entry is one UI Registry item, DateInput, because typed entry and the calendar are two ways to set one value and share one validation. Combobox chooses one grouped value, MultiSelectCombobox chooses many values shown as removable badges, and DateRangePicker chooses a start and end with presets.
+
+Nine helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-toolbar-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, and `layout-flow-helpers` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
 
 The six generic page layouts (RichListLayout, MasterDetailLayout, DashboardLayout, WizardPageLayout, DetailPageLayout, and SettingsPageLayout) compose PageFrame with named slots, so a route fills slots instead of hand-drawing the page frame again. A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
 
@@ -74,11 +76,11 @@ A trigger that governs its own panel is a tab: the tabs list carries `variant="l
 
 ### How Progress Reports Completion
 
-Determinate progress renders through the stock `Progress` primitive with a clamped value and an accessible label, so the bar and its announcement read the same number. A readiness checklist derives its percent from the completed and total counts it receives and clamps the result from 0 to 100, and a stepper announces overall progress through a progress bar role with its current step. A hand-drawn bar with an inline width style announces nothing and drifts from the counts, so no UI Registry item draws one.
+Determinate progress renders through the stock `Progress` primitive with a clamped value and an accessible label, so the bar and its announcement read the same number. A readiness checklist derives its percent from the completed and total counts it receives and clamps the result from 0 to 100. WizardStepper derives its percent from its step count and renders it through the same primitive. A share bar in BreakdownList shows each row's part of the whole, so it is a data bar and not progress, and it may draw its width inline.
 
 ### How Routes Meet the Frame and UI Registry Items
 
-A route composes the shared frame with the named UI Registry items in hand-written markup bound to its generated screen contract, so the record stays the source of truth and the route stays plain code. Each state of the screen draws through the frame with one heading, and empty states never duplicate header actions. The Claimwick expense list composes PageFrame with DataTable and FilterBar and reads its contract for its route, offers, and permissions, so a renamed use case fails the build at the route.
+A route composes the shared frame with the named UI Registry items in hand-written markup bound to its generated screen contract, so the record stays the source of truth and the route stays plain code. Each state of the screen draws through the frame with one heading, and empty states never duplicate header actions. The Claimwick expense list composes PageFrame with DataTable and TableToolbar and reads its contract for its route, offers, and permissions, so a renamed use case fails the build at the route.
 
 ### Which Lint Rules Guard the Boundary
 
@@ -99,8 +101,9 @@ export default [...litespec.configs.recommended];
 | `@litespec/no-sm-container-in-blocks` | An `@sm:` container variant in a UI Registry item | `src/lib/components/blocks/**` |
 | `@litespec/no-iso-date-constructor` | A `new Date("YYYY-MM-DD")` literal call, which parses as UTC midnight and shifts the calendar day by timezone | `src/**/*.{svelte,ts}` |
 | `@litespec/block-imports` | A UI Registry item importing `#lib/modules/*` or `src/routes/*` | `src/lib/components/blocks/**` |
+| `@litespec/logical-direction` | A physical direction class, such as `pl-4` or `text-left`, where a logical class exists, such as `ps-4` or `text-start` | `src/lib/components/blocks/**` and `registry/blocks/**` |
 
-The table above names each of the eight kept rules with what it fails on and the files it covers, and the recommended config applies all eight with strict file scoping so installed primitives under `ui/**` and generated files never false-positive. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
+The table above names each of the nine rules with what it fails on and the files it covers, and the recommended config applies all nine with strict file scoping so installed primitives under `ui/**` and generated files never false-positive. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
 
 ## Standards
 
@@ -112,13 +115,13 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: component
 
-**Statement:** A Svelte frontend MUST install upstream shadcn-svelte v1 primitives verbatim under its own component tree with the registry command instead of keeping a wrapper package around them.
+**Statement:** A Svelte frontend MUST install upstream shadcn-svelte primitives verbatim under its own component tree with the registry command, at the version the manifest pins in `uiBaseline`, except for one named local edit: the `card-header` action grid track `minmax(0,1fr)`.
 
-**Rationale:** Verbatim output merges cleanly on each upstream release, while a wrapper multiplies upgrade cost and hides intent, so review tells drift from design only when local changes stay small.
+**Rationale:** Verbatim output merges cleanly on each upstream release, while a wrapper multiplies upgrade cost and hides intent, so review tells drift from design only when local changes stay small. The `minmax(0,1fr)` track lets a long card action shrink inside the header grid instead of widening it. The registry command's own substitutions (path aliases, icon imports and style classes) are not edits. The manifest records the named edit beside `uiBaseline`, and no tool reads that record.
 
-**Example:** The Claimwick console installs sidebar, card, button, table, dialog, and sonner verbatim and composes them in hand-written routes, so an upstream release lands without reconciling a fork.
+**Example:** The Claimwick console installs sidebar, card, button, table, dialog, and sonner from the registry and composes them in hand-written routes, so an upstream release lands without reconciling a fork beyond the one named edit.
 
-**Reviewed for:** Does the tree hold upstream primitives as installed source with no wrapper package between routes and the registry output? Check the component tree and the workspace layout.
+**Reviewed for:** Does each installed primitive match its registry source except for the named edit, and does the tree hold no wrapper package between routes and the registry output? Check the component tree beside the manifest `uiBaseline`.
 
 ### Define the Theme Once in the Application Stylesheet
 
@@ -128,13 +131,13 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: component
 
-**Statement:** A Svelte frontend MUST define its light and dark OKLCH palette and inline theme mapping once in its application stylesheet beside mode-watcher.
+**Statement:** A Svelte frontend MUST define its light and dark OKLCH palette, its inline theme mapping, and its `--input` border token once in its application stylesheet beside mode-watcher, with the input border at 3:1 or more contrast against its background in both modes.
 
-**Rationale:** One stylesheet gives the brand one home while primitives read its variables, so a second source cannot split the look and review finds every color in one file.
+**Rationale:** One stylesheet gives the brand one home while primitives read its variables, so a second source cannot split the look and review finds every color in one file. WCAG 1.4.11 asks for 3:1 contrast on the visual boundary of a control, so an input without that border is hard to find.
 
-**Example:** The Claimwick console defines its light and dark OKLCH values with one inline theme mapping in its application stylesheet, and every route reads the same values through the primitives.
+**Example:** The Claimwick console defines its light and dark OKLCH values with one inline theme mapping in its application stylesheet, and every route reads the same values through the primitives, including the input border.
 
-**Reviewed for:** Do all colors and theme values come from the application stylesheet with no second theme source? Check the stylesheet and the route sources.
+**Reviewed for:** Do all colors and theme values, including the input border token, come from the application stylesheet, and does that border reach 3:1 against its background in light and dark? Check the stylesheet and the route sources.
 
 ### Refuse Raw Colors Outside the Stylesheet
 
@@ -164,7 +167,7 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Rationale:** Hand-written markup keeps each address readable while typed contracts fail the build when an identifier or permission drifts, so the record stays the source of truth and the route stays plain code.
 
-**Example:** The Claimwick expense list composes PageFrame with DataTable and FilterBar and reads `screen-contracts.generated.ts` for its route, offers, and permissions, so a renamed use case fails the build at the route.
+**Example:** The Claimwick expense list composes PageFrame with DataTable and TableToolbar and reads `screen-contracts.generated.ts` for its route, offers, and permissions, so a renamed use case fails the build at the route.
 
 **Reviewed for:** Does each route compose frame and UI Registry items in hand-written markup bound to its generated contract? Check the route sources beside the generated contracts.
 
@@ -260,9 +263,9 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Rationale:** Two solid buttons in one view leave the reader to guess which command is the happy path, and a destructive button styled like the happy path reads as safe. One primary action names the next step, and destructive styling keeps danger visible.
 
-**Example:** The Claimwick expense list keeps one primary New expense action in the page header, with row level Edit and Delete in a trailing kebab menu. Delete confirms through ConfirmDialog with `variant="destructive"`, so the red button reads as danger and not as save.
+**Example:** The Claimwick expense list keeps one primary New expense action in the page header. Its table shows Edit and Delete as two inline icon buttons, as `decide-row-actions-per-table` sets for two actions. Delete confirms through ConfirmDialog with `variant="destructive"`, because a deleted expense cannot be restored, so the red button reads as danger and not as save. A removal that can be restored offers Undo instead of a confirm.
 
-**Reviewed for:** Does any screen view render more than one `variant="default"` button outside dialogs and row menus, or a destructive confirmation without `variant="destructive"`? Check the route sources and the ConfirmDialog callers.
+**Reviewed for:** Does any screen view render more than one `variant="default"` button outside dialogs and row actions, a destructive confirmation without `variant="destructive"`, or a restorable removal that confirms instead of offering Undo? Check the route sources and the ConfirmDialog callers.
 
 ### Smart Default Workbench Mode and Honest Controls
 
@@ -272,13 +275,45 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: route, component
 
-**Statement:** A workbench MUST open in the mode that can act on the selected row, hide mode controls when no row can act, and ship no control whose result ignores its query.
+**Statement:** A workbench MUST open in the mode that can act on the selected row.
 
-**Rationale:** A workbench that opens on an empty mode asks for an extra click on every row, and a search or chat control that ignores its input teaches the reader not to trust the product. Defaults that follow the row keep the frequent path short, and every shipped control answers its query or is removed.
+**Rationale:** A workbench that opens on an empty mode asks for an extra click on every row. Defaults that follow the row keep the frequent path short.
 
-**Example:** The Claimwick reconciliation workbench reads the rule suggestion on the selected line, opens Record directly when no open item fits, renders a full width Empty card when the open count is zero, and labels its palette Jump to page or action until server search ships.
+**Example:** The Claimwick reconciliation workbench reads the rule suggestion on the selected line and opens Record directly when no open item fits.
 
-**Reviewed for:** Does any workbench open on a mode with no actionable target, leave mode controls visible on empty data, or ship a search or assistant input that ignores its query? Check the workbench state modules and the palette and companion components.
+**Reviewed for:** Does any workbench open on a mode with no actionable target for the selected row? Check the workbench state modules.
+
+### Hide Mode Controls When No Row Can Act
+
+**ID:** `litespec/packs/svelte/ui-package#hide-mode-controls-when-no-row-can-act`
+
+**Strength:** required
+
+**Applies to:** artifact: route, component
+
+**Statement:** A workbench MUST hide its mode controls when no row can act on them.
+
+**Rationale:** A mode control on empty data offers a choice that changes nothing, so the reader must find out that the control is empty by trying it.
+
+**Example:** The Claimwick reconciliation workbench renders a full width Empty card, with no mode controls, when the open count is zero.
+
+**Reviewed for:** Does any workbench leave its mode controls visible when its data holds no actionable row? Check the workbench route and its state module.
+
+### Refuse a Control That Ignores Its Query
+
+**ID:** `litespec/packs/svelte/ui-package#refuse-a-control-that-ignores-its-query`
+
+**Strength:** required
+
+**Applies to:** artifact: route, component
+
+**Statement:** A workbench MUST NOT ship a search or assistant control whose result ignores its query.
+
+**Rationale:** A search or chat control that ignores its input teaches the reader not to trust the product. Every shipped control answers its query or is removed.
+
+**Example:** The Claimwick command palette filters the pages and actions it lists as the reader types.
+
+**Reviewed for:** Does any search or assistant input in a workbench show results that ignore its query? Check the palette and companion components.
 
 ### Prioritize Table Columns and Outer Pagination
 
@@ -288,15 +323,127 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: component, route
 
-**Statement:** Every DataTable MUST keep the primary identifier, the amount, and the state visible at 390px with secondary columns hidden, place pagination outside the scroll container as a sibling footer, sort money through a numeric sort value, keep row links active on custom first cells, and honor destructive marking on single row actions.
+**Statement:** Every DataTable MUST keep the primary identifier, the amount, and the state visible at 390px with secondary columns hidden.
 
-**Rationale:** A reader on a narrow screen still needs the row name, its amount, and its state to act, and a pagination control inside the scroll container sits off screen on the first page. Text sorting puts large amounts before small ones, a dropped row link strands custom rows, and a destructive action without its tone reads as safe.
+**Rationale:** A reader on a narrow screen still needs the row name, its amount, and its state to act, so those columns are the last ones a table hides.
 
-**Example:** The Claimwick expense table keeps Description, Amount, and Status visible at phone width, hides Category and Date until md, renders Show more in a footer below the scroll container, sorts Amount through `sortValue: (row) => Number(row.amount.amount)`, and keeps row links active on custom first cells.
+**Example:** The Claimwick expense table keeps Description, Amount, and Status visible at phone width, hides Category and Date until md, and declares Amount as a `money` column.
 
-**Reviewed for:** Does any table hide its identifier, amount, or state at 390px, place pagination inside the scroll container, sort money as text, drop row links on a custom first column, or lose destructive marking on a single row action? Check the table column definitions and the DataTable callers.
+**Reviewed for:** Does any table hide its identifier, amount, or state at 390px? Check the table column definitions and the DataTable callers.
 
-### Keep Contextual Help out of Critical Work Paths
+### Place Pagination Outside the Scroll Container
+
+**ID:** `litespec/packs/svelte/ui-package#place-pagination-outside-the-scroll-container`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** Every DataTable MUST render its pagination as a sibling footer outside the scroll container.
+
+**Rationale:** A pagination control inside the scroll container sits off screen on the first page, so the reader must scroll the table to find the next page.
+
+**Example:** The Claimwick expense table renders Show more in a footer below the scroll container.
+
+**Reviewed for:** Does any DataTable place its pagination or load-more control inside its scroll container? Check the DataTable callers and the footer slot.
+
+### Keep Row Links Active on Custom First Cells
+
+**ID:** `litespec/packs/svelte/ui-package#keep-row-links-active-on-custom-first-cells`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** Every DataTable MUST keep the row link active when a custom first-column cell replaces the default text.
+
+**Rationale:** A custom first cell that drops the row link strands the row, because the reader has no link to open the record.
+
+**Example:** In the Claimwick expense table, a first cell that renders a custom description still opens the expense when the row link is followed.
+
+**Reviewed for:** Does a custom first cell in any DataTable drop the row link? Check the column definitions and the row link callers.
+
+### Mark Destructive Single Row Actions
+
+**ID:** `litespec/packs/svelte/ui-package#mark-destructive-single-row-actions`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** Every DataTable MUST render a single row action that removes data with the destructive variant.
+
+**Rationale:** A destructive action styled like the happy path reads as safe, and a single action has no menu label to signal it.
+
+**Example:** A Claimwick expense row whose only action is Delete renders it with `variant="destructive"`.
+
+**Reviewed for:** Does a destructive single row action render with the default variant? Check the DataTable row action definitions.
+
+### Give Every Column One Kind
+
+**ID:** `litespec/packs/svelte/ui-package#give-every-column-one-kind`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Every DataTable column MUST declare exactly one kind, `money`, `quantity`, `date`, `date-time`, `status`, `id`, or `text`, taken from the record's field type.
+
+**Rationale:** The kind fixes alignment, numerals, truncation, sort, and totals, so a column cannot set its numeric behavior through a separate flag that disagrees with its data.
+
+**Example:** The Claimwick expense table declares Amount as `kind: 'money'`, so it aligns its figures, sorts numerically, and sums exactly without a sort expression.
+
+**Reviewed for:** Does each DataTable column declare one kind taken from the record field type? Check the column definitions beside the record's field types.
+
+### Compute Money Totals Exactly
+
+**ID:** `litespec/packs/svelte/ui-package#compute-money-totals-exactly`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Every DataTable total MUST add money and quantity values as exact decimal text, never as a JavaScript float.
+
+**Rationale:** A float sum drifts by fractions of a cent across rows, so the total can differ from the rows the reader can see.
+
+**Example:** The Claimwick expense table's Amount total adds the decimal amounts of the rows it shows, so the total matches those rows exactly.
+
+**Reviewed for:** Does any DataTable total add money as a JavaScript number? Check the functions passed to `summaryValue` and `groupSubtotal`.
+
+### Set Row Height by Density
+
+**ID:** `litespec/packs/svelte/ui-package#set-row-height-by-density`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Every DataTable row MUST take its height from the density preset alone, whether or not its select or expand control shows.
+
+**Rationale:** A row that grows when a control appears is taller than its neighbors, so the list scans unevenly.
+
+**Example:** The Claimwick expense table keeps one row height in each density preset, whether or not a row's select control is shown.
+
+**Reviewed for:** Does a DataTable row change height when a select or expand control appears? Check the row height classes by density in the DataTable source.
+
+### Name Rows from Readable Text
+
+**ID:** `litespec/packs/svelte/ui-package#name-rows-from-readable-text`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Every DataTable MUST take the accessible name of each row's select control from the row's readable first-column text, never from an internal identifier.
+
+**Rationale:** A screen reader that announces an identifier gives no way to tell rows apart, while the readable text names the record the reader is acting on.
+
+**Example:** The Claimwick expense table names each row's checkbox by the expense description, not by its database identifier.
+
+**Reviewed for:** Does a row select control take its name from an internal identifier? Check the `selectRowLabel` callers and the row label helper.
+
+### Keep Contextual Help Out of Critical Work Paths
 
 **ID:** `litespec/packs/svelte/ui-package#keep-contextual-help-out-of-critical-work-paths`
 
@@ -352,13 +499,77 @@ The table above names each of the eight kept rules with what it fails on and the
 
 **Applies to:** artifact: component
 
-**Statement:** A UI Registry item MUST render determinate progress through the stock `Progress` primitive, or a progress bar role with value bounds and an accessible label, with the value clamped to its range, and MUST NOT draw a bar with an inline width style.
+**Statement:** A UI Registry item MUST render determinate progress through the stock `Progress` primitive with its value clamped to its range and an accessible label, so no determinate progress is drawn with an inline width style.
 
-**Rationale:** The primitive announces the same value it draws, so a reader who cannot see the bar hears the same completion figure. A hand-drawn width announces nothing, and an unclamped value can draw past the end of its track when the counts behind it change.
+**Rationale:** The primitive announces the same value it draws, so a reader who cannot see the bar hears the same completion figure. A hand-drawn width announces nothing, and an unclamped value can draw past the end of its track when the counts behind it change. A share bar is a data bar and not progress, so the rule does not reach it.
 
 **Example:** The Claimwick expense readiness checklist renders its completion through the stock `Progress` primitive, deriving its percent from the completed and total counts it receives and clamping the result from 0 to 100.
 
-**Reviewed for:** Does any UI Registry item draw determinate progress with an inline width style, an unclamped value, or no accessible label? Check the progress call sites in the UI Registry item folder.
+**Reviewed for:** Does any UI Registry item draw determinate progress with an inline width style, an unclamped value, or no accessible label? Check the progress call sites in the UI Registry item folder, and leave out data bars such as the share bars of BreakdownList.
+
+### Leave the Frame to the Template Region
+
+**ID:** `litespec/packs/svelte/ui-package#leave-the-frame-to-the-template-region`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A UI Registry item MUST draw its content without an outer frame and leave the frame to its template region, unless it owns a scroll container or an overlay, in which case it draws its own chrome.
+
+**Rationale:** The template region knows the page width, the heading, and the states around the item, so a frame drawn inside the item doubles the border and the padding. A scroll container needs its own border, sticky header, and focus ring, and an overlay needs its own surface, so the item that owns one draws them.
+
+**Example:** The Claimwick expense table draws the border, sticky header, and inset focus ring of its own scroll region, while the list page template draws the frame around the toolbar and the table.
+
+**Reviewed for:** Does an item without a scroll container or overlay draw its own border, background, or outer padding? Check the root element of each item in `registry/blocks`.
+
+### Fill the Container Without Margin or Fixed Width
+
+**ID:** `litespec/packs/svelte/ui-package#fill-the-container-without-margin-or-fixed-width`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A UI Registry item MUST fill its container through a `@container` root that sets no outer margin and no fixed width, and it uses logical direction classes.
+
+**Rationale:** A fixed width or an outer margin keeps the item from following the container it sits in, so the same item cannot fill a phone panel and a full page.
+
+**Example:** The Claimwick expense table's root is an `@container` element that takes the full width of the list template's region.
+
+**Reviewed for:** Does the item root carry `@container` and no outer margin or fixed width? Check the root element classes of each item in `registry/blocks`.
+
+### Keep Layout Choices Out of Item Options
+
+**ID:** `litespec/packs/svelte/ui-package#keep-layout-choices-out-of-item-options`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A UI Registry item MUST NOT offer an option that chooses its anatomy, width, column count, or layout.
+
+**Rationale:** An item option that picks a layout lets each route draw a different page from the same data. An option that carries data or a state, such as a status, a count, or the loading state, is allowed, because the route supplies the content and the item draws it.
+
+**Example:** PageFrame has no width option, so the Claimwick expense list cannot narrow its own frame, while its `state` option carries the loading, empty, and error states.
+
+**Reviewed for:** Does any item prop choose the anatomy, width, or column count of its output? Check each prop in the item's props type beside its demo.
+
+### Use Logical Direction Classes
+
+**ID:** `litespec/packs/svelte/ui-package#use-logical-direction-classes`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A UI Registry item MUST use logical direction classes, such as `ps-4` and `text-start`, in place of physical ones, such as `pl-4` and `text-left`.
+
+**Rationale:** A logical class follows the text direction, so the start and end sides stay correct when the text direction changes, while a physical class stays fixed to the left or right edge.
+
+**Example:** The Claimwick expense table's Amount column aligns its figures with `text-end`.
+
+**Checked by:** `pnpm --dir apps/registry lint` fails on a physical direction class in a UI Registry item through `@litespec/logical-direction`.
 
 ### Verify Every Registry Block and Its Configurable Options
 
@@ -394,4 +605,38 @@ The table above names each of the eight kept rules with what it fails on and the
 
 ## Conventions
 
-None.
+### Decide Row Actions per Table
+
+**ID:** `litespec/packs/svelte/ui-package#decide-row-actions-per-table`
+
+**Strength:** default
+
+**Applies to:** artifact: component
+
+**Default:** A DataTable shows its row actions inline as icon buttons when the table has up to two, as one labelled button when it has one, and in a trailing menu from three, with the count taken from the union of the actions across its rows.
+
+**Replacement:** A consumer can replace this default with an explicit local convention.
+
+**Rationale:** Inline icon buttons keep a short action set one tap away, and a menu from three keeps a busy row quiet. Deciding from the union of the rows means every row in a table shows the same control shape.
+
+**Example:** The Claimwick expense table shows Edit and Delete as two inline icon buttons, because its rows have two actions.
+
+**Reviewed for:** Does a DataTable choose its row action control from the union of its rows' actions? Check `rowActionMode` in the table helpers and the DataTable callers.
+
+### Show Each Fact Once with One Command Zone
+
+**ID:** `litespec/packs/svelte/ui-package#show-each-fact-once-with-one-command-zone`
+
+**Strength:** default
+
+**Applies to:** artifact: component
+
+**Default:** A UI Registry Preview demo states each fact once and holds one command zone.
+
+**Replacement:** A consumer can replace this default with an explicit local convention.
+
+**Rationale:** A demo that repeats a count in three places teaches the reader that the screen repeats it too, and two command zones leave the primary action unclear.
+
+**Example:** The Claimwick home page shows its pending expenses once, in the attention chips, and its one command zone is the page header.
+
+**Reviewed for:** Does each UI Registry Preview demo state each fact once and hold one command zone? Check the demo file under `apps/registry/src/lib/demos/`.

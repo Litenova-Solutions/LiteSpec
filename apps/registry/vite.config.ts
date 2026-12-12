@@ -36,7 +36,7 @@ export default defineConfig({
 			{ find: 'layerchart', replacement: path.join(nm, 'layerchart/dist/index.js') },
 			{ find: 'bits-ui', replacement: path.join(nm, 'bits-ui/dist/index.js') },
 			{ find: 'svelte-sonner', replacement: path.join(nm, 'svelte-sonner/dist/index.js') },
-			{ find: '@internationalized/date', replacement: path.join(nm, '@internationalized/date/dist/main.js') }
+			{ find: '@internationalized/date', replacement: path.join(nm, '@internationalized/date/dist/import.mjs') }
 		]
 	},
 	server: {

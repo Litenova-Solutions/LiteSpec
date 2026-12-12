@@ -1,9 +1,7 @@
 <script lang="ts" module>
   import type { StatusTone } from './StatusBadge.svelte';
 
-  export type BreakdownListVariant = 'bars' | 'stacked' | 'variance';
   export type BreakdownListHeadingLevel = 2 | 3 | 4;
-  export type BreakdownListSurface = 'card' | 'hairline';
 
   export interface BreakdownListItem {
     id: string;
@@ -28,13 +26,12 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.js';
   import StatusBadge from './StatusBadge.svelte';
   import { cn } from '#lib/utils.js';
+  import { breakdownBarWidth, hasErrorText, shareBarLabel, shareText } from './chart-helpers.js';
 
   let {
     title = undefined,
     subtitle = undefined,
     headingLevel = 3,
-    variant = 'bars',
-    surface = 'card',
     items,
     emptyText = 'No data yet',
     loading = false,
@@ -49,8 +46,6 @@
     title?: string | undefined;
     subtitle?: string | undefined;
     headingLevel?: BreakdownListHeadingLevel | undefined;
-    variant?: BreakdownListVariant | undefined;
-    surface?: BreakdownListSurface | undefined;
     items: readonly BreakdownListItem[];
     emptyText?: string | undefined;
     loading?: boolean | undefined;
@@ -70,65 +65,29 @@
     return `var(--chart-${(index % paletteSize) + 1})`;
   }
 
-  function safeSharePercent(value: number): number {
-    if (!Number.isFinite(value)) return 0;
-    return Math.min(100, Math.max(0, value));
-  }
-
-  function shareText(value: number): string {
-    return `${safeSharePercent(value).toFixed(1)}%`;
-  }
-
-  const totalShare = $derived(
-    items.reduce((sum, item) => sum + safeSharePercent(item.sharePercent), 0),
-  );
-
-  function normalizedWidth(value: number): number {
-    if (totalShare === 0) return 0;
-    return (safeSharePercent(value) / totalShare) * 100;
-  }
-
   const headingTag = $derived<'h2' | 'h3' | 'h4'>(
     headingLevel === 2 ? 'h2' : headingLevel === 4 ? 'h4' : 'h3',
   );
   const isEmpty = $derived(items.length === 0);
-  const hasError = $derived(error != null && error !== '');
+  const hasError = $derived(hasErrorText(error));
 </script>
 
-{#snippet barTrack(item: BreakdownListItem, index: number)}
-  <div class="mt-2 h-1.5 w-full rounded-full bg-muted" aria-hidden="true">
+{#snippet shareBar(item: BreakdownListItem, index: number)}
+  <!-- The track is the whole. The bar's width is the printed share, so partial lists read true. -->
+  <div
+    class="mt-2 h-1.5 w-full rounded-full bg-muted"
+    role="img"
+    aria-label={shareBarLabel(item.sharePercent, ofTotalLabel)}
+  >
     <div
       class="h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
-      style={`width: ${normalizedWidth(item.sharePercent).toFixed(1)}%; background-color: ${itemColor(index, item.colorVar)}`}
+      style={`width: ${breakdownBarWidth(item.sharePercent)}%; background-color: ${itemColor(index, item.colorVar)}`}
     ></div>
   </div>
 {/snippet}
 
-{#snippet barsContent(item: BreakdownListItem, index: number)}
-  <div class="flex flex-col gap-0.5 @md:flex-row @md:items-baseline @md:justify-between @md:gap-4">
-    <div class="flex min-w-0 items-center gap-1 @md:flex-1">
-      <p class="text-foreground min-w-0 flex-1 truncate text-sm font-medium" title={item.label}>
-        {item.label}
-      </p>
-      {#if item.href !== undefined}
-        <ArrowUpRight
-          class="text-muted-foreground size-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-          aria-hidden="true"
-        />
-      {/if}
-    </div>
-    <p class="ml-auto flex min-w-0 items-baseline gap-2">
-      <span class="text-sm font-medium tabular-nums wrap-anywhere [overflow-wrap:anywhere]">{item.amountText}</span>
-      <span class="text-muted-foreground text-xs tabular-nums @md:text-sm">
-        {shareText(item.sharePercent)}
-      </span>
-    </p>
-  </div>
-  {@render barTrack(item, index)}
-{/snippet}
-
-{#snippet varianceContent(item: BreakdownListItem, index: number)}
-  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+{#snippet rowContent(item: BreakdownListItem, index: number)}
+  <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
     <div class="flex min-w-0 flex-1 items-center gap-1">
       <p class="text-foreground min-w-0 text-sm font-medium break-words" title={item.label}>
         {item.label}
@@ -140,39 +99,26 @@
         />
       {/if}
     </div>
-    {#if item.delta !== undefined}
-      <StatusBadge label={item.delta.text} tone={item.delta.tone} />
-    {/if}
-  </div>
-  <div class="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm">
-    <span class="min-w-0 tabular-nums wrap-anywhere [overflow-wrap:anywhere]">{item.amountText}</span>
-    {#if item.priorText !== undefined}
-      <span class="text-muted-foreground min-w-0 tabular-nums break-words">
-        {priorLabel} {item.priorText}
+    <p class="ms-auto flex min-w-0 items-baseline gap-2">
+      <span class="text-sm font-medium tabular-nums wrap-anywhere [overflow-wrap:anywhere]">{item.amountText}</span>
+      <span class="text-muted-foreground text-xs tabular-nums @md:text-sm">
+        {shareText(item.sharePercent)}
       </span>
-    {/if}
-    <span class="text-muted-foreground min-w-0 tabular-nums break-words">
-      {shareText(item.sharePercent)} {ofTotalLabel}
-    </span>
+    </p>
   </div>
-  {@render barTrack(item, index)}
-{/snippet}
-
-{#snippet stackedLegendContent(item: BreakdownListItem, index: number)}
-  <span
-    class="mt-1 size-2.5 shrink-0 rounded-full"
-    style={`background-color: ${itemColor(index, item.colorVar)}`}
-    aria-hidden="true"
-  ></span>
-  <span class="min-w-0 flex-1">
-    <span class="text-foreground block truncate text-sm font-medium" title={item.label}>
-      {item.label}
-    </span>
-    <span class="text-muted-foreground block text-sm break-words">
-      <span class="tabular-nums wrap-anywhere [overflow-wrap:anywhere]">{item.amountText}</span>
-      <span class="ml-2 tabular-nums">{shareText(item.sharePercent)}</span>
-    </span>
-  </span>
+  {#if item.priorText !== undefined || item.delta !== undefined}
+    <div class="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+      {#if item.priorText !== undefined}
+        <span class="text-muted-foreground min-w-0 tabular-nums break-words">
+          {priorLabel} {item.priorText}
+        </span>
+      {/if}
+      {#if item.delta !== undefined}
+        <StatusBadge label={item.delta.text} tone={item.delta.tone} class="ms-auto" />
+      {/if}
+    </div>
+  {/if}
+  {@render shareBar(item, index)}
 {/snippet}
 
 {#snippet bodyContent()}
@@ -216,37 +162,6 @@
         <Empty.Title>{emptyText}</Empty.Title>
       </Empty.Header>
     </Empty.Root>
-  {:else if variant === 'stacked'}
-    <div class="flex h-2.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
-      {#each items as item, index (item.id)}
-        <div
-          class="h-full shrink-0 transition-[width] duration-300 motion-reduce:transition-none"
-          style={`width: ${normalizedWidth(item.sharePercent).toFixed(1)}%; background-color: ${itemColor(index, item.colorVar)}`}
-        ></div>
-      {/each}
-    </div>
-    <ul class="mt-4 grid gap-x-6 gap-y-3 @md:grid-cols-2">
-      {#each items as item, index (item.id)}
-        <li class="min-w-0">
-          {#if item.href !== undefined}
-            <a
-              href={item.href}
-              class="group -mx-2 flex items-start gap-2.5 rounded-md px-2 py-1 transition-colors hover:bg-muted/50 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none"
-            >
-              {@render stackedLegendContent(item, index)}
-              <ArrowUpRight
-                class="text-muted-foreground mt-1 size-3.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100"
-                aria-hidden="true"
-              />
-            </a>
-          {:else}
-            <span class="flex items-start gap-2.5 -mx-2 px-2 py-1">
-              {@render stackedLegendContent(item, index)}
-            </span>
-          {/if}
-        </li>
-      {/each}
-    </ul>
   {:else}
     <ul class="divide-y divide-border">
       {#each items as item, index (item.id)}
@@ -256,19 +171,11 @@
               href={item.href}
               class="group -mx-2 block rounded-md px-2 py-3 transition-colors hover:bg-muted/50 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none"
             >
-              {#if variant === 'variance'}
-                {@render varianceContent(item, index)}
-              {:else}
-                {@render barsContent(item, index)}
-              {/if}
+              {@render rowContent(item, index)}
             </a>
           {:else}
             <div class="-mx-2 px-2 py-3">
-              {#if variant === 'variance'}
-                {@render varianceContent(item, index)}
-              {:else}
-                {@render barsContent(item, index)}
-              {/if}
+              {@render rowContent(item, index)}
             </div>
           {/if}
         </li>
@@ -278,17 +185,9 @@
 {/snippet}
 
 <div class={cn('@container min-w-0', className)}>
-  {#if surface === 'card'}
-    <Card.Root>
-      <Card.Content>
-        {@render bodyContent()}
-      </Card.Content>
-    </Card.Root>
-  {:else}
-    <div class="border-y border-border">
-      <div class="px-2 py-4 @md:py-5">
-        {@render bodyContent()}
-      </div>
-    </div>
-  {/if}
+  <Card.Root>
+    <Card.Content>
+      {@render bodyContent()}
+    </Card.Content>
+  </Card.Root>
 </div>

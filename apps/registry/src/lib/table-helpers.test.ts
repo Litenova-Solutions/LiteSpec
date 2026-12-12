@@ -1,16 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  columnKindCellClass,
   columnPriorityClass,
+  columnTruncates,
+  compareDecimalText,
   compareTableValues,
   computeSummaryCells,
+  dataTableColumnKinds,
   defaultHiddenColumnIds,
   downloadCsv,
   escapeCsvCell,
   formatCellText,
   groupTableRows,
-  numericCellClass,
+  isSummableColumnKind,
   serializeCsv,
   sortTableRows,
+  sumDecimalText,
   toggleHiddenColumn,
   type CsvColumnSpec,
   type DataTableColumn,
@@ -22,23 +27,24 @@ interface Row {
   name: string;
   category: string;
   status: string;
-  amount: number | null;
+  amount: string | null;
 }
 
 const rows: Row[] = [
-  { id: 'r1', name: 'Alpha apples', category: 'food', status: 'paid', amount: 30 },
-  { id: 'r2', name: 'Beta books', category: 'goods', status: 'open', amount: 10 },
-  { id: 'r3', name: 'Gamma grains', category: 'food', status: 'open', amount: 20 },
+  { id: 'r1', name: 'Alpha apples', category: 'food', status: 'paid', amount: '30' },
+  { id: 'r2', name: 'Beta books', category: 'goods', status: 'open', amount: '10' },
+  { id: 'r3', name: 'Gamma grains', category: 'food', status: 'open', amount: '20' },
   { id: 'r4', name: 'Delta desks', category: 'goods', status: 'paid', amount: null },
-  { id: 'r5', name: 'alpha pens', category: 'goods', status: 'paid', amount: 20 },
+  { id: 'r5', name: 'alpha pens', category: 'goods', status: 'paid', amount: '20' },
 ];
 
 const columns: DataTableColumn<Row>[] = [
-  { id: 'name', header: 'Name', accessor: (row) => row.name, sortable: true },
-  { id: 'category', header: 'Category', accessor: (row) => row.category, sortable: true },
+  { id: 'name', header: 'Name', kind: 'text', accessor: (row) => row.name, sortable: true },
+  { id: 'category', header: 'Category', kind: 'text', accessor: (row) => row.category, sortable: true },
   {
     id: 'status',
     header: 'Status',
+    kind: 'status',
     accessor: (row) => row.status,
     sortable: true,
     priority: 'secondary',
@@ -47,25 +53,39 @@ const columns: DataTableColumn<Row>[] = [
   {
     id: 'amount',
     header: 'Amount',
+    kind: 'money',
     accessor: (row) => row.amount,
     sortable: true,
-    numeric: true,
-    align: 'right',
-    summaryValue: (row) => row.amount ?? 0,
+    summaryValue: (row) => row.amount ?? '0',
     summaryFormat: (total) => `total:${total}`,
   },
   {
     id: 'note',
     header: 'Note',
+    kind: 'quantity',
     accessor: () => null,
     defaultHidden: true,
-    summaryValue: () => 1,
+    summaryValue: () => '1',
   },
 ];
 
 function ids(list: readonly Row[]): string[] {
   return list.map((row) => row.id);
 }
+
+describe('dataTableColumnKinds', () => {
+  it('lists the seven column kinds of the specification', () => {
+    expect([...dataTableColumnKinds]).toEqual([
+      'money',
+      'quantity',
+      'date',
+      'date-time',
+      'status',
+      'id',
+      'text',
+    ]);
+  });
+});
 
 describe('formatCellText', () => {
   it('renders missing values as an empty string', () => {
@@ -81,41 +101,58 @@ describe('formatCellText', () => {
   });
 });
 
-describe('numericCellClass', () => {
-  it('marks numeric and right-aligned columns without wrapping', () => {
-    expect(numericCellClass(true)).toBe('text-right tabular-nums whitespace-nowrap pr-5');
-    expect(numericCellClass(false, 'right')).toBe(
-      'text-right tabular-nums whitespace-nowrap pr-5',
-    );
-    expect(numericCellClass(undefined, 'right')).toBe(
-      'text-right tabular-nums whitespace-nowrap pr-5',
-    );
-    expect(numericCellClass(true)).toContain('whitespace-nowrap');
-  });
-
-  it('leaves plain columns unmarked', () => {
-    expect(numericCellClass()).toBe('');
-    expect(numericCellClass(false, 'left')).toBe('');
+describe('isSummableColumnKind', () => {
+  it('sums money and quantity columns only', () => {
+    expect(isSummableColumnKind('money')).toBe(true);
+    expect(isSummableColumnKind('quantity')).toBe(true);
+    for (const kind of ['date', 'date-time', 'status', 'id', 'text'] as const) {
+      expect(isSummableColumnKind(kind)).toBe(false);
+    }
   });
 });
 
-describe('DataTableColumn text flags', () => {
-    it('carries per-column truncate and wrap flags', () => {
-      const flagged: DataTableColumn<Row>[] = [
-        { id: 'name', header: 'Name', accessor: (row) => row.name, truncate: false },
-        { id: 'category', header: 'Category', accessor: (row) => row.category, wrap: true },
-        {
-          id: 'status',
-          header: 'Status',
-          accessor: (row) => row.status,
-          truncate: true,
-          wrap: false,
-        },
-      ];
-      expect(flagged.map((column) => column.truncate)).toEqual([false, undefined, true]);
-      expect(flagged.map((column) => column.wrap)).toEqual([undefined, true, false]);
-    });
+describe('columnKindCellClass', () => {
+  it('right-aligns money and quantity with tabular numerals and no wrapping', () => {
+    for (const kind of ['money', 'quantity'] as const) {
+      const className = columnKindCellClass(kind);
+      expect(className).toContain('text-end');
+      expect(className).toContain('tabular-nums');
+      expect(className).toContain('whitespace-nowrap');
+      expect(className).not.toContain('text-right');
+    }
   });
+
+  it('never wraps date, date-time, id and status cells', () => {
+    for (const kind of ['date', 'date-time', 'id', 'status'] as const) {
+      expect(columnKindCellClass(kind)).toContain('whitespace-nowrap');
+      expect(columnKindCellClass(kind)).not.toContain('text-end');
+    }
+  });
+
+  it('leaves text cells at the default alignment', () => {
+    expect(columnKindCellClass('text')).not.toContain('text-end');
+    expect(columnKindCellClass('text')).not.toContain('tabular-nums');
+  });
+});
+
+describe('columnTruncates', () => {
+  it('truncates text columns by default', () => {
+    expect(columnTruncates({ kind: 'text' })).toBe(true);
+  });
+
+  it('does not truncate when wrap is true or truncate is false', () => {
+    expect(columnTruncates({ kind: 'text', wrap: true })).toBe(false);
+    expect(columnTruncates({ kind: 'text', truncate: false })).toBe(false);
+    // Wrap wins over truncate.
+    expect(columnTruncates({ kind: 'text', truncate: true, wrap: true })).toBe(false);
+  });
+
+  it('never truncates non-text kinds, even when truncate is set', () => {
+    for (const kind of ['money', 'quantity', 'date', 'date-time', 'status', 'id'] as const) {
+      expect(columnTruncates({ kind, truncate: true })).toBe(false);
+    }
+  });
+});
 
 describe('columnPriorityClass', () => {
   it('maps each priority to its container visibility class', () => {
@@ -123,6 +160,59 @@ describe('columnPriorityClass', () => {
     expect(columnPriorityClass('primary')).toBe('');
     expect(columnPriorityClass('secondary')).toBe('hidden @md:table-cell');
     expect(columnPriorityClass('optional')).toBe('hidden @3xl:table-cell');
+  });
+});
+
+describe('sumDecimalText', () => {
+  it('adds integer texts exactly', () => {
+    expect(sumDecimalText(['30', '10', '20'])).toBe('60');
+  });
+
+  it('keeps the largest fraction length of the inputs', () => {
+    expect(sumDecimalText(['30', '10.5'])).toBe('40.5');
+    expect(sumDecimalText(['0.10', '0.20'])).toBe('0.30');
+  });
+
+  it('avoids floating point error where a float sum would drift', () => {
+    // 0.1 + 0.2 is 0.30000000000000004 as floats.
+    expect(sumDecimalText(['0.1', '0.2'])).toBe('0.3');
+  });
+
+  it('keeps digits beyond the safe integer range exact', () => {
+    // As floats 9007199254740993 rounds to 9007199254740992.
+    expect(sumDecimalText(['9007199254740993', '1'])).toBe('9007199254740994');
+  });
+
+  it('handles negative values, including a total that crosses zero', () => {
+    expect(sumDecimalText(['-0.10', '0.05'])).toBe('-0.05');
+    expect(sumDecimalText(['-5', '5'])).toBe('0');
+  });
+
+  it('sums no values to zero', () => {
+    expect(sumDecimalText([])).toBe('0');
+  });
+
+  it('throws on text that is not an exact decimal', () => {
+    expect(() => sumDecimalText(['1e3'])).toThrow(RangeError);
+    expect(() => sumDecimalText(['12,50'])).toThrow(RangeError);
+    expect(() => sumDecimalText(['+5'])).toThrow(RangeError);
+  });
+});
+
+describe('compareDecimalText', () => {
+  it('orders by value, not by text', () => {
+    expect(compareDecimalText('9.50', '10.00')).toBeLessThan(0);
+    expect(compareDecimalText('10.00', '9.50')).toBeGreaterThan(0);
+    expect(compareDecimalText('-1', '0')).toBeLessThan(0);
+  });
+
+  it('treats equal values as equal even when written differently', () => {
+    expect(compareDecimalText('2', '2.0')).toBe(0);
+    expect(compareDecimalText('-0', '0')).toBe(0);
+  });
+
+  it('throws on text that is not an exact decimal', () => {
+    expect(() => compareDecimalText('1e3', '5')).toThrow(RangeError);
   });
 });
 
@@ -182,6 +272,20 @@ describe('sortTableRows', () => {
     expect(desc[desc.length - 1]?.id).toBe('r4');
   });
 
+  it('sorts money text by exact value, not as text', () => {
+    // As text "9.50" would sort after "10.00"; by value it comes first.
+    const priced: Row[] = [
+      { id: 'a', name: 'A', category: 'x', status: 'paid', amount: '10.00' },
+      { id: 'b', name: 'B', category: 'x', status: 'paid', amount: '9.50' },
+      { id: 'c', name: 'C', category: 'x', status: 'paid', amount: '-0.25' },
+    ];
+    expect(ids(sortTableRows(priced, columns, [{ id: 'amount', desc: false }]))).toEqual([
+      'c',
+      'b',
+      'a',
+    ]);
+  });
+
   it('applies later keys only within equal earlier keys and stays stable', () => {
     const sorted = sortTableRows(rows, columns, [
       { id: 'category', desc: false },
@@ -197,6 +301,7 @@ describe('sortTableRows', () => {
       {
         id: 'name',
         header: 'Name',
+        kind: 'text',
         accessor: (row) => row.name,
         sortValue: (row) => row.name.length,
         sortable: true,
@@ -210,7 +315,7 @@ describe('sortTableRows', () => {
       'r1',
       'r3',
     ]);
-    const byField: DataTableColumn<Row>[] = [{ id: 'status', header: 'Status' }];
+    const byField: DataTableColumn<Row>[] = [{ id: 'status', header: 'Status', kind: 'status' }];
     expect(ids(sortTableRows(rows, byField, [{ id: 'status', desc: false }]))).toEqual([
       'r2',
       'r3',
@@ -223,7 +328,7 @@ describe('sortTableRows', () => {
   it('ignores unknown and non-sortable keys and copies when sorting is empty', () => {
     expect(ids(sortTableRows(rows, columns, [{ id: 'nope', desc: false }]))).toEqual(ids(rows));
     const locked: DataTableColumn<Row>[] = [
-      { id: 'name', header: 'Name', accessor: (row) => row.name, sortable: false },
+      { id: 'name', header: 'Name', kind: 'text', accessor: (row) => row.name, sortable: false },
     ];
     expect(ids(sortTableRows(rows, locked, [{ id: 'name', desc: false }]))).toEqual(ids(rows));
     const unsorted = sortTableRows(rows, columns, []);
@@ -268,9 +373,9 @@ describe('groupTableRows', () => {
     expect(groups.map((group) => group.label)).toEqual(['food (2)', 'goods (3)']);
   });
 
-  it('computes a formatted subtotal per group and handles no rows', () => {
+  it('computes an exact formatted subtotal per group and handles no rows', () => {
     const groups = groupTableRows(rows, (row) => row.category, undefined, undefined, {
-      value: (row) => row.amount ?? 0,
+      value: (row) => row.amount ?? '0',
       format: (total) => `sub:${total}`,
     });
     expect(groups.map((group) => group.subtotalText)).toEqual(['sub:50', 'sub:30']);
@@ -279,30 +384,28 @@ describe('groupTableRows', () => {
 });
 
 describe('computeSummaryCells', () => {
-  it('sums each summary column and formats with summaryFormat when present', () => {
+  it('sums each summable column and formats with summaryFormat when present', () => {
     expect(computeSummaryCells(rows, columns)).toEqual([
       { columnId: 'amount', text: 'total:80' },
       { columnId: 'note', text: '5' },
     ]);
   });
 
-  it('formats default totals with locale grouping instead of raw text', () => {
-    const grouped: DataTableColumn<Row>[] = [
+  it('keeps the exact decimal text of a default total', () => {
+    const priced: DataTableColumn<Row>[] = [
       {
         id: 'amount',
         header: 'Amount',
+        kind: 'money',
         accessor: (row) => row.amount,
-        summaryValue: (row) => row.amount ?? 0,
+        summaryValue: (row) => row.amount ?? '0',
       },
     ];
-    const bigRows: Row[] = [
-      { id: 'big', name: 'Big', category: 'goods', status: 'paid', amount: 1234567 },
+    const cents: Row[] = [
+      { id: 'a', name: 'A', category: 'x', status: 'paid', amount: '0.10' },
+      { id: 'b', name: 'B', category: 'x', status: 'paid', amount: '0.20' },
     ];
-    const cells = computeSummaryCells(bigRows, grouped);
-    expect(cells).toEqual([
-      { columnId: 'amount', text: new Intl.NumberFormat(undefined).format(1234567) },
-    ]);
-    expect(cells[0]?.text).not.toBe('1234567');
+    expect(computeSummaryCells(cents, priced)).toEqual([{ columnId: 'amount', text: '0.30' }]);
   });
 
   it('totals zero for no rows and emits no cells without summary columns', () => {
@@ -311,9 +414,35 @@ describe('computeSummaryCells', () => {
       { columnId: 'note', text: '0' },
     ]);
     const plain: DataTableColumn<Row>[] = [
-      { id: 'name', header: 'Name', accessor: (row) => row.name },
+      { id: 'name', header: 'Name', kind: 'text', accessor: (row) => row.name },
     ];
     expect(computeSummaryCells(rows, plain)).toEqual([]);
+  });
+
+  it('produces no total for a non-summable kind that declares a summaryValue', () => {
+    const dated: DataTableColumn<Row>[] = [
+      {
+        id: 'status',
+        header: 'Status',
+        kind: 'status',
+        accessor: (row) => row.status,
+        summaryValue: () => '1',
+      },
+    ];
+    expect(computeSummaryCells(rows, dated)).toEqual([]);
+  });
+
+  it('throws rather than total a summary value that is not an exact decimal', () => {
+    const broken: DataTableColumn<Row>[] = [
+      {
+        id: 'amount',
+        header: 'Amount',
+        kind: 'money',
+        accessor: (row) => row.amount,
+        summaryValue: () => '1e3',
+      },
+    ];
+    expect(() => computeSummaryCells(rows, broken)).toThrow(RangeError);
   });
 });
 
@@ -441,7 +570,7 @@ describe('downloadCsv', () => {
       revokeObjectURL: vi.fn(),
     });
 
-    expect(downloadCsv('rows.csv', '\uFEFFa,b')).toBe(true);
+    expect(downloadCsv('rows.csv', '﻿a,b')).toBe(true);
 
     const bytes = new Uint8Array((await capturedBlob?.arrayBuffer()) ?? new ArrayBuffer(0));
     expect([...bytes]).toEqual([0xef, 0xbb, 0xbf, 0x61, 0x2c, 0x62]);
@@ -453,9 +582,9 @@ describe('defaultHiddenColumnIds', () => {
     expect(defaultHiddenColumnIds(columns)).toEqual(['note']);
     expect(
       defaultHiddenColumnIds<Row>([
-        { id: 'a', header: 'A', defaultHidden: true },
-        { id: 'b', header: 'B' },
-        { id: 'c', header: 'C', defaultHidden: true, hideable: true },
+        { id: 'a', header: 'A', kind: 'text', defaultHidden: true },
+        { id: 'b', header: 'B', kind: 'text' },
+        { id: 'c', header: 'C', kind: 'text', defaultHidden: true, hideable: true },
       ]),
     ).toEqual(['a', 'c']);
   });
@@ -464,9 +593,9 @@ describe('defaultHiddenColumnIds', () => {
     expect(defaultHiddenColumnIds<Row>([])).toEqual([]);
     expect(
       defaultHiddenColumnIds<Row>([
-        { id: 'a', header: 'A' },
-        { id: 'b', header: 'B', defaultHidden: false },
-        { id: 'c', header: 'C', defaultHidden: undefined },
+        { id: 'a', header: 'A', kind: 'text' },
+        { id: 'b', header: 'B', kind: 'text', defaultHidden: false },
+        { id: 'c', header: 'C', kind: 'text', defaultHidden: undefined },
       ]),
     ).toEqual([]);
   });
@@ -474,9 +603,9 @@ describe('defaultHiddenColumnIds', () => {
   it('excludes non-hideable columns even when marked defaultHidden', () => {
     expect(
       defaultHiddenColumnIds<Row>([
-        { id: 'locked', header: 'Locked', defaultHidden: true, hideable: false },
-        { id: 'open', header: 'Open', defaultHidden: true },
-        { id: 'plain', header: 'Plain', defaultHidden: true, hideable: undefined },
+        { id: 'locked', header: 'Locked', kind: 'text', defaultHidden: true, hideable: false },
+        { id: 'open', header: 'Open', kind: 'text', defaultHidden: true },
+        { id: 'plain', header: 'Plain', kind: 'text', defaultHidden: true, hideable: undefined },
       ]),
     ).toEqual(['open', 'plain']);
   });
@@ -484,8 +613,8 @@ describe('defaultHiddenColumnIds', () => {
   it('lists a duplicated column id once', () => {
     expect(
       defaultHiddenColumnIds<Row>([
-        { id: 'note', header: 'Note', defaultHidden: true },
-        { id: 'note', header: 'Note again', defaultHidden: true },
+        { id: 'note', header: 'Note', kind: 'text', defaultHidden: true },
+        { id: 'note', header: 'Note again', kind: 'text', defaultHidden: true },
       ]),
     ).toEqual(['note']);
   });
@@ -501,8 +630,8 @@ describe('toggleHiddenColumn', () => {
 
   it('refuses to hide a non-hideable column', () => {
     const locked: DataTableColumn<Row>[] = [
-      { id: 'name', header: 'Name', hideable: false },
-      { id: 'amount', header: 'Amount' },
+      { id: 'name', header: 'Name', kind: 'text', hideable: false },
+      { id: 'amount', header: 'Amount', kind: 'money' },
     ];
     expect(toggleHiddenColumn([], 'name', locked)).toEqual([]);
     expect(toggleHiddenColumn([], 'amount', locked)).toEqual(['amount']);
@@ -510,18 +639,18 @@ describe('toggleHiddenColumn', () => {
 
   it('shows a non-hideable column named by a stale hidden list', () => {
     const locked: DataTableColumn<Row>[] = [
-      { id: 'name', header: 'Name', hideable: false },
-      { id: 'amount', header: 'Amount' },
+      { id: 'name', header: 'Name', kind: 'text', hideable: false },
+      { id: 'amount', header: 'Amount', kind: 'money' },
     ];
     expect(toggleHiddenColumn(['name'], 'name', locked)).toEqual([]);
   });
 
   it('refuses to hide the last visible column', () => {
-    const single: DataTableColumn<Row>[] = [{ id: 'only', header: 'Only' }];
+    const single: DataTableColumn<Row>[] = [{ id: 'only', header: 'Only', kind: 'text' }];
     expect(toggleHiddenColumn([], 'only', single)).toEqual([]);
     const pair: DataTableColumn<Row>[] = [
-      { id: 'a', header: 'A' },
-      { id: 'b', header: 'B' },
+      { id: 'a', header: 'A', kind: 'text' },
+      { id: 'b', header: 'B', kind: 'text' },
     ];
     expect(toggleHiddenColumn(['a'], 'b', pair)).toEqual(['a']);
     expect(toggleHiddenColumn(['a'], 'a', pair)).toEqual([]);
@@ -529,9 +658,9 @@ describe('toggleHiddenColumn', () => {
 
   it('counts a non-hideable column as visible for the last-visible guard', () => {
     const cols: DataTableColumn<Row>[] = [
-      { id: 'locked', header: 'Locked', hideable: false },
-      { id: 'a', header: 'A' },
-      { id: 'b', header: 'B' },
+      { id: 'locked', header: 'Locked', kind: 'text', hideable: false },
+      { id: 'a', header: 'A', kind: 'text' },
+      { id: 'b', header: 'B', kind: 'text' },
     ];
     // Locked stays visible, so hiding b after a is allowed.
     expect(toggleHiddenColumn(['a'], 'b', cols)).toEqual(['a', 'b']);
@@ -557,9 +686,9 @@ describe('toggleHiddenColumn', () => {
 
   it('counts duplicated column declarations once for the last-visible guard', () => {
     const duplicated: DataTableColumn<Row>[] = [
-      { id: 'a', header: 'A' },
-      { id: 'a', header: 'A again' },
-      { id: 'b', header: 'B' },
+      { id: 'a', header: 'A', kind: 'text' },
+      { id: 'a', header: 'A again', kind: 'text' },
+      { id: 'b', header: 'B', kind: 'text' },
     ];
     expect(toggleHiddenColumn([], 'a', duplicated)).toEqual(['a']);
     expect(toggleHiddenColumn(['b'], 'a', duplicated)).toEqual(['b']);
@@ -582,9 +711,9 @@ describe('createClientTableQuery', () => {
       rows,
       columns,
       facets: [{ id: 'status', values: (row) => row.status }],
-      rangeValue: (row) => row.amount,
+      rangeValue: (row) => (row.amount === null ? null : Number(row.amount)),
       groupSubtotal: {
-        value: (row) => row.amount ?? 0,
+        value: (row) => row.amount ?? '0',
         format: (total) => `sub:${total}`,
       },
     });
@@ -722,7 +851,7 @@ describe('createClientTableQuery', () => {
       columns,
       groupLabel: (key, groupRows) => `${key}:${groupRows.length}`,
       groupSubtotal: {
-        value: (row) => row.amount ?? 0,
+        value: (row) => row.amount ?? '0',
         format: (total) => `sub:${total}`,
       },
     });

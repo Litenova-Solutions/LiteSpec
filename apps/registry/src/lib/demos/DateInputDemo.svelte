@@ -1,13 +1,12 @@
 <script lang="ts">
 	import DateInput from '#blocks/DateInput.svelte';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import type { DemoProps } from './types.js';
 
 	let { stress = false, locale = 'en' }: DemoProps = $props();
 
 	let startValue = $state('');
 	let dueValue = $state('2026-03-15');
-	let startInvalid = $state(false);
+	let readonlyValue = $state('2026-07-04');
 
 	const minValue = '2026-01-01';
 	const maxValue = '2026-12-31';
@@ -25,40 +24,95 @@
 </script>
 
 <div class="max-w-sm space-y-5">
-	<div class="space-y-2">
-		<Label for="demo-date-start">
-			{stress ? 'Project start date for the reporting period' : 'Start date'}
-		</Label>
-		<DateInput
-			id="demo-date-start"
-			bind:value={startValue}
-			{locale}
-			{minValue}
-			{maxValue}
-			clearable
-			placeholder={stress ? 'Day, month, year' : undefined}
-			onInvalidChange={(invalid) => (startInvalid = invalid)}
-		/>
-		<p class="text-sm text-muted-foreground">
-			Bounded between {formatIsoDate(minValue)} and {formatIsoDate(maxValue)}. Type a date in this
-			locale order, or use the calendar button.
-		</p>
-		{#if startInvalid}
-			<p class="text-sm text-destructive" role="alert">
-				That date is not valid. Enter a real day, month, and year within the bounds.
-			</p>
-		{/if}
-		<p class="text-sm text-muted-foreground" aria-live="polite">
-			Start ISO date: <span class="font-mono text-foreground">{startValue || '(none)'}</span>
-		</p>
-	</div>
+	<DateInput
+		label={stress ? 'Project start date for the reporting period' : 'Start date'}
+		bind:value={startValue}
+		{locale}
+		{minValue}
+		{maxValue}
+		defaultMonthIso="2026-01-01"
+		clearable
+		placeholder={stress ? 'Day, month, year' : undefined}
+		id="demo-date-start"
+	/>
+	<p class="text-sm text-muted-foreground" aria-live="polite">
+		Start ISO date: <span class="font-mono text-foreground">{startValue || '(none)'}</span>
+	</p>
 
-	<div class="space-y-2">
-		<Label for="demo-date-due">Due date</Label>
-		<DateInput id="demo-date-due" bind:value={dueValue} {locale} {minValue} {maxValue} clearable />
-		<p class="text-sm text-muted-foreground" aria-live="polite">
-			Due date: <span class="font-medium text-foreground">{formatIsoDate(dueValue)}</span>
-			<span class="font-mono"> ({dueValue || '(none)'})</span>
-		</p>
-	</div>
+	<DateInput
+		label="Due date"
+		bind:value={dueValue}
+		{locale}
+		{minValue}
+		{maxValue}
+		clearable
+		id="demo-date-due"
+	/>
+	<p class="text-sm text-muted-foreground" aria-live="polite">
+		Due date: <span class="font-medium text-foreground">{formatIsoDate(dueValue)}</span>
+	</p>
+
+	<DateInput
+		label="Outside the allowed dates"
+		value="2025-06-01"
+		{locale}
+		{minValue}
+		{maxValue}
+		id="demo-date-outside"
+	/>
+
+	<DateInput
+		label="Entry only, no calendar"
+		value="2026-05-20"
+		{locale}
+		{minValue}
+		{maxValue}
+		showCalendarTrigger={false}
+		showHint={false}
+		id="demo-date-typed"
+	/>
+
+	<DateInput
+		label="Read only"
+		bind:value={readonlyValue}
+		{locale}
+		readonly
+		id="demo-date-readonly"
+	/>
+
+	<DateInput
+		label="Disabled"
+		value="2026-09-01"
+		{locale}
+		disabled
+		id="demo-date-disabled"
+	/>
+
+	<DateInput
+		label="Fixed to the UK order"
+		value="2026-02-14"
+		locale="en-GB"
+		{minValue}
+		{maxValue}
+		id="demo-date-uk"
+	/>
+
+	<DateInput
+		label="Caller-supplied error text"
+		value=""
+		{locale}
+		ariaInvalid
+		invalidLabel="Enter a due date on or before the contract end."
+		id="demo-date-custom-error"
+	/>
+
+	<DateInput
+		label="Named for a form field"
+		value="2026-10-10"
+		{locale}
+		name="renewal_date"
+		{minValue}
+		{maxValue}
+		id="demo-date-named"
+	/>
 </div>

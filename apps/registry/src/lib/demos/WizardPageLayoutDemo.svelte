@@ -61,7 +61,6 @@
 <WizardPageLayout
 	title={stress ? 'Create a project in the complete workspace' : 'Create a project'}
 	description="Complete every step, then submit. Completed steps can be revisited from the stepper."
-	variant="split-aside"
 	{steps}
 	{currentStep}
 	{finished}
@@ -72,7 +71,6 @@
 			? `${steps.length} of ${steps.length} steps complete`
 			: `${currentStep} of ${steps.length} steps complete`,
 		completedCount: finished ? steps.length : currentStep,
-		totalCount: steps.length,
 		steps: readinessSteps
 	}}
 	onBack={() => {
@@ -97,30 +95,6 @@
 				description="Add a billing email on the Billing step before submitting."
 			/>
 		{/if}
-	{/snippet}
-
-	{#snippet aside()}
-		<div class="space-y-3 rounded-lg border p-4">
-			<h3 class="text-sm font-semibold">Summary</h3>
-			<dl class="space-y-2 text-sm">
-				<div class="flex justify-between gap-3">
-					<dt class="text-muted-foreground">Project</dt>
-					<dd class="font-medium">{projectName || '(unnamed)'}</dd>
-				</div>
-				<div class="flex justify-between gap-3">
-					<dt class="text-muted-foreground">Workspace</dt>
-					<dd class="font-medium">{workspaceName || '(unnamed)'}</dd>
-				</div>
-				<div class="flex justify-between gap-3">
-					<dt class="text-muted-foreground">Billing email</dt>
-					<dd class="font-medium">{billingEmail || '(none)'}</dd>
-				</div>
-				<div class="flex justify-between gap-3">
-					<dt class="text-muted-foreground">Step</dt>
-					<dd class="font-medium">{currentStep + 1} of {steps.length}</dd>
-				</div>
-			</dl>
-		</div>
 	{/snippet}
 
 	{#if finished}

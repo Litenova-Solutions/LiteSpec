@@ -12,9 +12,7 @@
 		backHref = undefined,
 		backLabel = 'Back',
 		state = 'ready',
-		width = 'default',
 		actions = undefined,
-		badge = undefined,
 		tabs = undefined,
 		emptyTitle = 'Nothing here yet',
 		emptyDescription = undefined,
@@ -29,12 +27,11 @@
 		guardActionHref = undefined,
 		guardActionLabel = 'Back to home',
 		status = undefined,
-		asideLabel = 'Details',
-		asideWidth = 'default',
-		stickyAside = true,
-		aside = undefined,
-		footer = undefined,
-		children = undefined,
+		factsLabel = 'Details',
+		facts = undefined,
+		documentBody = undefined,
+		activityLabel = 'Activity',
+		activity = undefined,
 		class: className = ''
 	}: {
 		title: string;
@@ -42,9 +39,7 @@
 		backHref?: string | undefined;
 		backLabel?: string | undefined;
 		state?: PageFrameState | undefined;
-		width?: 'default' | 'narrow' | 'wide' | undefined;
 		actions?: Snippet | undefined;
-		badge?: Snippet | undefined;
 		tabs?: Snippet | undefined;
 		emptyTitle?: string | undefined;
 		emptyDescription?: string | undefined;
@@ -59,28 +54,18 @@
 		guardActionHref?: string | undefined;
 		guardActionLabel?: string | undefined;
 		status?: { label: string; tone?: StatusTone | undefined } | undefined;
-		asideLabel?: string | undefined;
-		asideWidth?: 'default' | 'wide' | undefined;
-		stickyAside?: boolean | undefined;
-		aside?: Snippet | undefined;
-		footer?: Snippet | undefined;
-		children?: Snippet | undefined;
+		factsLabel?: string | undefined;
+		facts?: Snippet | undefined;
+		documentBody?: Snippet | undefined;
+		activityLabel?: string | undefined;
+		activity?: Snippet | undefined;
 		class?: string | undefined;
 	} = $props();
-
-const asideGridClass = $derived(
-	asideWidth === 'wide'
-		? '@2xl:grid-cols-[minmax(0,1fr)_24rem]'
-		: '@2xl:grid-cols-[minmax(0,1fr)_20rem]'
-);
-const stickyAsideClass = $derived(stickyAside ? '@2xl:sticky @2xl:top-16' : '');
 </script>
 
 {#snippet statusBadge()}
 	{#if status !== undefined}
 		<StatusBadge label={status.label} tone={status.tone ?? 'neutral'} />
-	{:else}
-		{@render badge?.()}
 	{/if}
 {/snippet}
 
@@ -91,7 +76,6 @@ const stickyAsideClass = $derived(stickyAside ? '@2xl:sticky @2xl:top-16' : '');
 		{backHref}
 		{backLabel}
 		{state}
-		{width}
 		{actions}
 		badge={statusBadge}
 		{tabs}
@@ -108,29 +92,33 @@ const stickyAsideClass = $derived(stickyAside ? '@2xl:sticky @2xl:top-16' : '');
 		{guardActionHref}
 		{guardActionLabel}
 	>
-		{#if aside !== undefined}
-			<div
-				class={cn(
-					'grid items-start gap-6',
-					asideGridClass
-				)}
-			>
-				<div class="min-w-0 space-y-4">
-					{@render children?.()}
-				</div>
-				<aside aria-label={asideLabel} class={cn('min-w-0 self-start', stickyAsideClass)}>
-					{@render aside()}
+		<div
+			class={cn(
+				'grid min-w-0 items-start gap-6',
+				facts !== undefined && '@lg:grid-cols-[minmax(0,1fr)_20rem]'
+			)}
+		>
+			{#if facts !== undefined}
+				<aside
+					aria-label={factsLabel}
+					data-region="facts"
+					class="min-w-0 @lg:sticky @lg:top-16 @lg:col-start-2 @lg:row-start-1"
+				>
+					{@render facts()}
 				</aside>
+			{/if}
+			<div class="flex min-w-0 flex-col gap-6 @lg:col-start-1 @lg:row-start-1">
+				{#if documentBody !== undefined}
+					<div data-region="document" class="min-w-0">
+						{@render documentBody()}
+					</div>
+				{/if}
+				{#if activity !== undefined}
+					<section aria-label={activityLabel} data-region="activity" class="min-w-0">
+						{@render activity()}
+					</section>
+				{/if}
 			</div>
-		{:else}
-			<div class="min-w-0 space-y-4">
-				{@render children?.()}
-			</div>
-		{/if}
-		{#if footer !== undefined}
-			<div class="sticky bottom-0 border-t bg-background/95 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] mt-4">
-				{@render footer()}
-			</div>
-		{/if}
+		</div>
 	</PageFrame>
 </div>

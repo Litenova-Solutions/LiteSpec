@@ -71,8 +71,10 @@
 						kindLabel: 'Report',
 						title: 'Quarterly report',
 						subtitle: 'Finance',
+						meta: 'Due Friday',
 						amountText: formatAmountText(locale, 1240.5),
-						status: { label: 'Pending', tone: 'caution' }
+						status: { label: 'Pending', tone: 'caution' },
+						href: '#queue-quarterly-report'
 					},
 					{
 						id: 'q2',
@@ -80,7 +82,13 @@
 						title: 'Budget request',
 						subtitle: 'Operations',
 						amountText: formatAmountText(locale, 860),
-						status: { label: 'Pending', tone: 'caution' }
+						status: { label: 'Pending', tone: 'caution' },
+						actions: [
+							{ label: 'Approve', onSelect: () => openItem('Budget request', 'Approved') },
+							{ label: 'Return', onSelect: () => openItem('Budget request', 'Returned') },
+							{ label: 'Withdraw', destructive: true, onSelect: () => openItem('Budget request', 'Withdrawn') },
+							{ label: 'Archive', disabled: true }
+						]
 					},
 					{
 						id: 'q3',
@@ -110,8 +118,8 @@
 		}
 	]);
 
-	function openItem(item: QueueListItem): void {
-		status = `Opened ${item.title}.`;
+	function openItem(itemTitle: string, outcome: string): void {
+		status = `${outcome} ${itemTitle}.`;
 	}
 
 	const sections: QueueListSection[] = $derived([
@@ -121,8 +129,10 @@
 			countText: formatCountText(locale, reviewItems.length),
 			items: reviewItems.map((item) => ({
 				...item,
-				actions: [{ label: 'Open', onSelect: () => openItem(item) }]
-			}))
+				actions: item.actions ?? [{ label: 'Open', onSelect: () => openItem(item.title, 'Opened') }]
+			})),
+			viewAllHref: '#queue-review',
+			viewAllLabel: 'See all reviews'
 		},
 		{
 			id: 'done',
@@ -130,8 +140,20 @@
 			countText: formatCountText(locale, doneItems.length),
 			items: doneItems.map((item) => ({
 				...item,
-				actions: [{ label: 'Open', onSelect: () => openItem(item) }]
+				actions: [{ label: 'Open', onSelect: () => openItem(item.title, 'Opened') }]
 			}))
+		},
+		{
+			id: 'waiting',
+			label: 'Waiting on others',
+			items: [],
+			emptyText: 'Nothing is waiting on another team.'
+		},
+		{
+			id: 'loading',
+			label: 'Loading',
+			items: [],
+			loading: true
 		},
 		...(showFailed
 			? [
@@ -175,15 +197,14 @@
 		{/if}
 	</div>
 
-	<QueueList title="Work queue" headingLevel={3} {sections} layout="tabbed" bind:activeSectionId />
+	<QueueList title="Work queue" headingLevel={3} {sections} bind:activeSectionId />
 
 	<QueueList
-		variant="card"
 		title="Expense approvals"
 		headingLevel={3}
 		description="Claimwick expense reports and receipts waiting for a decision."
-		headerBadge="3 items"
-		layout="sections"
+		headerBadge="Due Friday"
+		sectionsLabel="Approval sections"
 		sections={[
 			{
 				id: 'approvals',
@@ -214,10 +235,9 @@
 						amountText: formatAmountText(locale, 186.4),
 						status: { label: 'Receipt needed', tone: 'destructive' },
 						icon: receiptIcon,
-						actionVariant: 'outline',
-						actionShowArrow: true,
 						actions: [
-							{ label: 'Review', onSelect: () => (status = 'Opened the train tickets receipt.') }
+							{ label: 'Request', onSelect: () => (status = 'Requested the train tickets receipt.') },
+							{ label: 'Delete', destructive: true, onSelect: () => (status = 'Deleted the train tickets receipt.') }
 						]
 					},
 					{
@@ -228,8 +248,7 @@
 						amountText: formatAmountText(locale, 324.9),
 						status: { label: 'Waiting', tone: 'info' },
 						icon: receiptIcon,
-						actionVariant: 'outline',
-						actionShowArrow: true,
+						href: '#expense-client-dinner',
 						actions: [
 							{ label: 'Review', onSelect: () => (status = 'Opened the client dinner expense report.') }
 						]

@@ -11,9 +11,13 @@
 <script lang="ts">
 	import PageFrame from './PageFrame.svelte';
 	import type { PageFrameState } from './PageFrame.svelte';
+	import {
+		navigationNeedsGuard,
+		settingsActiveId,
+		unloadNeedsWarning
+	} from './layout-flow-helpers.js';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { cn } from '#lib/utils.js';
 	import type { Snippet } from 'svelte';
@@ -23,8 +27,7 @@
 		description = undefined,
 		backHref = undefined,
 		backLabel = 'Back',
-		state = 'ready',
-		width = 'default',
+		state: frameState = 'ready',
 		actions = undefined,
 		badge = undefined,
 		tabs = undefined,
@@ -44,12 +47,16 @@
 		activeId = $bindable(''),
 		onSelect = undefined,
 		navLabel = 'Settings sections',
-		mobileNav = 'pills',
 		dirty = false,
 		saving = false,
 		unsavedLabel = 'You have unsaved changes.',
 		saveLabel = 'Save changes',
 		discardLabel = 'Discard',
+		leaveTitle = 'Leave without saving?',
+		leaveDescription = 'Your unsaved changes will be lost.',
+		leaveLabel = 'Leave',
+		stayLabel = 'Stay',
+		onLeave = undefined,
 		onSave = undefined,
 		onDiscard = undefined,
 		children = undefined,
@@ -60,7 +67,6 @@
 		backHref?: string | undefined;
 		backLabel?: string | undefined;
 		state?: PageFrameState | undefined;
-		width?: 'default' | 'narrow' | 'wide' | undefined;
 		actions?: Snippet | undefined;
 		badge?: Snippet | undefined;
 		tabs?: Snippet | undefined;
@@ -80,68 +86,93 @@
 		activeId?: string | undefined;
 		onSelect?: ((id: string) => void) | undefined;
 		navLabel?: string | undefined;
-		mobileNav?: 'pills' | 'select' | undefined;
 		dirty?: boolean | undefined;
 		saving?: boolean | undefined;
 		unsavedLabel?: string | undefined;
 		saveLabel?: string | undefined;
 		discardLabel?: string | undefined;
+		leaveTitle?: string | undefined;
+		leaveDescription?: string | undefined;
+		leaveLabel?: string | undefined;
+		stayLabel?: string | undefined;
+		onLeave?: ((href: string) => void) | undefined;
 		onSave?: (() => void) | undefined;
 		onDiscard?: (() => void) | undefined;
 		children?: Snippet | undefined;
 		class?: string | undefined;
 	} = $props();
 
-	const uid = $props.id();
-	const sectionSelectId = `${uid}-settings-section`;
+	const sectionIds = $derived(navItems.map((item) => item.id));
+	const shownId = $derived(settingsActiveId(sectionIds, activeId));
 
-	const selectValue = $derived(
-		navItems.some((item) => item.id === activeId) ? (activeId ?? '') : (navItems[0]?.id ?? '')
-	);
-
+	// A removed or unknown section id falls back to the first section, so the
+	// bound id always names a section that is shown.
 	$effect(() => {
-		const firstItem = navItems[0];
-		if (firstItem !== undefined && !navItems.some((item) => item.id === activeId)) {
-			activeId = firstItem.id;
+		if (shownId !== activeId) {
+			activeId = shownId;
 		}
 	});
+
+	let leaveOpen = $state(false);
+	let pendingItem = $state<SettingsNavItem | undefined>(undefined);
+	let leaving = $state(false);
 
 	function selectSection(id: string): void {
 		activeId = id;
 		onSelect?.(id);
 	}
 
-	function handleSelectChange(value: string): void {
-		selectSection(value);
+	function handleLinkClick(event: MouseEvent, item: SettingsNavItem): void {
+		if (!navigationNeedsGuard(dirty, item.href)) {
+			selectSection(item.id);
+			return;
+		}
+		event.preventDefault();
+		pendingItem = item;
+		leaveOpen = true;
 	}
 
-	const navItemClass = (isActive: boolean): string =>
+	function confirmLeave(): void {
+		const item = pendingItem;
+		if (item?.href === undefined) return;
+		leaving = true;
+		selectSection(item.id);
+		if (onLeave !== undefined) {
+			onLeave(item.href);
+		} else {
+			window.location.assign(item.href);
+		}
+	}
+
+	function handleBeforeUnload(event: BeforeUnloadEvent): void {
+		if (!unloadNeedsWarning(dirty, leaving)) return;
+		event.preventDefault();
+		event.returnValue = '';
+	}
+
+	const itemClass = (isActive: boolean): string =>
 		cn(
-			'flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+			'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @2xl:flex @2xl:h-auto @2xl:w-full @2xl:min-w-0 @2xl:justify-between @2xl:gap-2 @2xl:rounded-lg @2xl:px-3 @2xl:py-2 @2xl:text-start',
 			isActive
 				? 'bg-muted font-medium text-foreground'
 				: 'text-muted-foreground hover:bg-muted hover:text-foreground'
 		);
-
-	const pillItemClass = (isActive: boolean): string =>
-		cn(
-			'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-			isActive
-				? 'bg-secondary text-secondary-foreground'
-				: 'text-muted-foreground hover:bg-muted hover:text-foreground'
-		);
 </script>
 
-{#snippet navItemContent(item: SettingsNavItem)}
-	<span class="flex min-w-0 flex-1 flex-col">
-		<span title={item.label} class="truncate">{item.label}</span>
+<svelte:window onbeforeunload={handleBeforeUnload} />
+
+{#snippet itemContent(item: SettingsNavItem)}
+	<span class="flex min-w-0 flex-col @2xl:flex-1">
+		<span title={item.label} class="truncate whitespace-nowrap @2xl:whitespace-normal">{item.label}</span>
 		{#if item.description !== undefined}
-			<span class="text-muted-foreground text-xs [overflow-wrap:anywhere]">{item.description}</span>
+			<span class="hidden text-xs text-muted-foreground [overflow-wrap:anywhere] @2xl:block"
+				>{item.description}</span
+			>
 		{/if}
 	</span>
 	{#if item.badge !== undefined}
 		<span
-			class="bg-muted text-muted-foreground shrink-0 rounded-full border px-1.5 py-0.5 text-xs font-medium tabular-nums"
+			class="shrink-0 rounded-full border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums"
 			>{item.badge}</span
 		>
 	{/if}
@@ -153,8 +184,7 @@
 		{description}
 		{backHref}
 		{backLabel}
-		{state}
-		{width}
+		state={frameState}
 		{actions}
 		{badge}
 		{tabs}
@@ -172,109 +202,61 @@
 		{guardActionLabel}
 	>
 		<div class="grid items-start gap-6 @2xl:grid-cols-[13rem_minmax(0,1fr)]">
-			<div class="min-w-0">
-				{#if mobileNav === 'select'}
-					<div class="flex flex-col gap-1.5 @2xl:hidden">
-						<Label for={sectionSelectId}>{navLabel}</Label>
-						<Select.Root type="single" value={selectValue} onValueChange={handleSelectChange}>
-							<Select.Trigger id={sectionSelectId} class="w-full">
-								<Select.Value />
-							</Select.Trigger>
-							<Select.Content>
-								{#each navItems as item (item.id)}
-									<Select.Item value={item.id} label={item.label} />
-								{/each}
-							</Select.Content>
-						</Select.Root>
-					</div>
-				{:else}
-					<nav aria-label={navLabel} class="@2xl:hidden">
-						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-						<div
-							class="flex gap-1 overflow-x-auto overflow-y-hidden pb-1"
-							role="region"
-							aria-label={navLabel}
-							tabindex="0"
-						>
-							{#each navItems as item (item.id)}
-								{#if item.href !== undefined}
-									<a
-										href={item.href}
-										aria-current={item.id === activeId ? 'page' : undefined}
-										class={pillItemClass(item.id === activeId)}
-										onclick={() => selectSection(item.id)}
-									>
-										<span title={item.label} class="whitespace-nowrap">{item.label}</span>
-										{#if item.badge !== undefined}
-											<span
-												class="bg-muted text-muted-foreground shrink-0 rounded-full border px-1.5 py-0.5 text-xs font-medium tabular-nums"
-												>{item.badge}</span
-											>
-										{/if}
-									</a>
-								{:else}
-									<button
-										type="button"
-										aria-current={item.id === activeId ? 'page' : undefined}
-										class={pillItemClass(item.id === activeId)}
-										onclick={() => selectSection(item.id)}
-									>
-										<span title={item.label} class="whitespace-nowrap">{item.label}</span>
-										{#if item.badge !== undefined}
-											<span
-												class="bg-muted text-muted-foreground shrink-0 rounded-full border px-1.5 py-0.5 text-xs font-medium tabular-nums"
-												>{item.badge}</span
-											>
-										{/if}
-									</button>
-								{/if}
-							{/each}
-						</div>
-					</nav>
-				{/if}
-				<nav aria-label={navLabel} class="hidden @2xl:sticky @2xl:top-16 @2xl:block">
-					<ul class="space-y-1">
+			<nav aria-label={navLabel} class="min-w-0 @2xl:sticky @2xl:top-16">
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+				<div
+					class="overflow-x-auto overflow-y-hidden pb-1 @2xl:overflow-visible @2xl:pb-0"
+					role="region"
+					aria-label={navLabel}
+					tabindex="0"
+				>
+					<ul class="flex gap-1 @2xl:flex-col">
 						{#each navItems as item (item.id)}
-							<li>
+							<li class="shrink-0 @2xl:w-full">
 								{#if item.href !== undefined}
 									<a
 										href={item.href}
-										aria-current={item.id === activeId ? 'page' : undefined}
-										class={navItemClass(item.id === activeId)}
-										onclick={() => selectSection(item.id)}
+										aria-current={item.id === shownId ? 'page' : undefined}
+										class={itemClass(item.id === shownId)}
+										onclick={(event) => handleLinkClick(event, item)}
 									>
-										{@render navItemContent(item)}
+										{@render itemContent(item)}
 									</a>
 								{:else}
 									<button
 										type="button"
-										aria-current={item.id === activeId ? 'page' : undefined}
-										class={navItemClass(item.id === activeId)}
+										aria-current={item.id === shownId ? 'page' : undefined}
+										class={itemClass(item.id === shownId)}
 										onclick={() => selectSection(item.id)}
 									>
-										{@render navItemContent(item)}
+										{@render itemContent(item)}
 									</button>
 								{/if}
 							</li>
 						{/each}
 					</ul>
-				</nav>
-			</div>
+				</div>
+			</nav>
 			<div class="min-w-0 max-w-3xl space-y-6">
 				{@render children?.()}
 			</div>
 		</div>
 		{#if dirty}
 			<div
-				class="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-sm mt-4"
+				class="sticky bottom-0 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-sm"
 				aria-busy={saving || undefined}
 			>
-				<p class="text-muted-foreground min-w-0 text-sm">{unsavedLabel}</p>
-				<div class="ml-auto flex flex-wrap items-center gap-2">
-					<Button variant="outline" disabled={saving} onclick={() => onDiscard?.()}>
+				<p class="min-w-0 text-sm text-muted-foreground">{unsavedLabel}</p>
+				<div class="ms-auto flex flex-wrap items-center gap-2">
+					<Button
+						variant="outline"
+						class="min-h-11 @md:min-h-8"
+						disabled={saving}
+						onclick={() => onDiscard?.()}
+					>
 						{discardLabel}
 					</Button>
-					<Button disabled={saving} onclick={() => onSave?.()}>
+					<Button class="min-h-11 @md:min-h-8" disabled={saving} onclick={() => onSave?.()}>
 						{#if saving}
 							<Spinner class="size-4 motion-reduce:animate-none" aria-hidden="true" />
 						{/if}
@@ -285,3 +267,16 @@
 		{/if}
 	</PageFrame>
 </div>
+
+<AlertDialog.Root bind:open={leaveOpen}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>{leaveTitle}</AlertDialog.Title>
+			<AlertDialog.Description>{leaveDescription}</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel variant="outline">{stayLabel}</AlertDialog.Cancel>
+			<AlertDialog.Action variant="destructive" onclick={confirmLeave}>{leaveLabel}</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

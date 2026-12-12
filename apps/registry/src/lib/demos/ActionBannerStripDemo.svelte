@@ -114,12 +114,17 @@
 						count: 12,
 						tone: 'caution',
 						onSelect: () => (status = 'Opened the pending reviews from the banner pill.')
+					},
+					{
+						id: 'period',
+						label: 'February period',
+						href: '#expense-period'
 					}
 				]
 	);
 </script>
 
-<div class="space-y-4">
+<div class="space-y-6">
 	<div class="flex flex-wrap items-center gap-2">
 		<Button
 			size="sm"
@@ -133,117 +138,123 @@
 		<span class="text-xs text-muted-foreground">Applies to every banner below.</span>
 	</div>
 
-	{#if visible}
+	<section class="space-y-3">
+		<h3 class="text-sm font-semibold">Call to action bar</h3>
+		{#if visible}
+			<ActionBannerStrip
+				variant="cta-bar"
+				tone="caution"
+				{compact}
+				title={stress
+					? 'Quarterly expense report needs review before it can be sent to the whole workspace'
+					: 'Quarterly expense report needs review'}
+				description={stress
+					? 'The report deadline is this week, and every open item must be settled before it is sent.'
+					: 'The report deadline is this week.'}
+				{pills}
+			>
+				{#snippet actions()}
+					<Button
+						size="sm"
+						variant="outline"
+						onclick={() => (status = 'Opened the quarterly expense report from the banner action.')}
+					>
+						Review report
+					</Button>
+					<Button size="sm" variant="outline" onclick={() => (visible = false)}>Dismiss</Button>
+				{/snippet}
+			</ActionBannerStrip>
+		{:else}
+			<div class="flex items-center gap-3">
+				<p class="text-sm text-muted-foreground">Banner dismissed.</p>
+				<Button variant="outline" size="sm" class="min-h-8" onclick={() => (visible = true)}>
+					Show banner again
+				</Button>
+			</div>
+		{/if}
+
+		{#if status !== ''}
+			<p class="text-sm text-muted-foreground" aria-live="polite">{status}</p>
+		{/if}
+
+		<ActionBannerStrip variant="cta-bar" tone="info" {compact} title="Title only, with no description, pills or actions" />
+	</section>
+
+	<section class="space-y-3">
+		<h3 class="text-sm font-semibold">Inline alert</h3>
 		<ActionBannerStrip
-			variant="cta-bar"
-			tone="caution"
+			variant="inline-alert"
+			tone="positive"
 			{compact}
 			title={stress
-				? 'Quarterly expense report needs review before it can be sent to the whole workspace'
-				: 'Quarterly expense report needs review'}
-			description={stress
-				? 'Three tasks are blocked, twelve items wait for review, seven expenses are missing receipts, and the report deadline is this week.'
-				: 'Three tasks are blocked and twelve items wait for review.'}
-			{pills}
+				? 'All bank syncs completed for every workspace account this morning'
+				: 'All syncs completed'}
+			description={`${formatCountText(locale, 42)} items synced successfully.`}
+			pills={[
+				{
+					id: 'done',
+					label: 'View sync log',
+					onSelect: () => (status = 'Opened the sync log from the inline alert pill.')
+				}
+			]}
 		>
 			{#snippet actions()}
 				<Button
 					size="sm"
 					variant="outline"
-					onclick={() => (status = 'Opened the quarterly expense report from the banner action.')}
+					onclick={() => (status = 'Opened the sync settings from the inline alert action.')}
 				>
-					Review report
+					Sync settings
 				</Button>
-				<Button size="sm" variant="outline" onclick={() => (visible = false)}>Dismiss</Button>
 			{/snippet}
 		</ActionBannerStrip>
-	{:else}
-		<div class="flex items-center gap-3">
-			<p class="text-sm text-muted-foreground">Banner dismissed.</p>
-			<Button variant="outline" size="sm" class="min-h-8" onclick={() => (visible = true)}>
-				Show banner again
-			</Button>
+
+		<ActionBannerStrip variant="inline-alert" tone="neutral" {compact} title="Title only, with no description, pills or actions" />
+	</section>
+
+	<section class="space-y-3">
+		<h3 class="text-sm font-semibold">All tones in call to action bar and inline alert</h3>
+		<div class="space-y-3">
+			{#each toneExamples as example (example.tone)}
+				<div class="grid gap-3 @lg:grid-cols-2">
+					<ActionBannerStrip
+						variant="cta-bar"
+						tone={example.tone}
+						{compact}
+						title={stress
+							? `${example.title} and the matching action is waiting for the workspace owner`
+							: example.title}
+						description={example.description}
+						pills={[
+							{
+								id: example.pillId,
+								label: example.pillLabel,
+								onSelect: () => (status = example.pillStatus)
+							}
+						]}
+					/>
+					<ActionBannerStrip
+						variant="inline-alert"
+						tone={example.tone}
+						{compact}
+						title={example.title}
+						description={example.description}
+						pills={[
+							{
+								id: example.pillId,
+								label: example.pillLabel,
+								onSelect: () => (status = example.pillStatus)
+							}
+						]}
+					>
+						{#snippet actions()}
+							<Button size="sm" variant="outline" onclick={() => (status = example.pillStatus)}>
+								Open
+							</Button>
+						{/snippet}
+					</ActionBannerStrip>
+				</div>
+			{/each}
 		</div>
-	{/if}
-
-	{#if status !== ''}
-		<p class="text-sm text-muted-foreground" aria-live="polite">{status}</p>
-	{/if}
-
-	<ActionBannerStrip
-		variant="inline-alert"
-		tone="positive"
-		{compact}
-		title={stress
-			? 'All bank syncs completed for every workspace account this morning'
-			: 'All syncs completed'}
-		description={`${formatCountText(locale, 42)} items synced successfully.`}
-		pills={[
-			{
-				id: 'done',
-				label: 'View sync log',
-				onSelect: () => (status = 'Opened the sync log from the inline alert pill.')
-			}
-		]}
-	>
-		{#snippet actions()}
-			<Button
-				size="sm"
-				variant="outline"
-				onclick={() => (status = 'Opened the sync settings from the inline alert action.')}
-			>
-				Sync settings
-			</Button>
-		{/snippet}
-	</ActionBannerStrip>
-
-	<div class="space-y-3">
-		<p class="text-xs font-medium text-muted-foreground">
-			All tones in CTA bar and inline alert
-		</p>
-		<div class="@container">
-			<div class="space-y-3">
-				{#each toneExamples as example (example.tone)}
-					<div class="grid gap-3 @lg:grid-cols-2">
-						<ActionBannerStrip
-							variant="cta-bar"
-							tone={example.tone}
-							{compact}
-							title={stress
-								? `${example.title} and the matching action is waiting for the workspace owner`
-								: example.title}
-							description={example.description}
-							pills={[
-								{
-									id: example.pillId,
-									label: example.pillLabel,
-									onSelect: () => (status = example.pillStatus)
-								}
-							]}
-						/>
-						<ActionBannerStrip
-							variant="inline-alert"
-							tone={example.tone}
-							{compact}
-							title={example.title}
-							description={example.description}
-							pills={[
-								{
-									id: example.pillId,
-									label: example.pillLabel,
-									onSelect: () => (status = example.pillStatus)
-								}
-							]}
-						>
-							{#snippet actions()}
-								<Button size="sm" variant="outline" onclick={() => (status = example.pillStatus)}>
-									Open
-								</Button>
-							{/snippet}
-						</ActionBannerStrip>
-					</div>
-				{/each}
-			</div>
-		</div>
-	</div>
+	</section>
 </div>

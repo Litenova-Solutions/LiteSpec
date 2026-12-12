@@ -69,6 +69,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import { untrack, type Snippet } from 'svelte';
 	import StatusBadge from './StatusBadge.svelte';
+	import { isCompanionBusy } from './overlay-helpers.js';
 	import { cn } from '#lib/utils.js';
 
 	const defaultLabels: CompanionSheetLabels = {
@@ -157,8 +158,9 @@
 		)
 	);
 
-	const busy = $derived(pending || activeController !== undefined || hasActiveAssistantStatus);
-	const showBusyBar = $derived(busy && (!pending || hasActiveAssistantStatus));
+	const busy = $derived(
+		isCompanionBusy(pending, activeController !== undefined, hasActiveAssistantStatus)
+	);
 
 	const showComposer = $derived(allowFreeText && onAsk !== undefined);
 
@@ -276,11 +278,15 @@
 	<Sheet.Content
 		side="right"
 		showCloseButton={false}
-		class={cn('flex w-[calc(100vw-1.5rem)] flex-col gap-0 p-0 sm:max-w-md', className)}
+		class={cn(
+				'flex flex-col gap-0 p-0',
+				'data-[side=right]:w-[calc(100vw-2rem)] data-[side=right]:sm:max-w-md',
+				className
+			)}
 	>
 		<div class="@container flex min-h-0 flex-1 flex-col" data-scope-id={scopeId}>
 			<Sheet.Header class="px-4 pt-4">
-				<div class="flex items-center gap-2.5 pr-1">
+				<div class="flex items-center gap-2.5 pe-1">
 					<span
 						class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40"
 						aria-hidden="true"
@@ -289,7 +295,7 @@
 					</span>
 					<Sheet.Title class="min-w-0 truncate">{title}</Sheet.Title>
 					{#if shortcutKeys.length > 0}
-						<span class="ml-auto flex shrink-0 items-center gap-1">
+						<span class="ms-auto flex shrink-0 items-center gap-1">
 							{#each shortcutKeys as key, index (key + index)}
 								{#if index > 0}
 									<span class="text-muted-foreground text-xs">+</span>
@@ -304,7 +310,7 @@
 								{...props}
 								variant="ghost"
 								size="icon-sm"
-								class={cn('shrink-0', shortcutKeys.length === 0 && 'ml-auto')}
+								class={cn('shrink-0', shortcutKeys.length === 0 && 'ms-auto')}
 								aria-label={resolvedLabels.closeLabel}
 							>
 								<XIcon aria-hidden="true" />
@@ -369,7 +375,7 @@
 				<div
 					role="log"
 					aria-live="polite"
-					aria-relevant="additions"
+					aria-relevant="additions text"
 					aria-label={resolvedLabels.conversationLabel}
 					aria-busy={busy}
 					class="flex flex-col gap-3 px-4 py-3"
@@ -384,7 +390,7 @@
 								<StatusBadge label={message.badge.label} tone={message.badge.tone} />
 							{/if}
 							<p
-								class="max-w-[85%] rounded-lg rounded-br-sm bg-primary px-3 py-2 text-sm whitespace-pre-wrap break-words text-primary-foreground [overflow-wrap:anywhere] @md:max-w-[75%]"
+								class="max-w-[85%] rounded-lg rounded-ee-sm bg-primary px-3 py-2 text-sm whitespace-pre-wrap break-words text-primary-foreground [overflow-wrap:anywhere] @md:max-w-[75%]"
 							>
 								{message.text}
 							</p>
@@ -401,7 +407,7 @@
 								<SparklesIcon class="size-3.5" aria-hidden="true" />
 							</span>
 							<div
-								class="min-w-0 flex-1 rounded-lg rounded-tl-sm border border-border bg-card px-3 py-2.5 text-foreground"
+								class="min-w-0 flex-1 rounded-lg rounded-ss-sm border border-border bg-card px-3 py-2.5 text-foreground"
 							>
 								<div class="flex flex-wrap items-center gap-2">
 									<p class="text-xs font-semibold">{resolvedLabels.assistantLabel}</p>
@@ -435,7 +441,7 @@
 													{detail.label}
 												</dt>
 												<dd
-													class="min-w-0 text-right text-xs font-medium tabular-nums [overflow-wrap:anywhere]"
+													class="min-w-0 text-end text-xs font-medium tabular-nums [overflow-wrap:anywhere]"
 												>
 													{detail.value}
 												</dd>
@@ -526,18 +532,16 @@
 				</div>
 			</div>
 
-			{#if showBusyBar}
+			{#if busy}
 				<div class="flex items-center justify-between gap-2 border-t border-border px-4 py-2">
 					<span class="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
 						<Spinner class="size-3.5 shrink-0" aria-hidden="true" />
 						<span class="truncate">{resolvedLabels.pendingLabel}</span>
 					</span>
-					{#if onStop !== undefined || activeController !== undefined}
-						<Button variant="outline" size="sm" class="min-h-10 @md:min-h-8" onclick={handleStop}>
-							<SquareIcon class="size-3.5" aria-hidden="true" />
-							<span>{resolvedLabels.stopLabel}</span>
-						</Button>
-					{/if}
+					<Button variant="outline" size="sm" class="min-h-10 @md:min-h-8" onclick={handleStop}>
+						<SquareIcon class="size-3.5" aria-hidden="true" />
+						<span>{resolvedLabels.stopLabel}</span>
+					</Button>
 				</div>
 			{/if}
 

@@ -3,7 +3,9 @@
 // module entry point, so a file under src/routes imports only those
 // sources, the query cache library, the SvelteKit app helpers and
 // generated route types, the generated contract files, the i18n
-// dictionary, and stylesheets.
+// dictionary, and stylesheets. A project may name further import sources in
+// the `allow` option, matched exactly, when its own route depends on a module
+// the rule cannot classify by path.
 
 /**
  * The file name the rule runs on, with separators normalized.
@@ -89,19 +91,28 @@ const routeImports = {
       disallowedImport:
         'Move "{{source}}" out of this route file. Routes import components from #lib/components/ui/ and #lib/components/blocks/, domain components from #lib/domain/, app glue from #lib/app/, data from a #lib/modules/<module>/index.ts entry point, the query cache from @tanstack/svelte-query, helpers from $app/* and types from ./$types, labels from the generated contract files and the i18n dictionary, and stylesheets.',
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          allow: { type: "array", items: { type: "string" }, uniqueItems: true },
+        },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
     const fileName = fileNameOf(context);
     if (!isRouteFile(fileName)) {
       return {};
     }
+    const allowed = new Set(context.options[0]?.allow ?? []);
     /**
      * @param {object} node the import or export node carrying a source.
      */
     function checkSource(node) {
       const source = node.source && node.source.value;
-      if (typeof source !== "string" || isAllowedRouteImport(source)) {
+      if (typeof source !== "string" || allowed.has(source) || isAllowedRouteImport(source)) {
         return;
       }
       context.report({ node: node.source, messageId: "disallowedImport", data: { source } });

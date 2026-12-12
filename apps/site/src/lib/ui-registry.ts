@@ -143,11 +143,11 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
     label: "Data Display",
     slugs: ["litespec-data-table", "litespec-chart-card", "litespec-metric-strip", "litespec-breakdown-list", "litespec-queue-list", "litespec-empty-state", "litespec-status-badge"],
   },
-  { id: "filters-and-pagination", label: "Filters and Pagination", slugs: ["litespec-filter-bar", "litespec-table-toolbar"] },
+  { id: "filters-and-pagination", label: "Filters and Pagination", slugs: ["litespec-table-toolbar"] },
   {
     id: "input-controls",
     label: "Input Controls",
-    slugs: ["litespec-combobox", "litespec-multi-select-combobox", "litespec-date-picker", "litespec-date-range-picker", "litespec-date-input"],
+    slugs: ["litespec-combobox", "litespec-multi-select-combobox", "litespec-date-range-picker", "litespec-date-input"],
   },
   {
     id: "overlays-and-commands",
@@ -159,7 +159,22 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
     label: "Workflow and Feedback",
     slugs: ["litespec-wizard-stepper", "litespec-readiness-checklist", "litespec-attention-chips", "litespec-action-banner-strip"],
   },
-  { id: "headless-library", label: "Headless Library", slugs: ["litespec-table-helpers"] },
+  {
+    id: "headless-library",
+    label: "Headless Library",
+    slugs: [
+      "litespec-table-helpers",
+      "litespec-chart-helpers",
+      "litespec-combobox-helpers",
+      "litespec-date-input-helpers",
+      "litespec-layout-flow-helpers",
+      "litespec-layout-list-detail-helpers",
+      "litespec-overlay-helpers",
+      "litespec-shell-helpers",
+      "litespec-table-toolbar-helpers",
+      "litespec-workflow-helpers",
+    ],
+  },
 ];
 
 // The slugs the registry preview gives a fixed viewport frame. This list
@@ -206,9 +221,8 @@ const categoryStandardPages: Record<string, string[]> = {
 // Sibling alternatives for multi-option items: the other blocks a reader
 // chooses between for the same job. An item with no entry has none.
 const alternativeSlugsByName: Record<string, string[]> = {
-  "litespec-date-picker": ["litespec-date-input", "litespec-date-range-picker"],
-  "litespec-date-input": ["litespec-date-picker", "litespec-date-range-picker"],
-  "litespec-date-range-picker": ["litespec-date-picker", "litespec-date-input"],
+  "litespec-date-input": ["litespec-date-range-picker"],
+  "litespec-date-range-picker": ["litespec-date-input"],
   "litespec-combobox": ["litespec-multi-select-combobox"],
   "litespec-multi-select-combobox": ["litespec-combobox"],
   "litespec-detail-drawer": ["litespec-detail-page-layout"],
@@ -218,9 +232,8 @@ const alternativeSlugsByName: Record<string, string[]> = {
 // The one-line choice note of an item where the Pattern Decision Guide
 // names a choice. An item with no entry takes the default note.
 const whenToUseNotes: Record<string, string> = {
-  "litespec-date-picker": "Pick one date from a calendar. For typed entry use litespec-date-input; for a start and end date use litespec-date-range-picker.",
-  "litespec-date-input": "Type one date as text. For calendar picking use litespec-date-picker; for a range use litespec-date-range-picker.",
-  "litespec-date-range-picker": "Pick a start and end date. For one date use litespec-date-picker or litespec-date-input.",
+  "litespec-date-input": "Type one date or pick it from the calendar. For a start and end date use litespec-date-range-picker.",
+  "litespec-date-range-picker": "Pick a start and end date. For one date use litespec-date-input.",
   "litespec-combobox": "Select one value from a searchable list. For several values use litespec-multi-select-combobox.",
   "litespec-multi-select-combobox": "Select several values from a searchable list. For one value use litespec-combobox.",
   "litespec-metric-strip": "Show a row of summary values. Choose the strip form for a dashboard header, or the cards variant when each metric needs its own card.",

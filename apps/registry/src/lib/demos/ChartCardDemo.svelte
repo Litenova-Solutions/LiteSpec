@@ -33,19 +33,16 @@
 	);
 
 	let chartType = $state<'bar' | 'line'>('bar');
+	let labelChartType = $state<'bar' | 'line'>('line');
 	let range = $state<'3m' | '6m'>('6m');
 	let retryStatus = $state('');
 
 	const data = $derived(range === '3m' ? allData.slice(-3) : allData.slice(-6));
-
-	const plainData = $derived(allData.slice(-4));
 </script>
 
 <div class="space-y-4">
 	<div class="space-y-2">
-		<p class="text-xs font-medium text-muted-foreground">
-			Card surface with period controls and chart type toggle
-		</p>
+		<p class="text-xs font-medium text-muted-foreground">Chart with period controls and chart type toggle</p>
 		<ChartCard
 			title="Monthly totals"
 			description={stress
@@ -89,20 +86,26 @@
 	</div>
 
 	<div class="space-y-2">
-		<p class="text-xs font-medium text-muted-foreground">Plain surface (no card chrome)</p>
+		<p class="text-xs font-medium text-muted-foreground">Labels, a series color and the line chart</p>
 		<ChartCard
-			title="Monthly totals"
-			description="Revenue and costs per month without a card surface."
+			title="Costs against revenue"
+			description="Costs drawn in a fixed series color."
 			series={[
 				{ key: 'revenue', label: 'Revenue' },
-				{ key: 'costs', label: 'Costs' }
+				{ key: 'costs', label: 'Costs', colorVar: 'var(--chart-2)' }
 			]}
-			data={plainData}
+			data={allData.slice(-4)}
 			xKey="label"
 			xLabel="Month"
 			{locale}
-			surface="plain"
+			bind:chartType={labelChartType}
 			allowChartTypeToggle
+			barLabel="Columns"
+			lineLabel="Lines"
+			chartTypeGroupLabel="Drawing style"
+			viewGroupLabel="Chart or figures"
+			chartViewLabel="Chart"
+			tableViewLabel="Figures"
 			formatValue={(value) => formatAmountText(locale, value)}
 		/>
 	</div>
@@ -143,6 +146,8 @@
 					xLabel="Month"
 					{locale}
 					error="Monthly totals are unavailable right now."
+					errorTitle="Monthly totals did not load"
+					retryLabel="Try again"
 					onRetry={() => (retryStatus = 'Retried loading monthly totals.')}
 				/>
 			</div>

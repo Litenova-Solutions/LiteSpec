@@ -50,24 +50,12 @@
 	let search = $state('');
 	let activeTab = $state('all');
 	let pageIndex = $state(0);
+	let showMetrics = $state(false);
 	const pageSize = 5;
 
 	let selected = $state<DemoRow | null>(null);
 	let drawerOpen = $state(false);
-	let frameWidth = $state<'default' | 'narrow' | 'wide'>('default');
-	let metricsDensityState = $state<'kpi' | 'meta'>('meta');
 	let status = $state('');
-
-	const widthOptions: { value: 'default' | 'narrow' | 'wide'; label: string }[] = [
-		{ value: 'default', label: 'Default width' },
-		{ value: 'narrow', label: 'Narrow width' },
-		{ value: 'wide', label: 'Wide width' }
-	];
-
-	const densityOptions: { value: 'kpi' | 'meta'; label: string }[] = [
-		{ value: 'kpi', label: 'KPI density' },
-		{ value: 'meta', label: 'Meta density' }
-	];
 
 	function toggleClass(active: boolean): string {
 		return [
@@ -94,17 +82,10 @@
 
 	const metricsItems = $derived([
 		{
-			id: 'total',
-			label: 'Items in this list',
-			value: formatCountText(locale, allRows.length),
-			badge: { label: 'Live', tone: 'info' as const }
-		},
-		{ id: 'shown', label: 'Matching the filters', value: formatCountText(locale, filtered.length) },
-		{
 			id: 'amount',
 			label: 'Matching amount',
 			value: formatAmountText(locale, totalAmount),
-			mono: true
+			badge: { label: 'Live', tone: 'info' as const }
 		}
 	]);
 
@@ -116,15 +97,14 @@
 
 <RichListLayout
 	title={stress ? 'Workspace items for the complete reporting period' : 'Workspace items'}
-	description="A rich list page: metrics, tabs, a search toolbar, the list, pagination, and a detail drawer."
-	metricsItems={metricsItems}
-	metricsDensity={metricsDensityState}
-	width={frameWidth}
+	description="A list page: a search toolbar and the results in one group, a bulk bar, and a pager when the rows run past one page."
+	metricsItems={showMetrics ? metricsItems : undefined}
 	pagination={{
 		pageIndex: effectivePage,
 		pageSize,
 		totalCount: filtered.length,
 		pageSizeOptions: [5],
+		showingLabel: 'Showing {from} to {to}',
 		onPageChange: (next) => (pageIndex = next)
 	}}
 >
@@ -133,17 +113,9 @@
 			bind:value={activeTab}
 			ariaLabel="Filter by status"
 			items={[
-				{ id: 'all', label: 'All items', countText: formatCountText(locale, allRows.length) },
-				{
-					id: 'active',
-					label: 'Active',
-					countText: formatCountText(locale, allRows.filter((row) => row.status === 'active').length)
-				},
-				{
-					id: 'done',
-					label: 'Done',
-					countText: formatCountText(locale, allRows.filter((row) => row.status === 'done').length)
-				}
+				{ id: 'all', label: 'All items' },
+				{ id: 'active', label: 'Active' },
+				{ id: 'done', label: 'Done' }
 			]}
 			onValueChange={() => (pageIndex = 0)}
 		/>
@@ -164,64 +136,56 @@
 			<p class="pb-2 text-sm text-muted-foreground" aria-live="polite">
 				{formatCountText(locale, filtered.length)} items match.
 			</p>
-			<span class="flex flex-wrap items-center gap-2" role="group" aria-label="List width">
-				{#each widthOptions as option (option.value)}
-					<button
-						type="button"
-						aria-pressed={frameWidth === option.value}
-						class={toggleClass(frameWidth === option.value)}
-						onclick={() => (frameWidth = option.value)}
-					>
-						{option.label}
-					</button>
-				{/each}
-			</span>
-			<span class="flex flex-wrap items-center gap-2" role="group" aria-label="Metrics density">
-				{#each densityOptions as option (option.value)}
-					<button
-						type="button"
-						aria-pressed={metricsDensityState === option.value}
-						class={toggleClass(metricsDensityState === option.value)}
-						onclick={() => (metricsDensityState = option.value)}
-					>
-						{option.label}
-					</button>
-				{/each}
-			</span>
+			<button
+				type="button"
+				aria-pressed={showMetrics}
+				class={toggleClass(showMetrics)}
+				onclick={() => (showMetrics = !showMetrics)}
+			>
+				Show metrics
+			</button>
 		</div>
 	{/snippet}
 
-	{#if pageRows.length === 0}
-		<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-			No items match the current search and tab.
-		</p>
-	{:else}
-		<ul class="divide-y rounded-lg border">
-			{#each pageRows as row (row.id)}
-				<li>
-					<button
-						type="button"
-						class="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-muted"
-						onclick={() => openRow(row)}
-					>
-						<span class="min-w-0">
-							<span class="block truncate text-sm font-medium">{row.name}</span>
-							<span class="block text-xs text-muted-foreground">{row.detail}</span>
-						</span>
-						<span class="flex shrink-0 items-center gap-3">
-							<span class="text-xs text-muted-foreground">{row.status === 'active' ? 'Active' : 'Done'}</span>
-							<span class="text-sm tabular-nums">{formatAmountText(locale, row.amount)}</span>
-						</span>
-					</button>
-				</li>
-			{/each}
-		</ul>
-	{/if}
+	{#snippet results()}
+		{#if pageRows.length === 0}
+			<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+				No items match the current search and tab.
+			</p>
+		{:else}
+			<ul class="divide-y rounded-lg border">
+				{#each pageRows as row (row.id)}
+					<li>
+						<button
+							type="button"
+							class="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start hover:bg-muted"
+							onclick={() => openRow(row)}
+						>
+							<span class="min-w-0">
+								<span class="block truncate text-sm font-medium">{row.name}</span>
+								<span class="block text-xs text-muted-foreground">{row.detail}</span>
+							</span>
+							<span class="flex shrink-0 items-center gap-3">
+								<span class="text-xs text-muted-foreground">{row.status === 'active' ? 'Active' : 'Done'}</span>
+								<span class="text-sm tabular-nums">{formatAmountText(locale, row.amount)}</span>
+							</span>
+						</button>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	{/snippet}
 
-	{#snippet footer()}
-		<p class="text-sm text-muted-foreground">
-			Matching total: <span class="font-medium text-foreground">{formatAmountText(locale, totalAmount)}</span>
-		</p>
+	{#snippet bulkBar()}
+		<div class="flex flex-wrap items-center gap-2">
+			<Button
+				size="sm"
+				variant="outline"
+				onclick={() => (status = `Approved ${pageRows.length} items on this page.`)}
+			>
+				Approve this page
+			</Button>
+		</div>
 	{/snippet}
 
 	{#snippet detailDrawer()}
@@ -239,10 +203,6 @@
 					<div class="flex items-baseline justify-between gap-4">
 						<dt class="text-sm text-muted-foreground">Amount</dt>
 						<dd class="text-sm font-medium tabular-nums">{formatAmountText(locale, selected.amount)}</dd>
-					</div>
-					<div class="flex items-baseline justify-between gap-4">
-						<dt class="text-sm text-muted-foreground">Status</dt>
-						<dd class="text-sm font-medium">{selected.status === 'active' ? 'Active' : 'Done'}</dd>
 					</div>
 				</dl>
 			{/if}

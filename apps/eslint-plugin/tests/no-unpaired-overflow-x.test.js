@@ -101,4 +101,39 @@ describe("no-unpaired-overflow-x", () => {
       invalid: [],
     });
   });
+
+  it("treats registry/blocks as a block folder, matched on whole path segments", () => {
+    ruleTester.run("no-unpaired-overflow-x", noUnpairedOverflowX, {
+      valid: [
+        {
+          code: `<div class="overflow-x-auto"><table><caption>Expenses</caption></table></div>`,
+          filename: "registry/other/data-table.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="overflow-x-auto" role="region" tabindex="0"><slot /></div>`,
+          filename: "registry/blocks/data-table.svelte",
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `<div class="overflow-x-auto"><table><caption>Expenses</caption></table></div>`,
+          filename: "registry/blocks/data-table.svelte",
+          languageOptions: svelte,
+          errors: [
+            { messageId: "unpairedOverflowX", data: { token: "overflow-x-auto", tag: "div" } },
+          ],
+        },
+        {
+          code: `<div class="overflow-x-auto"><table><caption>Expenses</caption></table></div>`,
+          filename: "D:\\Personal-Projects\\LiteSpec\\registry\\blocks\\data-table.svelte",
+          languageOptions: svelte,
+          errors: [
+            { messageId: "unpairedOverflowX", data: { token: "overflow-x-auto", tag: "div" } },
+          ],
+        },
+      ],
+    });
+  });
 });

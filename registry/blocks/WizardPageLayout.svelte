@@ -5,6 +5,12 @@
 	import type { WizardStep } from './WizardStepper.svelte';
 	import ReadinessChecklist from './ReadinessChecklist.svelte';
 	import type { ReadinessStep } from './ReadinessChecklist.svelte';
+	import {
+		wizardCompletedCount,
+		wizardIsLastStep,
+		wizardShowsBack,
+		wizardSubmitLabel
+	} from './layout-flow-helpers.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
@@ -12,12 +18,11 @@
 	import type { Snippet } from 'svelte';
 
 	let {
-		title = undefined,
+		title,
 		description = undefined,
 		backHref = undefined,
 		backLabel = 'Back',
 		state = 'ready',
-		width = 'default',
 		actions = undefined,
 		badge = undefined,
 		tabs = undefined,
@@ -33,7 +38,6 @@
 		guardDescription = 'This page is not available right now.',
 		guardActionHref = undefined,
 		guardActionLabel = 'Back to home',
-		variant = 'card',
 		hideHeader = false,
 		steps,
 		currentStep = 0,
@@ -42,8 +46,6 @@
 		stepperAriaLabel = undefined,
 		readiness = undefined,
 		alert = undefined,
-		aside = undefined,
-		asideLabel = 'Summary',
 		footerActions = undefined,
 		nextLabel = 'Next',
 		submitLabel = 'Submit',
@@ -56,12 +58,11 @@
 		children = undefined,
 		class: className = ''
 	}: {
-		title?: string | undefined;
+		title: string;
 		description?: string | undefined;
 		backHref?: string | undefined;
 		backLabel?: string | undefined;
 		state?: PageFrameState | undefined;
-		width?: 'default' | 'narrow' | 'wide' | undefined;
 		actions?: Snippet | undefined;
 		badge?: Snippet | undefined;
 		tabs?: Snippet | undefined;
@@ -77,7 +78,6 @@
 		guardDescription?: string | undefined;
 		guardActionHref?: string | undefined;
 		guardActionLabel?: string | undefined;
-		variant?: 'card' | 'spotlight' | 'split-aside' | undefined;
 		hideHeader?: boolean | undefined;
 		steps: readonly WizardStep[];
 		currentStep?: number | undefined;
@@ -89,7 +89,6 @@
 					title: string;
 					progressLabel: string;
 					completedCount: number;
-					totalCount: number;
 					steps: readonly ReadinessStep[];
 					onDismiss?: (() => void) | undefined;
 					dismissLabel?: string | undefined;
@@ -97,8 +96,6 @@
 			  }
 			| undefined;
 		alert?: Snippet | undefined;
-		aside?: Snippet | undefined;
-		asideLabel?: string | undefined;
 		footerActions?: Snippet | undefined;
 		nextLabel?: string | undefined;
 		submitLabel?: string | undefined;
@@ -112,12 +109,12 @@
 		class?: string | undefined;
 	} = $props();
 
-	const isLastStep = $derived(finished === true || currentStep === steps.length - 1);
+	const isLastStep = $derived(wizardIsLastStep(currentStep, steps.length, finished));
 	const showBack = $derived(
-		onBack !== undefined && (currentStep > 0 || showBackOnFirstStep === true)
+		wizardShowsBack(currentStep, onBack !== undefined, showBackOnFirstStep === true)
 	);
 	const submitDisplayLabel = $derived(
-		submitting === true && submitPendingLabel !== undefined ? submitPendingLabel : submitLabel
+		wizardSubmitLabel(submitting === true, submitLabel, submitPendingLabel)
 	);
 </script>
 
@@ -136,8 +133,8 @@
 		<ReadinessChecklist
 			title={readiness.title}
 			progressLabel={readiness.progressLabel}
-			completedCount={readiness.completedCount}
-			totalCount={readiness.totalCount}
+			completedCount={wizardCompletedCount(readiness.completedCount, steps.length)}
+			totalCount={steps.length}
 			steps={readiness.steps}
 			onDismiss={readiness.onDismiss}
 			dismissLabel={readiness.dismissLabel}
@@ -171,17 +168,22 @@
 			{@render footerActions()}
 		{:else}
 			{#if showBack}
-				<Button variant="outline" disabled={submitting} onclick={() => onBack?.()}>
+				<Button
+					variant="outline"
+					class="min-h-11 @md:min-h-8"
+					disabled={submitting}
+					onclick={() => onBack?.()}
+				>
 					{backLabel}
 				</Button>
 			{/if}
-			<div class="ml-auto flex items-center gap-2">
+			<div class="ms-auto flex items-center gap-2">
 				{#if !isLastStep && onNext !== undefined}
-					<Button disabled={submitting} onclick={() => onNext?.()}>
+					<Button class="min-h-11 @md:min-h-8" disabled={submitting} onclick={() => onNext?.()}>
 						{nextLabel}
 					</Button>
 				{:else if isLastStep && onSubmit !== undefined}
-					<Button disabled={submitting} onclick={() => onSubmit?.()}>
+					<Button class="min-h-11 @md:min-h-8" disabled={submitting} onclick={() => onSubmit?.()}>
 						{#if submitting}
 							<LoaderCircleIcon
 								class="size-4 animate-spin motion-reduce:animate-none"
@@ -196,37 +198,30 @@
 	</div>
 {/snippet}
 
-{#snippet wizardBody()}
-	{#if variant === 'spotlight'}
-		<div class="mx-auto w-full max-w-xl space-y-4">
-			{@render stepper()}
-			{@render readinessBlock()}
-			{@render alertBlock()}
-			{#if children !== undefined}
-				<div class="min-w-0">
-					{@render children()}
-				</div>
-			{/if}
-			{@render footerBar()}
-		</div>
-	{:else if variant === 'split-aside'}
-		<div class="space-y-4">
-			{@render stepper()}
-			<div class="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_20rem]">
-				<div class="min-w-0 space-y-4">
-					{@render readinessBlock()}
-					{@render alertBlock()}
-					{@render stepCard()}
-					{@render footerBar()}
-				</div>
-				{#if aside !== undefined}
-					<aside aria-label={asideLabel} class="min-w-0 @3xl:sticky @3xl:top-16">
-						{@render aside()}
-					</aside>
-				{/if}
-			</div>
-		</div>
-	{:else}
+<div class={cn('@container w-full min-w-0', className)}>
+	<PageFrame
+		{title}
+		{hideHeader}
+		{description}
+		{backHref}
+		{backLabel}
+		{state}
+		{actions}
+		{badge}
+		{tabs}
+		{emptyTitle}
+		{emptyDescription}
+		{emptyAction}
+		{errorTitle}
+		{errorMessage}
+		{errorTraceId}
+		{onRetry}
+		{retryLabel}
+		{guardTitle}
+		{guardDescription}
+		{guardActionHref}
+		{guardActionLabel}
+	>
 		<div class="w-full max-w-3xl space-y-4">
 			{@render stepper()}
 			{@render readinessBlock()}
@@ -234,34 +229,5 @@
 			{@render stepCard()}
 			{@render footerBar()}
 		</div>
-	{/if}
-{/snippet}
-
-<div class={cn('@container w-full min-w-0', className)}>
-		<PageFrame
-			title={title ?? ''}
-			hideHeader={hideHeader}
-			{description}
-			{backHref}
-			{backLabel}
-			{state}
-			{width}
-			{actions}
-			{badge}
-			{tabs}
-			{emptyTitle}
-			{emptyDescription}
-			{emptyAction}
-			{errorTitle}
-			{errorMessage}
-			{errorTraceId}
-			{onRetry}
-			{retryLabel}
-			{guardTitle}
-			{guardDescription}
-			{guardActionHref}
-			{guardActionLabel}
-		>
-			{@render wizardBody()}
-		</PageFrame>
+	</PageFrame>
 </div>

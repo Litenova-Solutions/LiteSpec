@@ -4,12 +4,42 @@
   "homepage": "https://litespec.dev",
   "items": [
     {
+      "name": "litespec-shell-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Shell Helpers",
+      "description": "Pure helpers for sidebar navigation entries, the shell context key and attention counts.",
+      "files": [
+        {
+          "path": "registry/blocks/shell-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/shell-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the shell-helpers item",
+        "source": "LiteSpec convention, no published pattern",
+        "departures": []
+      }
+    },
+    {
       "name": "litespec-shell-sidebar",
       "type": "registry:block",
       "title": "LiteSpec Sidebar App Shell",
       "description": "Responsive sidebar application shell with breadcrumbs, keyboard palette trigger, mode-watcher theme toggle, skip link, and navigation badges.",
-      "dependencies": ["@lucide/svelte", "mode-watcher"],
-      "registryDependencies": ["sidebar", "breadcrumb", "button", "collapsible", "separator", "badge", "kbd"],
+      "dependencies": [
+        "@lucide/svelte",
+        "mode-watcher"
+      ],
+      "registryDependencies": [
+        "sidebar",
+        "breadcrumb",
+        "button",
+        "collapsible",
+        "separator",
+        "badge",
+        "kbd",
+        "litespec-shell-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/AppShell.svelte",
@@ -19,12 +49,18 @@
       ],
       "meta": {
         "pattern": "sidebar app shell (inset sidebar with icon collapse)",
-        "source": "shadcn-svelte, Sidebar, https://www.shadcn-svelte.com/docs/components/sidebar, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "source": "shadcn-svelte, Sidebar, https://www.shadcn-svelte.com/docs/components/sidebar, read 2026-12-12",
         "departures": [
-          { "what": "Exposes 22 props in place of the stock Sidebar compound parts", "why": "Stock composition lets the route choose each part; one monolith is copied and edited in place", "evidence": "registry/blocks/AppShell.svelte; parts/SH.md, litespec-shell-sidebar" },
-          { "what": "Shows the app name in the brand row and again in the workspace switcher", "why": "One fact appears twice on one screen", "evidence": "parts/SH.md, litespec-shell-sidebar" },
-          { "what": "The icon rail hides navigation attention badges", "why": "A collapsed rail still needs the attention signal", "evidence": "parts/SH.md, litespec-shell-sidebar" },
-          { "what": "The sidebar trigger is 28px at 390px width", "why": "Where a finger is the input, targets are 44px at phone width", "evidence": "parts/SH.md, cross-cutting pattern 3" }
+          {
+            "what": "The item draws the sidebar from one navigation data prop and two snippets, so a route cannot place the stock Sidebar parts itself.",
+            "why": "The navigation is data: each route passes one navigation object, and the shell draws the groups, items and collapsed state from it.",
+            "evidence": "registry/blocks/AppShell.svelte (navigation prop, sidebarHeader and sidebarFooter snippets)"
+          },
+          {
+            "what": "A collapsed group and a collapsed rail item keep their count badge and an attention dot.",
+            "why": "The source describes the icon mode as collapsing to icons and does not address badges; a collapsed rail would otherwise hide the signal that a record needs attention.",
+            "evidence": "registry/blocks/AppShell.svelte (showCollapsedBadge, attentionDot)"
+          }
         ]
       }
     },
@@ -33,8 +69,13 @@
       "type": "registry:block",
       "title": "LiteSpec Topbar App Shell",
       "description": "Minimal topbar application shell with horizontal navigation, skip link, and mode-watcher theme toggle.",
-      "dependencies": ["@lucide/svelte", "mode-watcher"],
-      "registryDependencies": ["button"],
+      "dependencies": [
+        "@lucide/svelte",
+        "mode-watcher"
+      ],
+      "registryDependencies": [
+        "button"
+      ],
       "files": [
         {
           "path": "registry/blocks/ShellTopbar.svelte",
@@ -43,11 +84,14 @@
         }
       ],
       "meta": {
-        "pattern": "topbar app shell (horizontal navigation, utilities at the end)",
-        "source": "Carbon, UI shell header usage, https://carbondesignsystem.com/components/UI-shell-header/usage/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "topbar app shell (global header with horizontal navigation and utilities at the end)",
+        "source": "Carbon, UI shell header usage, https://carbondesignsystem.com/components/UI-shell-header/usage/, read 2026-12-12",
         "departures": [
-          { "what": "Repeats the sidebar shell with fewer features", "why": "Two shells for one job make the route choice unclear", "evidence": "parts/SH.md, litespec-shell-topbar" },
-          { "what": "Horizontal navigation collapses into a 116px wide vertical stack at 390px", "why": "Carbon moves navigation behind a hamburger on narrow widths; the item does not", "evidence": "parts/SH.md, litespec-shell-topbar" }
+          {
+            "what": "At narrow widths the navigation stays in a row under the header and scrolls sideways; the item does not collapse it into a hamburger menu.",
+            "why": "The source says header links collapse into a left-panel hamburger menu at narrow widths. The item keeps each destination one tap away with no extra open step.",
+            "evidence": "registry/blocks/ShellTopbar.svelte (navigation row with overflow-x-auto overflow-y-hidden and basis-full at narrow widths)"
+          }
         ]
       }
     },
@@ -56,7 +100,12 @@
       "type": "registry:block",
       "title": "LiteSpec Auth Shell",
       "description": "Centered single-card authentication layout with a single h1 heading and zero card nesting.",
-      "registryDependencies": ["card"],
+      "registryDependencies": [
+        "card",
+        "alert",
+        "button",
+        "litespec-shell-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/ShellAuth.svelte",
@@ -66,10 +115,13 @@
       ],
       "meta": {
         "pattern": "centered sign-in card (authentication layout)",
-        "source": "web.dev, Sign-in form best practices, https://web.dev/articles/sign-in-form-best-practices, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "source": "web.dev, Sign-in form best practices, https://web.dev/articles/sign-in-form-best-practices, read 2026-12-12",
         "departures": [
-          { "what": "A 42-line Card wrapper that adds no sign-in behavior", "why": "A route composes Card and Field itself; the wrapper hides the anatomy", "evidence": "registry/blocks/ShellAuth.svelte; parts/SH.md, litespec-shell-auth" },
-          { "what": "No error association, recovery link or password reveal", "why": "The source gives autocomplete values and a show-password toggle with type=button", "evidence": "parts/SH.md, litespec-shell-auth" }
+          {
+            "what": "The item draws the card, the one h1 and the recovery link. The route supplies the fields, and the item adds no autocomplete values or show-password control.",
+            "why": "The shell is a layout and does not know the field types. The source guidance on autocomplete values and a show-password toggle with type=\"button\" applies to the route field markup.",
+            "evidence": "registry/blocks/ShellAuth.svelte (authCard snippet, recoveryHref prop, errorId passed to children)"
+          }
         ]
       }
     },
@@ -78,8 +130,15 @@
       "type": "registry:block",
       "title": "LiteSpec Page Frame",
       "description": "Unified single-h1 page header and state boundary (ready, loading, empty, error with traceId and retry, signedOut, noBusiness, forbidden).",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["button", "alert", "empty", "skeleton"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "alert",
+        "empty",
+        "skeleton"
+      ],
       "files": [
         {
           "path": "registry/blocks/PageFrame.svelte",
@@ -89,11 +148,18 @@
       ],
       "meta": {
         "pattern": "page header with a page state boundary (single h1)",
-        "source": "Primer, Page header, https://primer.style/product/components/page-header/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "source": "Primer, Page header, https://primer.style/product/components/page-header/, read 2026-12-12",
         "departures": [
-          { "what": "Holds the page header and the page state surface in one 24-prop component", "why": "Two jobs in one component; a route cannot use one without the other", "evidence": "registry/blocks/PageFrame.svelte; parts/SH.md, litespec-page-frame" },
-          { "what": "The four-action cap is not enforced", "why": "The UI standard caps offered commands at four outside a hub screen", "evidence": "parts/SH.md, litespec-page-frame" },
-          { "what": "Guard states (signedOut, noBusiness, forbidden) share one default copy", "why": "Each state names the user's next step in its own words", "evidence": "parts/SH.md, litespec-page-frame" }
+          {
+            "what": "One component draws the page header and the page state surface (ready, loading, empty, error, signedOut, noBusiness, forbidden).",
+            "why": "Each route needs one h1 in every state, so the header and the state share one component that draws the h1 in each state branch. The source describes the header only.",
+            "evidence": "registry/blocks/PageFrame.svelte (state prop, h1 in each state branch)"
+          },
+          {
+            "what": "A ready page may offer at most commandCap header commands, and the frame throws when it offers more.",
+            "why": "The UI standard caps offered commands at four outside a hub screen. The source gives no limit.",
+            "evidence": "registry/blocks/PageFrame.svelte (commandCap check in the actions effect)"
+          }
         ]
       }
     },
@@ -102,8 +168,18 @@
       "type": "registry:block",
       "title": "LiteSpec Data Table",
       "description": "Presentational data table with controlled sorting, grouped rows, summary cells, neutral tabular-nums numeric columns, first-column row links, trailing kebab row action menu, bulk selection bar, and cursor pagination.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["table", "button", "checkbox", "dropdown-menu", "empty", "skeleton", "litespec-table-helpers"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "table",
+        "button",
+        "checkbox",
+        "dropdown-menu",
+        "empty",
+        "skeleton",
+        "litespec-table-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/DataTable.svelte",
@@ -112,36 +188,48 @@
         }
       ],
       "meta": {
-        "pattern": "data table (TanStack Table recipe with kebab row actions)",
-        "source": "shadcn-svelte, Data Table, https://shadcn-svelte.com/docs/components/data-table, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "data table (ledger of typed rows with sorting, row selection, row actions, group subtotals and an exact summary row); the source recipe uses TanStack Table",
+        "source": "shadcn-svelte, Data Table, https://shadcn-svelte.com/docs/components/data-table, read 2026-12-12",
         "departures": [
-          { "what": "A 792-line presentational monolith that re-implements sorting, selection, visibility and paging", "why": "The stock recipe gets these from TanStack Table", "evidence": "registry/blocks/DataTable.svelte; parts/DA.md, litespec-data-table" },
-          { "what": "Adds grouping, sticky surfaces, summary cells and expand rows", "why": "The recipe has none of them; they are not a table's job in the stock recipe", "evidence": "parts/DA.md, litespec-data-table" },
-          { "what": "Two-action rows use a kebab menu where inline icons are the cited pattern", "why": "Carbon shows inline icons for up to three row actions and an overflow menu beyond that; the item uses a kebab for two", "evidence": "parts/PA.md, litespec-data-table; https://carbondesignsystem.com/components/data-table/usage/" }
+          {
+            "what": "Sorting, grouping and summary cells come from the item own pure functions, not from the TanStack Table row model the recipe uses.",
+            "why": "Money is added and compared as exact decimal text, so a total does not depend on binary floating point.",
+            "evidence": "registry/blocks/table-helpers.ts (sumDecimalText, compareDecimalText, sortTableRows, groupTableRows, computeSummaryCells)"
+          },
+          {
+            "what": "Adds group subtotals, a summary row and expandable rows.",
+            "why": "A ledger shows a subtotal per group and a total for the rows on the screen. The recipe has no grouping, summary or expansion.",
+            "evidence": "registry/blocks/DataTable.svelte (groups, summaryCells and summaryLabel props, expandableRow snippet)"
+          },
+          {
+            "what": "A row action is one inline button when every row has the same single action label, and a kebab menu when the actions differ.",
+            "why": "A table with one action needs no menu, and a table with several needs one shape for every row. The recipe uses a dropdown menu on every row.",
+            "evidence": "registry/blocks/table-helpers.ts (rowActionMode); registry/blocks/DataTable.svelte (actionControl inline branch)"
+          },
+          {
+            "what": "The route can control the sort state through the sorting prop.",
+            "why": "A route that sorts on the server keeps the order in its own query. The recipe keeps sort state inside the table.",
+            "evidence": "registry/blocks/DataTable.svelte (sorting prop, effectiveSorting)"
+          }
         ]
       }
     },
     {
-      "name": "litespec-filter-bar",
-      "type": "registry:component",
-      "title": "LiteSpec Filter Bar",
-      "description": "View tabs, search box, inline filters, collapsible secondary filters, and active filter reset.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["input", "button", "collapsible", "badge", "litespec-table-helpers"],
+      "name": "litespec-overlay-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Overlay Helpers",
+      "description": "Pure helpers for confirm-name matching, outside-click dismissal, companion busy state, palette shortcuts and drawer sizes.",
       "files": [
         {
-          "path": "registry/blocks/FilterBar.svelte",
-          "type": "registry:component",
-          "target": "src/lib/components/blocks/FilterBar.svelte"
+          "path": "registry/blocks/overlay-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/overlay-helpers.ts"
         }
       ],
       "meta": {
-        "pattern": "filter bar (view tabs, search, inline and secondary filters)",
-        "source": "PatternFly, Toolbar design guidelines, https://www.patternfly.org/components/toolbar/design-guidelines/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
-        "departures": [
-          { "what": "Builds the first half of a filter row that the table toolbar also builds", "why": "Two items draw one filter row; the toolbar is the one home for it", "evidence": "registry/blocks/FilterBar.svelte; parts/FI.md, litespec-filter-bar" },
-          { "what": "Status tabs repeat the status facet, and the reset repeats the chips reset", "why": "One fact appears twice in one control group", "evidence": "parts/FI.md, litespec-filter-bar" }
-        ]
+        "pattern": "pure helpers of the overlay-helpers item",
+        "source": "LiteSpec convention, no published pattern",
+        "departures": []
       }
     },
     {
@@ -149,8 +237,17 @@
       "type": "registry:component",
       "title": "LiteSpec Confirm Dialog",
       "description": "Async standard and destructive confirmation dialog with pending spinner and structured API refusal alert.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["alert-dialog", "alert", "spinner"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "alert-dialog",
+        "alert",
+        "spinner",
+        "input",
+        "label",
+        "litespec-overlay-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/ConfirmDialog.svelte",
@@ -160,11 +257,23 @@
       ],
       "meta": {
         "pattern": "confirmation dialog (standard and destructive, with pending state)",
-        "source": "W3C ARIA Authoring Practices, Alert Dialog Pattern, https://www.w3.org/WAI/ARIA/apg/patterns/alertdialog/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "source": "W3C ARIA Authoring Practices Guide, Alert Dialog Pattern, https://www.w3.org/WAI/ARIA/apg/patterns/alertdialog/, read 2026-12-12",
         "departures": [
-          { "what": "Outside click dismisses a destructive confirmation", "why": "A hard-to-reverse action must not close on a stray click", "evidence": "registry/blocks/ConfirmDialog.svelte; parts/OV.md, litespec-confirm-dialog" },
-          { "what": "The dead escapeKeydownBehavior prop reaches the DOM", "why": "A prop that does nothing is a false option", "evidence": "parts/OV.md, litespec-confirm-dialog" },
-          { "what": "The name-to-confirm alternative for high-impact deletes is missing", "why": "Nielsen Norman Group: confirmation dialogs help before irreversible actions, and undo is the stronger first choice", "evidence": "parts/PA.md, PA-1; https://www.nngroup.com/articles/confirmation-dialog/" }
+          {
+            "what": "An outside click does not close a destructive confirmation.",
+            "why": "A destructive action is hard to reverse, so a stray click must not dismiss it. The source does not state outside-click behavior, so the item sets it.",
+            "evidence": "registry/blocks/ConfirmDialog.svelte (interactOutsideBehavior); registry/blocks/overlay-helpers.ts (outsideClickDismisses)"
+          },
+          {
+            "what": "Escape is ignored while a confirm is pending.",
+            "why": "Closing while the action runs would hide its result. The source defers Escape to the modal dialog pattern, which closes the dialog.",
+            "evidence": "registry/blocks/ConfirmDialog.svelte (onEscapeKeydown)"
+          },
+          {
+            "what": "A typed name can gate the confirm button.",
+            "why": "An irreversible delete of a named record asks the user to type the name before the action runs. The source has no such gate.",
+            "evidence": "registry/blocks/ConfirmDialog.svelte (confirmName, placeholder); registry/blocks/overlay-helpers.ts (confirmNameMatches)"
+          }
         ]
       }
     },
@@ -173,22 +282,57 @@
       "type": "registry:component",
       "title": "LiteSpec Status Badge",
       "description": "Exhaustive closed-state badge mapping semantic tones to consistent icons and Tailwind token variants.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["badge"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "badge"
+      ],
       "files": [
         {
           "path": "registry/blocks/StatusBadge.svelte",
           "type": "registry:component",
           "target": "src/lib/components/blocks/StatusBadge.svelte"
+        },
+        {
+          "path": "registry/blocks/status-tone.ts",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/status-tone.ts"
         }
       ],
       "meta": {
-        "pattern": "status badge (closed tone set with icon and text); no published norm, LiteSpec convention at default strength",
-        "source": "Primer, Label, https://primer.style/product/components/label/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "status label (closed tone set with an icon and text); the source gives label variants and no status rule, so this is a LiteSpec convention at default strength",
+        "source": "Primer, Label, https://primer.style/product/components/label/, read 2026-12-12",
         "departures": [
-          { "what": "Adds an icon to each tone", "why": "Status is not carried by color alone; the source lists tones without an icon rule", "evidence": "registry/blocks/StatusBadge.svelte; parts/DA.md, litespec-status-badge" },
-          { "what": "Sets a duplicate title attribute and has no wrap mode prop", "why": "The duplicate title repeats the visible label; wrapping is a layout choice the item hides", "evidence": "parts/DA.md, litespec-status-badge" }
+          {
+            "what": "Each tone has its own icon, which can be turned off with showIcon.",
+            "why": "Status is not carried by color alone. The source lists label variants and does not address icons.",
+            "evidence": "registry/blocks/StatusBadge.svelte (toneConfig icon, showIcon prop)"
+          },
+          {
+            "what": "Adds a wrap label mode beside the default truncate mode.",
+            "why": "A long status label at a phone width is either cut off or takes two lines. The source gives no guidance on truncating or wrapping, so the route picks the mode.",
+            "evidence": "registry/blocks/StatusBadge.svelte (labelMode prop)"
+          }
         ]
+      }
+    },
+    {
+      "name": "litespec-combobox-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Combobox Helpers",
+      "description": "Pure helpers for toggling and clearing combobox selections and for error text.",
+      "files": [
+        {
+          "path": "registry/blocks/combobox-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/combobox-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the combobox-helpers item",
+        "source": "LiteSpec convention, no published pattern",
+        "departures": []
       }
     },
     {
@@ -196,8 +340,16 @@
       "type": "registry:component",
       "title": "LiteSpec Combobox",
       "description": "Searchable grouped combobox built on Popover and Command with optional right-aligned monospace codes.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["popover", "command", "button"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "popover",
+        "command",
+        "button",
+        "litespec-combobox-helpers",
+        "field"
+      ],
       "files": [
         {
           "path": "registry/blocks/Combobox.svelte",
@@ -206,45 +358,58 @@
         }
       ],
       "meta": {
-        "pattern": "combobox (list autocomplete, popover with a search field)",
-        "source": "W3C ARIA Authoring Practices, Combobox Pattern, https://www.w3.org/WAI/ARIA/apg/patterns/combobox/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "combobox (select-only trigger that shows the chosen label, with one named search field in a listbox popup)",
+        "source": "W3C ARIA Authoring Practices Guide, Combobox Pattern, https://www.w3.org/WAI/ARIA/apg/patterns/combobox/, read 2026-12-12",
         "departures": [
-          { "what": "The accessible name is the placeholder", "why": "The pattern needs a visible, named label on the combobox", "evidence": "registry/blocks/Combobox.svelte; parts/IN.md, litespec-combobox" },
-          { "what": "The error text shows only inside the closed popup", "why": "A user who cannot see the popup cannot see the error", "evidence": "parts/IN.md, litespec-combobox" },
-          { "what": "The search field is a second combobox with no name", "why": "A second unnamed control breaks the single-combobox model", "evidence": "parts/IN.md, litespec-combobox" }
+          {
+            "what": "The search field is a separate text field inside the popup, not the combobox element. The trigger is a button with role combobox and aria-haspopup listbox, and it holds only the chosen label.",
+            "why": "The APG editable combobox puts the textbox in the combobox element. This item is select-only: the trigger shows the value, and typing filters options after the popup opens.",
+            "evidence": "registry/blocks/Combobox.svelte (trigger role combobox, aria-haspopup listbox, lines 138-145; Command.Input aria-label searchLabel inside the popup, line 174)"
+          }
         ]
       }
     },
     {
-      "name": "litespec-date-picker",
-      "type": "registry:component",
-      "title": "LiteSpec Date Picker",
-      "description": "ISO YYYY-MM-DD date picker built on Popover, Calendar, and @internationalized/date.",
-      "dependencies": ["@internationalized/date", "@lucide/svelte"],
-      "registryDependencies": ["popover", "calendar", "button"],
+      "name": "litespec-chart-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Chart Helpers",
+      "description": "Pure helpers for chart text alternatives, share and comparison figures, and row action placement.",
       "files": [
         {
-          "path": "registry/blocks/DatePicker.svelte",
-          "type": "registry:component",
-          "target": "src/lib/components/blocks/DatePicker.svelte"
+          "path": "registry/blocks/chart-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/chart-helpers.ts"
         }
       ],
       "meta": {
-        "pattern": "date picker (calendar in a popover, typed entry beside it)",
-        "source": "W3C ARIA Authoring Practices, Date Picker Dialog Example, https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/examples/datepicker-dialog/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
-        "departures": [
-          { "what": "Offers a calendar without typed entry", "why": "GOV.UK: typed entry suits known dates, and a calendar alone does not", "evidence": "registry/blocks/DatePicker.svelte; parts/IN.md, litespec-date-picker; https://design-system.service.gov.uk/components/date-input/" },
-          { "what": "Duplicates the date input item without typed entry", "why": "Two items do one job; the date input item already holds typed entry and the calendar", "evidence": "parts/IN.md, litespec-date-picker" }
-        ]
-      }
+        "pattern": "pure helpers of the chart-helpers item",
+        "source": "LiteSpec convention, no published pattern",
+        "departures": []
+      },
+      "registryDependencies": [
+        "litespec-status-badge"
+      ]
     },
     {
       "name": "litespec-chart-card",
       "type": "registry:component",
       "title": "LiteSpec Chart Card",
       "description": "Card wrapping upstream shadcn-svelte Chart and LayerChart with loading, empty, and accessible HTML table fallback views.",
-      "dependencies": ["layerchart", "@lucide/svelte"],
-      "registryDependencies": ["card", "chart", "button", "table", "empty", "skeleton", "litespec-table-helpers"],
+      "dependencies": [
+        "layerchart",
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "card",
+        "chart",
+        "button",
+        "table",
+        "empty",
+        "skeleton",
+        "litespec-table-helpers",
+        "toggle-group",
+        "litespec-chart-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/ChartCard.svelte",
@@ -253,12 +418,19 @@
         }
       ],
       "meta": {
-        "pattern": "chart card (chart with loading, empty and error states and a table fallback)",
-        "source": "shadcn-svelte, Card, https://shadcn-svelte.com/docs/components/card, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "chart card (a chart in a card with a text alternative and a data table view)",
+        "source": "shadcn-svelte, Card, https://shadcn-svelte.com/docs/components/card, read 2026-12-12",
         "departures": [
-          { "what": "The view switch between chart and table is not a panel-owning tab control", "why": "Tabs are for triggers that own a panel; a chart-or-table switch is a toggle group", "evidence": "registry/blocks/ChartCard.svelte; parts/DB.md, litespec-chart-card" },
-          { "what": "The chart has no text alternative", "why": "A data table alone is not a sufficient chart alternative; the chart needs an accessible description", "evidence": "parts/DB.md, litespec-chart-card; https://www.highcharts.com/docs/accessibility/tables" },
-          { "what": "The header is hand-built instead of Card.Action", "why": "The stock Card has an action slot in the header", "evidence": "parts/DB.md, litespec-chart-card" }
+          {
+            "what": "The chart type and the chart or table view are switches built from ToggleGroup in the card header.",
+            "why": "The source Card has no view switch. A toggle group sets a display mode and shows no panel, so it is not a tab set.",
+            "evidence": "registry/blocks/ChartCard.svelte (ToggleGroup.Root for chart type, lines 137-149, and for chart or table view, lines 152-170)"
+          },
+          {
+            "what": "The chart region is role img with a text label, and the table view carries every value.",
+            "why": "The source Card does not describe charts. A chart needs a text alternative that a screen reader can read, and the table gives the exact values.",
+            "evidence": "registry/blocks/ChartCard.svelte (role img with chartLabel, line 253; table view item, line 166)"
+          }
         ]
       }
     },
@@ -280,23 +452,70 @@
         }
       ],
       "meta": {
-        "pattern": "headless table query (sort, group, summary); the stock recipe uses TanStack Table",
-        "source": "shadcn-svelte, Data Table, https://shadcn-svelte.com/docs/components/data-table, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "headless table query (sort, group, summary, CSV export); the source recipe uses TanStack Table",
+        "source": "shadcn-svelte, Data Table, https://shadcn-svelte.com/docs/components/data-table, read 2026-12-12",
         "departures": [
-          { "what": "A bespoke sort, group, summary and query library that duplicates TanStack Table", "why": "The preview already declares TanStack; two engines for one job", "evidence": "registry/blocks/table-helpers.ts; registry/blocks/client-table-query.svelte.ts; parts/DA.md, litespec-table-helpers" },
-          { "what": "No registry item consumes it", "why": "An unconsumed library has no reader for its shape", "evidence": "parts/DA.md, litespec-table-helpers" },
-          { "what": "Sort and money paths give wrong results for common inputs", "why": "Money is summed exactly and sorted by value; the helper does neither", "evidence": "parts/DA.md, litespec-table-helpers" }
+          {
+            "what": "Defines its own sort, group, summary and CSV functions instead of the TanStack Table row model.",
+            "why": "Totals must be exact, so the functions add and compare decimal text by its scale and no value passes through binary floating point.",
+            "evidence": "registry/blocks/table-helpers.ts (sumDecimalText, compareDecimalText, serializeCsv)"
+          },
+          {
+            "what": "Exports rows as CSV with every cell escaped.",
+            "why": "The file holds the same cells the screen shows and must parse back to them. The recipe has no export.",
+            "evidence": "registry/blocks/table-helpers.ts (escapeCsvCell, serializeCsv)"
+          }
         ]
       }
+    },
+    {
+      "name": "litespec-table-toolbar-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Table Toolbar Helpers",
+      "description": "Pure helpers for range filter checks, filter chips, group-by and offset and cursor page state.",
+      "files": [
+        {
+          "path": "registry/blocks/table-toolbar-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/table-toolbar-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the table-toolbar-helpers item",
+        "source": "LiteSpec convention, no published pattern",
+        "departures": []
+      },
+      "registryDependencies": [
+        "litespec-table-helpers"
+      ]
     },
     {
       "name": "litespec-table-toolbar",
       "type": "registry:block",
       "title": "LiteSpec Table Toolbar",
-      "description": "Composable facet, range, active-filter, view/group/density/export, and pagination controls for table views.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["badge", "button", "checkbox", "dropdown-menu", "input", "label", "popover", "select", "litespec-table-helpers"],
+      "description": "Search, view tabs, faceted and range filters, active filter chips, view and export controls, and pagination for table screens.",
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "badge",
+        "button",
+        "checkbox",
+        "dropdown-menu",
+        "input",
+        "label",
+        "popover",
+        "select",
+        "litespec-table-helpers",
+        "collapsible",
+        "litespec-table-toolbar-helpers"
+      ],
       "files": [
+        {
+          "path": "registry/blocks/TableToolbar.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/TableToolbar.svelte"
+        },
         {
           "path": "registry/blocks/FacetPopover.svelte",
           "type": "registry:component",
@@ -324,13 +543,19 @@
         }
       ],
       "meta": {
-        "pattern": "table toolbar (faceted filters, range filter, applied chips, pagination)",
-        "source": "PatternFly, Toolbar design guidelines, https://www.patternfly.org/components/toolbar/design-guidelines/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "table toolbar (view tabs, search, faceted and range filters, applied chips, view and export controls)",
+        "source": "PatternFly, Toolbar design guidelines, https://www.patternfly.org/components/toolbar/design-guidelines/, read 2026-12-12",
         "departures": [
-          { "what": "The demo computes group-by subtotals per page, and consumers copy that", "why": "Subtotals over one page are not totals; the demo teaches a wrong sum", "evidence": "registry/blocks/TableViewControls.svelte; parts/FI.md, TT-1" },
-          { "what": "The range popover applies its draft while the user types", "why": "Filters apply on Apply, so the table and trigger do not change before the user commits", "evidence": "registry/blocks/RangePopover.svelte; parts/FI.md, litespec-table-toolbar" },
-          { "what": "The toolbar stacks four bands above the first row on a phone", "why": "The first row must be reachable without scrolling past the controls", "evidence": "parts/FI.md, litespec-table-toolbar" },
-          { "what": "Pagination cannot express cursor paging or an unknown total", "why": "Cursor paging returns has_more and no total, so a pager that needs a total cannot show it", "evidence": "registry/blocks/PaginationBar.svelte; parts/FI.md, litespec-table-toolbar; https://docs.stripe.com/api/pagination" }
+          {
+            "what": "On a phone, secondary filters open inline in a collapsible band instead of an overlay panel.",
+            "why": "The source suggests an overlay panel for mobile filters. The item keeps the filters in the page flow, so no control hides in a panel that must close before the table is reached.",
+            "evidence": "registry/blocks/TableToolbar.svelte (Collapsible.Root bind:open secondaryOpen, Collapsible.Content)"
+          },
+          {
+            "what": "Pagination is a separate component that the route places under the table, not the last toolbar item.",
+            "why": "The source makes pagination the final toolbar item and moves it to the footer on mobile. The pager takes its page and total count from the route, so the route places it.",
+            "evidence": "registry/blocks/TableToolbar.svelte (no PaginationBar import); registry/blocks/PaginationBar.svelte (totalCount, page props)"
+          }
         ]
       }
     },
@@ -339,8 +564,15 @@
       "type": "registry:component",
       "title": "LiteSpec Metric Strip",
       "description": "Count-agnostic metric strip with labeled values, optional badges and help text, and tabular numbers.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["button", "card", "popover", "litespec-status-badge"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "popover",
+        "litespec-status-badge",
+        "litespec-chart-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/MetricStrip.svelte",
@@ -349,21 +581,51 @@
         }
       ],
       "meta": {
-        "pattern": "metric strip (summary figures in a row); no published norm, LiteSpec convention at default strength",
-        "source": "shadcn-svelte, Blocks (dashboard-01), https://shadcn-svelte.com/blocks, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "metric strip (a row of summary figures, each a name and value group in a description list)",
+        "source": "WHATWG HTML Living Standard, The dl element, https://html.spec.whatwg.org/multipage/grouping-content.html#the-dl-element, read 2026-12-12",
         "departures": [
-          { "what": "No field for comparison (delta and period)", "why": "A figure without its comparison cannot show a change", "evidence": "registry/blocks/MetricStrip.svelte; parts/DB.md, litespec-metric-strip" },
-          { "what": "The help popover costs one button per tile", "why": "Help for every tile adds controls the strip does not need; one help location serves the strip", "evidence": "parts/DB.md, litespec-metric-strip" },
-          { "what": "The strip and card variants duplicate one anatomy", "why": "One anatomy with a variant is the stock Card composition", "evidence": "parts/DB.md, litespec-metric-strip" }
+          {
+            "what": "A value can carry a typed comparison: a trend, a required figure and a label, shown under the value with a tone.",
+            "why": "The dl element defines name and value groups and says nothing about change. A figure shown without its comparison cannot show a change, so the comparison type requires the figure it compares.",
+            "evidence": "registry/blocks/MetricStrip.svelte (MetricComparison type, lines 7-8; comparison line, lines 99-106)"
+          },
+          {
+            "what": "Each name can carry a help popover trigger, set by helpBody, and the popover shows the help text.",
+            "why": "The dl element holds no help. Help is optional per figure, so a figure with no help draws no button.",
+            "evidence": "registry/blocks/MetricStrip.svelte (helpControl snippet and Popover.Root, lines 119-141; dt with helpControl, line 157)"
+          }
         ]
       }
+    },
+    {
+      "name": "litespec-workflow-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Workflow Helpers",
+      "description": "Pure helpers for wizard step status, progress percentages, readiness counts and pill-to-chip mapping.",
+      "files": [
+        {
+          "path": "registry/blocks/workflow-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/workflow-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the workflow-helpers item",
+        "source": "LiteSpec convention, no published pattern",
+        "departures": []
+      },
+      "registryDependencies": [
+        "litespec-status-badge"
+      ]
     },
     {
       "name": "litespec-wizard-stepper",
       "type": "registry:component",
       "title": "LiteSpec Wizard Stepper",
       "description": "Step progress indicator with explicit step states and an explicit finished state.",
-      "dependencies": ["@lucide/svelte"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
       "files": [
         {
           "path": "registry/blocks/WizardStepper.svelte",
@@ -372,21 +634,40 @@
         }
       ],
       "meta": {
-        "pattern": "step indicator (linear steps with completed, current, not started and error states)",
-        "source": "Carbon, Progress indicator usage, https://carbondesignsystem.com/components/progress-indicator/usage/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "step indicator (linear steps with complete, current, upcoming, error, skipped and disabled states, and a percentage with a progress bar)",
+        "source": "Carbon, Progress indicator usage, https://carbondesignsystem.com/components/progress-indicator/usage/, read 2026-12-12",
         "departures": [
-          { "what": "Renders two DOM trees, one for the desktop list and one for the phone", "why": "One list with responsive layout keeps the step names read once", "evidence": "registry/blocks/WizardStepper.svelte; parts/FE.md, litespec-wizard-stepper" },
-          { "what": "The phone percentage contradicts the item's own bar", "why": "A figure and its bar must show the same progress", "evidence": "parts/FE.md, litespec-wizard-stepper" }
+          {
+            "what": "Writes a text label for optional steps and a screen-reader label for each step state, on top of the icon and line colour",
+            "why": "Carbon shows step states by icon and line colour, and colour alone does not carry the state for every reader",
+            "evidence": "registry/blocks/WizardStepper.svelte (statusSuffix, stepContent)"
+          },
+          {
+            "what": "Shows a percentage and a progress bar counted over the same steps as the list",
+            "why": "Carbon defines no percentage for steps; one count drives both the bar and the figure, so they cannot disagree",
+            "evidence": "registry/blocks/WizardStepper.svelte (stepProgressPercent, progressPercent)"
+          }
         ]
-      }
+      },
+      "registryDependencies": [
+        "litespec-workflow-helpers"
+      ]
     },
     {
       "name": "litespec-readiness-checklist",
       "type": "registry:component",
       "title": "LiteSpec Readiness Checklist",
       "description": "Readiness checklist with completion progress, per-step state, and dismiss control.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["button", "card", "progress", "skeleton"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "card",
+        "progress",
+        "skeleton",
+        "litespec-workflow-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/ReadinessChecklist.svelte",
@@ -395,11 +676,14 @@
         }
       ],
       "meta": {
-        "pattern": "task list (each item with a visible status)",
-        "source": "GOV.UK Design System, Task list, https://design-system.service.gov.uk/components/task-list/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "task list (each step with a visible state word and an optional action link, with a progress bar above the list)",
+        "source": "GOV.UK Design System, Task list, https://design-system.service.gov.uk/components/task-list/, read 2026-12-12",
         "departures": [
-          { "what": "The visible status is an icon and color only", "why": "GOV.UK shows statuses as visible text", "evidence": "registry/blocks/ReadinessChecklist.svelte; parts/FE.md, litespec-readiness-checklist" },
-          { "what": "The dismiss control is hand-built instead of Card.Action", "why": "The stock Card has an action slot in the header", "evidence": "parts/FE.md, litespec-readiness-checklist" }
+          {
+            "what": "Shows a progress bar above the list, computed from the completed and total step counts",
+            "why": "The GOV.UK task list defines no progress measure, and the bar shows how many steps remain without counting the rows",
+            "evidence": "registry/blocks/ReadinessChecklist.svelte (Progress, readinessPercent)"
+          }
         ]
       }
     },
@@ -408,8 +692,15 @@
       "type": "registry:component",
       "title": "LiteSpec Attention Chips",
       "description": "Clickable attention count chips with tone and an optional trailing action.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["button", "litespec-status-badge"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "litespec-status-badge",
+        "badge",
+        "litespec-workflow-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/AttentionChips.svelte",
@@ -418,11 +709,19 @@
         }
       ],
       "meta": {
-        "pattern": "count chips (button with a badge count); no published norm, LiteSpec convention at default strength",
-        "source": "shadcn-svelte, Badge, https://shadcn-svelte.com/docs/components/badge, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "count chips (a row of outline buttons, each with a count badge, that link to the list they count); no published norm, so this is a LiteSpec convention built from the stock Button and Badge",
+        "source": "shadcn-svelte, Button, https://shadcn-svelte.com/docs/components/button, read 2026-12-12",
         "departures": [
-          { "what": "Adds a View all control that performs no navigation", "why": "A control that does nothing is a false affordance", "evidence": "registry/blocks/AttentionChips.svelte; parts/FE.md, litespec-attention-chips" },
-          { "what": "Is a row of stock buttons with badge counts, built by the item instead of the route", "why": "Stock Button and Badge compose the same row without the item", "evidence": "parts/FE.md, litespec-attention-chips" }
+          {
+            "what": "A chip with neither href nor onSelect renders as a non-interactive badge, not as a button",
+            "why": "A chip with no target is drawn as text, so the row offers no control that does nothing",
+            "evidence": "registry/blocks/AttentionChips.svelte (chipBody and its three branches); registry/blocks/ActionBannerStrip.svelte (pillToChip)"
+          },
+          {
+            "what": "Adds a View all action after the chips when the caller gives it an href",
+            "why": "The chips link to the lists they count, and the action that shows every item links to the full list too",
+            "evidence": "registry/blocks/AttentionChips.svelte (action)"
+          }
         ]
       }
     },
@@ -431,8 +730,17 @@
       "type": "registry:component",
       "title": "LiteSpec Breakdown List",
       "description": "Itemized breakdown with caller-formatted amounts, share bars, and optional prior-period variance.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["button", "card", "empty", "skeleton", "litespec-status-badge"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "card",
+        "empty",
+        "skeleton",
+        "litespec-status-badge",
+        "litespec-chart-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/BreakdownList.svelte",
@@ -441,11 +749,19 @@
         }
       ],
       "meta": {
-        "pattern": "breakdown list (ranked rows with share bars); no published norm, LiteSpec convention at default strength",
-        "source": "shadcn-svelte, Item, https://shadcn-svelte.com/docs/components/item, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "breakdown list (ranked rows with a share bar and a printed share)",
+        "source": "shadcn-svelte, Item, https://shadcn-svelte.com/docs/components/item, read 2026-12-12",
         "departures": [
-          { "what": "Bar widths rescale to the visible total while the printed share does not", "why": "A partial list shows a bar that disagrees with its printed share", "evidence": "registry/blocks/BreakdownList.svelte; parts/DB.md, litespec-breakdown-list" },
-          { "what": "Share bars draw their width inline", "why": "The UI rule forbids inline width styles; the data-bar case needs a decision", "evidence": "parts/PA.md, litespec-breakdown-list" }
+          {
+            "what": "Each row has a share bar whose track is the whole, and the bar width equals the printed share. A partial list is not rescaled to the shares it shows.",
+            "why": "The source Item has no bar. A bar that is rescaled to a partial list disagrees with the printed share, so the bar and the figure stay the same.",
+            "evidence": "registry/blocks/BreakdownList.svelte (shareBar snippet, role img, width from breakdownBarWidth, lines 75-86; comment on partial lists, line 76)"
+          },
+          {
+            "what": "A row can show a prior value and a change badge beneath its name.",
+            "why": "The source Item has no comparison field. A share alone does not show a trend, so the prior value and the change sit on the row.",
+            "evidence": "registry/blocks/BreakdownList.svelte (priorText and delta, lines 109-117)"
+          }
         ]
       }
     },
@@ -454,8 +770,19 @@
       "type": "registry:component",
       "title": "LiteSpec Queue List",
       "description": "Grouped work queue with per-section states, row statuses, and optional row actions.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["badge", "button", "card", "dropdown-menu", "skeleton", "tabs", "litespec-status-badge", "litespec-table-helpers"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "badge",
+        "button",
+        "dropdown-menu",
+        "skeleton",
+        "tabs",
+        "litespec-status-badge",
+        "litespec-table-helpers",
+        "litespec-chart-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/QueueList.svelte",
@@ -464,11 +791,19 @@
         }
       ],
       "meta": {
-        "pattern": "queue list (work items as rows with status and action); no published norm, LiteSpec convention at default strength",
-        "source": "shadcn-svelte, Item, https://shadcn-svelte.com/docs/components/item, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "work queue (a list of work items, each with a status and a row action)",
+        "source": "shadcn-svelte, Item, https://shadcn-svelte.com/docs/components/item, read 2026-12-12",
         "departures": [
-          { "what": "Rows are div grids with reserved columns", "why": "Grid divs lose table semantics; the item uses neither a list nor a table role", "evidence": "registry/blocks/QueueList.svelte; parts/DB.md, litespec-queue-list" },
-          { "what": "Duplicates the data table for the same job", "why": "One record list should have one component", "evidence": "parts/DB.md, litespec-queue-list" }
+          {
+            "what": "Items can be grouped in sections, and each section is a tab with its own region.",
+            "why": "The source Item groups items in one list and has no sections. A queue often splits into states such as open and blocked, and a tab keeps the active section bindable.",
+            "evidence": "registry/blocks/QueueList.svelte (Tabs.Root and Tabs.Content inside role region, lines 276-299)"
+          },
+          {
+            "what": "The first row action is inline and the rest open from a menu.",
+            "why": "The source Item Actions slot takes every action as given. A menu keeps one primary action visible on a phone and keeps the row from overflowing.",
+            "evidence": "registry/blocks/QueueList.svelte (splitRowActions, line 161; DropdownMenu.Root, lines 185-210)"
+          }
         ]
       }
     },
@@ -477,8 +812,19 @@
       "type": "registry:component",
       "title": "LiteSpec Companion Sheet",
       "description": "Presentational companion panel with message states, sourced answers, and ask, stop, and retry controls.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["alert", "button", "kbd", "sheet", "spinner", "textarea", "litespec-status-badge"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "alert",
+        "button",
+        "kbd",
+        "sheet",
+        "spinner",
+        "textarea",
+        "litespec-status-badge",
+        "litespec-overlay-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/CompanionSheet.svelte",
@@ -487,21 +833,65 @@
         }
       ],
       "meta": {
-        "pattern": "AI chat side panel (AI Elements chat)",
-        "source": "shadcn-svelte, AI Elements Chat, https://shadcn-svelte.com/docs/ai-elements/chat.md, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "companion chat panel (a conversation of questions and answers with a prompt field)",
+        "source": "shadcn-svelte, AI Elements Chat, https://shadcn-svelte.com/docs/ai-elements/chat.md, read 2026-12-12",
         "departures": [
-          { "what": "An AI assistant panel, which is not a business-application item", "why": "No consumer in this repository uses it, and the AI Elements already cover its parts", "evidence": "registry/blocks/CompanionSheet.svelte; parts/OV.md, litespec-companion-sheet" },
-          { "what": "The Stop control cannot be reached and streamed answers are not announced", "why": "A running answer needs a reachable stop control and a live region", "evidence": "parts/OV.md, litespec-companion-sheet" }
+          {
+            "what": "The conversation sits in a right side sheet over the page, not in an inline thread.",
+            "why": "The source thread is laid out inline with the page. The companion is opened from any page and closes back to it, which a sheet does.",
+            "evidence": "registry/blocks/CompanionSheet.svelte (Sheet.Content with data-[side=right] width classes, lines 277-283)"
+          },
+          {
+            "what": "A Stop control is always shown while an answer is in flight.",
+            "why": "The source has no stop control; its Send and Reset buttons are disabled during a reply. A long answer must be stoppable, so Stop is reachable whenever the panel is busy.",
+            "evidence": "registry/blocks/CompanionSheet.svelte (Button with onclick handleStop, lines 537-545; busy rule isCompanionBusy in registry/blocks/overlay-helpers.ts)"
+          },
+          {
+            "what": "The answer log announces text that changes as well as new messages.",
+            "why": "The source sets aria-busy while streaming and announces no text. Streamed text updates an existing message, so a screen reader hears it only if the log is told to report text changes.",
+            "evidence": "registry/blocks/CompanionSheet.svelte (role log, aria-live polite and aria-relevant additions text, lines 376-378)"
+          }
         ]
       }
+    },
+    {
+      "name": "litespec-date-input-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Date Input Helpers",
+      "description": "Pure helpers for typed date parsing, formatting, bounds, stepping and range order.",
+      "files": [
+        {
+          "path": "registry/blocks/date-input-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/date-input-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the date-input-helpers item",
+        "source": "LiteSpec convention, no published pattern",
+        "departures": []
+      },
+      "dependencies": [
+        "@internationalized/date"
+      ]
     },
     {
       "name": "litespec-date-range-picker",
       "type": "registry:component",
       "title": "LiteSpec Date Range Picker",
       "description": "ISO YYYY-MM-DD date range picker built on Popover and RangeCalendar with optional presets and a clear control.",
-      "dependencies": ["@internationalized/date", "@lucide/svelte"],
-      "registryDependencies": ["popover", "range-calendar", "button"],
+      "dependencies": [
+        "@internationalized/date",
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "popover",
+        "range-calendar",
+        "button",
+        "field",
+        "litespec-date-input",
+        "litespec-date-input-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/DateRangePicker.svelte",
@@ -510,12 +900,19 @@
         }
       ],
       "meta": {
-        "pattern": "date range picker (draft and Apply, presets)",
-        "source": "Carbon, Date picker usage, https://carbondesignsystem.com/components/date-picker/usage/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "date range picker (start and end date fields, a calendar popover with draft, presets and Apply)",
+        "source": "Carbon Design System, Date picker usage, https://carbondesignsystem.com/components/date-picker/usage/, read 2026-12-12",
         "departures": [
-          { "what": "No named label on the range", "why": "Carbon: a range needs labelled start and end", "evidence": "registry/blocks/DateRangePicker.svelte; parts/IN.md, litespec-date-range-picker" },
-          { "what": "No typed entry and no visible error", "why": "Carbon: a calendar picker allows typed entry; invalid fields are marked individually", "evidence": "parts/IN.md, litespec-date-range-picker" },
-          { "what": "Targets below 44px at phone width", "why": "Where a finger is the input, targets are 44px at phone width", "evidence": "parts/IN.md, litespec-date-range-picker" }
+          {
+            "what": "The popover holds a draft range with quick-range presets, and changes apply only on Apply. Cancel discards the draft.",
+            "why": "The source covers typed entry and calendar selection, not drafts or presets. A draft lets a user try a range before the page reloads its data.",
+            "evidence": "registry/blocks/DateRangePicker.svelte (presets group with aria-pressed, lines 286-300; Apply and Cancel buttons, lines 346-349)"
+          },
+          {
+            "what": "The range error is one message under the pair, not one per field.",
+            "why": "The source says to mark only the field that causes an error. A reversed range is a fault of the pair, so one message names the fix and does not repeat on each edge.",
+            "evidence": "registry/blocks/DateRangePicker.svelte (FieldError rangeErrorId, line 372; rangeErrorLabel and invalidLabel, lines 45-46)"
+          }
         ]
       }
     },
@@ -524,8 +921,18 @@
       "type": "registry:component",
       "title": "LiteSpec Date Input",
       "description": "Editable ISO date input with a popover calendar, typed-entry validation, and a clear control built on @internationalized/date.",
-      "dependencies": ["@internationalized/date", "@lucide/svelte"],
-      "registryDependencies": ["popover", "calendar", "button", "input"],
+      "dependencies": [
+        "@internationalized/date",
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "popover",
+        "calendar",
+        "button",
+        "input",
+        "litespec-date-input-helpers",
+        "field"
+      ],
       "files": [
         {
           "path": "registry/blocks/DateInput.svelte",
@@ -534,12 +941,19 @@
         }
       ],
       "meta": {
-        "pattern": "date input (typed entry with a calendar, strict parsing)",
-        "source": "GOV.UK Design System, Date input, https://design-system.service.gov.uk/components/date-input/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "date input (one typed date field with a format hint, strict parsing and a calendar popover); also carries the former date picker item",
+        "source": "GOV.UK Design System, Date input, https://design-system.service.gov.uk/components/date-input/, read 2026-12-12",
         "departures": [
-          { "what": "No visible format hint", "why": "GOV.UK: hint text with an example shows the expected format", "evidence": "registry/blocks/DateInput.svelte; parts/IN.md, litespec-date-input" },
-          { "what": "The error text is not linked to the field", "why": "The error must be read with the field it describes", "evidence": "parts/IN.md, litespec-date-input" },
-          { "what": "The invalid state says nothing about what is wrong", "why": "An error names the problem and the fix", "evidence": "parts/IN.md, litespec-date-input" }
+          {
+            "what": "One text field with a format hint, instead of separate day, month and year fields in a fieldset with a legend.",
+            "why": "The source asks for typed day, month and year fields so that each part is checked on its own. One field with a stated pattern (ISO or locale order) keeps the entry on one line, and the strict parser refuses an impossible date such as 2026-02-31.",
+            "evidence": "registry/blocks/DateInput.svelte (single input element, lines 219-227; hintText, lines 112-118)"
+          },
+          {
+            "what": "A calendar popover opens beside the text field, and a calendar date fills the field in the record's format.",
+            "why": "The source advises against a calendar picker when users may not know the exact date. The calendar is optional (showCalendarTrigger), and a typed date stays the primary path.",
+            "evidence": "registry/blocks/DateInput.svelte (Popover.Root and calendar trigger with aria-haspopup dialog, lines 248-279; showCalendarTrigger, line 38)"
+          }
         ]
       }
     },
@@ -548,8 +962,17 @@
       "type": "registry:component",
       "title": "LiteSpec Multi Select Combobox",
       "description": "Multi-select grouped combobox built on Popover and Command with removable badges for the selected values.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["popover", "command", "badge", "button"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "popover",
+        "command",
+        "badge",
+        "button",
+        "litespec-combobox-helpers",
+        "field"
+      ],
       "files": [
         {
           "path": "registry/blocks/MultiSelectCombobox.svelte",
@@ -558,13 +981,19 @@
         }
       ],
       "meta": {
-        "pattern": "multi-select combobox (list autocomplete with removable selections)",
-        "source": "W3C ARIA Authoring Practices, Combobox Pattern, https://www.w3.org/WAI/ARIA/apg/patterns/combobox/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "multi-select combobox (list autocomplete with removable selections); the source covers single-select only",
+        "source": "W3C ARIA Authoring Practices Guide, Combobox Pattern, https://www.w3.org/WAI/ARIA/apg/patterns/combobox/, read 2026-12-12",
         "departures": [
-          { "what": "Removable chips sit beside the trigger instead of inside the field", "why": "Selections belong to the field they change", "evidence": "registry/blocks/MultiSelectCombobox.svelte; parts/IN.md, litespec-multi-select-combobox" },
-          { "what": "Remove targets are 16px", "why": "WCAG 2.2 target size minimum is 24 by 24 CSS pixels", "evidence": "parts/IN.md; https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html" },
-          { "what": "The trigger collapses to about 80px at eight selections", "why": "The field must keep its width as selections grow", "evidence": "parts/IN.md, litespec-multi-select-combobox" },
-          { "what": "Selection state is overwritten by the highlight state", "why": "A selected option and a highlighted option are different states", "evidence": "parts/IN.md, litespec-multi-select-combobox" }
+          {
+            "what": "Each option exposes its selection with aria-checked, and the highlighted option keeps aria-selected.",
+            "why": "The APG page sets aria-selected on the option that is visually indicated as selected, which fits one value that follows focus. In a multi-select, a checked option and a highlighted option are different states, so the two need different attributes.",
+            "evidence": "registry/blocks/MultiSelectCombobox.svelte (aria-checked={checked}, line 312)"
+          },
+          {
+            "what": "Selected values are removable chips inside the field box, and Backspace in an empty search removes the last removable chip.",
+            "why": "The APG page defines no multi-select, so the chip field and its keyboard rule are additions. Keeping the chips in the field shows what the field holds.",
+            "evidence": "registry/blocks/MultiSelectCombobox.svelte (chipDisplay chips, remove buttons size-6, lines 209-220)"
+          }
         ]
       }
     },
@@ -573,7 +1002,12 @@
       "type": "registry:component",
       "title": "LiteSpec Command Palette",
       "description": "Searchable command palette built on Command with grouped items, recent items, shortcuts, and badges.",
-      "registryDependencies": ["badge", "command", "kbd"],
+      "registryDependencies": [
+        "badge",
+        "command",
+        "kbd",
+        "litespec-overlay-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/CommandPalette.svelte",
@@ -582,12 +1016,24 @@
         }
       ],
       "meta": {
-        "pattern": "command palette (search dialog for commands and navigation)",
-        "source": "shadcn-svelte, Command, https://shadcn-svelte.com/docs/components/command, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "command palette (a search dialog that runs commands and opens pages)",
+        "source": "shadcn-svelte, Command, https://shadcn-svelte.com/docs/components/command, read 2026-12-12",
         "departures": [
-          { "what": "Nothing binds the Ctrl+K shortcut that the standard and the shell promise", "why": "The promised keyboard path must work", "evidence": "registry/blocks/CommandPalette.svelte; parts/OV.md, litespec-command-palette" },
-          { "what": "The demo shows shortcuts that collide with browser keys", "why": "A shortcut that the browser takes never reaches the palette", "evidence": "parts/OV.md, litespec-command-palette" },
-          { "what": "Adds recent items, badges and displayed shortcuts to the stock Command.Dialog", "why": "Each addition needs its own test; the stock base has none of them", "evidence": "parts/OV.md, litespec-command-palette" }
+          {
+            "what": "The palette toggles on Mod+K through a window key listener, and no item may bind that key.",
+            "why": "The source binds no keyboard shortcut. The standard and the shell promise a keyboard path, and a second owner of the same key would make the toggle unreliable.",
+            "evidence": "registry/blocks/CommandPalette.svelte (svelte:window onkeydown, line 125; isPaletteToggle import, line 20)"
+          },
+          {
+            "what": "Shortcuts that a browser or the palette owns are not displayed or bound.",
+            "why": "The source Command.Shortcut displays whatever it is given. A shortcut the browser takes never reaches the palette, so showing it would promise a key that does nothing.",
+            "evidence": "registry/blocks/CommandPalette.svelte (isBrowserReservedShortcut check, line 64; shortcut display, lines 157-167)"
+          },
+          {
+            "what": "A recent group from recentIds and a badge on each item.",
+            "why": "The source Command has no recent-items or badge feature. Recent commands shorten repeat use, and a badge shows a state such as a new feature.",
+            "evidence": "registry/blocks/CommandPalette.svelte (recentEntries and recent group, lines 75-97; Badge, line 154)"
+          }
         ]
       }
     },
@@ -596,8 +1042,15 @@
       "type": "registry:component",
       "title": "LiteSpec Action Banner Strip",
       "description": "Tonal action banner strip with a title, optional description, and action pills or actions.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["litespec-status-badge"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "litespec-status-badge",
+        "alert",
+        "litespec-attention-chips",
+        "litespec-workflow-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/ActionBannerStrip.svelte",
@@ -606,11 +1059,19 @@
         }
       ],
       "meta": {
-        "pattern": "inline alert with an action",
-        "source": "shadcn-svelte, Alert, https://shadcn-svelte.com/docs/components/alert, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "inline alert with a title, an optional description, count pills and actions, in a call to action bar variant and an inline alert variant",
+        "source": "shadcn-svelte, Alert, https://shadcn-svelte.com/docs/components/alert, read 2026-12-12",
         "departures": [
-          { "what": "Pills duplicate the attention chips", "why": "One count appears in two controls", "evidence": "registry/blocks/ActionBannerStrip.svelte; parts/FE.md, litespec-action-banner-strip" },
-          { "what": "Layouts are invented rather than the stock Alert.Action", "why": "The stock Alert has an action slot", "evidence": "parts/FE.md, litespec-action-banner-strip" }
+          {
+            "what": "In the call to action bar variant, the actions sit under the title in the second column at every width, not at the right edge",
+            "why": "A long title leaves no room beside two or more actions on a phone; stacking keeps every action visible",
+            "evidence": "registry/blocks/ActionBannerStrip.svelte (Alert.Action class, isCtaBar)"
+          },
+          {
+            "what": "Adds count pills rendered as attention chips, and a pill without a tone takes the banner tone",
+            "why": "The Alert page has no count element; one count is drawn in one control, shared with the attention chips",
+            "evidence": "registry/blocks/ActionBannerStrip.svelte (pillToChip); registry/blocks/AttentionChips.svelte"
+          }
         ]
       }
     },
@@ -619,7 +1080,9 @@
       "type": "registry:component",
       "title": "LiteSpec Empty State",
       "description": "Standalone empty state with density variants, an optional icon and description, and an actions slot.",
-      "dependencies": ["@lucide/svelte"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
       "files": [
         {
           "path": "registry/blocks/EmptyState.svelte",
@@ -628,14 +1091,24 @@
         }
       ],
       "meta": {
-        "pattern": "empty state (title, description and one action)",
-        "source": "shadcn-svelte, Empty, https://shadcn-svelte.com/docs/components/empty, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "empty state (title, description and one action); first-use and no-results kinds",
+        "source": "shadcn-svelte, Empty, https://shadcn-svelte.com/docs/components/empty, read 2026-12-12",
         "departures": [
-          { "what": "Custom markup with a p element as the title instead of the stock Empty parts", "why": "The stock Empty.Title is the title part", "evidence": "registry/blocks/EmptyState.svelte; parts/DA.md, litespec-empty-state" },
-          { "what": "A dead container query and density props", "why": "A query and a prop that change nothing are false options", "evidence": "parts/DA.md, litespec-empty-state" },
-          { "what": "The registry holds three empty-state markups", "why": "Two items already use the stock Empty", "evidence": "parts/DA.md, litespec-empty-state" }
+          {
+            "what": "Two kinds, first-use and no-results, each with its own default icon.",
+            "why": "A first-use screen invites a first record, and a no-results screen asks the user to change the filter. The two states need different defaults. The source has no kinds.",
+            "evidence": "registry/blocks/EmptyState.svelte (kind prop, kindIcon)"
+          },
+          {
+            "what": "Density variants and an unbordered option, which pass classes to the stock Empty root.",
+            "why": "A dense page needs a smaller state without a border. The source offers no density or border option.",
+            "evidence": "registry/blocks/EmptyState.svelte (density and bordered props, densityClass)"
+          }
         ]
-      }
+      },
+      "registryDependencies": [
+        "empty"
+      ]
     },
     {
       "name": "litespec-underline-tabs",
@@ -650,22 +1123,40 @@
         }
       ],
       "meta": {
-        "pattern": "tabs (one tab row with an underline over its panel)",
-        "source": "W3C ARIA Authoring Practices, Tabs Pattern, https://www.w3.org/WAI/ARIA/apg/patterns/tabs/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "tabs (one row of line tabs with an underline on the selected tab); a navigation mode draws the same row as links with aria-current",
+        "source": "W3C ARIA Authoring Practices Guide, Tabs Pattern, https://www.w3.org/WAI/ARIA/apg/patterns/tabs/, read 2026-12-12",
         "departures": [
-          { "what": "The tablist mode renders tabs with no panels", "why": "The standard allows tabs only when each trigger owns a panel", "evidence": "registry/blocks/UnderlineTabs.svelte; parts/LA.md, litespec-underline-tabs" },
-          { "what": "The link mode is a nav a route can write", "why": "A route composes the navigation itself", "evidence": "parts/LA.md, litespec-underline-tabs" },
-          { "what": "Duplicates the stock Tabs with variant line", "why": "The stock Tabs.List variant line draws the same underline", "evidence": "parts/LA.md, litespec-underline-tabs; https://shadcn-svelte.com/docs/components/tabs" }
+          {
+            "what": "Tabs mode selects a value and controls no panel; the route shows its own content under the row",
+            "why": "The row owns selection only, and the route decides what each selection shows, so the item does not render panel markup",
+            "evidence": "registry/blocks/UnderlineTabs.svelte (tabs mode, Tabs.Root bind:value)"
+          },
+          {
+            "what": "Navigation mode renders links with aria-current=page and no tab roles",
+            "why": "The APG gives the tab role to an element that controls a tabpanel and says nothing about links; each item moves to another address, so tab roles would promise panels",
+            "evidence": "registry/blocks/UnderlineTabs.svelte (navigation mode, aria-current)"
+          }
         ]
-      }
+      },
+      "registryDependencies": [
+        "tabs",
+        "litespec-workflow-helpers"
+      ]
     },
     {
       "name": "litespec-detail-drawer",
       "type": "registry:component",
       "title": "LiteSpec Detail Drawer",
       "description": "Detail drawer built on Sheet with a title, optional status badge, sized panel, and close control.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["button", "sheet", "litespec-status-badge"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "sheet",
+        "litespec-status-badge",
+        "litespec-overlay-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/DetailDrawer.svelte",
@@ -674,13 +1165,43 @@
         }
       ],
       "meta": {
-        "pattern": "detail drawer (side sheet with a fixed header and footer)",
-        "source": "shadcn-svelte, Sheet, https://shadcn-svelte.com/docs/components/sheet, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "detail drawer (a right side sheet that shows one record with a fixed header and footer)",
+        "source": "shadcn-svelte, Sheet, https://shadcn-svelte.com/docs/components/sheet, read 2026-12-12",
         "departures": [
-          { "what": "The size prop is silently ignored", "why": "A prop that does nothing is a false option", "evidence": "registry/blocks/DetailDrawer.svelte; parts/OV.md, litespec-detail-drawer" },
-          { "what": "Phone width is 75 percent", "why": "The sheet cannot deliver its own contract at phone width", "evidence": "parts/OV.md, litespec-detail-drawer" },
-          { "what": "A route composes the same thing in about 20 lines of stock parts", "why": "The item adds no behavior the stock Sheet lacks", "evidence": "parts/OV.md, litespec-detail-drawer" }
+          {
+            "what": "A size prop with three widths.",
+            "why": "The source Sheet has no size option. A record needs a narrow, medium or wide panel, and the size sets the width class that the sheet applies.",
+            "evidence": "registry/blocks/DetailDrawer.svelte (size prop, lines 25 and 39; detailDrawerSizeClass, line 57)"
+          },
+          {
+            "what": "On a phone the drawer is 100vw minus 2rem wide, the 16 px page gutter of the phone spacing role, set with the same data-[side=right] variant as the stock width.",
+            "why": "The source gives no mobile width. The stock right-side width outranks a plain class, so only the variant lets the drawer use the full phone width.",
+            "evidence": "registry/blocks/DetailDrawer.svelte (data-[side=right]:w-[calc(100vw-2rem)], line 56)"
+          },
+          {
+            "what": "An Open full page link to the record's canonical detail address, shown in the header.",
+            "why": "The source Sheet has no link to an address. Each record has one detail page, and the drawer does not change the page address, so the link is the only route to the full page.",
+            "evidence": "registry/blocks/DetailDrawer.svelte (detailHref link, lines 70-71)"
+          }
         ]
+      }
+    },
+    {
+      "name": "litespec-layout-list-detail-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Layout List Detail Helpers",
+      "description": "Pure helpers for master and detail pane state and pager visibility.",
+      "files": [
+        {
+          "path": "registry/blocks/layout-list-detail-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/layout-list-detail-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the layout-list-detail-helpers item",
+        "source": "LiteSpec convention, no published pattern",
+        "departures": []
       }
     },
     {
@@ -688,7 +1209,12 @@
       "type": "registry:block",
       "title": "LiteSpec Rich List Layout",
       "description": "Rich list page layout composing PageFrame with metric, toolbar, content, and pagination slots.",
-      "registryDependencies": ["litespec-page-frame", "litespec-metric-strip", "litespec-table-toolbar"],
+      "registryDependencies": [
+        "litespec-page-frame",
+        "litespec-metric-strip",
+        "litespec-table-toolbar",
+        "litespec-layout-list-detail-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/RichListLayout.svelte",
@@ -697,12 +1223,9 @@
         }
       ],
       "meta": {
-        "pattern": "list page (metric strip, tabs and table in the page frame)",
-        "source": "Primer, Page layout, https://primer.style/components/page-layout, read 2026-12-12; source read: not re-opened this session; taken from the audit",
-        "departures": [
-          { "what": "The default metric strip repeats one count four times on one screen", "why": "Each fact appears once in a state", "evidence": "registry/blocks/RichListLayout.svelte; parts/LA.md, litespec-rich-list-layout" },
-          { "what": "The tabs slot uses a tab control as a filter", "why": "Tabs are for panels; a filter is a toggle group", "evidence": "parts/LA.md, litespec-rich-list-layout; https://www.w3.org/WAI/ARIA/apg/patterns/tabs/" }
-        ]
+        "pattern": "list page (one toolbar and results group, an optional metric strip, a bulk bar and a pager shown only past one page)",
+        "source": "docs/core/ui-page-types.md, List, read 2026-12-12",
+        "departures": []
       }
     },
     {
@@ -710,8 +1233,15 @@
       "type": "registry:block",
       "title": "LiteSpec Master Detail Layout",
       "description": "Master-detail page layout composing PageFrame with list and detail slots and a narrow list-detail switch.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["button", "litespec-page-frame"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "litespec-page-frame",
+        "litespec-status-badge",
+        "litespec-layout-list-detail-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/MasterDetailLayout.svelte",
@@ -720,21 +1250,49 @@
         }
       ],
       "meta": {
-        "pattern": "master-detail (two panes, back-button stack on narrow widths)",
-        "source": "Primer, Page layout, https://primer.style/components/page-layout, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "master-detail (a list beside a detail pane; the pane shows the selected record and links to its canonical detail address)",
+        "source": "docs/core/ui-ia.md, Follow Overview Section List Detail Navigation, read 2026-12-12",
         "departures": [
-          { "what": "The breakpoint is a container width rule, not a viewport rule", "why": "The UI standard switches layouts by container width, while the source hides the pane per viewport", "evidence": "registry/blocks/MasterDetailLayout.svelte; parts/LA.md, litespec-master-detail-layout" },
-          { "what": "The footer renders with no selection", "why": "A footer for nothing selected shows controls with no target", "evidence": "parts/LA.md, litespec-master-detail-layout" },
-          { "what": "The narrow view cannot be addressed by URL", "why": "A selected record must be linkable on every width", "evidence": "parts/LA.md, litespec-master-detail-layout" }
+          {
+            "what": "The selected record opens in a pane beside the list, not on its own page; the Open full page link goes to the canonical detail address",
+            "why": "The list stays visible while the reader compares records, and the record keeps one canonical address reached through the link",
+            "evidence": "registry/blocks/MasterDetailLayout.svelte (paneState, detailHref, openDetailLabel)"
+          }
         ]
       }
+    },
+    {
+      "name": "litespec-layout-flow-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Layout Flow Helpers",
+      "description": "Pure helpers for wizard steps, settings navigation guards, dashboard attention and unsaved-change warnings.",
+      "files": [
+        {
+          "path": "registry/blocks/layout-flow-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/layout-flow-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the layout-flow-helpers item",
+        "source": "LiteSpec convention, no published pattern",
+        "departures": []
+      },
+      "registryDependencies": [
+        "litespec-attention-chips"
+      ]
     },
     {
       "name": "litespec-dashboard-layout",
       "type": "registry:block",
       "title": "LiteSpec Dashboard Layout",
       "description": "Dashboard page layout composing PageFrame with metric, banner, attention, and content slots.",
-      "registryDependencies": ["litespec-page-frame", "litespec-metric-strip", "litespec-attention-chips"],
+      "registryDependencies": [
+        "litespec-page-frame",
+        "litespec-metric-strip",
+        "litespec-attention-chips",
+        "litespec-layout-flow-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/DashboardLayout.svelte",
@@ -743,11 +1301,14 @@
         }
       ],
       "meta": {
-        "pattern": "dashboard (summary figures, then attention items, then charts)",
-        "source": "shadcn-svelte, Blocks (dashboard-01), https://shadcn-svelte.com/blocks, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "home (attention chips first, then controls, a banner, a metric strip, the work queues, then a chart row of equal height)",
+        "source": "docs/core/ui-page-types.md, Home, read 2026-12-12",
         "departures": [
-          { "what": "The fixed order puts four KPI figures above the attention items", "why": "It inverts the home-screen default that the UI standard names, which puts attention items first", "evidence": "registry/blocks/DashboardLayout.svelte; parts/LB.md, litespec-dashboard-layout" },
-          { "what": "The attention chips link to the chart, not to the list they count", "why": "A count must lead to the records it counts", "evidence": "parts/LB.md, litespec-dashboard-layout" }
+          {
+            "what": "Stacks the metric strip above the work queues instead of placing the figures beside the waiting work",
+            "why": "One column keeps one reading order at every width, so the queues follow the attention chips and the figures on a phone and on a desktop alike",
+            "evidence": "registry/blocks/DashboardLayout.svelte (the space-y-6 stack of chips, controls, banner, MetricStrip, queues)"
+          }
         ]
       }
     },
@@ -756,8 +1317,17 @@
       "type": "registry:block",
       "title": "LiteSpec Wizard Page Layout",
       "description": "Wizard page layout composing PageFrame with a step indicator, readiness checklist, and footer actions.",
-      "dependencies": ["@lucide/svelte"],
-      "registryDependencies": ["button", "card", "litespec-page-frame", "litespec-wizard-stepper", "litespec-readiness-checklist"],
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "card",
+        "litespec-page-frame",
+        "litespec-wizard-stepper",
+        "litespec-readiness-checklist",
+        "litespec-layout-flow-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/WizardPageLayout.svelte",
@@ -766,11 +1336,14 @@
         }
       ],
       "meta": {
-        "pattern": "wizard (linear steps, one step per page, explicit Next and Back)",
-        "source": "Nielsen Norman Group, Wizards, https://www.nngroup.com/articles/wizards/, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "wizard (one step list, a required title, one card per step, explicit Next and Back)",
+        "source": "docs/core/ui-page-types.md, Wizard, read 2026-12-12",
         "departures": [
-          { "what": "The readiness checklist repeats the stepper beside it", "why": "One step list is drawn twice on one screen", "evidence": "registry/blocks/WizardPageLayout.svelte; parts/LB.md, litespec-wizard-page-layout" },
-          { "what": "Renders an empty h1 when no title is given", "why": "The one h1 per state rule needs a title or no heading; an empty h1 is a defect", "evidence": "parts/LB.md, litespec-wizard-page-layout" }
+          {
+            "what": "Adds an optional readiness checklist of separate checks beside the stepper",
+            "why": "A step holds a value the reader gives, while a check such as a missing approval is a condition the reader cannot fill in, so it needs its own list",
+            "evidence": "registry/blocks/WizardPageLayout.svelte (readiness prop, ReadinessChecklist)"
+          }
         ]
       }
     },
@@ -779,7 +1352,10 @@
       "type": "registry:block",
       "title": "LiteSpec Detail Page Layout",
       "description": "Detail page layout composing PageFrame with a status badge, aside, footer, and content slots.",
-      "registryDependencies": ["litespec-page-frame", "litespec-status-badge"],
+      "registryDependencies": [
+        "litespec-page-frame",
+        "litespec-status-badge"
+      ],
       "files": [
         {
           "path": "registry/blocks/DetailPageLayout.svelte",
@@ -788,13 +1364,9 @@
         }
       ],
       "meta": {
-        "pattern": "record page (main column with a metadata aside)",
-        "source": "Primer, Page layout, https://primer.style/components/page-layout, read 2026-12-12; source read: not re-opened this session; taken from the audit",
-        "departures": [
-          { "what": "Carries two status APIs", "why": "One status fact has one source", "evidence": "registry/blocks/DetailPageLayout.svelte; parts/LA.md, litespec-detail-page-layout" },
-          { "what": "Adds a second action zone at the bottom", "why": "A second command zone repeats the first", "evidence": "parts/LA.md, litespec-detail-page-layout" },
-          { "what": "The same breakpoint departure as the master-detail layout", "why": "The container width rule, not the viewport, decides the layout", "evidence": "parts/LA.md, litespec-detail-page-layout" }
-        ]
+        "pattern": "record page (one status and one command zone in the header, facts beside the document, activity below)",
+        "source": "docs/core/ui-page-types.md, Detail, read 2026-12-12",
+        "departures": []
       }
     },
     {
@@ -802,7 +1374,13 @@
       "type": "registry:block",
       "title": "LiteSpec Settings Page Layout",
       "description": "Settings page layout composing PageFrame with a section navigation rail and save and discard controls.",
-      "registryDependencies": ["button", "label", "select", "spinner", "litespec-page-frame"],
+      "registryDependencies": [
+        "button",
+        "spinner",
+        "litespec-page-frame",
+        "litespec-layout-flow-helpers",
+        "alert-dialog"
+      ],
       "files": [
         {
           "path": "registry/blocks/SettingsPageLayout.svelte",
@@ -811,11 +1389,14 @@
         }
       ],
       "meta": {
-        "pattern": "settings page (section rail beside the sections, explicit saving)",
-        "source": "Primer, Saving, https://primer.style/ui-patterns/saving, read 2026-12-12; source read: not re-opened this session; taken from the audit",
+        "pattern": "settings page (one section nav, explicit saving with a save and discard bar, and a guard before leaving with unsaved changes)",
+        "source": "Primer, Saving, https://primer.style/ui-patterns/saving, read 2026-12-12",
         "departures": [
-          { "what": "No unsaved-changes guard for route links or closing the tab", "why": "Primer: warn with beforeunload when leaving with unsaved changes", "evidence": "registry/blocks/SettingsPageLayout.svelte; parts/LB.md, litespec-settings-page-layout" },
-          { "what": "Renders the section navigation twice in the DOM", "why": "One navigation per page", "evidence": "parts/LB.md, litespec-settings-page-layout" }
+          {
+            "what": "Leaving through a section link with unsaved changes asks in an alert dialog; the source describes only the beforeunload warning when the page closes or reloads",
+            "why": "beforeunload does not run for a link that changes the route inside the app, so the item asks in its own dialog for that case",
+            "evidence": "registry/blocks/SettingsPageLayout.svelte (navigationNeedsGuard, AlertDialog.Root, svelte:window onbeforeunload)"
+          }
         ]
       }
     }

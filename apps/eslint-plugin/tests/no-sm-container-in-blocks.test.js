@@ -80,4 +80,35 @@ describe("no-sm-container-in-blocks", () => {
       invalid: [],
     });
   });
+
+  it("treats registry/blocks as a block folder, matched on whole path segments", () => {
+    ruleTester.run("no-sm-container-in-blocks", noSmContainerInBlocks, {
+      valid: [
+        {
+          code: `<div class="@sm:flex">Amount</div>`,
+          filename: "registry/other/data-table.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="@sm:flex">Amount</div>`,
+          filename: "myregistry/blocks/data-table.svelte",
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `<div class="@sm:flex">Amount</div>`,
+          filename: "registry/blocks/data-table.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "smContainer", data: { token: "@sm:flex" } }],
+        },
+        {
+          code: `<div class="@sm:flex">Amount</div>`,
+          filename: "D:\\Personal-Projects\\LiteSpec\\registry\\blocks\\data-table.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "smContainer", data: { token: "@sm:flex" } }],
+        },
+      ],
+    });
+  });
 });

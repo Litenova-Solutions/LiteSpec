@@ -49,6 +49,8 @@ A list whose rows live on the server pages on the server: the route sends every 
 
 A list whose whole dataset sits in memory pages in the client through `createClientTableQuery` from `client-table-query.svelte.ts`, which owns search, facets, numeric range, sorting, grouping, hidden columns, density, and page index and size, and derives filtered, sorted, and paged rows with groups, summary cells, and counts. That helper pages bounded in-memory data only and never accepts `hasMore`, because a held dataset has no next server page. Fetching every row to page it locally defeats server paging, so an unbounded list stays on the server contract and exports through the server export endpoint, while a held list serializes its rows with the shared CSV helpers.
 
+Each table column has one kind (`money`, `quantity`, `date`, `date-time`, `status`, `id`, or `text`), which fixes its alignment, numerals, truncation, sort, and totals. Money and quantity totals add exact decimal text, never floats.
+
 ### How the Browser Keeps the Session
 
 Tokens stay behind the API, and the browser holds no token value. The browser calls same-origin endpoints and the session cookie travels with each call. Write calls carry the marker header beside the cookie.

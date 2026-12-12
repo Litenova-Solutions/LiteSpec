@@ -1,5 +1,6 @@
 <script lang="ts">
 	import DetailDrawer from '#blocks/DetailDrawer.svelte';
+	import type { DetailDrawerSize } from '#blocks/overlay-helpers.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { formatAmountText, formatCountText } from '#lib/catalog.js';
 	import type { DemoProps } from './types.js';
@@ -95,6 +96,9 @@
 				]
 	);
 
+	const sizes: DetailDrawerSize[] = ['sm', 'md', 'lg'];
+
+	let size = $state<DetailDrawerSize>(stress ? 'lg' : 'md');
 	let selected = $state<DemoItem | null>(null);
 	let open = $state(false);
 	let status = $state('');
@@ -127,8 +131,20 @@
 <div class="space-y-3">
 	<p class="text-sm text-muted-foreground">
 		Select an item to open its details in a drawer on the right. On a phone width the drawer fills the
-		available width.
+		available width. The size sets the drawer width from the sm breakpoint up.
 	</p>
+	<div class="flex flex-wrap items-center gap-2" role="group" aria-label="Drawer size">
+		{#each sizes as option (option)}
+			<Button
+				size="sm"
+				variant={size === option ? 'default' : 'outline'}
+				aria-pressed={size === option}
+				onclick={() => (size = option)}
+			>
+				{option.toUpperCase()}
+			</Button>
+		{/each}
+	</div>
 	{#if status !== ''}
 		<p class="text-sm" aria-live="polite">{status}</p>
 	{/if}
@@ -137,7 +153,7 @@
 			<li>
 				<button
 					type="button"
-					class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left hover:bg-muted"
+					class="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-start hover:bg-muted"
 					onclick={() => openItem(item)}
 				>
 					<span class="min-w-0">
@@ -154,10 +170,21 @@
 <DetailDrawer
 	bind:open
 	title={selected?.title ?? 'Details'}
-	description={`${selected?.kind ?? ''} in the Registry workspace`}
+	description={stress ? `${selected?.kind ?? ''} in the Registry workspace` : undefined}
 	status={selected === null ? undefined : { label: selected.statusLabel, tone: selected.statusTone }}
-	size="md"
+	{size}
+	detailHref={selected === null ? undefined : `#record-${selected.id}`}
+	closeLabel={stress ? 'Dismiss details' : 'Close'}
+	onOpenChange={(nextOpen) => {
+		if (!nextOpen) status = 'Details closed.';
+	}}
 >
+	{#snippet headerActions()}
+		<Button size="sm" variant="ghost" onclick={() => (status = `Edit opened for ${selected?.title ?? 'item'}.`)}>
+			Edit
+		</Button>
+	{/snippet}
+
 	<dl class="space-y-3">
 		{#each detailRows as row (row.label)}
 			<div class="flex items-baseline justify-between gap-4">

@@ -355,4 +355,37 @@ public sealed partial class StandardsValidatorTests
             StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         []);
+
+    /// <summary>Starter token block matching the UI Registry Preview token block.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "starter token block matching the preview token block")]
+    public void StarterTokenBlockMatchingThePreviewBlock() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "apps/registry/src/app.css", "@import \"tailwindcss\";\n/* litespec-tokens:start */\n:root { --page-gutter: 1rem; }\n/* litespec-tokens:end */\n");
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/app.css", "@import \"tailwindcss\";\n.brand { color: red; }\n/* litespec-tokens:start */\n:root { --page-gutter: 1rem; }\n/* litespec-tokens:end */\n");
+        },
+        []);
+
+    /// <summary>Starter token block differing from the UI Registry Preview token block.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "starter token block differing from the preview token block")]
+    public void StarterTokenBlockDifferingFromThePreviewBlock() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "apps/registry/src/app.css", "/* litespec-tokens:start */\n:root { --page-gutter: 1rem; }\n/* litespec-tokens:end */\n");
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/app.css", "/* litespec-tokens:start */\n:root { --page-gutter: 2rem; }\n/* litespec-tokens:end */\n");
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Starter stylesheet with no token block.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "starter stylesheet with no token block")]
+    public void StarterStylesheetWithNoTokenBlock() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "apps/registry/src/app.css", "/* litespec-tokens:start */\n:root { --page-gutter: 1rem; }\n/* litespec-tokens:end */\n");
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/app.css", "@import \"tailwindcss\";\n");
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
 }

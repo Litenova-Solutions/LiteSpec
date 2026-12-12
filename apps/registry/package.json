@@ -14,14 +14,13 @@
     "preview": "vite preview --port 4181 --host 127.0.0.1",
     "prepare": "svelte-kit sync",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "lint": "eslint src ../../registry/blocks",
+    "lint": "cd ../.. && eslint -c apps/registry/eslint.config.js apps/registry/src registry/blocks",
     "test:unit": "vitest run",
     "test:stress": "playwright test"
   },
   "dependencies": {
     "@internationalized/date": "3.12.0",
     "@lucide/svelte": "1.67.0",
-    "@tanstack/table-core": "8.21.3",
     "bits-ui": "2.20.3",
     "clsx": "2.1.1",
     "layerchart": "2.16.0",

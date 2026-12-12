@@ -6,9 +6,9 @@
 
 	let { stress = false, locale = 'en' }: DemoProps = $props();
 
-	// Stress only adds items and lengthens labels. The variant stays bars
-	// in both modes; the stacked variant is shown below with the normal
-	// item set so the two presentations are never confounded.
+	let retryStatus = $state('');
+
+	// Stress only adds items and lengthens labels. The anatomy is the same in both modes.
 	const items: BreakdownListItem[] = $derived(
 		stress
 			? [
@@ -25,19 +25,46 @@
 					{ id: 'travel', label: 'Travel', amountText: formatAmountText(locale, 1240.5), sharePercent: 38, priorText: formatAmountText(locale, 1120), delta: { text: '+10.7%', tone: 'caution' } },
 					{ id: 'software', label: 'Software', amountText: formatAmountText(locale, 980), sharePercent: 30 },
 					{ id: 'services', label: 'Services', amountText: formatAmountText(locale, 640), sharePercent: 20, priorText: formatAmountText(locale, 700), delta: { text: '-8.6%', tone: 'positive' } },
-					{ id: 'supplies', label: 'Supplies', amountText: formatAmountText(locale, 400), sharePercent: 12 }
+					{ id: 'supplies', label: 'Supplies', amountText: formatAmountText(locale, 400), sharePercent: 12, href: '#spending-supplies' }
 				]
 	);
 
-	const stackedItems: BreakdownListItem[] = $derived([
+	// A partial list: the four shares sum to 80, so the bars and the printed shares still agree.
+	const partialItems: BreakdownListItem[] = $derived([
 		{ id: 'travel', label: 'Travel', amountText: formatAmountText(locale, 1240.5), sharePercent: 38 },
 		{ id: 'software', label: 'Software', amountText: formatAmountText(locale, 980), sharePercent: 30 },
-		{ id: 'services', label: 'Services', amountText: formatAmountText(locale, 640), sharePercent: 20 },
-		{ id: 'supplies', label: 'Supplies', amountText: formatAmountText(locale, 400), sharePercent: 12 }
+		{ id: 'services', label: 'Services', amountText: formatAmountText(locale, 640), sharePercent: 8 },
+		{ id: 'supplies', label: 'Supplies', amountText: formatAmountText(locale, 400), sharePercent: 4, colorVar: 'var(--chart-4)' }
 	]);
 </script>
 
 <div class="space-y-6">
-	<BreakdownList title="Spending by category" subtitle="This quarter" variant="bars" headingLevel={3} {items} />
-	<BreakdownList title="Share of spending" subtitle="Stacked variant, same items" variant="stacked" headingLevel={3} items={stackedItems} />
+	<BreakdownList title="Spending by category" subtitle="This quarter" headingLevel={2} {items} />
+	<BreakdownList title="Top four categories" subtitle="Partial list, shares of the whole" headingLevel={3} items={partialItems} />
+	<BreakdownList
+		title="Spending by team"
+		headingLevel={4}
+		priorLabel="Last quarter"
+		ofTotalLabel="of the quarter"
+		loadingLabel="Loading team spending"
+		loading
+		items={[]}
+	/>
+	<BreakdownList
+		title="Spending by project"
+		headingLevel={3}
+		emptyText="No projects have spending yet"
+		items={[]}
+	/>
+	<BreakdownList
+		title="Spending by vendor"
+		headingLevel={3}
+		error="Vendor spending did not load."
+		retryLabel="Try again"
+		onRetry={() => (retryStatus = 'Retried loading vendor spending.')}
+		items={[]}
+	/>
+	{#if retryStatus !== ''}
+		<p class="text-sm text-muted-foreground" aria-live="polite">{retryStatus}</p>
+	{/if}
 </div>

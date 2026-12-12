@@ -35,36 +35,72 @@
 	);
 
 	const completedCount = $derived(steps.filter((step) => step.state === 'done').length);
+
+	const customSteps: ReadinessStep[] = [
+		{ id: 'profile', label: 'Complete your profile', state: 'done' },
+		{ id: 'publish', label: 'Publish your workspace', state: 'todo', href: '#demo-publish' },
+		{ id: 'billing', label: 'Add billing information', state: 'blocked', detail: 'A payment method is required.' }
+	];
 </script>
 
-<div class="space-y-4">
-	<div class="flex flex-wrap items-center gap-2">
-		<Button
-			variant="outline"
-			size="sm"
-			aria-pressed={loading}
-			onclick={() => (loading = !loading)}
-		>
-			{loading ? 'Hide loading state' : 'Show loading state'}
-		</Button>
-	</div>
-
-	{#if dismissed}
-		<div class="flex items-center gap-3">
-			<p class="text-sm text-muted-foreground">Checklist dismissed.</p>
-			<Button variant="outline" size="sm" onclick={() => (dismissed = false)}>Show checklist</Button>
+<div class="space-y-6">
+	<section class="space-y-3">
+		<h3 class="text-sm font-semibold">Checklist with dismiss and loading</h3>
+		<div class="flex flex-wrap items-center gap-2">
+			<Button
+				variant="outline"
+				size="sm"
+				aria-pressed={loading}
+				onclick={() => (loading = !loading)}
+			>
+				{loading ? 'Hide loading state' : 'Show loading state'}
+			</Button>
 		</div>
-	{:else}
+
+		{#if dismissed}
+			<div class="flex items-center gap-3">
+				<p class="text-sm text-muted-foreground">Checklist dismissed.</p>
+				<Button variant="outline" size="sm" onclick={() => (dismissed = false)}>Show checklist</Button>
+			</div>
+		{:else}
+			<ReadinessChecklist
+				title="Workspace readiness"
+				progressLabel={`${completedCount} of ${steps.length} steps complete`}
+				{completedCount}
+				totalCount={steps.length}
+				{steps}
+				{loading}
+				onDismiss={() => (dismissed = true)}
+			/>
+		{/if}
+	</section>
+
+	<section class="space-y-3">
+		<h3 class="text-sm font-semibold">Custom state words</h3>
 		<ReadinessChecklist
-			title="Workspace readiness"
-			progressLabel={`${completedCount} of ${steps.length} steps complete`}
-			{completedCount}
-			totalCount={steps.length}
-			{steps}
-			{loading}
-			onDismiss={() => (dismissed = true)}
+			title="Workspace setup"
+			progressLabel="1 of 3 steps complete"
+			completedCount={1}
+			totalCount={3}
+			steps={customSteps}
+			doneLabel="Complete"
+			todoLabel="Not started"
+			blockedLabel="On hold"
+			loadingLabel="Checking setup"
 		/>
-	{/if}
+	</section>
+
+	<section class="space-y-3">
+		<h3 class="text-sm font-semibold">Empty checklist</h3>
+		<ReadinessChecklist
+			title="Import readiness"
+			progressLabel="0 of 0 steps complete"
+			completedCount={0}
+			totalCount={0}
+			steps={[]}
+			emptyText="No import steps are set for this workspace."
+		/>
+	</section>
 
 	<section id="demo-domain" class="space-y-2 rounded-lg border p-4">
 		<h3 class="text-sm font-semibold">Connect domain</h3>

@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import {
+	masterDetailPaneState,
+	showsPager,
+} from '#blocks/layout-list-detail-helpers.js';
+
+describe('showsPager', () => {
+	it('shows the pager when the rows fill more than one page', () => {
+		expect(showsPager(12, 5)).toBe(true);
+	});
+
+	it('hides the pager when the rows fit on one page exactly', () => {
+		expect(showsPager(5, 5)).toBe(false);
+	});
+
+	it('hides the pager when there are no rows', () => {
+		expect(showsPager(0, 5)).toBe(false);
+	});
+
+	it('shows the pager as soon as one row spills onto a second page', () => {
+		expect(showsPager(6, 5)).toBe(true);
+	});
+
+	it('refuses a page size below one', () => {
+		expect(() => showsPager(12, 0)).toThrow(RangeError);
+	});
+
+	it('refuses a negative row count', () => {
+		expect(() => showsPager(-1, 5)).toThrow(RangeError);
+	});
+});
+
+describe('masterDetailPaneState', () => {
+	it('draws no pane when the layout has no detail', () => {
+		expect(masterDetailPaneState(false, false)).toBe('hidden');
+	});
+
+	it('draws no pane when the layout has no detail even with a selection', () => {
+		expect(masterDetailPaneState(false, true)).toBe('hidden');
+	});
+
+	it('draws the empty pane when nothing is selected', () => {
+		expect(masterDetailPaneState(true, false)).toBe('empty');
+	});
+
+	it('draws the selected pane, the only state with a footer', () => {
+		expect(masterDetailPaneState(true, true)).toBe('selected');
+	});
+});

@@ -9,6 +9,26 @@
   import MoreHorizontal from '@lucide/svelte/icons/ellipsis';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import {
+    columnKindCellClass,
+    columnPriorityClass,
+    columnTruncates,
+    columnVisibilityPriority,
+    defaultHiddenColumnIds,
+    formatCellText,
+    isSummableColumnKind,
+    rowActionMode,
+    rowSelectLabel,
+    sortTableRows,
+    type DataTableColumn,
+    type DataTableDensity,
+    type DataTableGroup,
+    type DataTableRowAction,
+    type DataTableRowActionMode,
+    type DataTableSortState,
+    type DataTableSummaryCell,
+    type DataTableSurface,
+  } from './table-helpers.js';
   import { cn } from '#lib/utils.js';
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Checkbox from '#lib/components/ui/checkbox/index.js';
@@ -16,20 +36,6 @@
   import * as Empty from '#lib/components/ui/empty/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-  import {
-    columnPriorityClass,
-    defaultHiddenColumnIds,
-    formatCellText,
-    numericCellClass,
-    sortTableRows,
-    type DataTableColumn,
-    type DataTableDensity,
-    type DataTableGroup,
-    type DataTableRowAction,
-    type DataTableSortState,
-    type DataTableSummaryCell,
-    type DataTableSurface,
-  } from './table-helpers.js';
   import type { Snippet } from 'svelte';
 
   interface RowEntry {
@@ -287,9 +293,20 @@
       summaryCells.length > 0 &&
       displayRowCount > 0,
   );
-  const cellPadClass = $derived(
-    density === 'compact' ? 'py-2' : density === 'comfortable' ? 'py-4' : 'py-3',
+  const actionLists = $derived.by<DataTableRowAction[][]>(() => {
+    if (rowActions === undefined) return [];
+    const getActions = rowActions;
+    const actionRows = groups === undefined ? rows : groups.flatMap((group) => group.rows);
+    return actionRows.map((row) => [...getActions(row)]);
+  });
+  const actionControl = $derived<DataTableRowActionMode>(rowActionMode(actionLists));
+  // Row height follows the density preset only. Cells carry no vertical padding,
+  // so expand and select controls never change a row's height.
+  const cellPadClass = 'py-0';
+  const rowHeightClass = $derived(
+    density === 'compact' ? 'h-10' : density === 'comfortable' ? 'h-14' : 'h-12',
   );
+  const groupPadClass = $derived(density === 'compact' ? 'py-1.5' : 'py-2.5');
   const headClass = $derived(density === 'compact' ? 'h-8' : 'h-9');
   const tableTextClass = $derived(density === 'compact' ? 'text-xs' : 'text-sm');
   const surfaceClass = $derived(
@@ -372,10 +389,10 @@
   )}
   {#if column.wrap === true}
     <span class="break-words [overflow-wrap:anywhere]">{text}</span>
-  {:else if column.truncate === false || column.numeric === true}
-    {text}
-  {:else}
+  {:else if columnTruncates(column)}
     <span class="inline-block max-w-full @md:max-w-[18rem] truncate align-bottom" title={text}>{text}</span>
+  {:else}
+    {text}
   {/if}
 {/snippet}
 
@@ -397,6 +414,7 @@
   <Table.Row
     data-state={selectedSet.has(rowId) ? 'selected' : undefined}
     class={cn(
+      rowHeightClass,
       'border-border/60 hover:bg-muted/35 data-[state=selected]:bg-muted/55',
       onRowClick !== undefined && 'cursor-pointer',
     )}
@@ -423,21 +441,24 @@
     {/if}
     {#if selectable}
       <Table.Cell class={cellPadClass}>
-        <Checkbox.Root
-          checked={selectedSet.has(rowId)}
-          onCheckedChange={(checked) => toggleRow(rowId, checked)}
-          aria-label={`${selectRowLabel} ${rowId}`}
-        />
+        <label class="flex min-h-11 min-w-11 cursor-pointer items-center justify-center @md:min-h-6 @md:min-w-6">
+          <Checkbox.Root
+            class="min-h-6 min-w-6"
+            checked={selectedSet.has(rowId)}
+            onCheckedChange={(checked) => toggleRow(rowId, checked)}
+            aria-label={rowSelectLabel(selectRowLabel, firstColumnText, rowId)}
+          />
+        </label>
       </Table.Cell>
     {/if}
     {#each visibleColumns as column, columnIndex (column.id)}
-      {@const numericClass = numericCellClass(column.numeric, column.align)}
+      {@const kindClass = columnKindCellClass(column.kind)}
       <Table.Cell
         class={cn(
           cellPadClass,
-          columnPriorityClass(column.priority),
-          numericClass,
-          numericClass !== '' ? 'text-foreground' : undefined,
+          columnPriorityClass(columnVisibilityPriority(column)),
+          kindClass,
+          kindClass !== '' ? 'text-foreground' : undefined,
           column.wrap === true ? 'whitespace-normal' : undefined,
           column.cellClass,
         )}
@@ -468,24 +489,46 @@
       </Table.Cell>
     {/each}
     {#if rowActions !== undefined}
-      <Table.Cell class={cn('w-10 text-right', cellPadClass)}>
-        {#if actions.length === 1 && actions[0] !== undefined}
-          {@const action = actions[0]}
-          <Button.Root
-            variant="ghost"
-            size="sm"
-            class={action.destructive === true
-              ? 'text-destructive hover:bg-destructive/10 hover:text-destructive'
-              : undefined}
-            href={action.href}
-            disabled={action.disabled}
-            onclick={action.onSelect === undefined
-              ? undefined
-              : () => action.onSelect?.()}
-          >
-            {action.label}
-          </Button.Root>
-        {:else if actions.length > 1}
+      <Table.Cell class={cn('w-auto text-end', cellPadClass)}>
+        {#if actionControl === 'inline'}
+          <div class="flex items-center justify-end gap-1">
+            {#each actions as action, actionIndex (actionIndex)}
+              {@const Icon = action.icon}
+              {@const destructiveClass =
+                action.destructive === true
+                  ? 'text-destructive hover:bg-destructive/10 hover:text-destructive'
+                  : undefined}
+              {#if Icon !== undefined}
+                <Button.Root
+                  variant="ghost"
+                  size="icon-sm"
+                  class={cn('min-h-11 min-w-11 @md:min-h-7 @md:min-w-7', destructiveClass)}
+                  aria-label={action.label}
+                  href={action.href}
+                  disabled={action.disabled}
+                  onclick={action.onSelect === undefined
+                    ? undefined
+                    : () => action.onSelect?.()}
+                >
+                  <Icon class="size-4" aria-hidden="true" />
+                </Button.Root>
+              {:else}
+                <Button.Root
+                  variant="ghost"
+                  size="sm"
+                  class={destructiveClass}
+                  href={action.href}
+                  disabled={action.disabled}
+                  onclick={action.onSelect === undefined
+                    ? undefined
+                    : () => action.onSelect?.()}
+                >
+                  {action.label}
+                </Button.Root>
+              {/if}
+            {/each}
+          </div>
+        {:else if actions.length > 0}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger
               class={cn(Button.buttonVariants({ variant: 'ghost', size: 'icon-sm' }))}
@@ -567,12 +610,15 @@
           {/if}
           {#if selectable}
             <Table.Head class={cn(headClass, headTextClass)}>
-              <Checkbox.Root
-                checked={allSelected}
-                indeterminate={hasPartialSelection}
-                onCheckedChange={handleSelectAll}
-                aria-label={selectAllLabel}
-              />
+              <label class="flex min-h-11 min-w-11 cursor-pointer items-center justify-center @md:min-h-6 @md:min-w-6">
+                <Checkbox.Root
+                  class="min-h-6 min-w-6"
+                  checked={allSelected}
+                  indeterminate={hasPartialSelection}
+                  onCheckedChange={handleSelectAll}
+                  aria-label={selectAllLabel}
+                />
+              </label>
             </Table.Head>
           {/if}
           {#each visibleColumns as column (column.id)}
@@ -581,8 +627,8 @@
               class={cn(
                 headClass,
                 headTextClass,
-                columnPriorityClass(column.priority),
-                numericCellClass(column.numeric, column.align),
+                columnPriorityClass(columnVisibilityPriority(column)),
+                columnKindCellClass(column.kind),
                 column.headerClass,
               )}
               aria-sort={column.sortable === true
@@ -597,9 +643,8 @@
                 <button
                   type="button"
                   class={cn(
-                    'group hover:text-foreground focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2 inline-flex items-center gap-1 rounded-sm font-medium transition-colors',
-                    (column.numeric === true || column.align === 'right') &&
-                      'ml-auto flex-row-reverse',
+                    'group inline-flex min-h-6 items-center gap-1 rounded-sm font-medium transition-colors hover:text-foreground focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2',
+                    isSummableColumnKind(column.kind) && 'ms-auto flex-row-reverse',
                     direction !== null && 'text-foreground',
                   )}
                   onclick={() => toggleSort(column.id)}
@@ -631,7 +676,7 @@
       <Table.Body>
         {#if loading}
           {#each Array.from({ length: skeletonRows }, (_, index) => index) as skeletonIndex (skeletonIndex)}
-            <Table.Row>
+            <Table.Row class={rowHeightClass}>
               {#if expandableRow !== undefined}
                 <Table.Cell class={cn('w-14 px-1 @md:w-11', cellPadClass)}><Skeleton class="h-4 w-4" /></Table.Cell>
               {/if}
@@ -639,16 +684,16 @@
                 <Table.Cell class={cellPadClass}><Skeleton class="h-4 w-4" /></Table.Cell>
               {/if}
               {#each visibleColumns as column (column.id)}
-                {@const numericClass = numericCellClass(column.numeric, column.align)}
+                {@const kindClass = columnKindCellClass(column.kind)}
                 <Table.Cell
                   class={cn(
                     cellPadClass,
-                    columnPriorityClass(column.priority),
-                    numericClass,
+                    columnPriorityClass(columnVisibilityPriority(column)),
+                    kindClass,
                   )}
                 >
                   <Skeleton
-                    class={numericClass !== '' ? 'ml-auto h-4 w-2/3' : 'h-4 w-full'}
+                    class={kindClass !== '' ? 'ms-auto h-4 w-2/3' : 'h-4 w-full'}
                   />
                 </Table.Cell>
               {/each}
@@ -660,7 +705,7 @@
         {:else if hasError}
           <Table.Row>
             <Table.Cell colspan={columnCount} class="py-10">
-              <Empty.Root>
+              <Empty.Root role="alert">
                 <Empty.Header>
                   <Empty.Media variant="icon">
                     <TriangleAlert class="size-4" aria-hidden="true" />
@@ -706,8 +751,8 @@
                 <button
                   type="button"
                   class={cn(
-                    'flex w-full items-center justify-between gap-3 px-3 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-                    cellPadClass,
+                    'flex w-full items-center justify-between gap-3 px-3 text-start hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                    groupPadClass,
                   )}
                   aria-expanded={!collapsed}
                   onclick={() => toggleGroupCollapsed(group.key)}
@@ -722,7 +767,7 @@
                     <span class="text-muted-foreground text-xs tabular-nums">{group.entries.length}</span>
                   </span>
                   {#if group.subtotalText !== undefined}
-                    <span class="shrink-0 text-right text-xs font-medium tabular-nums">{group.subtotalText}</span>
+                    <span class="shrink-0 text-end text-xs font-medium tabular-nums">{group.subtotalText}</span>
                   {/if}
                 </button>
               </Table.Cell>
@@ -753,8 +798,8 @@
               <Table.Cell
                 class={cn(
                   cellPadClass,
-                  columnPriorityClass(column.priority),
-                  numericCellClass(column.numeric, column.align),
+                  columnPriorityClass(columnVisibilityPriority(column)),
+                  columnKindCellClass(column.kind),
                   column.cellClass,
                 )}
               >

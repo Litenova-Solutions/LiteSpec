@@ -1,116 +1,46 @@
 <script lang="ts" module>
-	export interface UnderlineTabItem {
-		id: string;
-		label: string;
-		count?: number;
-		countText?: string;
-		disabled?: boolean;
-		href?: string;
-	}
+	import type { UnderlineTabItem } from './workflow-helpers.js';
+
+	export type { UnderlineTabItem };
+
+	export type UnderlineTabsMode = 'tabs' | 'navigation';
 </script>
 
 <script lang="ts">
+	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { cn } from '#lib/utils.js';
+	import { tabCountText } from './workflow-helpers.js';
 
 	let {
 		items,
 		value = $bindable(''),
+		mode = 'tabs',
 		ariaLabel = 'Sections',
 		onValueChange = undefined,
 		class: className = undefined
 	}: {
 		items: readonly UnderlineTabItem[];
 		value?: string;
+		mode?: UnderlineTabsMode;
 		ariaLabel?: string;
 		onValueChange?: (id: string) => void;
 		class?: string;
 	} = $props();
 
-	const tabBaseClass =
-		'min-h-10 @md:min-h-9 pb-2.5 border-b-2 -mb-px text-sm transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
+	const tabClass = 'min-h-11 @md:min-h-9';
 
-	let containerEl = $state<HTMLDivElement | null>(null);
+	// Navigation mode draws the stock line trigger on links, so the same
+	// underline and focus ring apply to a link and to a tab.
+	const linkClass =
+		'relative inline-flex h-9 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring after:absolute after:inset-x-0 after:-bottom-[5px] after:h-0.5 after:bg-foreground after:opacity-0 data-active:text-foreground data-active:after:opacity-100';
 
-	const hasLinks = $derived(items.some((item) => item.href !== undefined));
-
-	// Roving tabindex target: the selected enabled tab, else the first enabled tab.
-	const tabbableId = $derived.by((): string | undefined => {
-		const enabled = items.filter((item) => !item.disabled);
-		if (enabled.some((item) => item.id === value)) {
-			return value;
-		}
-		return enabled[0]?.id;
-	});
-
-	function tabCountText(item: UnderlineTabItem): string | undefined {
-		if (item.countText !== undefined) {
-			return item.countText;
-		}
-		if (item.count !== undefined) {
-			return String(item.count);
-		}
-		return undefined;
-	}
-
-	function selectItem(item: UnderlineTabItem): void {
-		if (item.disabled === true) {
-			return;
-		}
-		value = item.id;
-		onValueChange?.(item.id);
-	}
-
-	function focusTab(id: string): void {
-		containerEl
-			?.querySelectorAll<HTMLButtonElement>('button[role="tab"]')
-			.forEach((element) => {
-				if (element.dataset.tabId === id) {
-					element.focus();
-				}
-			});
-	}
-
-	function handleTabKeydown(event: KeyboardEvent, item: UnderlineTabItem): void {
-		const enabled = items.filter((entry) => !entry.disabled && entry.href === undefined);
-		if (enabled.length === 0) {
-			return;
-		}
-		const currentIndex = enabled.findIndex((entry) => entry.id === item.id);
-		let nextIndex: number | undefined;
-		switch (event.key) {
-			case 'ArrowRight':
-				nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % enabled.length;
-				break;
-			case 'ArrowLeft':
-				nextIndex =
-					currentIndex < 0
-						? enabled.length - 1
-						: (currentIndex - 1 + enabled.length) % enabled.length;
-				break;
-			case 'Home':
-				nextIndex = 0;
-				break;
-			case 'End':
-				nextIndex = enabled.length - 1;
-				break;
-			default:
-				return;
-		}
-		event.preventDefault();
-		const nextItem = enabled[nextIndex];
-		if (nextItem === undefined) {
-			return;
-		}
-		selectItem(nextItem);
-		focusTab(nextItem.id);
-	}
-
-	function handleLinkClick(event: MouseEvent, item: UnderlineTabItem): void {
+	function selectLink(event: MouseEvent, item: UnderlineTabItem): void {
 		if (item.disabled === true) {
 			event.preventDefault();
 			return;
 		}
-		selectItem(item);
+		value = item.id;
+		onValueChange?.(item.id);
 	}
 </script>
 
@@ -122,7 +52,7 @@
 {/snippet}
 
 {#if items.length > 0}
-	<div bind:this={containerEl} class={cn('@container w-full min-w-0', className)}>
+	<div class={cn('@container w-full min-w-0', className)}>
 		<!-- Keyboard-scrollable region required by WCAG scrollable-region-focusable -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<div
@@ -131,82 +61,54 @@
 			aria-label={ariaLabel}
 			class="overflow-x-auto overflow-y-hidden border-b border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 		>
-		{#if hasLinks}
-			<nav
-				aria-label={ariaLabel}
-				class="flex min-w-max flex-nowrap items-center gap-x-5 @md:gap-x-6"
-			>
-				{#each items as item (item.id)}
-					{@const active = value === item.id}
-					{#if item.href !== undefined}
-						<a
-							href={item.href}
-							aria-current={active ? 'page' : undefined}
-							aria-disabled={item.disabled === true ? true : undefined}
-							tabindex={item.disabled === true ? -1 : undefined}
-							onclick={(event: MouseEvent) => handleLinkClick(event, item)}
-							class={cn(
-								tabBaseClass,
-								'inline-flex items-center gap-1.5',
-								active
-									? 'border-foreground text-foreground font-medium'
-									: 'border-transparent text-muted-foreground hover:text-foreground',
-								item.disabled === true && 'pointer-events-none opacity-50'
-							)}
-						>
-							{@render tabContent(item)}
-						</a>
-					{:else}
-						<button
-							type="button"
-							disabled={item.disabled === true}
-							aria-current={active ? 'page' : undefined}
-							onclick={() => selectItem(item)}
-							class={cn(
-								tabBaseClass,
-								'inline-flex items-center gap-1.5',
-								active
-									? 'border-foreground text-foreground font-medium'
-									: 'border-transparent text-muted-foreground hover:text-foreground',
-								item.disabled === true && 'opacity-50'
-							)}
-						>
-							{@render tabContent(item)}
-						</button>
-					{/if}
-				{/each}
-			</nav>
-		{:else}
-			<div
-				role="tablist"
-				aria-label={ariaLabel}
-				class="flex min-w-max flex-nowrap items-center gap-x-5 @md:gap-x-6"
-			>
-				{#each items as item (item.id)}
-					{@const active = value === item.id}
-					<button
-						type="button"
-						role="tab"
-						data-tab-id={item.id}
-						aria-selected={active}
-						tabindex={item.id === tabbableId ? 0 : -1}
-						disabled={item.disabled === true}
-						onclick={() => selectItem(item)}
-						onkeydown={(event: KeyboardEvent) => handleTabKeydown(event, item)}
-						class={cn(
-							tabBaseClass,
-							'inline-flex items-center gap-1.5',
-							active
-								? 'border-foreground text-foreground font-medium'
-								: 'border-transparent text-muted-foreground hover:text-foreground',
-							item.disabled === true && 'opacity-50'
-						)}
-					>
-						{@render tabContent(item)}
-					</button>
-				{/each}
-			</div>
-		{/if}
+			{#if mode === 'navigation'}
+				<nav aria-label={ariaLabel}>
+					<div class="inline-flex min-w-max items-center gap-x-5 @md:gap-x-6">
+						{#each items as item (item.id)}
+							{@const active = value === item.id}
+							{#if item.href !== undefined}
+								<a
+									href={item.href}
+									data-active={active ? '' : undefined}
+									aria-current={active ? 'page' : undefined}
+									aria-disabled={item.disabled === true ? true : undefined}
+									tabindex={item.disabled === true ? -1 : undefined}
+									onclick={(event: MouseEvent) => selectLink(event, item)}
+									class={cn(
+										linkClass,
+										tabClass,
+										item.disabled === true && 'pointer-events-none opacity-50'
+									)}
+								>
+									{@render tabContent(item)}
+								</a>
+							{:else}
+								<span
+									data-active={active ? '' : undefined}
+									aria-current={active ? 'page' : undefined}
+									class={cn(linkClass, tabClass, item.disabled === true && 'opacity-50')}
+								>
+									{@render tabContent(item)}
+								</span>
+							{/if}
+						{/each}
+					</div>
+				</nav>
+			{:else}
+				<Tabs.Root bind:value {onValueChange}>
+					<Tabs.List variant="line" aria-label={ariaLabel} class="min-w-max gap-x-5 @md:gap-x-6">
+						{#each items as item (item.id)}
+							<Tabs.Trigger
+								value={item.id}
+								disabled={item.disabled === true}
+								class={cn(tabClass, 'flex-none')}
+							>
+								{@render tabContent(item)}
+							</Tabs.Trigger>
+						{/each}
+					</Tabs.List>
+				</Tabs.Root>
+			{/if}
 		</div>
 	</div>
 {/if}

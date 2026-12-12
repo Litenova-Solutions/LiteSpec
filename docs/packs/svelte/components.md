@@ -31,7 +31,7 @@ A trigger that governs its own panel is a tab: tabs carry `variant="line"` and e
 
 ### How Page Layouts and Tab Strips Compose
 
-Page layouts compose PageFrame with named slots for metrics, toolbars, content, pagination, aside, and footer actions, so a route fills slots and passes typed props instead of hand-drawing a page frame or a pagination bar. UnderlineTabs renders link items as plain navigation links and button items with roving tabindex, so a page section strip keeps one selected state without owning the panel content the caller renders for the selected item.
+Page layouts compose PageFrame with named slots for metrics, toolbars, content, pagination, aside, and footer actions, so a route fills slots and passes typed props instead of hand-drawing a page frame or a pagination bar. UnderlineTabs has two modes. Tabs mode renders button items as a line tab list with roving tabindex, and the caller renders the panel of the selected item. Navigation mode renders link items inside a named `nav`, and marks the open link with `aria-current`, so a page section strip keeps one selected state without owning the content of any page.
 
 ## Standards
 
@@ -150,13 +150,45 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Applies to:** artifact: component, route
 
-**Statement:** A route or component MUST keep `MoneyInput`, `AccountField`, and `IbanField` free of outer `<Field>` wrappers and `<Alert.Description>` free of `<Button href>` links, with alert call to action buttons in `<Alert.Action>`.
+**Statement:** A route or component MUST keep `MoneyInput`, `AccountField`, and `IbanField` free of an outer `<Field>` wrapper, because each one is self-labeled and renders its own label, help text, and validation message.
 
-**Rationale:** The domain input already owns its label, help text, and validation message, so an outer field doubles each one and shows two errors for one value. Description styling underlines links, so a button placed there reads as text while the action slot keeps its tone.
+**Rationale:** The domain input already owns its label, help text, and validation message, so an outer field doubles each one and shows two errors for one value. These three are the self-labeled domain inputs. A UI Registry input item is the opposite case: it takes its label from its own props and wraps itself in `Field` (see `wrap-registry-input-items-in-field`), so the route supplies no wrapper for either kind.
 
-**Example:** The Claimwick credit form renders `<MoneyInput bind:value={line.amount} label={words.amount} />` directly in the row with no outer field, and puts its View entry button in `<Alert.Action>` beside the alert text.
+**Example:** The Claimwick credit form renders `<MoneyInput bind:value={line.amount} label={words.amount} />` directly in the row with no outer field.
 
-**Reviewed for:** Does any route wrap `MoneyInput`, `AccountField`, or `IbanField` in an outer field, or place a `Button` with `href` inside `Alert.Description`? Check the form and alert call sites.
+**Reviewed for:** Does any route wrap `MoneyInput`, `AccountField`, or `IbanField` in an outer `Field`? Check the form call sites.
+
+### Never Place a Button Link Inside Alert Description
+
+**ID:** `litespec/packs/svelte/components#never-place-a-button-link-inside-alert-description`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A route or component MUST place every alert call to action in `<Alert.Action>`, with no `Button` that has `href` inside `<Alert.Description>`.
+
+**Rationale:** Description styling underlines links, so a button placed there reads as text while the action slot keeps its tone.
+
+**Example:** The Claimwick credit form puts its View entry button in `<Alert.Action>` beside the alert text, not inside the description.
+
+**Reviewed for:** Does any `Button` with `href` sit inside `Alert.Description`? Check the alert call sites in the routes and components.
+
+### Wrap Registry Input Items in Field
+
+**ID:** `litespec/packs/svelte/components#wrap-registry-input-items-in-field`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A UI Registry input item (`Combobox`, `MultiSelectCombobox`, `DateInput`, or `DateRangePicker`) MUST wrap its control in the stock `Field`, taking the label, description, and error from its own props, with no second `Field` added by the route.
+
+**Rationale:** The item owns the label, description, and error of its control, so one `Field` in the item gives every consumer the same accessible name and error association. A `Field` added by the route gives the control two labels and two error messages, the same defect `never-double-wrap-self-labeled-domain-inputs` forbids for the domain inputs.
+
+**Example:** The Claimwick expense form passes the category label, a hint, and a refusal message as props to `Combobox`, and the route adds no `Field` around it.
+
+**Reviewed for:** Does any route wrap one of these four items in a `Field`, or does an item render its control without its own `Field`? Check each item source and the route call sites.
 
 ### Render Closed Set Enums as Localized Selects
 
@@ -190,6 +222,22 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Reviewed for:** Does any control render `role="tab"` or a tabs list with no governing panel, or render a filter selection as tabs instead of pressed toggles? Check the filter bars and tabbed sections.
 
+### Use Links for Navigation Rows
+
+**ID:** `litespec/packs/svelte/components#use-links-with-aria-current-for-navigation-rows`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A row that switches between pages MUST render each item as a link inside a named `nav`, with `aria-current="page"` on the link for the open page; no item in that row renders as a `role="tab"` element.
+
+**Rationale:** Tab semantics promise a panel on the same page, and a row that navigates has none, so a tab role misleads a screen reader user about what the control does. A link keeps the browser's own history, the open-in-new-tab action, and the reading of the current page that `aria-current` gives.
+
+**Example:** The Claimwick settings page lists its sections as a row of links, each to its own route, and marks the open section with `aria-current="page"`. The `UnderlineTabs` item renders this row in its navigation mode.
+
+**Reviewed for:** Does any row that switches routes render `role="tab"` elements, or leave the open link without `aria-current`? Check the navigation rows in the route files and the `UnderlineTabs` navigation mode.
+
 ### Keep Blocks Free of Module and Route Imports
 
 **ID:** `litespec/packs/svelte/components#keep-blocks-free-of-module-and-route-imports`
@@ -208,4 +256,74 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 ## Conventions
 
-None.
+### Confirm Only Irreversible Commands
+
+**ID:** `litespec/packs/svelte/components#undo-reversible-removals-and-confirm-irreversible-commands`
+
+**Strength:** default
+
+**Applies to:** artifact: component, route
+
+**Default:** A reversible removal, archive, or void takes effect at once with an undo action, and only an irreversible command opens a `ConfirmDialog`, as the Svelte mapping of `litespec/core/ui-patterns#undo-reversible-removals-and-confirm-irreversible-commands`.
+
+**Replacement:** A consumer can replace this default with an explicit local convention.
+
+**Rationale:** A confirmation before a step the reader can reverse asks a question with no real risk behind it, while undo recovers from the same mistake without stopping the work. A confirmation stays where no undo can reverse the command, because the dialog is the last chance to stop it.
+
+**Example:** Claimwick removes a receipt from a draft expense at once and offers Undo. It opens `ConfirmDialog` only when a claim period closes, which no command reopens.
+
+**Reviewed for:** Does a reversible removal open a `ConfirmDialog` instead of offering undo, or does an irreversible command skip its `ConfirmDialog`? Check the `ConfirmDialog` call sites and the undo actions in the routes.
+
+### Require a Typed Name for Permanent Deletion
+
+**ID:** `litespec/packs/svelte/components#require-a-typed-name-for-permanent-deletion`
+
+**Strength:** default
+
+**Applies to:** artifact: component, route
+
+**Default:** A permanent deletion opens `ConfirmDialog` with `confirmName` set to the record's name, which keeps its confirm button disabled until the reader types that name, as the Svelte mapping of the name-to-confirm choice in `litespec/core/ui-patterns#undo-reversible-removals-and-confirm-irreversible-commands`.
+
+**Replacement:** A consumer can replace this default with an explicit local convention.
+
+**Rationale:** A yes-or-no question does not catch a deletion aimed at the wrong record, and a typed name does. The `ConfirmDialog` item already takes `confirmName` and `nameLabel`, so the route passes the name and adds no check of its own.
+
+**Example:** Deleting a library branch passes the branch name as `confirmName`, and the Delete button stays disabled until the librarian types it.
+
+**Reviewed for:** Does each permanent deletion pass the record's name as `confirmName`, with its confirm button disabled until the name matches? Check the `ConfirmDialog` call sites in the routes.
+
+### Place Each Feedback Message Beside Its Cause
+
+**ID:** `litespec/packs/svelte/components#place-each-feedback-message-beside-its-cause`
+
+**Strength:** default
+
+**Applies to:** artifact: component, route
+
+**Default:** A message about one field sits inline beside that field, a message about the whole page is one banner per page placed before the `h1`, a message that confirms a finished action is a toast, and a critical message never auto-dismisses.
+
+**Replacement:** A consumer can replace this default with an explicit local convention.
+
+**Rationale:** A message far from its cause is easy to miss, and a toast that clears itself hides a failure the reader still has to fix. Each surface has one job, so the reader learns where a message of each kind appears.
+
+**Example:** A Claimwick receipt above the limit shows its message beside the receipt field. A failed save shows one banner before the page heading, and a saved expense shows a toast that closes on its own.
+
+**Reviewed for:** Does each message sit beside its field, in the page's one banner, or in a toast, and does any critical message clear on its own? Check the feedback calls and the route states.
+
+### Type a Known Past Date Without a Calendar
+
+**ID:** `litespec/packs/svelte/components#type-a-known-past-date-without-a-calendar`
+
+**Strength:** default
+
+**Applies to:** artifact: component, route
+
+**Default:** A `date` field whose value is a known past date, such as a birth date, renders `DateInput` with `showCalendarTrigger` off, which is typed entry in the record's date format with no calendar, and any other `date` field renders `DateInput` with its calendar available.
+
+**Replacement:** A consumer can replace this default with an explicit local convention.
+
+**Rationale:** Reaching a birth year in a calendar grid takes many clicks, and typed fields take a few keystrokes. A calendar stays on the other dates, where a reader picks a near date from a grid.
+
+**Example:** A library membership form takes a birth date through `DateInput` with `showCalendarTrigger` off, so the reader types it in the record's format. A hold pickup date uses `DateInput` with its calendar available.
+
+**Reviewed for:** Does a known past date field render `DateInput` with `showCalendarTrigger` off, and does any other date field keep the calendar available? Check the field renderers and the form routes.

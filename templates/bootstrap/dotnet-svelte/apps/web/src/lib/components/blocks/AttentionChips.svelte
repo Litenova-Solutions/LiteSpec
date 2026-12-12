@@ -1,15 +1,8 @@
 <script lang="ts" module>
-	import type { StatusTone as BadgeStatusTone } from './StatusBadge.svelte';
+	import type { AttentionChipItem } from './workflow-helpers.js';
+	import type { StatusTone } from './status-tone.js';
 
-	export type StatusTone = BadgeStatusTone;
-
-	export interface AttentionChipItem {
-		id: string;
-		label: string;
-		countText: string;
-		href: string;
-		tone?: StatusTone | undefined;
-	}
+	export type { AttentionChipItem, StatusTone };
 
 	export interface AttentionChipAction {
 		label: string;
@@ -25,6 +18,7 @@
 	import CircleXIcon from '@lucide/svelte/icons/circle-x';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import * as Button from '#lib/components/ui/button/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { cn } from '#lib/utils.js';
 
 	type ChipIcon = typeof CircleIcon;
@@ -66,22 +60,48 @@
 	} = $props();
 </script>
 
+{#snippet chipBody(item: AttentionChipItem, Icon: ChipIcon)}
+	<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+	<span class="min-w-0 truncate" title={item.label}>{item.label}</span>
+	{#if item.countText !== undefined}
+		<Badge variant="outline" class="h-auto min-h-5 shrink-0 font-semibold tabular-nums">{item.countText}</Badge>
+	{/if}
+{/snippet}
+
 {#if items.length > 0 || action !== undefined}
 	<div class={cn('@container w-full min-w-0', className)} role="group" aria-label={ariaLabel}>
 		<div class="flex flex-wrap items-center gap-2 @md:gap-3">
 			{#each items as item (item.id)}
 				{@const config = toneConfig[item.tone ?? 'neutral']}
-				{@const Icon = config.icon}
-				<Button.Root
-					href={item.href}
-					variant="outline"
-					size="sm"
-					class={cn(config.className, 'max-w-full min-w-0 shrink')}
-				>
-					<Icon class="size-3.5 shrink-0" aria-hidden="true" />
-					<span class="min-w-0 truncate" title={item.label}>{item.label}</span>
-					<span class="shrink-0 font-semibold tabular-nums">{item.countText}</span>
-				</Button.Root>
+				{#if item.href !== undefined}
+					<Button.Root
+						href={item.href}
+						variant="outline"
+						size="sm"
+						class={cn(config.className, 'max-w-full min-w-0 shrink')}
+					>
+						{@render chipBody(item, config.icon)}
+					</Button.Root>
+				{:else if item.onSelect !== undefined}
+					<Button.Root
+						variant="outline"
+						size="sm"
+						onclick={() => item.onSelect?.()}
+						class={cn(config.className, 'max-w-full min-w-0 shrink')}
+					>
+						{@render chipBody(item, config.icon)}
+					</Button.Root>
+				{:else}
+					<Badge
+						variant="outline"
+						class={cn(
+							config.className,
+							'h-7 max-w-full min-w-0 shrink gap-1 px-2.5 text-[0.8rem] font-medium'
+						)}
+					>
+						{@render chipBody(item, config.icon)}
+					</Badge>
+				{/if}
 			{/each}
 			{#if action !== undefined && action.href !== undefined}
 				<Button.Root variant="ghost" size="sm" href={action.href}>

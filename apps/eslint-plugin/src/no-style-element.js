@@ -13,14 +13,24 @@ function fileNameOf(context) {
 }
 
 /**
+ * Whether the file is a reusable block file.
+ * @param {string} fileName the normalized file name.
+ * @returns {boolean} true for a file under src/lib/components/blocks or
+ * registry/blocks.
+ */
+function isBlockFile(fileName) {
+  return /(^|\/)(src\/lib\/components\/blocks|registry\/blocks)\//.test(fileName);
+}
+
+/**
  * Whether the file is a route or a reusable block file.
  * @param {string} fileName the normalized file name.
  * @returns {boolean} true for a file under src/routes or
- * src/lib/components/blocks.
+ * src/lib/components/blocks or registry/blocks.
  */
 function isScopedFile(fileName) {
   return (
-    fileName.includes("src/routes/") || fileName.includes("src/lib/components/blocks/")
+    fileName.includes("src/routes/") || isBlockFile(fileName)
   );
 }
 

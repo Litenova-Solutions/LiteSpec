@@ -17,19 +17,33 @@
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { RangeCalendar } from '#lib/components/ui/range-calendar/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import {
+		Field,
+		FieldDescription,
+		FieldError,
+		FieldLabel
+	} from '#lib/components/ui/field/index.js';
 	import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { cn } from '#lib/utils.js';
+	import DateInput from './DateInput.svelte';
+	import { dateFormatPattern, orderRange } from './date-input-helpers.js';
 
 	let {
 		value = $bindable<DateRangeValue>({ start: '', end: '' }),
+		label,
 		presets,
-		placeholder = 'Select date range',
+		startLabel = 'Start date',
+		endLabel = 'End date',
+		placeholder,
 		locale,
 		minValue,
 		maxValue,
 		clearable = true,
 		clearLabel = 'Clear date range',
+		calendarLabel = 'Open calendar',
+		rangeErrorLabel = 'The end date is before the start date.',
+		invalidLabel = 'Enter a valid date range.',
 		applyLabel = 'Apply',
 		cancelLabel = 'Cancel',
 		presetsLabel = 'Quick ranges',
@@ -40,13 +54,19 @@
 		class: className
 	}: {
 		value?: DateRangeValue;
+		label: string;
 		presets?: readonly DateRangePreset[];
+		startLabel?: string;
+		endLabel?: string;
 		placeholder?: string;
 		locale?: string;
 		minValue?: string;
 		maxValue?: string;
 		clearable?: boolean;
 		clearLabel?: string;
+		calendarLabel?: string;
+		rangeErrorLabel?: string;
+		invalidLabel?: string;
 		applyLabel?: string;
 		cancelLabel?: string;
 		presetsLabel?: string;
@@ -63,6 +83,9 @@
 	}
 
 	const uid = $props.id();
+	const labelId = `${uid}-label`;
+	const hintId = `${uid}-hint`;
+	const rangeErrorId = `${uid}-range-error`;
 	const presetsHeadingId = `${uid}-presets`;
 	const statusId = `${uid}-status`;
 
@@ -86,6 +109,8 @@
 	const hasPresets = $derived(presets !== undefined && presets.length > 0);
 	const twoMonthMinWidth = $derived(hasPresets ? 780 : 600);
 	const numberOfMonths = $derived(panelWidth >= twoMonthMinWidth ? 2 : 1);
+	const pattern = $derived(dateFormatPattern(locale));
+	const hintText = $derived(`Format ${pattern}, or YYYY-MM-DD. Use the calendar for a range.`);
 
 	function toDateValue(iso: string | undefined): DateValue | undefined {
 		if (iso === undefined || iso === '') return undefined;
@@ -120,20 +145,26 @@
 			minDate
 	);
 
-	const formattedStart = $derived(formatDate(value.start));
-	const formattedEnd = $derived(formatDate(value.end));
-	const hasRange = $derived(formattedStart !== '' && formattedEnd !== '');
-	const triggerText = $derived(hasRange ? `${formattedStart} – ${formattedEnd}` : placeholder);
+	// ISO dates compare in calendar order, so a reversed pair is an end before its start.
+	const rangeInvalid = $derived(value.start !== '' && value.end !== '' && value.end < value.start);
+	const effectiveInvalid = $derived(ariaInvalid || rangeInvalid);
+	const edgeDescribedBy = $derived(
+		[hintId, effectiveInvalid ? rangeErrorId : undefined].filter((part) => part !== undefined).join(' ')
+	);
 	const showClear = $derived(clearable && !disabled && (value.start !== '' || value.end !== ''));
 	const draftIsEmpty = $derived(draft.start === '' && draft.end === '');
 
+	function commitEdge(edge: 'start' | 'end', iso: string): void {
+		const next: DateRangeValue =
+			edge === 'start' ? { start: iso, end: value.end } : { start: value.start, end: iso };
+		value = next;
+		onValueChange?.(next);
+	}
+
 	function setDraft(start: string, end: string): void {
-		if (start !== '' && end !== '' && end < start) {
-			draft = { start: end, end: start };
-			announcement = 'Start date updated';
-			return;
-		}
-		draft = { start, end };
+		const ordered = orderRange(start, end);
+		draft = { start: ordered.start, end: ordered.end };
+		if (ordered.swapped) announcement = 'Start date updated';
 	}
 
 	function handleCalendarChange(range: CalendarRange): void {
@@ -150,11 +181,7 @@
 	}
 
 	function isPresetActive(preset: DateRangePreset): boolean {
-		return (
-			preset.start !== '' &&
-			draft.start === preset.start &&
-			draft.end === preset.end
-		);
+		return preset.start !== '' && draft.start === preset.start && draft.end === preset.end;
 	}
 
 	function isPresetDisabled(preset: DateRangePreset): boolean {
@@ -194,124 +221,154 @@
 	}
 </script>
 
-<div class="flex w-full min-w-0 items-center">
-	<Popover.Root bind:open onOpenChange={handleOpenChange}>
-		<Popover.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					bind:ref={triggerRef}
-					variant="outline"
-					size="lg"
-					{id}
-					aria-invalid={ariaInvalid}
-					title={hasRange ? triggerText : undefined}
-					{disabled}
-					class={cn(
-						'h-9 min-w-0 flex-1 shrink justify-start text-left font-normal',
-						showClear && 'rounded-r-none',
-						!hasRange && 'text-muted-foreground',
-						className
-					)}
-				>
-					<CalendarDaysIcon class="size-4 shrink-0 opacity-50" aria-hidden="true" />
-					<span class="min-w-0 flex-1 truncate">{triggerText}</span>
-				</Button>
-			{/snippet}
-		</Popover.Trigger>
-		<Popover.Content
-			class="w-[min(calc(100vw-2rem),46rem)] max-w-[calc(100vw-2rem)] p-0"
-			align="start"
-		>
-			<div
-				bind:this={panelEl}
-				class="@container flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col overflow-y-auto"
-			>
-				<div class="flex min-w-0 flex-col @md:flex-row">
-					{#if presets !== undefined && presets.length > 0}
-						<div
-							role="group"
-							aria-labelledby={presetsHeadingId}
-							class="flex flex-col gap-2 border-b p-3 @md:w-44 @md:shrink-0 @md:border-r @md:border-b-0"
-						>
-							<p id={presetsHeadingId} class="text-xs font-medium text-muted-foreground">
-								{presetsLabel}
-							</p>
-							<div class="flex flex-wrap gap-1 @md:flex-col @md:flex-nowrap @md:items-stretch">
-								{#each presets as preset (preset.id)}
-									<Button
-										type="button"
-										variant="ghost"
-										size="sm"
-										disabled={disabled || isPresetDisabled(preset)}
-										aria-pressed={isPresetActive(preset)}
-										onclick={() => handlePreset(preset)}
-										class={cn(
-											'justify-start',
-											isPresetActive(preset) &&
-												'bg-secondary text-secondary-foreground hover:bg-secondary'
-										)}
-									>
-										<span class="min-w-0 truncate" title={preset.label}>{preset.label}</span>
-									</Button>
-								{/each}
-							</div>
-						</div>
-					{/if}
-					<div class="min-w-0 flex-1">
-						<RangeCalendar
-							value={calendarValue}
-							placeholder={calendarPlaceholder}
-							minValue={minDate}
-							maxValue={maxDate}
-							numberOfMonths={numberOfMonths}
-							{locale}
-							{disabled}
-							onValueChange={handleCalendarChange}
-						/>
-					</div>
-				</div>
-				<div class="flex flex-wrap items-center justify-between gap-2 border-t p-3">
+<Field data-invalid={effectiveInvalid} class={cn('min-w-0', className)}>
+	<FieldLabel id={labelId}>{label}</FieldLabel>
+	<div role="group" aria-labelledby={labelId} class="flex min-w-0 flex-wrap items-center gap-2">
+		<DateInput
+			{id}
+			ariaLabel={startLabel}
+			value={value.start}
+			{locale}
+			{minValue}
+			{maxValue}
+			{placeholder}
+			{disabled}
+			showCalendarTrigger={false}
+			showHint={false}
+			describedBy={edgeDescribedBy}
+			ariaInvalid={effectiveInvalid}
+			onValueChange={(iso) => commitEdge('start', iso)}
+			class="min-w-40 flex-1"
+		/>
+		<DateInput
+			ariaLabel={endLabel}
+			value={value.end}
+			{locale}
+			{minValue}
+			{maxValue}
+			{placeholder}
+			{disabled}
+			showCalendarTrigger={false}
+			showHint={false}
+			describedBy={edgeDescribedBy}
+			ariaInvalid={effectiveInvalid}
+			onValueChange={(iso) => commitEdge('end', iso)}
+			class="min-w-40 flex-1"
+		/>
+		<Popover.Root bind:open onOpenChange={handleOpenChange}>
+			<Popover.Trigger>
+				{#snippet child({ props })}
 					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						disabled={disabled || draftIsEmpty}
-						onclick={handleDraftClear}
+						{...props}
+						bind:ref={triggerRef}
+						variant="outline"
+						aria-label={calendarLabel}
+						aria-haspopup="dialog"
+						title={calendarLabel}
+						{disabled}
+						class="size-11 shrink-0 md:size-8"
 					>
-						<XIcon class="size-4 shrink-0" aria-hidden="true" />
-						<span>{clearLabel}</span>
+						<CalendarDaysIcon class="size-4" aria-hidden="true" />
 					</Button>
-					<div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+				{/snippet}
+			</Popover.Trigger>
+			<Popover.Content
+				class="w-[min(calc(100vw-2rem),46rem)] max-w-[calc(100vw-2rem)] p-0"
+				align="start"
+			>
+				<div
+					bind:this={panelEl}
+					class="@container flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col overflow-y-auto"
+				>
+					<div class="flex min-w-0 flex-col @md:flex-row">
+						{#if presets !== undefined && presets.length > 0}
+							<div
+								role="group"
+								aria-labelledby={presetsHeadingId}
+								class="flex flex-col gap-2 border-b p-3 @md:w-44 @md:shrink-0 @md:border-e @md:border-b-0"
+							>
+								<p id={presetsHeadingId} class="text-xs font-medium text-muted-foreground">
+									{presetsLabel}
+								</p>
+								<div class="flex flex-wrap gap-1 @md:flex-col @md:flex-nowrap @md:items-stretch">
+									{#each presets as preset (preset.id)}
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											disabled={disabled || isPresetDisabled(preset)}
+											aria-pressed={isPresetActive(preset)}
+											onclick={() => handlePreset(preset)}
+											class={cn(
+												'h-11 justify-start md:h-8',
+												isPresetActive(preset) &&
+													'bg-secondary text-secondary-foreground hover:bg-secondary'
+											)}
+										>
+											<span class="min-w-0 truncate" title={preset.label}>{preset.label}</span>
+										</Button>
+									{/each}
+								</div>
+							</div>
+						{/if}
+						<div class="min-w-0 flex-1">
+							<RangeCalendar
+								value={calendarValue}
+								placeholder={calendarPlaceholder}
+								minValue={minDate}
+								maxValue={maxDate}
+								numberOfMonths={numberOfMonths}
+								{locale}
+								{disabled}
+								onValueChange={handleCalendarChange}
+							/>
+						</div>
+					</div>
+					<div class="flex flex-wrap items-center justify-between gap-2 border-t p-3">
 						<Button
 							type="button"
 							variant="ghost"
 							size="sm"
-							{disabled}
-							onclick={handleCancel}
+							disabled={disabled || draftIsEmpty}
+							onclick={handleDraftClear}
 						>
-							{cancelLabel}
+							<XIcon class="size-4 shrink-0" aria-hidden="true" />
+							<span>{clearLabel}</span>
 						</Button>
-						<Button type="button" size="sm" {disabled} onclick={handleApply}>
-							{applyLabel}
-						</Button>
+						<div class="ms-auto flex flex-wrap items-center justify-end gap-2">
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								{disabled}
+								onclick={handleCancel}
+							>
+								{cancelLabel}
+							</Button>
+							<Button type="button" size="sm" {disabled} onclick={handleApply}>
+								{applyLabel}
+							</Button>
+						</div>
 					</div>
+					<p id={statusId} role="status" aria-live="polite" class="sr-only">{announcement}</p>
 				</div>
-				<p id={statusId} role="status" aria-live="polite" class="sr-only">{announcement}</p>
-			</div>
-		</Popover.Content>
-	</Popover.Root>
-	{#if showClear}
-		<Button
-			type="button"
-			variant="outline"
-			size="lg"
-			aria-label={clearLabel}
-			title={clearLabel}
-			onclick={handleClear}
-			class="h-9 shrink-0 rounded-l-none border-l-0 px-2"
-		>
-			<XIcon class="size-4" aria-hidden="true" />
-		</Button>
+			</Popover.Content>
+		</Popover.Root>
+		{#if showClear}
+			<Button
+				type="button"
+				variant="outline"
+				aria-label={clearLabel}
+				title={clearLabel}
+				onclick={handleClear}
+				class="size-11 shrink-0 md:size-8"
+			>
+				<XIcon class="size-4" aria-hidden="true" />
+			</Button>
+		{/if}
+	</div>
+	<FieldDescription id={hintId}>{hintText}</FieldDescription>
+	{#if effectiveInvalid}
+		<FieldError id={rangeErrorId}>{rangeInvalid ? rangeErrorLabel : invalidLabel}</FieldError>
 	{/if}
-</div>
+</Field>

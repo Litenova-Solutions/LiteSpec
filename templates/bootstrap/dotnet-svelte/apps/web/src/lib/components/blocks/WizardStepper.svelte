@@ -1,22 +1,11 @@
 <script lang="ts" module>
-	export type WizardStepStatus =
-		| 'complete'
-		| 'current'
-		| 'upcoming'
-		| 'error'
-		| 'skipped'
-		| 'disabled';
+	import type { WizardStep, WizardStepStatus } from './workflow-helpers.js';
 
-	export interface WizardStep {
-		id: string;
-		title: string;
-		description?: string;
-		status?: WizardStepStatus;
-		optional?: boolean;
-	}
+	export type { WizardStep, WizardStepStatus };
 </script>
 
 <script lang="ts">
+	import { resolveWizardStatus, stepProgressPercent } from './workflow-helpers.js';
 	import BanIcon from '@lucide/svelte/icons/ban';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import MinusIcon from '@lucide/svelte/icons/minus';
@@ -49,29 +38,6 @@
 
 	const isFinished = $derived(finished === true);
 	const total = $derived(steps.length);
-
-	function resolveStatus(step: WizardStep, index: number): WizardStepStatus {
-		if (step.status !== undefined) {
-			return step.status;
-		}
-		if (isFinished) {
-			return 'complete';
-		}
-		if (currentStep !== undefined) {
-			const currentIndex = Math.min(
-				Math.max(Math.trunc(currentStep), 0),
-				Math.max(steps.length - 1, 0)
-			);
-			if (index < currentIndex) {
-				return 'complete';
-			}
-			if (index === currentIndex) {
-				return 'current';
-			}
-			return 'upcoming';
-		}
-		return index === 0 ? 'current' : 'upcoming';
-	}
 
 	function isClickable(status: WizardStepStatus): boolean {
 		return status === 'complete' || status === 'skipped' || status === 'error';
@@ -134,25 +100,11 @@
 		}
 	}
 
-	function segmentClass(status: WizardStepStatus): string {
-		switch (status) {
-			case 'complete':
-				return 'bg-primary';
-			case 'current':
-				return 'bg-primary';
-			case 'error':
-				return 'bg-destructive';
-			case 'skipped':
-				return 'bg-muted-foreground/40';
-			case 'upcoming':
-				return 'bg-muted';
-			case 'disabled':
-				return 'bg-muted';
-		}
-	}
-
 	const resolvedSteps = $derived(
-		steps.map((step, index) => ({ step, status: resolveStatus(step, index) }))
+		steps.map((step, index) => ({
+			step,
+			status: resolveWizardStatus(step, index, total, currentStep, isFinished)
+		}))
 	);
 	const currentResolvedIndex = $derived(
 		resolvedSteps.findIndex((resolved) => resolved.status === 'current')
@@ -169,14 +121,12 @@
 	const displayedStep = $derived(displayedIndex + 1);
 	const activeStep = $derived(steps[displayedIndex]);
 	const activeStatus = $derived(resolvedSteps[displayedIndex]?.status);
-	const completedCount = $derived(
-		resolvedSteps.filter(
-			(resolved) => resolved.status === 'complete' || resolved.status === 'skipped'
-		).length
-	);
 	const hasErrorStep = $derived(resolvedSteps.some((resolved) => resolved.status === 'error'));
 	const progressPercent = $derived(
-		isFinished && !hasErrorStep ? 100 : Math.round((completedCount / total) * 100)
+		stepProgressPercent(
+			resolvedSteps.map((resolved) => resolved.status),
+			isFinished
+		)
 	);
 	const activeLabel = $derived(
 		`${stepOfLabel(displayedStep, total)}: ${activeStep?.title ?? ''}${
@@ -207,13 +157,9 @@
 	</span>
 	<span class="min-w-0 flex-1">
 		<span class={cn('flex items-baseline gap-1 text-xs', titleClass(status))} title={step.title}>
-			<span class="min-w-0 truncate"><span class="sr-only">{stepOfLabel(stepNumber, total)}: </span>{step.title}</span> {#if step.optional}<span
-					class="shrink-0 font-normal text-muted-foreground"
-				>
-					({optionalLabel})</span
-				>{/if}{#if statusSuffix(status) !== ''}<span class="sr-only">
-					{statusSuffix(status)}</span
-				>{/if}
+			<span class="min-w-0 truncate"><span class="sr-only">{stepOfLabel(stepNumber, total)}: </span>{step.title}</span>
+			{#if step.optional}<span class="shrink-0 font-normal text-muted-foreground">({optionalLabel})</span>{/if}
+			{#if statusSuffix(status) !== ''}<span class="sr-only">{statusSuffix(status)}</span>{/if}
 		</span>
 		{#if step.description}
 			<span class="text-muted-foreground block truncate text-xs" title={step.description}>
@@ -228,77 +174,31 @@
 
 {#if steps.length > 0}
 	<nav aria-label={ariaLabel} class={cn('@container w-full min-w-0', className)}>
-		<div class="space-y-2 border-y border-border py-3 @md:hidden">
+		<div class="space-y-2 pb-3">
 			<div class="flex items-center justify-between gap-2 text-xs">
-				<span class="min-w-0 truncate font-medium" title={activeStep?.title}>
-					{activeLabel}
-				</span>
-				<span class="text-muted-foreground shrink-0 tabular-nums">{progressPercent}%</span>
+				<span class="min-w-0 truncate font-medium" title={activeStep?.title}>{activeLabel}</span>
+				<span class="shrink-0 text-muted-foreground tabular-nums">{progressPercent}%</span>
 			</div>
 			<div
-				class="sr-only"
 				role="progressbar"
 				aria-label={ariaLabel}
-				aria-valuemin={1}
-				aria-valuemax={total}
-				aria-valuenow={displayedStep}
-				aria-valuetext={activeLabel}
-			></div>
-			<ol class="sr-only">
-				{#each resolvedSteps as resolved, index (resolved.step.id)}
-					<li aria-current={resolved.status === 'current' ? 'step' : undefined}>
-						{stepOfLabel(index + 1, total)}: {resolved.step.title} {statusSuffix(resolved.status)}
-					</li>
-				{/each}
-			</ol>
-			{#if total > 8}
-				<div class="flex min-h-10 items-center" aria-hidden="true">
-					<div class="h-1.5 w-full rounded-full bg-muted">
-						<div
-							class={cn(
-								'h-full rounded-full transition-[width] motion-reduce:transition-none',
-								hasErrorStep ? 'bg-destructive' : 'bg-primary'
-							)}
-							style="width: {progressPercent}%"
-						></div>
-					</div>
-				</div>
-			{:else}
-			<div class="flex min-h-10 items-center gap-1.5">
-				{#each resolvedSteps as resolved, index (resolved.step.id)}
-					{@const status = resolved.status}
-					{@const clickable = onStepClick !== undefined && isClickable(status)}
-					{#if clickable}
-						<button
-							type="button"
-							onclick={() => onStepClick?.(index)}
-							aria-label={stepAriaLabel(resolved.step, status)}
-							class="flex min-h-10 flex-1 items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
-						>
-							<span
-								class={cn(
-									'h-1.5 w-full rounded-full transition-colors motion-reduce:transition-none',
-									segmentClass(status)
-								)}
-								aria-hidden="true"
-							></span>
-						</button>
-					{:else}
-						<div class="flex min-h-10 flex-1 items-center" aria-hidden="true">
-							<span
-								class={cn(
-									'h-1.5 w-full rounded-full transition-colors motion-reduce:transition-none',
-									segmentClass(status)
-								)}
-							></span>
-						</div>
-					{/if}
-				{/each}
+				aria-valuemin={0}
+				aria-valuemax={100}
+				aria-valuenow={progressPercent}
+				aria-valuetext={`${progressPercent}%`}
+				class="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+			>
+				<div
+					class={cn(
+						'h-full rounded-full transition-[width] motion-reduce:transition-none',
+						hasErrorStep ? 'bg-destructive' : 'bg-primary'
+					)}
+					style="width: {progressPercent}%"
+				></div>
 			</div>
-			{/if}
 		</div>
 
-		<ol class="hidden border-y border-border @md:flex">
+		<ol class="flex flex-col border-y border-border @md:flex-row">
 			{#each resolvedSteps as resolved, index (resolved.step.id)}
 				{@const step = resolved.step}
 				{@const status = resolved.status}
@@ -307,30 +207,27 @@
 				{@const clickable = onStepClick !== undefined && isClickable(status)}
 				<li
 					class={cn(
-						'border-border relative min-w-0 flex-1 border-r last:border-r-0',
+						'border-border relative min-w-0 flex-1 border-b last:border-b-0 @md:border-e @md:border-b-0 @md:last:border-e-0',
 						isCurrent && 'bg-muted/25'
 					)}
+					aria-current={isCurrent ? 'step' : undefined}
 				>
 					{#if clickable}
 						<button
 							type="button"
 							onclick={() => onStepClick?.(index)}
 							aria-label={stepAriaLabel(step, status)}
-							class="hover:bg-muted/35 flex min-h-11 w-full items-start gap-3 px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none"
+							class="flex min-h-11 w-full items-start gap-3 px-4 py-3 text-start transition-colors hover:bg-muted/35 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none"
 						>
 							{@render stepContent(step, status, stepNumber)}
 						</button>
 					{:else}
-						<div
-							class="flex items-start gap-3 px-4 py-3"
-							aria-current={isCurrent ? 'step' : undefined}
-						>
+						<div class="flex items-start gap-3 px-4 py-3">
 							{@render stepContent(step, status, stepNumber)}
 						</div>
 					{/if}
 					{#if isCurrent}
-						<span class="bg-primary absolute inset-x-0 bottom-0 h-0.5" aria-hidden="true"
-						></span>
+						<span class="bg-primary absolute inset-x-0 bottom-0 h-0.5" aria-hidden="true"></span>
 					{/if}
 				</li>
 			{/each}

@@ -13,6 +13,7 @@
 
 <script lang="ts">
 	import CircleIcon from '@lucide/svelte/icons/circle';
+	import { readinessPercent } from './workflow-helpers.js';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -68,22 +69,17 @@
 		return todoLabel;
 	}
 
-	const percent = $derived.by(() => {
-		if (!Number.isFinite(completedCount) || !Number.isFinite(totalCount) || totalCount <= 0) {
-			return 0;
-		}
-		return Math.min(100, Math.max(0, Math.round((completedCount / totalCount) * 100)));
-	});
+	const percent = $derived(readinessPercent(completedCount, totalCount));
 </script>
 
 <Card.Root class={cn('@container', className)} aria-busy={loading}>
 	<Card.Header>
-		<div class="flex items-start justify-between gap-3">
-			<div class="flex min-w-0 flex-col gap-1">
-				<Card.Title>{title}</Card.Title>
-				{#if !loading}<Card.Description>{progressLabel}</Card.Description>{/if}
-			</div>
-			{#if onDismiss !== undefined && !loading}
+		<div class="flex min-w-0 flex-col gap-1">
+			<Card.Title>{title}</Card.Title>
+			{#if !loading}<Card.Description>{progressLabel}</Card.Description>{/if}
+		</div>
+		{#if onDismiss !== undefined && !loading}
+			<Card.Action>
 				<Button.Root
 					variant="ghost"
 					size="icon-sm"
@@ -93,8 +89,8 @@
 				>
 					<XIcon class="size-4" aria-hidden="true" />
 				</Button.Root>
-			{/if}
-		</div>
+			</Card.Action>
+		{/if}
 		{#if loading}
 			<Skeleton class="mt-3 h-1 w-full rounded-full" aria-hidden="true" />
 		{:else}
@@ -124,14 +120,13 @@
 										class="rounded-sm text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
 									>
 										<span class="wrap-anywhere">{step.label}</span>
-										<span class="sr-only">({stateLabel(step.state)})</span>
 									</a>
 								{:else}
 									<span class="text-sm font-medium">
 										<span class="wrap-anywhere">{step.label}</span>
-										<span class="sr-only">({stateLabel(step.state)})</span>
 									</span>
 								{/if}
+								<p class={cn('text-xs font-medium', config.className)}>{stateLabel(step.state)}</p>
 								{#if step.detail !== undefined}
 									<p class="text-xs break-words text-muted-foreground [overflow-wrap:anywhere]">{step.detail}</p>
 								{/if}

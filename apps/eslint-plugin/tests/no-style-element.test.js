@@ -55,4 +55,35 @@ describe("no-style-element", () => {
       invalid: [],
     });
   });
+
+  it("treats registry/blocks as a block folder, matched on whole path segments", () => {
+    ruleTester.run("no-style-element", noStyleElement, {
+      valid: [
+        {
+          code: `<section><slot /></section><style>section { display: grid; }</style>`,
+          filename: "registry/other/metric-strip.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `<section><slot /></section><style>section { display: grid; }</style>`,
+          filename: "myregistry/blocks/metric-strip.svelte",
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `<section><slot /></section><style>section { display: grid; }</style>`,
+          filename: "registry/blocks/metric-strip.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "styleElement" }],
+        },
+        {
+          code: `<section><slot /></section><style>section { display: grid; }</style>`,
+          filename: "D:\\Personal-Projects\\LiteSpec\\registry\\blocks\\metric-strip.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "styleElement" }],
+        },
+      ],
+    });
+  });
 });

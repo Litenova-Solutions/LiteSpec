@@ -8,10 +8,12 @@
 
 	// The conversation starts empty in both modes, so the starter prompts
 	// are visible before the first exchange. Resetting the conversation
-	// returns to this state. Stress adds more starter prompts, one of them
-	// long, instead of preloading a streaming or failed answer.
+	// returns to this state. The footer loads sample answers that show every
+	// answer state. Stress adds more starter prompts, one of them long.
 	let open = $state(true);
 	let pending = $state(false);
+	let readOnly = $state(false);
+	let scopeId = $state('workspace');
 	let sequence = 0;
 	let messages = $state<CompanionMessage[]>([]);
 
@@ -33,14 +35,34 @@
 				]
 	);
 
+	function nextId(): string {
+		sequence += 1;
+		return `m${sequence}`;
+	}
+
+	// Resolves after the delay, or at once when the question is stopped.
+	function waitUnlessAborted(delay: number, signal: AbortSignal): Promise<void> {
+		return new Promise((resolve) => {
+			const timer = setTimeout(resolve, delay);
+			signal.addEventListener(
+				'abort',
+				() => {
+					clearTimeout(timer);
+					resolve();
+				},
+				{ once: true }
+			);
+		});
+	}
+
 	async function handleAsk(question: string, options: { signal: AbortSignal }): Promise<void> {
-		const userId = `m${++sequence}`;
-		const assistantId = `m${++sequence}`;
+		const userId = nextId();
+		const assistantId = nextId();
 		messages = [...messages, { id: userId, role: 'user', text: question }];
 		pending = true;
-		await new Promise((resolve) => setTimeout(resolve, 700));
+		await waitUnlessAborted(700, options.signal);
+		pending = false;
 		if (options.signal.aborted) {
-			pending = false;
 			return;
 		}
 		messages = [
@@ -57,6 +79,56 @@
 				badge: { label: 'Verified', tone: 'positive' }
 			}
 		];
+	}
+
+	function retryLastQuestion(): void {
+		void handleAsk('What is the status of the budget request?', {
+			signal: new AbortController().signal
+		});
+	}
+
+	function loadSample(): void {
+		messages = [
+			{
+				id: nextId(),
+				role: 'user',
+				text: 'What is the status of the budget request?',
+				badge: { label: 'Scoped', tone: 'info' }
+			},
+			{
+				id: nextId(),
+				role: 'assistant',
+				text: 'The budget request is waiting for approval.',
+				status: 'done',
+				details: [
+					{ label: 'Amount', value: '860.00' },
+					{ label: 'Waiting since', value: 'Jan 18, 2026' }
+				],
+				sources: [
+					{ label: 'Budget request', href: '#budget-request', asOf: 'Jan 18, 2026' },
+					{ label: 'Approval policy' }
+				],
+				actions: [{ label: 'Open the request', href: '#budget-request' }]
+			},
+			{
+				id: nextId(),
+				role: 'assistant',
+				text: 'The answer could not be loaded.',
+				status: 'error',
+				error: { message: 'The records service did not respond.', onRetry: retryLastQuestion }
+			},
+			{
+				id: nextId(),
+				role: 'assistant',
+				text: 'Three tasks are open and',
+				status: 'streaming'
+			}
+		];
+	}
+
+	function switchScope(): void {
+		scopeId = scopeId === 'workspace' ? 'projects' : 'workspace';
+		messages = [];
 		pending = false;
 	}
 </script>
@@ -70,7 +142,7 @@
 	{#if !open}
 		<Button size="sm" onclick={() => (open = true)}>Open companion</Button>
 	{/if}
-	<ul class="list-disc space-y-1 pl-5 text-sm">
+	<ul class="list-disc space-y-1 ps-5 text-sm">
 		<li>Draft the quarterly plan</li>
 		<li>Review the open tasks</li>
 		<li>Publish the summary</li>
@@ -83,10 +155,13 @@
 	subtitle={stress
 		? 'Answers from current workspace records across all projects and teams'
 		: 'Answers from current workspace records'}
-	shortcutHint="Mod+J"
+	shortcutHint="Mod+Shift+Y"
+	{scopeId}
 	{messages}
 	{pending}
 	{starterPrompts}
+	allowFreeText={!readOnly}
+	labels={stress ? { emptyText: 'Ask a starter question to begin.' } : undefined}
 	onAsk={handleAsk}
 	onSelectPrompt={(question) => {
 		void handleAsk(question, { signal: new AbortController().signal });
@@ -96,4 +171,14 @@
 		messages = [];
 		pending = false;
 	}}
-/>
+>
+	{#snippet footer()}
+		<div class="flex flex-wrap items-center gap-2">
+			<Button size="sm" variant="outline" onclick={loadSample}>Load sample answers</Button>
+			<Button size="sm" variant="outline" onclick={switchScope}>Switch scope</Button>
+			<Button size="sm" variant="ghost" onclick={() => (readOnly = !readOnly)}>
+				{readOnly ? 'Show question box' : 'Hide question box'}
+			</Button>
+		</div>
+	{/snippet}
+</CompanionSheet>

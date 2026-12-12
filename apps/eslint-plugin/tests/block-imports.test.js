@@ -93,4 +93,35 @@ export const query = readInvoice;`,
       invalid: [],
     });
   });
+
+  it("treats registry/blocks as a block folder, matched on whole path segments", () => {
+    ruleTester.run("block-imports", blockImports, {
+      valid: [
+        {
+          code: `import { listInvoices } from "#lib/modules/invoicing/index.ts";`,
+          filename: "registry/other/metric-strip.ts",
+        },
+        {
+          code: `import { listInvoices } from "#lib/modules/invoicing/index.ts";`,
+          filename: "myregistry/blocks/metric-strip.ts",
+        },
+      ],
+      invalid: [
+        {
+          code: `import { listInvoices } from "#lib/modules/invoicing/index.ts";`,
+          filename: "registry/blocks/metric-strip.ts",
+          errors: [
+            { messageId: "disallowedImport", data: { source: "#lib/modules/invoicing/index.ts" } },
+          ],
+        },
+        {
+          code: `import { listInvoices } from "#lib/modules/invoicing/index.ts";`,
+          filename: "D:\\Personal-Projects\\LiteSpec\\registry\\blocks\\metric-strip.ts",
+          errors: [
+            { messageId: "disallowedImport", data: { source: "#lib/modules/invoicing/index.ts" } },
+          ],
+        },
+      ],
+    });
+  });
 });

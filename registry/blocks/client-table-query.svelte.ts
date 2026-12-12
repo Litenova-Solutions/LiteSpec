@@ -6,6 +6,7 @@ import {
   type DataTableColumn,
   type DataTableDensity,
   type DataTableSortState,
+  type DataTableSubtotal,
 } from './table-helpers.js';
 
 /** One facet filter definition: the values a row carries for a facet id. */
@@ -67,8 +68,8 @@ export interface ClientTableQueryOptions<T> {
   groupLabel?: (key: string, rows: readonly T[]) => string;
   /** Explicit group key order. Unlisted keys follow in appearance order. */
   groupOrder?: readonly string[];
-  /** Per-group subtotal reducer for the groups derived value. */
-  groupSubtotal?: { value: (row: T) => number; format: (total: number) => string };
+  /** Per-group exact subtotal for the groups derived value. */
+  groupSubtotal?: DataTableSubtotal<T>;
   sorting?: readonly DataTableSortState[];
   pageSize?: number;
   pageIndex?: number;
@@ -145,9 +146,7 @@ export class ClientTableQuery<T> {
   private rangeValueFn: ((row: T) => number | null | undefined) | undefined = undefined;
   private groupLabelFn: ((key: string, rows: readonly T[]) => string) | undefined = undefined;
   private groupOrder: readonly string[] | undefined = undefined;
-  private groupSubtotal:
-    | { value: (row: T) => number; format: (total: number) => string }
-    | undefined = undefined;
+  private groupSubtotal: DataTableSubtotal<T> | undefined = undefined;
 
   /** Rows passing search, facets, and range, in input order. */
   filteredRows = $derived.by(() => this.computeFilteredRows(null));

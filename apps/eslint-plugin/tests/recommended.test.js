@@ -52,9 +52,10 @@ describe("configs.recommended", () => {
     expect(result.messages.map((m) => m.ruleId)).toContain("@litespec/route-imports");
   });
 
-  it("exports all eight rules", () => {
+  it("exports all nine rules", () => {
     expect(Object.keys(litespec.rules).sort()).toEqual([
       "block-imports",
+      "logical-direction",
       "no-iso-date-constructor",
       "no-non-const-assertions",
       "no-raw-color",
@@ -63,6 +64,23 @@ describe("configs.recommended", () => {
       "no-unpaired-overflow-x",
       "route-imports",
     ]);
+  });
+
+  it("reports physical direction classes in reusable blocks only", async () => {
+    const [blockResult] = await lint(
+      `<div class="pl-4 text-right">Amount</div>\n`,
+      "src/lib/components/blocks/data-table.svelte",
+    );
+    expect(blockResult.messages.map((m) => m.ruleId)).toEqual([
+      "@litespec/logical-direction",
+      "@litespec/logical-direction",
+    ]);
+
+    const [routeResult] = await lint(
+      `<div class="pl-4 text-right">Amount</div>\n`,
+      "src/routes/expenses/+page.svelte",
+    );
+    expect(routeResult.messages.map((m) => m.ruleId)).not.toContain("@litespec/logical-direction");
   });
 
   it("reports non-const assertions in modules and routes only", async () => {
