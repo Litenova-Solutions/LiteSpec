@@ -27,5 +27,4 @@
   {#snippet actions()}
     <Button href={listHref}>{screen.openCheckIns}</Button>
   {/snippet}
-  <p class="text-sm text-muted-foreground">{screen.description}</p>
 </PageFrame>
