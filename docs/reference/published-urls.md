@@ -31,7 +31,7 @@ Each index answers with `Content-Type: text/plain`. The root index explains how 
 | `https://litespec.dev/7.0.0/select/` | `https://litespec.dev/7.0.0/select/` | The selection page as HTML |
 | `https://litespec.dev/7.0.0/select/<key>/llms.txt` | `https://litespec.dev/7.0.0/select/server.dotnet.svelte/llms.txt` | The pages one selection applies |
 
-A selection key joins the shape and the stacks with dots: `server.dotnet.svelte` names a server project using the `dotnet` backend stack and the `svelte` frontend stack. A server selection names one backend stack and zero or one frontend stack, while a client-only selection carries no backend stack and one frontend stack, such as `client-only.android`.
+A selection key joins the shape and the stacks with dots: `server.dotnet.svelte` names a server project using the `dotnet` backend stack and the `svelte` frontend stack. A server selection names one backend stack and zero or one frontend stack, while a client-only selection carries no backend stack and one frontend stack, such as `client-only.svelte`.
 
 A selection index answers with `Content-Type: text/plain`. It groups the pages that apply to the selection by layer, each linking its raw Markdown. A Tools and Reference group lists the `rules`, `model`, `new`, and `skill` tool pages with the Published URLs page. A By Artifact group names, for each artifact kind the release provisions state, the pages of the selection carrying provisions for it, for the selection stacks. The index then lists the extensions for the selection and, when the selection holds a frontend stack, the UI pattern groups, each as a bare link, and ends with a note to fetch only the pages a task touches.
 
