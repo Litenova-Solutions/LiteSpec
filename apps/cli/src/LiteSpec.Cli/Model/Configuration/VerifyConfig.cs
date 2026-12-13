@@ -15,6 +15,8 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <param name="Cleanup">The optional shell command run after all scenario probes complete, or null for none.</param>
 /// <param name="Persistence">The persistence harness, or null when the declaration names none.</param>
 /// <param name="Production">The production smoke settings, or null when the declaration names none.</param>
+/// <param name="UiBaseUrl">The web UI host address for full verification, or null when omitted.</param>
+/// <param name="Filmstrip">The optional shell command that renders the cast-seeded filmstrip during full verification, or null when omitted.</param>
 sealed record VerifyConfig(
     string? BaseUrl,
     IReadOnlyList<VerifyRequest> SignIn,
@@ -23,10 +25,12 @@ sealed record VerifyConfig(
     string? ValuesFrom,
     string? Cleanup,
     VerifyPersistence? Persistence,
-    VerifyProduction? Production)
+    VerifyProduction? Production,
+    string? UiBaseUrl = null,
+    string? Filmstrip = null)
 {
     /// <summary>Gets the settings of a declaration with no <c>verify</c> block.</summary>
-    public static VerifyConfig Empty { get; } = new(null, [], new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), null, null, null, null);
+    public static VerifyConfig Empty { get; } = new(null, [], new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), null, null, null, null, null, null);
 
     /// <summary>Reads the <c>verify</c> block, or returns <see cref="Empty"/> when the block is absent.</summary>
     /// <param name="block">The <c>verify</c> object of the declaration, or null.</param>
@@ -95,7 +99,17 @@ sealed record VerifyConfig(
             production = new VerifyProduction(compose, envFile, smokeUrl, Text(smoke, "migrate"), health, paths);
         }
 
-        return new VerifyConfig(Text(block, "baseUrl"), signIn, values, headers, Text(block, "valuesFrom"), Text(block, "cleanup"), persistence, production);
+        return new VerifyConfig(
+            Text(block, "baseUrl"),
+            signIn,
+            values,
+            headers,
+            Text(block, "valuesFrom"),
+            Text(block, "cleanup"),
+            persistence,
+            production,
+            Text(block, "uiBaseUrl"),
+            Text(block, "filmstrip"));
     }
 
     /// <summary>The non-empty string a property holds, or null.</summary>

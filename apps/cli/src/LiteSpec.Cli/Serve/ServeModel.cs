@@ -22,6 +22,12 @@ sealed class ServeModel : IDisposable
     /// <summary>The watchers on the record and code roots.</summary>
     readonly List<FileSystemWatcher> watchers = [];
 
+    /// <summary>Serializes rebuilds, so only one thread rebuilds a dirty model and publishes its snapshot.</summary>
+    readonly object rebuildGate = new();
+
+    /// <summary>Serializes judgment bundle loads, so concurrent packets load the bundle once per snapshot.</summary>
+    readonly object judgmentGate = new();
+
     /// <summary>Whether a watched change arrived since the last rebuild.</summary>
     volatile bool dirty;
 
@@ -31,23 +37,15 @@ sealed class ServeModel : IDisposable
     /// <summary>Whether the watchers were started.</summary>
     bool disposed;
 
-    /// <summary>The cached provision catalog for judgment retrieval, or null when no packet has loaded it since the last rebuild.</summary>
-    ProvisionCatalog? judgmentCatalog;
+    /// <summary>The last reload failure, or empty when the last reload held.</summary>
+    volatile string reloadError = "";
 
-    /// <summary>The cached release manifest for judgment retrieval, or null when no packet has loaded it since the last rebuild.</summary>
-    JsonObject? judgmentManifest;
-
-    /// <summary>The cached project conventions for judgment retrieval.</summary>
-    IReadOnlyList<ProvisionEntry> judgmentConventions = [];
-
-    /// <summary>The cached live waivers for judgment retrieval.</summary>
-    IReadOnlyList<WaiverFiles.Waiver> judgmentWaivers = [];
-
-    /// <summary>The cached record index for judgment retrieval, or null when no packet has loaded it since the last rebuild.</summary>
-    ProvisionRecordIndex? judgmentIndex;
-
-    /// <summary>The backend stack identifier judgment retrieval resolves targets against.</summary>
-    string judgmentBackend = "";
+    /// <summary>
+    ///     The published snapshot concurrent callers read: one immutable generation of the
+    ///     model, its findings and its judgment bundle. A rebuild swaps this reference
+    ///     atomically, so a reader sees one whole generation or the next, never a mix.
+    /// </summary>
+    volatile Snapshot current;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="ServeModel"/> class: builds the model
@@ -57,42 +55,58 @@ sealed class ServeModel : IDisposable
     public ServeModel(ConsumerConfig config)
     {
         Config = config;
-        Rebuild();
+        current = BuildSnapshot();
         StartWatchers();
     }
 
     /// <summary>Gets the consumer configuration the model is built from.</summary>
     public ConsumerConfig Config { get; }
 
-    /// <summary>Gets the built project model the tools answer from.</summary>
-    public ProjectModel Model { get; private set; } = null!;
+    /// <summary>Gets the built project model the tools answer from, read from the published snapshot with no locking.</summary>
+    public ProjectModel Model => current.Model;
 
-    /// <summary>Gets the open findings the check tool answers from.</summary>
-    public IReadOnlyList<Finding> Findings { get; private set; } = [];
+    /// <summary>Gets the open findings the check tool answers from, read from the published snapshot with no locking.</summary>
+    public IReadOnlyList<Finding> Findings => current.Findings;
 
-    /// <summary>Gets the findings waivers cover, kept beside the open findings.</summary>
-    public IReadOnlyList<Finding> Covered { get; private set; } = [];
+    /// <summary>Gets the findings waivers cover, kept beside the open findings in the published snapshot.</summary>
+    public IReadOnlyList<Finding> Covered => current.Covered;
+
+    /// <summary>Gets the published snapshot: the model, the findings and the judgment bundle of one generation.</summary>
+    internal Snapshot CurrentSnapshot => current;
 
     /// <summary>Gets the last reload failure, or empty when the last reload held.</summary>
-    public string ReloadError { get; private set; } = "";
+    public string ReloadError => reloadError;
 
     /// <summary>Gets the cached provision catalog judgment retrieval answers from, or null when it is not loaded.</summary>
-    internal ProvisionCatalog? JudgmentCatalog => judgmentCatalog;
+    internal ProvisionCatalog? JudgmentCatalog => CurrentJudgment()?.Catalog;
 
     /// <summary>Gets the cached release manifest judgment retrieval answers from, or null when it is not loaded.</summary>
-    internal JsonObject? JudgmentManifest => judgmentManifest;
+    internal JsonObject? JudgmentManifest => CurrentJudgment()?.Manifest;
 
     /// <summary>Gets the cached project conventions judgment retrieval answers from.</summary>
-    internal IReadOnlyList<ProvisionEntry> JudgmentConventions => judgmentConventions;
+    internal IReadOnlyList<ProvisionEntry> JudgmentConventions => CurrentJudgment()?.Conventions ?? [];
 
     /// <summary>Gets the cached live waivers judgment retrieval answers from.</summary>
-    internal IReadOnlyList<WaiverFiles.Waiver> JudgmentWaivers => judgmentWaivers;
+    internal IReadOnlyList<WaiverFiles.Waiver> JudgmentWaivers => CurrentJudgment()?.Waivers ?? [];
 
     /// <summary>Gets the cached record index judgment retrieval answers from, or null when it is not loaded.</summary>
-    internal ProvisionRecordIndex? JudgmentIndex => judgmentIndex;
+    internal ProvisionRecordIndex? JudgmentIndex => CurrentJudgment()?.Index;
 
     /// <summary>Gets the backend stack identifier judgment retrieval resolves targets against.</summary>
-    internal string JudgmentBackend => judgmentBackend;
+    internal string JudgmentBackend => CurrentJudgment()?.Backend ?? "";
+
+    /// <summary>
+    ///     Gets the judgment bundle of one published snapshot generation, captured with one
+    ///     volatile read: a rebuild that publishes the next generation between two judgment
+    ///     reads can still swap the bundle under a multi-read caller, so callers that need
+    ///     every field from one generation capture <see cref="CurrentSnapshot"/> themselves.
+    /// </summary>
+    /// <returns>The judgment bundle of the captured generation, or null when it is not loaded.</returns>
+    JudgmentBundle? CurrentJudgment()
+    {
+        var snapshot = current;
+        return snapshot.Judgment;
+    }
 
     /// <summary>Gets a value indicating whether a watched change arrived since the last rebuild.</summary>
     internal bool IsDirty => dirty;
@@ -105,44 +119,71 @@ sealed class ServeModel : IDisposable
     ///     a late watcher event for a change the rebuild already read, starts another
     ///     settle-and-rebuild round, so the call returns only from a model no change
     ///     landed during. A failed reload keeps the last good model, so the session
-    ///     keeps answering from cache.
+    ///     keeps answering from cache. With no watched change, the call returns at once
+    ///     and readers use the published snapshot with no locking; with one, a single
+    ///     thread rebuilds under the rebuild gate and publishes the new snapshot with
+    ///     one volatile reference swap.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed rebuild restores the dirty flag, keeps the last good snapshot, and rethrows unchanged so the caller answers with its own exit code.")]
     public void EnsureFresh()
     {
-        while (dirty)
+        if (!dirty)
         {
-            var elapsed = DateTime.UtcNow - new DateTime(Interlocked.Read(ref lastChangeTicks), DateTimeKind.Utc);
-            var remainingMs = SettleMs - elapsed.TotalMilliseconds;
+            return;
+        }
 
-            if (remainingMs > 0)
+        lock (rebuildGate)
+        {
+            while (dirty)
             {
-                var waitMs = (int)Math.Min(remainingMs, SettleMs);
+                var elapsed = DateTime.UtcNow - new DateTime(Interlocked.Read(ref lastChangeTicks), DateTimeKind.Utc);
+                var remainingMs = SettleMs - elapsed.TotalMilliseconds;
 
-                if (waitMs > 0)
+                if (remainingMs > 0)
                 {
-                    Thread.Sleep(waitMs);
+                    var waitMs = (int)Math.Min(remainingMs, SettleMs);
+
+                    if (waitMs > 0)
+                    {
+                        Thread.Sleep(waitMs);
+                    }
                 }
-            }
 
-            var changedAt = Interlocked.Read(ref lastChangeTicks);
-            dirty = false;
+                var changedAt = Interlocked.Read(ref lastChangeTicks);
 
-            try
-            {
-                Rebuild();
-                ReloadError = "";
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                ReloadError = exception.Message;
-                dirty = true;
-                lastChangeTicks = DateTime.UtcNow.Ticks;
-                return;
-            }
+                // The dirty flag stays set while the rebuild runs, so a concurrent caller
+                // that checks it without the gate waits on the gate instead of reading the
+                // stale snapshot as fresh; it clears only after the new snapshot publishes
+                // with no change landed during the build.
+                try
+                {
+                    current = BuildSnapshot();
+                    reloadError = "";
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    reloadError = exception.Message;
+                    Interlocked.Exchange(ref lastChangeTicks, DateTime.UtcNow.Ticks);
+                    dirty = true;
+                    return;
+                }
+                catch (Exception exception)
+                {
+                    // Any other failure, such as the FailFast a malformed consumer raises,
+                    // still leaves the model dirty: the last good snapshot stays published
+                    // and the next call retries the rebuild instead of serving it as fresh.
+                    reloadError = exception.Message;
+                    Interlocked.Exchange(ref lastChangeTicks, DateTime.UtcNow.Ticks);
+                    dirty = true;
+                    throw;
+                }
 
-            if (dirty || Interlocked.Read(ref lastChangeTicks) != changedAt)
-            {
-                dirty = true;
+                dirty = false;
+
+                if (Interlocked.Read(ref lastChangeTicks) != changedAt)
+                {
+                    dirty = true;
+                }
             }
         }
     }
@@ -156,46 +197,49 @@ sealed class ServeModel : IDisposable
     /// <returns>True when the bundle is loaded, false when the release cannot be read.</returns>
     internal bool EnsureJudgmentLoaded()
     {
-        if (judgmentCatalog is not null && judgmentManifest is not null && judgmentIndex is not null)
+        if (CurrentJudgment() is not null)
         {
             return true;
         }
 
-        try
+        lock (judgmentGate)
         {
-            var home = LiteSpecHome.RequireRoot();
-            var manifest = LiteSpecHome.ReadManifest(home);
-            var backend = StackSelection.Stacks(manifest)
-                .FirstOrDefault(stack => stack.Kind == "backend" && Config.Stacks.Contains(stack.Id, StringComparer.Ordinal))
-                ?.Id ?? "";
-            var catalog = ProvisionCatalog.Load(home, manifest, Config.Shape, Config.Stacks, Config.Extensions);
-            var conventions = ConventionFiles.Load(Config);
-            var waivers = WaiverFiles.Load(Config, DateOnly.FromDateTime(DateTime.UtcNow));
-            var index = ProvisionRecordIndex.Load(Config);
+            while (current.Judgment is null)
+            {
+                var basis = current;
 
-            judgmentManifest = manifest;
-            judgmentBackend = backend;
-            judgmentCatalog = catalog;
-            judgmentConventions = conventions;
-            judgmentWaivers = waivers;
-            judgmentIndex = index;
+                JudgmentBundle bundle;
+
+                try
+                {
+                    var home = LiteSpecHome.RequireRoot();
+                    var manifest = LiteSpecHome.ReadManifest(home);
+                    var backend = StackSelection.Stacks(manifest)
+                        .FirstOrDefault(stack => stack.Kind == "backend" && Config.Stacks.Contains(stack.Id, StringComparer.Ordinal))
+                        ?.Id ?? "";
+                    var catalog = ProvisionCatalog.Load(home, manifest, Config.Shape, Config.Stacks, Config.Extensions);
+                    var conventions = ConventionFiles.Load(Config);
+                    var waivers = WaiverFiles.Load(Config, DateOnly.FromDateTime(DateTime.UtcNow));
+                    var index = ProvisionRecordIndex.Load(Config);
+                    bundle = new JudgmentBundle(catalog, manifest, conventions, waivers, index, backend);
+                }
+                catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or JsonException or JsonTextException)
+                {
+                    return false;
+                }
+
+                lock (rebuildGate)
+                {
+                    if (ReferenceEquals(current, basis))
+                    {
+                        current = basis.WithJudgment(bundle);
+                        return true;
+                    }
+                }
+            }
+
             return true;
         }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or JsonException or JsonTextException)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>Drops the cached judgment bundle, so the next packet reloads it from disk.</summary>
-    void InvalidateJudgment()
-    {
-        judgmentCatalog = null;
-        judgmentManifest = null;
-        judgmentConventions = [];
-        judgmentWaivers = [];
-        judgmentIndex = null;
-        judgmentBackend = "";
     }
 
     /// <summary>Stops the watchers.</summary>
@@ -216,15 +260,13 @@ sealed class ServeModel : IDisposable
         watchers.Clear();
     }
 
-    /// <summary>Builds the model and reads its open findings. A rebuild drops the cached judgment bundle.</summary>
-    void Rebuild()
+    /// <summary>Builds one snapshot generation: the model and its findings, with no judgment bundle loaded yet.</summary>
+    /// <returns>The built snapshot, ready to publish with one volatile reference swap.</returns>
+    Snapshot BuildSnapshot()
     {
-        InvalidateJudgment();
         var model = ModelBuilder.Build(Config);
         var (findings, covered) = ModelCommand.Collect(model, Config.Root);
-        Model = model;
-        Findings = findings;
-        Covered = covered;
+        return new Snapshot(model, findings, covered, null);
     }
 
     /// <summary>Marks the model dirty at the current time: the next request rebuilds it after the settle window.</summary>
@@ -234,7 +276,7 @@ sealed class ServeModel : IDisposable
     /// <param name="atUtc">The time of the watched change, in coordinated universal time.</param>
     internal void MarkDirtyAt(DateTime atUtc)
     {
-        lastChangeTicks = atUtc.Ticks;
+        Interlocked.Exchange(ref lastChangeTicks, atUtc.Ticks);
         dirty = true;
     }
 
@@ -266,7 +308,7 @@ sealed class ServeModel : IDisposable
             watchers.Add(watcher);
         }
 
-        lastChangeTicks = DateTime.UtcNow.Ticks;
+        Interlocked.Exchange(ref lastChangeTicks, DateTime.UtcNow.Ticks);
     }
 
     /// <summary>The roots a change rebuilds the model from: the record roots, the code roots and every configured frontend root.</summary>
@@ -344,5 +386,96 @@ sealed class ServeModel : IDisposable
         }
 
         return kept;
+    }
+
+    /// <summary>
+    ///     One immutable generation of the warm model: the built model, its open and
+    ///     covered findings, and the judgment bundle loaded for that generation, or null
+    ///     when no packet has loaded it yet. A rebuild publishes a fresh snapshot with a
+    ///     null bundle, which drops the cached bundle of the previous generation.
+    /// </summary>
+    internal sealed class Snapshot
+    {
+        /// <summary>Initializes a new instance of the <see cref="Snapshot"/> class.</summary>
+        /// <param name="model">The built project model of this generation.</param>
+        /// <param name="findings">The open findings of this generation.</param>
+        /// <param name="covered">The findings waivers cover in this generation.</param>
+        /// <param name="judgment">The judgment bundle loaded for this generation, or null.</param>
+        internal Snapshot(ProjectModel model, IReadOnlyList<Finding> findings, IReadOnlyList<Finding> covered, JudgmentBundle? judgment)
+        {
+            Model = model;
+            Findings = findings;
+            Covered = covered;
+            Judgment = judgment;
+        }
+
+        /// <summary>Gets the built project model of this generation.</summary>
+        internal ProjectModel Model { get; }
+
+        /// <summary>Gets the open findings of this generation.</summary>
+        internal IReadOnlyList<Finding> Findings { get; }
+
+        /// <summary>Gets the findings waivers cover in this generation.</summary>
+        internal IReadOnlyList<Finding> Covered { get; }
+
+        /// <summary>Gets the judgment bundle loaded for this generation, or null when it is not loaded.</summary>
+        internal JudgmentBundle? Judgment { get; }
+
+        /// <summary>Gets the provision catalog of the loaded judgment bundle, or null when the bundle is not loaded.</summary>
+        internal ProvisionCatalog? Catalog => Judgment?.Catalog;
+
+        /// <summary>Returns this generation with the stated judgment bundle loaded, keeping model and findings.</summary>
+        /// <param name="judgment">The judgment bundle to publish with this generation.</param>
+        /// <returns>The snapshot to publish in place of this one.</returns>
+        internal Snapshot WithJudgment(JudgmentBundle judgment) => new(Model, Findings, Covered, judgment);
+    }
+
+    /// <summary>
+    ///     The judgment retrieval bundle one snapshot generation carries: the release
+    ///     manifest, the backend stack, the provision catalog, the project conventions,
+    ///     the live waivers and the record index, loaded together and published together.
+    /// </summary>
+    internal sealed class JudgmentBundle
+    {
+        /// <summary>Initializes a new instance of the <see cref="JudgmentBundle"/> class.</summary>
+        /// <param name="catalog">The provision catalog for judgment retrieval.</param>
+        /// <param name="manifest">The release manifest judgment retrieval reads.</param>
+        /// <param name="conventions">The project conventions for judgment retrieval.</param>
+        /// <param name="waivers">The live waivers for judgment retrieval.</param>
+        /// <param name="index">The record index for judgment retrieval.</param>
+        /// <param name="backend">The backend stack identifier judgment retrieval resolves targets against.</param>
+        internal JudgmentBundle(
+            ProvisionCatalog catalog,
+            JsonObject manifest,
+            IReadOnlyList<ProvisionEntry> conventions,
+            IReadOnlyList<WaiverFiles.Waiver> waivers,
+            ProvisionRecordIndex index,
+            string backend)
+        {
+            Catalog = catalog;
+            Manifest = manifest;
+            Conventions = conventions;
+            Waivers = waivers;
+            Index = index;
+            Backend = backend;
+        }
+
+        /// <summary>Gets the provision catalog for judgment retrieval.</summary>
+        internal ProvisionCatalog Catalog { get; }
+
+        /// <summary>Gets the release manifest judgment retrieval reads.</summary>
+        internal JsonObject Manifest { get; }
+
+        /// <summary>Gets the project conventions for judgment retrieval.</summary>
+        internal IReadOnlyList<ProvisionEntry> Conventions { get; }
+
+        /// <summary>Gets the live waivers for judgment retrieval.</summary>
+        internal IReadOnlyList<WaiverFiles.Waiver> Waivers { get; }
+
+        /// <summary>Gets the record index for judgment retrieval.</summary>
+        internal ProvisionRecordIndex Index { get; }
+
+        /// <summary>Gets the backend stack identifier judgment retrieval resolves targets against.</summary>
+        internal string Backend { get; }
     }
 }

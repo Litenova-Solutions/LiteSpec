@@ -5522,7 +5522,7 @@
       "style": "command",
       "area": "tools",
       "title": "Serve",
-      "intent": "\u0060litespec serve\u0060 runs a stdio MCP server over the warm project model: it loads the model once, keeps it warm, and answers the four MCP tools agents use instead of shelling out to \u0060model check\u0060 and \u0060rules\u0060 on every question.",
+      "intent": "\u0060litespec serve\u0060 runs a stdio MCP server over the warm project model: it loads the model once, keeps it warm, and answers the five MCP tools agents use instead of shelling out to \u0060model check\u0060 and \u0060rules\u0060 on every question. It also listens on a local socket for the hook commands and for \u0060litespec serve call\u0060, so several workers query one warm model at the same time without rebuilding it.",
       "sections": [
         "Name",
         "Synopsis",
@@ -5648,7 +5648,7 @@
       "style": "command",
       "area": "tools",
       "title": "Verify",
-      "intent": "\u0060litespec verify\u0060 runs every scenario probe against the running product and reports each failed expectation.",
+      "intent": "\u0060litespec verify\u0060 runs every scenario probe against the running product and reports each failed expectation. With \u0060--full\u0060 it runs the whole verification chain in stage order and writes one report for the run.",
       "sections": [
         "Name",
         "Synopsis",

@@ -15,13 +15,13 @@ namespace LiteSpec.Cli.Model;
 ///     The <c>litespec model</c> command: check, review, format, render, query and edges a consumer's project model.
 /// </summary>
 /// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
-static class ModelCommand
+static partial class ModelCommand
 {
     /// <summary>The usage text for the model command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage:
           litespec model check --root <consumer> [--format json] [--release] [--since <ref>] [--module <module>] [--only-paths <paths...>] [--record-proof] [--verbose]
-          litespec model review --root <consumer> [--format json]
+          litespec model review --root <consumer> [--intent] [--format json]
           litespec model format --root <consumer> [--check]
           litespec model render --root <consumer>
           litespec model query --root <consumer> <id>
@@ -63,6 +63,7 @@ static class ModelCommand
             command switch
             {
                 "check" => ["--release", "--record-proof", "--verbose"],
+                "review" => ["--intent"],
                 "format" => ["--check"],
                 _ => [],
             },
@@ -332,7 +333,37 @@ static class ModelCommand
 
             case "review":
             {
+                var intentOnly = parsed.Has("--intent");
                 var model = ModelBuilder.Build(config);
+                var intentAdvisories = new List<(string Id, string File, string Reason)>();
+                CollectIntentProvenance(model, root, intentAdvisories);
+
+                if (intentOnly)
+                {
+                    if (json)
+                    {
+                        var payload = new JsonObject
+                        {
+                            ["intentProvenance"] = IntentProvenanceJson(intentAdvisories),
+                        };
+
+                        CliHost.Out.WriteLine(CliJson.Serialize(payload));
+                    }
+                    else
+                    {
+                        CliHost.Out.WriteLine($"Intent provenance advisories ({intentAdvisories.Count}):");
+
+                        foreach (var advisory in intentAdvisories)
+                        {
+                            CliHost.Out.WriteLine($"- {advisory.File} [{advisory.Id}] {advisory.Reason}");
+                        }
+
+                        CliHost.Out.WriteLine($"{intentAdvisories.Count} intent provenance advisories, 0 blocking.");
+                    }
+
+                    return 0;
+                }
+
                 List<Finding> findings;
                 IReadOnlyList<Finding> covered;
 
@@ -358,6 +389,7 @@ static class ModelCommand
                     {
                         ["findings"] = new JsonArray([.. shown.Select(entry => (JsonNode?)AsJson(config, entry.Finding, entry.Severity))]),
                         ["covered"] = new JsonArray([.. covered.Select(finding => (JsonNode?)AsCoveredJson(config, finding))]),
+                        ["intentProvenance"] = IntentProvenanceJson(intentAdvisories),
                     };
 
                     CliHost.Out.WriteLine(CliJson.Serialize(payload));
@@ -861,4 +893,21 @@ static class ModelCommand
         ["line"] = finding.Line,
         ["subject"] = finding.Subject,
     };
+
+    /// <summary>Projects intent provenance advisories into a JSON array.</summary>
+    /// <param name="advisories">The collected advisory tuples.</param>
+    /// <returns>The JSON array of advisory objects.</returns>
+    private static JsonArray IntentProvenanceJson(IReadOnlyList<(string Id, string File, string Reason)> advisories) =>
+        new([.. advisories.Select(advisory => (JsonNode?)new JsonObject
+        {
+            ["id"] = advisory.Id,
+            ["file"] = advisory.File,
+            ["reason"] = advisory.Reason,
+        })]);
+
+    /// <summary>Collects advisory intent provenance findings when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="root">The consumer root path.</param>
+    /// <param name="advisories">The output list to append (Id, File, Reason) advisories to.</param>
+    static partial void CollectIntentProvenance(ProjectModel model, string root, List<(string Id, string File, string Reason)> advisories);
 }

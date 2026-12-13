@@ -1,0 +1,438 @@
+using System.Text.Json.Nodes;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Serve;
+using LiteSpec.Cli.Tests.Support;
+
+namespace LiteSpec.Cli.Tests.Serve;
+
+/// <summary>Proves the serve session answers the wave plan tool and enriches the task packet with upstream intent, owned files and synced files.</summary>
+/// <proves>litespec/core/agent#select-task-context</proves>
+public sealed class ServeSwarmToolsTests
+{
+    /// <summary>The borrow use case the packet tests read from the small fixture.</summary>
+    const string BorrowId = "use-case/lending.borrow-copy";
+
+    /// <summary>The requirement whose basedOn decision the upstream intent tests read.</summary>
+    const string RequirementId = "requirement/borrowing.max-active-loans";
+
+    /// <summary>Opens a warm model over the prepared fixture.</summary>
+    /// <param name="prepared">The prepared fixture folder.</param>
+    /// <returns>The warm model; the caller disposes it.</returns>
+    static ServeModel OpenState(TempFolder prepared) => new(ConsumerConfig.Load(prepared.Path));
+
+    /// <summary>Runs one serve session over the small fixture and returns the response lines.</summary>
+    /// <param name="lines">The JSON-RPC request lines, one message per line.</param>
+    /// <returns>The response lines in order.</returns>
+    static IReadOnlyList<string> Serve(params string[] lines)
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        var config = ConsumerConfig.Load(prepared.Path);
+        using var input = new StringReader(string.Join("\n", lines));
+        using var output = new StringWriter();
+        var exit = ServeCommand.RunSession(input, output, config);
+        Assert.Equal(0, exit);
+        return output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    /// <summary>One JSON-RPC request line.</summary>
+    /// <param name="id">The request id.</param>
+    /// <param name="method">The method name.</param>
+    /// <param name="paramsJson">The params object, or null for none.</param>
+    /// <returns>The request line.</returns>
+    static string Request(int id, string method, string? paramsJson = null) =>
+        paramsJson is null
+            ? $"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"{method}\"}}"
+            : $"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"{method}\",\"params\":{paramsJson}}}";
+
+    /// <summary>The text of a single tools/call response.</summary>
+    /// <param name="responses">The response lines.</param>
+    /// <returns>The content text.</returns>
+    static string CallText(IReadOnlyList<string> responses)
+    {
+        var response = Assert.Single(responses);
+        var result = Assert.IsType<JsonObject>(JsonNode.Parse(response)!["result"]);
+        var content = Assert.IsType<JsonArray>(result["content"]);
+        var first = Assert.IsType<JsonObject>(Assert.Single(content));
+        return first["text"]!.GetValue<string>();
+    }
+
+    /// <summary>The string entries of one JSON array property.</summary>
+    /// <param name="value">The JSON node to read.</param>
+    /// <returns>The string entries in order.</returns>
+    static List<string> StringsOf(JsonNode? value) =>
+        Assert.IsType<JsonArray>(value).Select(entry => entry!.GetValue<string>()).ToList();
+
+    /// <summary>Appends a field larger than the packet cap to the borrow record of the prepared fixture.</summary>
+    /// <param name="prepared">The prepared fixture folder to edit before its model opens.</param>
+    static void MakeBorrowRecordOverCap(TempFolder prepared) =>
+        File.AppendAllText(
+            Path.Combine(prepared.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml"),
+            "\nnotes: " + new string('x', 50000) + "\n");
+
+    /// <summary>Plan waves JSON reports each slice with its wave, depends, owns globs and the frozen shared paths.</summary>
+    [Fact]
+    public void PlanWavesJsonReportsWaveDependsOwnsAndFrozen()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.PlanWavesText(state, "json");
+
+        Assert.False(isError);
+        var report = Assert.IsType<JsonObject>(JsonNode.Parse(text));
+        var slices = Assert.IsType<JsonArray>(report["slices"]).OfType<JsonObject>().ToList();
+        Assert.Equal(3, slices.Count);
+
+        var loan = Assert.Single(slices, slice => slice["id"]!.GetValue<string>() == "aggregate/lending.loan");
+        var copy = Assert.Single(slices, slice => slice["id"]!.GetValue<string>() == "aggregate/lending.copy");
+
+        var loanWave = loan["wave"]!.GetValue<int>();
+        var copyWave = copy["wave"]!.GetValue<int>();
+        Assert.True(copyWave < loanWave, $"copies wave {copyWave} prints before loans wave {loanWave}");
+
+        Assert.Contains("aggregate/lending.copy", StringsOf(loan["depends"]));
+        Assert.Empty(StringsOf(copy["depends"]));
+
+        var owns = StringsOf(loan["owns"]);
+        Assert.Contains(".litespec/behavior/modules/lending/aggregates/loans/**", owns);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Domain/Loans/**", owns);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/Loans/**", owns);
+        Assert.Equal(owns, StringsOf(loan["paths"]));
+
+        var allOwns = slices.SelectMany(slice => StringsOf(slice["owns"])).ToList();
+        Assert.Equal(allOwns.Count, allOwns.Distinct(StringComparer.Ordinal).Count());
+
+        var waves = Assert.IsType<JsonArray>(report["waves"]);
+        Assert.True(loanWave < waves.Count);
+        Assert.Contains("aggregate/lending.loan", StringsOf(waves[loanWave]));
+
+        Assert.Contains(StringsOf(report["frozen"]), path => path.Contains("Library.Kernel", StringComparison.Ordinal));
+    }
+
+    /// <summary>Plan waves text reports each slice with its wave, depends and owns globs, then the frozen paths.</summary>
+    [Fact]
+    public void PlanWavesTextReportsWaveDependsOwnsAndFrozen()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.PlanWavesText(state, "text");
+
+        Assert.False(isError);
+        Assert.Contains("aggregate/lending.loan (wave ", text, StringComparison.Ordinal);
+        Assert.Contains("depends aggregate/lending.copy", text, StringComparison.Ordinal);
+        Assert.Contains("aggregate/lending.copy (wave 0): depends none", text, StringComparison.Ordinal);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Domain/Loans/**", text, StringComparison.Ordinal);
+        Assert.Contains("Frozen:", text, StringComparison.Ordinal);
+        Assert.Contains("Library.Kernel", text, StringComparison.Ordinal);
+        Assert.True(text.Length <= ServeTools.PacketCap);
+    }
+
+    /// <summary>An empty plan waves format defaults to JSON, and the format name ignores case.</summary>
+    [Fact]
+    public void PlanWavesEmptyFormatDefaultsToJson()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (emptyText, emptyError) = ServeTools.PlanWavesText(state, "");
+        var (upperText, upperError) = ServeTools.PlanWavesText(state, "JSON");
+
+        Assert.False(emptyError);
+        Assert.False(upperError);
+        Assert.IsType<JsonObject>(JsonNode.Parse(emptyText));
+        Assert.IsType<JsonObject>(JsonNode.Parse(upperText));
+    }
+
+    /// <summary>An unknown plan waves format is an error naming the supported formats.</summary>
+    [Fact]
+    public void PlanWavesUnknownFormatIsError()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.PlanWavesText(state, "yaml");
+
+        Assert.True(isError);
+        Assert.Contains("json", text, StringComparison.Ordinal);
+        Assert.Contains("text", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>Tools/list names the wave plan tool beside the four session tools.</summary>
+    [Fact]
+    public void ToolsListNamesPlanWavesTool()
+    {
+        var responses = Serve(Request(1, "tools/list"));
+        var response = Assert.Single(responses);
+        var result = Assert.IsType<JsonObject>(JsonNode.Parse(response)!["result"]);
+        var tools = Assert.IsType<JsonArray>(result["tools"]);
+
+        Assert.Contains(
+            tools.Select(tool => tool!["name"]!.GetValue<string>()),
+            name => name == "litespec_plan_waves");
+    }
+
+    /// <summary>A wave plan call with no format argument answers the JSON wave plan.</summary>
+    [Fact]
+    public void PlanWavesCallDefaultsToJson()
+    {
+        var text = CallText(Serve(Request(1, "tools/call", """{"name":"litespec_plan_waves","arguments":{}}""")));
+
+        var report = Assert.IsType<JsonObject>(JsonNode.Parse(text));
+        Assert.True(Assert.IsType<JsonArray>(report["slices"]).Count > 0);
+        Assert.IsType<JsonArray>(report["frozen"]);
+    }
+
+    /// <summary>The text packet lists the direct upstream intent a requirement links through basedOn.</summary>
+    [Fact]
+    public void TaskPacketTextListsUpstreamIntentForRequirement()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.TaskPacketText(state, RequirementId);
+
+        Assert.False(isError);
+        Assert.Contains("Upstream intent and decisions (1):", text, StringComparison.Ordinal);
+        Assert.Contains("- basedOn: decision/0001-loan-period (decision): Loan period", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The text packet lists the owned implementation files of the borrow use case and states no tests when no proves link names it.</summary>
+    [Fact]
+    public void TaskPacketTextListsOwnedImplementationAndTestsForBorrow()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
+
+        Assert.False(isError);
+        Assert.Contains("Owned implementation and tests (3 implementation, 0 tests, 0 synced):", text, StringComparison.Ordinal);
+        Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs", text, StringComparison.Ordinal);
+        Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.cs", text, StringComparison.Ordinal);
+        Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/Domain/Loans/Loan.cs", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The text packet lists the owned test file a proves link names for the borrow use case in the large fixture.</summary>
+    [Fact]
+    public void TaskPacketTextListsOwnedTestFileInLargeFixture()
+    {
+        using var prepared = Model.ModelFixture.Prepare("large");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
+
+        Assert.False(isError);
+        Assert.Contains("- test: apps/api/tests/Library.Acceptance.Tests/Lending/Loans/BorrowCopy/BorrowCopyScenarios.cs", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("- test: scenario/", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The text packet lists the requirement the borrow use case fulfills as its upstream intent.</summary>
+    [Fact]
+    public void TaskPacketTextListsUpstreamRequirementForBorrow()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
+
+        Assert.False(isError);
+        Assert.Contains("Upstream intent and decisions (1):", text, StringComparison.Ordinal);
+        Assert.Contains("- fulfills: requirement/borrowing.max-active-loans (requirement): Max active loans", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The JSON packet carries the target, its records, upstream intent, owned files and raw record fields last.</summary>
+    [Fact]
+    public void TaskPacketJsonReturnsStructuredPacket()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.TaskPacketText(state, BorrowId, "json");
+
+        Assert.False(isError);
+        Assert.True(text.Length <= ServeTools.PacketCap);
+        var packet = Assert.IsType<JsonObject>(JsonNode.Parse(text));
+        Assert.Equal(BorrowId, packet["target"]!.GetValue<string>());
+
+        var records = Assert.IsType<JsonArray>(packet["records"]).OfType<JsonObject>().ToList();
+        var record = Assert.Single(records);
+        Assert.Equal(BorrowId, record["id"]!.GetValue<string>());
+        Assert.Equal("Borrow copy", record["title"]!.GetValue<string>());
+
+        var upstream = Assert.IsType<JsonArray>(packet["upstreamIntent"]).OfType<JsonObject>().ToList();
+        var upstreamEntry = Assert.Single(upstream);
+        Assert.Equal("fulfills", upstreamEntry["field"]!.GetValue<string>());
+        Assert.Equal(RequirementId, upstreamEntry["id"]!.GetValue<string>());
+        Assert.Equal("Max active loans", upstreamEntry["title"]!.GetValue<string>());
+
+        var owned = Assert.IsType<JsonObject>(packet["ownedImplementationAndTests"]);
+        Assert.Contains(
+            StringsOf(owned["implementation"]),
+            path => path.EndsWith("BorrowCopyCommandHandler.cs", StringComparison.Ordinal));
+        Assert.Empty(StringsOf(owned["tests"]));
+        Assert.Empty(StringsOf(owned["synced"]));
+
+        var recordFields = Assert.IsType<JsonArray>(packet["recordFields"]).OfType<JsonObject>().ToList();
+        Assert.Equal(BorrowId, Assert.Single(recordFields)["id"]!.GetValue<string>());
+    }
+
+    /// <summary>The JSON packet lists the upstream decision a requirement links through basedOn.</summary>
+    [Fact]
+    public void TaskPacketJsonListsUpstreamIntentForRequirement()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.TaskPacketText(state, RequirementId, "json");
+
+        Assert.False(isError);
+        var packet = Assert.IsType<JsonObject>(JsonNode.Parse(text));
+        var upstream = Assert.IsType<JsonArray>(packet["upstreamIntent"]).OfType<JsonObject>().ToList();
+        var entry = Assert.Single(upstream);
+        Assert.Equal("basedOn", entry["field"]!.GetValue<string>());
+        Assert.Equal("decision/0001-loan-period", entry["id"]!.GetValue<string>());
+        Assert.Equal("Loan period", entry["title"]!.GetValue<string>());
+    }
+
+    /// <summary>The default text packet keeps the sections existing text callers read, inside the packet cap.</summary>
+    [Fact]
+    public void TaskPacketTextStaysBackwardCompatible()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.TaskPacketText(state, BorrowId, "text");
+
+        Assert.False(isError);
+        Assert.StartsWith($"Task packet for {BorrowId}", text, StringComparison.Ordinal);
+        Assert.Contains("Judgment provisions", text, StringComparison.Ordinal);
+        Assert.Contains("Neighbours", text, StringComparison.Ordinal);
+        Assert.Contains("Record fields:", text, StringComparison.Ordinal);
+        Assert.Contains("Upstream intent and decisions", text, StringComparison.Ordinal);
+        Assert.Contains("Owned implementation and tests", text, StringComparison.Ordinal);
+        Assert.True(text.Length <= ServeTools.PacketCap);
+    }
+
+    /// <summary>An unknown packet format falls back to the text packet existing callers read.</summary>
+    [Fact]
+    public void TaskPacketUnknownFormatFallsBackToText()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.TaskPacketText(state, BorrowId, "yaml");
+
+        Assert.False(isError);
+        Assert.StartsWith($"Task packet for {BorrowId}", text, StringComparison.Ordinal);
+        Assert.Contains("Owned implementation and tests", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The packet lists the synced generated files of a target with a matching sync target declared.</summary>
+    [Fact]
+    public void TaskPacketListsSyncedGeneratedFilesWhenSyncTargetMatches()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(prepared.Path, ".litespec", "project.yaml"),
+            "\nsync:\n- kind: use-case-messages\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n");
+
+        using var state = OpenState(prepared);
+        var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
+
+        Assert.False(isError);
+        Assert.Contains("- synced: apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/Inputs/BorrowCopyCommand.generated.cs", text, StringComparison.Ordinal);
+        Assert.Contains("- synced: apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/Outputs/BorrowCopyCommandResult.generated.cs", text, StringComparison.Ordinal);
+        Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>An unknown task packet target stays an error in both formats.</summary>
+    [Fact]
+    public void TaskPacketUnknownTargetIsErrorInBothFormats()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+
+        var (textText, textError) = ServeTools.TaskPacketText(state, "use-case/lending.missing-copy", "text");
+        var (jsonText, jsonError) = ServeTools.TaskPacketText(state, "use-case/lending.missing-copy", "json");
+
+        Assert.True(textError);
+        Assert.True(jsonError);
+        Assert.Contains("No record or implements link names target", textText, StringComparison.Ordinal);
+        Assert.Contains("No record or implements link names target", jsonText, StringComparison.Ordinal);
+    }
+
+    /// <summary>An over-cap JSON packet stays valid JSON inside the cap, trimming the raw record fields before the priority sections.</summary>
+    [Fact]
+    public void TaskPacketJsonOverCapDropsRecordFieldsBeforePrioritySections()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        MakeBorrowRecordOverCap(prepared);
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.TaskPacketText(state, BorrowId, "json");
+
+        Assert.False(isError);
+        Assert.True(text.Length <= ServeTools.PacketCap);
+        Assert.DoesNotContain(new string('x', 100), text, StringComparison.Ordinal);
+
+        var packet = Assert.IsType<JsonObject>(JsonNode.Parse(text));
+        Assert.IsType<JsonArray>(packet["judgmentProvisions"]);
+        Assert.Empty(Assert.IsType<JsonArray>(packet["recordFields"]));
+
+        var upstream = Assert.IsType<JsonArray>(packet["upstreamIntent"]).OfType<JsonObject>().ToList();
+        var entry = Assert.Single(upstream);
+        Assert.Equal("fulfills", entry["field"]!.GetValue<string>());
+        Assert.Equal(RequirementId, entry["id"]!.GetValue<string>());
+
+        var owned = Assert.IsType<JsonObject>(packet["ownedImplementationAndTests"]);
+        Assert.Contains(
+            StringsOf(owned["implementation"]),
+            path => path.EndsWith("BorrowCopyCommandHandler.cs", StringComparison.Ordinal));
+        Assert.Contains(
+            StringsOf(packet["ownedFiles"]),
+            path => path.EndsWith("BorrowCopyCommandHandler.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>An over-cap text packet stays inside the cap and keeps the priority sections before the raw record fields.</summary>
+    [Fact]
+    public void TaskPacketTextOverCapKeepsPrioritySectionsBeforeRecordFields()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        MakeBorrowRecordOverCap(prepared);
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.TaskPacketText(state, BorrowId, "text");
+
+        Assert.False(isError);
+        Assert.True(text.Length <= ServeTools.PacketCap);
+        Assert.Contains("[cut:", text, StringComparison.Ordinal);
+        Assert.Contains("Judgment provisions", text, StringComparison.Ordinal);
+        Assert.Contains("Upstream intent and decisions (1):", text, StringComparison.Ordinal);
+        Assert.Contains("- fulfills: requirement/borrowing.max-active-loans", text, StringComparison.Ordinal);
+        Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>A slice member that references a module depends on every slice in that module, module slice included.</summary>
+    [Fact]
+    public void PlanWavesModuleReferenceExpandsToEverySliceInModule()
+    {
+        using var prepared = Model.ModelFixture.Prepare("large");
+        File.AppendAllText(
+            Path.Combine(prepared.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml"),
+            "\ndependsOn:\n- module/lending\n");
+        using var state = OpenState(prepared);
+
+        var (text, isError) = ServeTools.PlanWavesText(state, "json");
+
+        Assert.False(isError);
+        var report = Assert.IsType<JsonObject>(JsonNode.Parse(text));
+        var slices = Assert.IsType<JsonArray>(report["slices"]).OfType<JsonObject>().ToList();
+        var loan = Assert.Single(slices, slice => slice["id"]!.GetValue<string>() == "aggregate/lending.loan");
+        var depends = StringsOf(loan["depends"]);
+        Assert.Contains("module/lending", depends);
+        Assert.Contains("aggregate/lending.hold", depends);
+        Assert.Contains("aggregate/lending.copy", depends);
+        Assert.DoesNotContain("aggregate/lending.loan", depends);
+    }
+}

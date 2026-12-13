@@ -1,0 +1,517 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LiteSpec.Cli.Audit;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Checks.Implementation;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Consumer;
+using LiteSpec.Cli.Sync;
+using LiteSpec.Cli.Verify.Adversarial;
+using LiteSpec.Cli.Verify.Probes;
+using LiteSpec.CommandLine;
+using LiteSpec.Model;
+using LiteSpec.Standards;
+
+namespace LiteSpec.Cli.Verify.Full
+{
+    /// <summary>
+    ///     The <c>litespec verify --full</c> command: runs the model check, the sync check, the
+    ///     scenario probes, the adversarial probes, the UI audit and the filmstrip command in
+    ///     order, continuing through every stage, and writes one summary report.
+    /// </summary>
+    /// <follows>litespec/core/release#report-verification-exactly</follows>
+    /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
+    internal static class FullVerifyCommand
+    {
+        /// <summary>The usage text for the full verification command, printed on help and on usage errors.</summary>
+        public const string Usage = """
+            Usage: litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
+                   litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
+
+            Runs every verification stage in order and writes one report: the model check,
+            the sync check, the scenario probes, the adversarial probes, the UI audit and
+            the filmstrip command. A stage that fails does not stop the later stages.
+
+              --root            The consumer repository to read. Defaults to the working directory.
+              --base-url        The API host address. Overrides verify.baseUrl of the project file.
+              --ui-url          The web UI host address. Overrides verify.uiBaseUrl of the project file.
+              --concurrency     Concurrent browser targets for the UI audit. Defaults to the processor count, at most eight.
+              --skip-ui         Skip the UI audit stage.
+              --skip-filmstrip  Skip the filmstrip stage.
+              --format          json prints the report as JSON; text is the default.
+              --help            Print this text and exit.
+
+            Exit codes: 0 every stage that ran passed, 1 a stage failed, 2 the options are invalid or the project file is missing.
+            """;
+
+        /// <summary>The stage name of the model check.</summary>
+        private const string ModelCheckStage = "model-check";
+
+        /// <summary>The stage name of the sync check.</summary>
+        private const string SyncCheckStage = "sync-check";
+
+        /// <summary>The stage name of the scenario probes.</summary>
+        private const string ScenarioProbesStage = "scenario-probes";
+
+        /// <summary>The stage name of the adversarial probes.</summary>
+        private const string AdversarialProbesStage = "adversarial-probes";
+
+        /// <summary>The stage name of the UI audit.</summary>
+        private const string UiAuditStage = "ui-audit";
+
+        /// <summary>The stage name of the filmstrip command.</summary>
+        private const string FilmstripStage = "filmstrip";
+
+        /// <summary>The longest time the filmstrip command may run.</summary>
+        private static readonly TimeSpan FilmstripTimeout = TimeSpan.FromMinutes(10);
+
+        /// <summary>Runs the full verification command.</summary>
+        /// <param name="args">The command arguments.</param>
+        /// <returns>The exit code: 0 every stage that ran passed, 1 a stage failed, 2 a usage or configuration error.</returns>
+        public static int Run(string[] args)
+        {
+            if (args is ["--help"] or ["-h"] or ["help"])
+            {
+                CliHost.Out.WriteLine(Usage);
+                return 0;
+            }
+
+            var parsed = CliArgs.Parse(
+                args,
+                ["--full", "--skip-ui", "--skip-filmstrip"],
+                ["--root", "--base-url", "--ui-url", "--concurrency", "--format"],
+                maxPositionals: 1);
+            var json = parsed.Json;
+
+            // A usage error exits 2 even when --help is also passed, so every usage
+            // check runs before the help text is honoured.
+            if (parsed.Error is { } error)
+            {
+                return CommandFailure.UsageError(error, Usage, json);
+            }
+
+            if (parsed.Positionals.Count > 0 && parsed.Positionals[0] != "full")
+            {
+                return CommandFailure.UsageError($"Unexpected argument '{parsed.Positionals[0]}'.", Usage, json);
+            }
+
+            if (parsed.FormatError is { } formatError)
+            {
+                return CommandFailure.UsageError(formatError, Usage, json);
+            }
+
+            foreach (var option in new[] { "--base-url", "--ui-url", "--concurrency" })
+            {
+                if (parsed.Value(option) is { Length: 0 })
+                {
+                    return CommandFailure.UsageError($"Option {option} needs a value.", Usage, json);
+                }
+            }
+
+            var (requestedConcurrency, concurrencyError) = AuditOptions.ParseConcurrency(parsed.Value("--concurrency"));
+
+            if (concurrencyError is not null)
+            {
+                return CommandFailure.UsageError(concurrencyError, Usage, json);
+            }
+
+            if (parsed.Help)
+            {
+                CliHost.Out.WriteLine(Usage);
+                return 0;
+            }
+
+            var concurrency = requestedConcurrency > 0
+                ? requestedConcurrency
+                : Math.Clamp(Environment.ProcessorCount, 1, 8);
+
+            var config = ConsumerRoot.Open(parsed.Value("--root"), json, out var openExit);
+
+            if (config is null)
+            {
+                return openExit;
+            }
+
+            var baseUrl = parsed.Value("--base-url") ?? config.Verify.BaseUrl;
+
+            if (!string.IsNullOrWhiteSpace(baseUrl) && !IsHttpAddress(baseUrl))
+            {
+                return CommandFailure.UsageError($"Base address '{baseUrl}' is no absolute HTTP address.", Usage, json);
+            }
+
+            var uiUrl = parsed.Value("--ui-url") ?? config.Verify.UiBaseUrl;
+
+            if (!string.IsNullOrWhiteSpace(uiUrl) && !IsHttpAddress(uiUrl))
+            {
+                return CommandFailure.UsageError($"UI address '{uiUrl}' is no absolute HTTP address.", Usage, json);
+            }
+
+            var model = ModelBuilder.Build(config);
+            var probes = ProbeCollector.Collect(model, null, out _);
+            var stages = new List<FullVerifyReport.StageResult>
+            {
+                RunStage(ModelCheckStage, () => ModelCheck(model, config)),
+                RunStage(SyncCheckStage, () => SyncCheck(model)),
+                RunStage(ScenarioProbesStage, () => ScenarioProbes(config, probes, baseUrl, json)),
+                RunStage(AdversarialProbesStage, () => AdversarialProbes(config, probes, baseUrl, json)),
+                RunStage(UiAuditStage, () => UiAudit(model, config, uiUrl, concurrency, parsed.Has("--skip-ui"), json)),
+                RunStage(FilmstripStage, () => Filmstrip(config, parsed.Has("--skip-filmstrip"))),
+            };
+
+            var reportPath = FullVerifyReport.Write(config, stages);
+
+            if (json)
+            {
+                CliHost.Out.WriteLine(CliJson.Serialize(FullVerifyReport.AsJson(stages)));
+            }
+            else
+            {
+                foreach (var stage in stages)
+                {
+                    CliHost.Out.WriteLine($"{stage.Name}: {stage.Status} ({stage.DurationMs} ms) {stage.Detail}");
+                }
+
+                var failed = stages.Count(stage => stage.Status == FullVerifyReport.Failed);
+                CliHost.Out.WriteLine(failed == 0
+                    ? $"Full verification passed across {stages.Count} stages."
+                    : $"{failed} of {stages.Count} stages failed.");
+                CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, reportPath)}.");
+            }
+
+            return FullVerifyReport.ExitCode(stages);
+        }
+        /// <summary>Runs one stage under a timer, turning a thrown failure into a failed stage so the later stages still run.</summary>
+        /// <param name="name">The stage name.</param>
+        /// <param name="run">The stage body: its status, blocking count and detail.</param>
+        /// <returns>The stage result with its measured duration.</returns>
+        private static FullVerifyReport.StageResult RunStage(
+            string name, Func<(string Status, int BlockingCount, string Detail)> run)
+        {
+            var watch = Stopwatch.StartNew();
+            string status;
+            int blockingCount;
+            string detail;
+
+            try
+            {
+                (status, blockingCount, detail) = run();
+            }
+            catch (FailFast fail)
+            {
+                status = FullVerifyReport.Failed;
+                blockingCount = 1;
+                detail = fail.Message;
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException)
+            {
+                status = FullVerifyReport.Failed;
+                blockingCount = 1;
+                detail = exception.Message;
+            }
+
+            watch.Stop();
+            return new FullVerifyReport.StageResult(name, status, watch.ElapsedMilliseconds, blockingCount, detail);
+        }
+
+        /// <summary>The model check stage: the built model and its collected findings, failing on any open blocking finding.</summary>
+        /// <param name="model">The built project model.</param>
+        /// <param name="config">The consumer configuration of the project.</param>
+        /// <returns>The stage status, blocking count and detail.</returns>
+        private static (string Status, int BlockingCount, string Detail) ModelCheck(ProjectModel model, ConsumerConfig config)
+        {
+            var (findings, _) = ModelCommand.Collect(model, config.Root);
+
+            // Level R findings are prose quality for a person: model check reports them, never blocks on them.
+            findings.RemoveAll(finding => finding.Tier == "R");
+            var blocking = findings.Count(finding =>
+                ModelCommand.Decide(model, config, finding, release: false).Outcome == Outcome.Blocking);
+
+            return blocking == 0
+                ? (FullVerifyReport.Passed, 0, "0 open blocking findings")
+                : (FullVerifyReport.Failed, blocking, $"{blocking} open blocking findings");
+        }
+
+        /// <summary>The sync check stage: the sync plan and its file checks, failing on any sync drift or target error.</summary>
+        /// <param name="model">The built project model holding the sync targets.</param>
+        /// <returns>The stage status, blocking count and detail.</returns>
+        private static (string Status, int BlockingCount, string Detail) SyncCheck(ProjectModel model)
+        {
+            SyncPlan.Plan plan;
+
+            try
+            {
+                plan = SyncPlan.Build(model);
+            }
+            catch (InvalidOperationException exception)
+            {
+                return (FullVerifyReport.Failed, 1, $"Sync plan cannot render the records: {exception.Message}");
+            }
+
+            var findings = new List<Finding>();
+            SyncFileChecks.Run(model, findings);
+            var drift = findings.Count(finding => finding.Code == "sync-drift");
+            var blocking = drift + plan.Errors.Count;
+
+            if (blocking == 0)
+            {
+                return (FullVerifyReport.Passed, 0, "0 sync drift findings");
+            }
+
+            var detail = $"{drift} sync drift findings";
+
+            if (plan.Errors.Count > 0)
+            {
+                detail += $"; {plan.Errors[0]}";
+            }
+
+            return (FullVerifyReport.Failed, blocking, detail);
+        }
+        /// <summary>The scenario probes stage: every probe against the running product, or skipped with its reason.</summary>
+        /// <param name="config">The consumer configuration holding the verify block.</param>
+        /// <param name="probes">The scenario probes the model holds.</param>
+        /// <param name="baseUrl">The API host address, or null when none is configured.</param>
+        /// <param name="json">Whether the report goes to standard output as JSON, so the probe lines stay off it.</param>
+        /// <returns>The stage status, blocking count and detail.</returns>
+        private static (string Status, int BlockingCount, string Detail) ScenarioProbes(
+            ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string? baseUrl, bool json)
+        {
+            if (probes.Count == 0)
+            {
+                return (FullVerifyReport.Skipped, 0, "No scenario probes exist.");
+            }
+
+            if (string.IsNullOrWhiteSpace(baseUrl))
+            {
+                return (FullVerifyReport.Skipped, 0, "No base address: pass --base-url or set verify.baseUrl in .litespec/project.yaml.");
+            }
+
+            var report = Path.Combine(config.Root, ".litespec", "verify", "report.json");
+            DeleteIfPresent(report);
+            var exit = RunSubcommand(
+                config.Root,
+                ["verify", "--root", config.Root, "--base-url", baseUrl],
+                () => VerifyCommand.Run(["--root", config.Root, "--base-url", baseUrl]),
+                json);
+
+            if (exit == 0)
+            {
+                return (FullVerifyReport.Passed, 0, $"All {probes.Count} scenario probes passed.");
+            }
+
+            var blocking = Math.Max(CountFindings(report), 1);
+            var detail = exit == 2
+                ? "Scenario probes did not run: the probe command reported a usage error."
+                : $"{blocking} probe findings across {probes.Count} scenario probes.";
+
+            return (FullVerifyReport.Failed, blocking, detail);
+        }
+
+        /// <summary>The adversarial probes stage: the hostile matrices over every probe, or skipped with its reason.</summary>
+        /// <param name="config">The consumer configuration holding the verify block.</param>
+        /// <param name="probes">The scenario probes the model holds.</param>
+        /// <param name="baseUrl">The API host address, or null when none is configured.</param>
+        /// <param name="json">Whether the report goes to standard output as JSON, so the replay lines stay off it.</param>
+        /// <returns>The stage status, blocking count and detail.</returns>
+        private static (string Status, int BlockingCount, string Detail) AdversarialProbes(
+            ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string? baseUrl, bool json)
+        {
+            if (probes.Count == 0)
+            {
+                return (FullVerifyReport.Skipped, 0, "No scenario probes exist.");
+            }
+
+            if (string.IsNullOrWhiteSpace(baseUrl))
+            {
+                return (FullVerifyReport.Skipped, 0, "No base address: pass --base-url or set verify.baseUrl in .litespec/project.yaml.");
+            }
+
+            var report = Path.Combine(config.Root, ".litespec", "verify", "adversarial.json");
+            DeleteIfPresent(report);
+            var exit = RunSubcommand(
+                config.Root,
+                ["verify", "--adversarial", "--root", config.Root, "--base-url", baseUrl],
+                () => AdversarialCommand.Run(["--adversarial", "--root", config.Root, "--base-url", baseUrl]),
+                json);
+
+            if (exit == 0)
+            {
+                return (FullVerifyReport.Passed, 0, $"All {probes.Count} probes held against the adversarial matrices.");
+            }
+
+            var blocking = Math.Max(CountFindings(report), 1);
+            var detail = exit == 2
+                ? "Adversarial probes did not run: the adversarial command reported a usage error."
+                : $"{blocking} adversarial findings across {probes.Count} probes.";
+
+            return (FullVerifyReport.Failed, blocking, detail);
+        }
+
+        /// <summary>The UI audit stage: the browser audit at the requested concurrency, or skipped with its reason.</summary>
+        /// <param name="model">The built project model holding the screen records.</param>
+        /// <param name="config">The consumer configuration of the project.</param>
+        /// <param name="uiUrl">The web UI host address, or null when none is configured.</param>
+        /// <param name="concurrency">How many browser targets the audit runs at once.</param>
+        /// <param name="skipUi">Whether --skip-ui was passed.</param>
+        /// <param name="json">Whether the report goes to standard output as JSON, so the audit lines stay off it.</param>
+        /// <returns>The stage status, blocking count and detail.</returns>
+        private static (string Status, int BlockingCount, string Detail) UiAudit(
+            ProjectModel model, ConsumerConfig config, string? uiUrl, int concurrency, bool skipUi, bool json)
+        {
+            if (skipUi)
+            {
+                return (FullVerifyReport.Skipped, 0, "Skipped by --skip-ui.");
+            }
+
+            if (string.IsNullOrWhiteSpace(uiUrl))
+            {
+                return (FullVerifyReport.Skipped, 0, "No UI address: pass --ui-url or set verify.uiBaseUrl in .litespec/project.yaml.");
+            }
+
+            var routes = AuditRoutes.Collect(model.Records);
+
+            if (routes.Count == 0)
+            {
+                return (FullVerifyReport.Skipped, 0, "No browser routes exist.");
+            }
+
+            var auditArgs = new[]
+            {
+                "--root", config.Root,
+                "--base-url", uiUrl,
+                "--concurrency", concurrency.ToString(CultureInfo.InvariantCulture),
+                "--out", Path.Combine(config.Root, ".litespec", "verify", "ui-audit"),
+            };
+            var exit = RunSubcommand(
+                config.Root,
+                ["ui", "audit", .. auditArgs],
+                () => AuditCommand.Run(auditArgs),
+                json);
+
+            return exit == 0
+                ? (FullVerifyReport.Passed, 0, $"UI audit passed across {routes.Count} routes.")
+                : (FullVerifyReport.Failed, 1, $"UI audit exited with {exit}.");
+        }
+
+        /// <summary>The filmstrip stage: the consumer filmstrip command under a bounded timeout, or skipped with its reason.</summary>
+        /// <param name="config">The consumer configuration holding the verify block.</param>
+        /// <param name="skipFilmstrip">Whether --skip-filmstrip was passed.</param>
+        /// <returns>The stage status, blocking count and detail.</returns>
+        private static (string Status, int BlockingCount, string Detail) Filmstrip(ConsumerConfig config, bool skipFilmstrip)
+        {
+            if (skipFilmstrip)
+            {
+                return (FullVerifyReport.Skipped, 0, "Skipped by --skip-filmstrip.");
+            }
+
+            if (string.IsNullOrWhiteSpace(config.Verify.Filmstrip))
+            {
+                return (FullVerifyReport.Skipped, 0, "No verify.filmstrip command is configured in .litespec/project.yaml.");
+            }
+
+            var result = ShellCommand.Run(config.Verify.Filmstrip, config.Root, FilmstripTimeout);
+
+            if (result.Status == 0 && !result.TimedOut)
+            {
+                return (FullVerifyReport.Passed, 0, "Filmstrip command passed.");
+            }
+
+            string detail;
+
+            if (result.TimedOut)
+            {
+                detail = $"Filmstrip command did not finish within {FilmstripTimeout.TotalMinutes:0} minutes.";
+            }
+            else
+            {
+                var error = result.Error.Trim().Split('\n')[0].Trim();
+                detail = error.Length == 0
+                    ? $"Filmstrip command exited with {result.Status}."
+                    : $"Filmstrip command exited with {result.Status}: {error}";
+            }
+
+            return (FullVerifyReport.Failed, 1, detail);
+        }
+        /// <summary>
+        ///     Runs one stage subcommand. In JSON output the subcommand lines stay off standard
+        ///     output: the run goes through the dispatch with captured writers, so standard
+        ///     output holds the one JSON report this command prints. In text output the
+        ///     subcommand runs as itself and its lines stand.
+        /// </summary>
+        /// <param name="root">The consumer root, the working directory of the captured run.</param>
+        /// <param name="entryArgs">The command line as the executable receives it, for the captured run.</param>
+        /// <param name="run">The subcommand body for the text run.</param>
+        /// <param name="captureOutput">Whether to capture the subcommand output.</param>
+        /// <returns>The subcommand exit code.</returns>
+        private static int RunSubcommand(string root, string[] entryArgs, Func<int> run, bool captureOutput)
+        {
+            if (!captureOutput)
+            {
+                return run();
+            }
+
+            var stdout = new StringWriter();
+            var stderr = new StringWriter();
+            var captured = new CliRun(
+                TextWriter.Synchronized(stdout),
+                TextWriter.Synchronized(stderr),
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal));
+
+            return CliHost.Run(captured, entryArgs);
+        }
+
+        /// <summary>Whether the value is an absolute HTTP or HTTPS address.</summary>
+        /// <param name="value">The address to read.</param>
+        /// <returns>True when the value parses as an absolute HTTP or HTTPS address.</returns>
+        private static bool IsHttpAddress(string value) =>
+            Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+        /// <summary>Deletes a report file from an earlier run, so its findings never count for this run; an absent file stays absent.</summary>
+        /// <param name="path">The absolute report path.</param>
+        private static void DeleteIfPresent(string path)
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // The run writes a fresh report over any file this delete could not remove.
+            }
+        }
+
+        /// <summary>Counts the findings of one subcommand report, or 1 when the report holds none readable.</summary>
+        /// <param name="reportPath">The absolute subcommand report path.</param>
+        /// <returns>The finding count, or 1 when the report is missing or unreadable.</returns>
+        private static int CountFindings(string reportPath)
+        {
+            try
+            {
+                var report = JsonNode.Parse(File.ReadAllText(reportPath))!.AsObject();
+                return report["findings"]?.AsArray().Count ?? 1;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException or JsonException)
+            {
+                return 1;
+            }
+        }
+    }
+}
+
+namespace LiteSpec.Cli
+{
+#pragma warning disable SA1402 // The partial entry seam lives beside its command in this file by the wave contract.
+    /// <summary>The full verification dispatch linked from the CLI entry.</summary>
+    static partial class CliEntry
+    {
+        /// <summary>Runs the full verification orchestrator when linked.</summary>
+        /// <param name="args">The full-verify command arguments.</param>
+        /// <param name="exitCode">The exit code populated by the linked implementation.</param>
+        static partial void RunFullVerify(string[] args, ref int? exitCode) =>
+            exitCode = LiteSpec.Cli.Verify.Full.FullVerifyCommand.Run(args);
+    }
+#pragma warning restore SA1402
+}

@@ -14,26 +14,34 @@ namespace LiteSpec.Cli.Serve;
 ///     C# compiler diagnostics; this server never reports them.
 /// </summary>
 /// <follows>litespec/core/agent#select-task-context</follows>
-public static class ServeCommand
+public static partial class ServeCommand
 {
     /// <summary>The usage text for the serve command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage:
           litespec serve [--root <consumer>]
+          litespec serve call <tool-name> [--root <consumer>] [--args <json>]
           litespec serve --help
 
-        Exit codes: 0 the session ended at end of input, 2 usage error or an unreadable consumer or carried release.
+        Exit codes: 0 the session or tool call succeeded, 1 the tool call reported an error, 2 usage error or an unreadable consumer or carried release.
         """;
 
-    /// <summary>Runs the serve command: opens the consumer and serves MCP messages on standard input and output.</summary>
-    /// <param name="args">The command arguments, holding only --root.</param>
-    /// <returns>The exit code: 0 the session ended at end of input, 2 usage error or unreadable input.</returns>
+    /// <summary>Runs the serve command: opens the consumer and serves MCP messages on standard input and output, or calls one tool via warm IPC.</summary>
+    /// <param name="args">The command arguments, holding either --root or call &lt;tool-name&gt;.</param>
+    /// <returns>The exit code: 0 on success, 1 on tool error, 2 on usage error or unreadable input.</returns>
     public static int Run(string[] args)
     {
         if (args.Length == 0 || args is ["--help"] or ["-h"] or ["help"])
         {
             CliHost.Out.WriteLine(Usage);
             return args.Length == 0 ? 2 : 0;
+        }
+
+        if (args[0] == "call")
+        {
+            int? exitCode = null;
+            RunCallToolCli(args[1..], ref exitCode);
+            return exitCode ?? CommandFailure.Fail("Serve IPC call bridge is not linked.", json: false, code: 2);
         }
 
         var parsed = CliArgs.Parse(args, [], ["--root"]);
@@ -247,4 +255,9 @@ public static class ServeCommand
     /// <param name="message">The message to write.</param>
     /// <returns>The message as compact JSON with no line breaks.</returns>
     private static string Compact(JsonNode message) => message.ToJsonString();
+
+    /// <summary>Runs the <c>litespec serve call</c> subcommand when linked.</summary>
+    /// <param name="args">The arguments after <c>call</c>.</param>
+    /// <param name="exitCode">The exit code populated by the linked IPC client.</param>
+    static partial void RunCallToolCli(string[] args, ref int? exitCode);
 }

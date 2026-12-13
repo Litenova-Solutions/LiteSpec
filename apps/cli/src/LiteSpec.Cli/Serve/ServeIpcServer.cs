@@ -4,14 +4,18 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Hook;
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Consumer;
+using LiteSpec.CommandLine;
 
 namespace LiteSpec.Cli.Serve;
 
 /// <summary>
 ///     The local IPC endpoint a warm serve session listens on, and the client side the
-///     hook commands use to reach it: one JSON line in and one JSON line out per
-///     connection. On Linux and macOS the session listens on a Unix domain socket in
+///     hook commands and the <c>serve call</c> bridge use to reach it: one JSON line in
+///     and one JSON line out per connection, with up to
+///     <see cref="MaxConcurrentConnections"/> connections handled at once on the thread
+///     pool against the published warm snapshot. On Linux and macOS the session listens on a Unix domain socket in
 ///     the operating system temp folder keyed by a SHA-256 hash of the consumer root,
 ///     and on the workspace socket at <c>.litespec/.serve.sock</c>; on Windows it
 ///     listens on the named pipe <c>\\.\pipe\litespec-serve-&lt;hash&gt;</c>. A startup
@@ -28,13 +32,27 @@ sealed class ServeIpcServer : IDisposable
     /// <summary>The response timeout for a warm request, in milliseconds, after which the caller falls back to the cold path.</summary>
     internal const int IoTimeoutMs = 5000;
 
+    /// <summary>
+    ///     The response timeout for a warm tool call, in milliseconds. A tool call can run live
+    ///     verify execution for a minute or more while a hook request answers from cache in
+    ///     milliseconds, so it waits far longer than <see cref="IoTimeoutMs"/> instead of
+    ///     timing out, retrying on the second endpoint, and running the call again locally.
+    /// </summary>
+    internal const int ToolCallIoTimeoutMs = 300000;
+
+    /// <summary>The most connections one server handles at once; further connections close at once and their callers fall back.</summary>
+    internal const int MaxConcurrentConnections = 64;
+
     /// <summary>The probe timeout for a socket file a startup finds, in milliseconds.</summary>
     const int ProbeTimeoutMs = 250;
 
     /// <summary>The warm model the requests answer from.</summary>
     readonly ServeModel state;
 
-    /// <summary>Serializes request handling, because the warm model rebuild is not reentrant.</summary>
+    /// <summary>Bounds concurrent connection handling to <see cref="MaxConcurrentConnections"/>.</summary>
+    readonly SemaphoreSlim connectionGate = new(MaxConcurrentConnections, MaxConcurrentConnections);
+
+    /// <summary>Guards the listener, pipe, thread and bound-path lists. Request handling never takes it.</summary>
     readonly object gate = new();
 
     /// <summary>The listening sockets, closed on dispose.</summary>
@@ -174,7 +192,7 @@ sealed class ServeIpcServer : IDisposable
             try
             {
                 listener.Bind(new UnixDomainSocketEndPoint(path));
-                listener.Listen(4);
+                listener.Listen(MaxConcurrentConnections);
             }
             catch
             {
@@ -214,7 +232,11 @@ sealed class ServeIpcServer : IDisposable
         }
     }
 
-    /// <summary>Accepts connections on one Unix socket until the server is disposed, handing each to the request handler.</summary>
+    /// <summary>
+    ///     Accepts connections on one Unix socket until the server is disposed. Each accepted
+    ///     connection runs on the thread pool, bounded by the connection semaphore, so a slow
+    ///     request never blocks the accept loop or the connections behind it.
+    /// </summary>
     /// <param name="listener">The listening socket.</param>
     void AcceptLoop(Socket listener)
     {
@@ -231,32 +253,71 @@ sealed class ServeIpcServer : IDisposable
                 return;
             }
 
+            bool acquired;
+
             try
             {
-                using var stream = new NetworkStream(client, ownsSocket: true);
-                HandleConnection(stream);
+                acquired = connectionGate.Wait(0);
             }
-            catch (Exception exception) when (exception is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
+            catch (ObjectDisposedException)
             {
-                // A connection that fails mid-request answers nothing; the next connection still runs.
+                client.Dispose();
+                return;
             }
+
+            if (!acquired)
+            {
+                client.Dispose();
+                continue;
+            }
+
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    using var stream = new NetworkStream(client, ownsSocket: true);
+                    HandleConnection(stream);
+                }
+                catch (Exception exception) when (exception is IOException or SocketException or ObjectDisposedException or InvalidOperationException or NullReferenceException)
+                {
+                    // A connection that fails mid-request answers nothing; the next connection still runs.
+                }
+                finally
+                {
+                    ReleaseConnectionGate();
+                }
+            });
         }
     }
 
-    /// <summary>Waits for named pipe connections until the server is disposed, handing each to the request handler.</summary>
+    /// <summary>
+    ///     Creates named pipe instances until the server is disposed. Each instance waits for
+    ///     and handles its connection on the thread pool, bounded by the connection semaphore,
+    ///     so pipe connections run concurrently like socket connections.
+    /// </summary>
     /// <param name="pipeName">The pipe name without the device prefix.</param>
     void PipeLoop(string pipeName)
     {
         while (!disposed)
         {
+            try
+            {
+                connectionGate.Wait();
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+
             NamedPipeServerStream pipe;
 
             try
             {
-                pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.None);
+                pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, MaxConcurrentConnections, PipeTransmissionMode.Byte, PipeOptions.None);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or ObjectDisposedException)
             {
+                ReleaseConnectionGate();
                 return;
             }
 
@@ -265,24 +326,44 @@ sealed class ServeIpcServer : IDisposable
                 pipes.Add(pipe);
             }
 
-            try
+            _ = Task.Run(() =>
             {
-                pipe.WaitForConnection();
-                HandleConnection(pipe);
-            }
-            catch (Exception exception) when (exception is IOException or ObjectDisposedException or InvalidOperationException)
-            {
-                // A connection that fails mid-request answers nothing; the next connection still runs.
-            }
-            finally
-            {
-                lock (gate)
+                try
                 {
-                    pipes.Remove(pipe);
+                    if (!disposed)
+                    {
+                        pipe.WaitForConnection();
+                        HandleConnection(pipe);
+                    }
                 }
+                catch (Exception exception) when (exception is IOException or ObjectDisposedException or InvalidOperationException or NullReferenceException)
+                {
+                    // A connection that fails mid-request answers nothing; the next connection still runs.
+                }
+                finally
+                {
+                    lock (gate)
+                    {
+                        pipes.Remove(pipe);
+                    }
 
-                pipe.Dispose();
-            }
+                    pipe.Dispose();
+                    ReleaseConnectionGate();
+                }
+            });
+        }
+    }
+
+    /// <summary>Releases one connection slot, ignoring a server that is already disposed.</summary>
+    void ReleaseConnectionGate()
+    {
+        try
+        {
+            connectionGate.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Dispose already closed the semaphore; the slot needs no release.
         }
     }
 
@@ -347,26 +428,51 @@ sealed class ServeIpcServer : IDisposable
 
         try
         {
-            lock (gate)
+            if (op == "tool-call")
             {
-                state.EnsureFresh();
-
-                var (exitCode, output) = op switch
-                {
-                    "post-edit" => paths.Count == 0
-                        ? (0, "")
-                        : HookCommand.WarmPostEditOutput(state.Config, state.Model, state.Findings, state.Covered, paths[0]),
-                    "pre-stop" => HookCommand.WarmPreStopOutput(state.Config, state.Model, state.Findings, state.Covered, paths),
-                    _ => (2, $"Unknown warm request op '{op}'."),
-                };
-
-                return Response(op is "post-edit" or "pre-stop", exitCode, output);
+                return HandleToolCall(request);
             }
+
+            state.EnsureFresh();
+            var snapshot = state.CurrentSnapshot;
+
+            var (exitCode, output) = op switch
+            {
+                "post-edit" => paths.Count == 0
+                    ? (0, "")
+                    : HookCommand.WarmPostEditOutput(state.Config, snapshot.Model, snapshot.Findings, snapshot.Covered, paths[0]),
+                "pre-stop" => HookCommand.WarmPreStopOutput(state.Config, snapshot.Model, snapshot.Findings, snapshot.Covered, paths),
+                _ => (2, $"Unknown warm request op '{op}'."),
+            };
+
+            return Response(op is "post-edit" or "pre-stop", exitCode, output);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or FailFast)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or FailFast or NullReferenceException)
         {
-            return Response(false, 2, exception.Message);
+            return op == "tool-call" ? ToolCallResponse(false, true, exception.Message) : Response(false, 2, exception.Message);
         }
+    }
+
+    /// <summary>
+    ///     Handles one tool-call request against the warm snapshot: calls the named MCP tool
+    ///     and answers ok with the tool text and its error flag. An unknown tool answers not-ok
+    ///     with the error flag set, so the client falls back to its local model.
+    /// </summary>
+    /// <param name="request">The request object, naming the tool and its arguments.</param>
+    /// <returns>The response line: ok, isError, and the tool output text.</returns>
+    string HandleToolCall(JsonObject request)
+    {
+        var tool = StringOf(request["tool"]);
+        var args = request["args"] as JsonObject;
+        var result = ServeTools.Call(state, tool, args);
+
+        if (result is null)
+        {
+            return ToolCallResponse(false, true, $"Unknown tool '{tool}'.");
+        }
+
+        ToolResultOf(result, out var text, out var isError);
+        return ToolCallResponse(true, isError, text);
     }
 
     /// <summary>Sends one warm request to the session listening for the root, when one answers.</summary>
@@ -399,7 +505,7 @@ sealed class ServeIpcServer : IDisposable
 
             try
             {
-                line = Exchange(endpoint, requestLine);
+                line = Exchange(endpoint, requestLine, IoTimeoutMs);
             }
             catch (Exception exception) when (exception is IOException or SocketException or TimeoutException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or ArgumentException or ObjectDisposedException)
             {
@@ -436,13 +542,230 @@ sealed class ServeIpcServer : IDisposable
         return false;
     }
 
-    /// <summary>Writes one request line to an endpoint and reads the one-line response.</summary>
+    /// <summary>
+    ///     Calls one MCP tool for the root: over the warm IPC socket when a session answers,
+    ///     else against a one-shot local warm model built for the call alone. See the verbose
+    ///     overload for the fallback note.
+    /// </summary>
+    /// <param name="root">The consumer root the tool runs against.</param>
+    /// <param name="toolName">The MCP tool name.</param>
+    /// <param name="args">The tool arguments, or null when the call names none.</param>
+    /// <param name="text">The tool output text, when a result was produced.</param>
+    /// <param name="isError">Whether the tool reported an error.</param>
+    /// <returns>True when a warm session or the local fallback produced a result; false when the consumer cannot be read or the local model cannot be built.</returns>
+    internal static bool TryCallTool(string root, string toolName, JsonObject? args, out string text, out bool isError) =>
+        TryCallTool(root, toolName, args, verbose: false, out text, out isError);
+
+    /// <summary>
+    ///     Calls one MCP tool for the root: over the warm IPC socket when a session answers,
+    ///     else against a one-shot local warm model built for the call alone. When no session
+    ///     answers and <paramref name="verbose"/> is true, the fallback writes one note to
+    ///     standard error; without verbose the fallback is silent.
+    /// </summary>
+    /// <param name="root">The consumer root the tool runs against.</param>
+    /// <param name="toolName">The MCP tool name.</param>
+    /// <param name="args">The tool arguments, or null when the call names none.</param>
+    /// <param name="verbose">Whether the local fallback states itself on standard error.</param>
+    /// <param name="text">The tool output text, when a result was produced.</param>
+    /// <param name="isError">Whether the tool reported an error.</param>
+    /// <returns>True when a warm session or the local fallback produced a result; false when the consumer cannot be read or the local model cannot be built.</returns>
+    internal static bool TryCallTool(string root, string toolName, JsonObject? args, bool verbose, out string text, out bool isError)
+    {
+        text = "";
+        isError = false;
+
+        var requestLine = new JsonObject
+        {
+            ["op"] = "tool-call",
+            ["tool"] = toolName,
+            ["args"] = args is null ? null : args.DeepClone(),
+        }.ToJsonString();
+
+        foreach (var endpoint in SocketPathsFor(root))
+        {
+            string? line;
+
+            try
+            {
+                line = Exchange(endpoint, requestLine, ToolCallIoTimeoutMs);
+            }
+            catch (Exception exception) when (exception is IOException or SocketException or TimeoutException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or ArgumentException or ObjectDisposedException)
+            {
+                continue;
+            }
+
+            if (line is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (JsonNode.Parse(line) is not JsonObject response)
+                {
+                    continue;
+                }
+
+                if (response["ok"] is not JsonValue okValue || !okValue.TryGetValue<bool>(out var ok) || !ok)
+                {
+                    continue;
+                }
+
+                text = StringOf(response["text"]);
+                isError = BoolOf(response["isError"]);
+                return true;
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+        }
+
+        if (verbose)
+        {
+            CliHost.Error.WriteLine($"No warm serve session answers for '{FullPath(root)}'; running '{toolName}' against a one-shot local model.");
+        }
+
+        return CallToolLocally(root, toolName, args, out text, out isError);
+    }
+
+    /// <summary>Calls one tool against a one-shot local warm model for the root, disposed when the call returns.</summary>
+    /// <param name="root">The consumer root, or a folder under it the consumer root is found from.</param>
+    /// <param name="toolName">The MCP tool name.</param>
+    /// <param name="args">The tool arguments, or null when the call names none.</param>
+    /// <param name="text">The tool output text, when a result was produced.</param>
+    /// <param name="isError">Whether the tool reported an error, or the local call failed.</param>
+    /// <returns>True when the local model produced a result, including a tool error; false when the consumer cannot be read or the model cannot be built.</returns>
+    static bool CallToolLocally(string root, string toolName, JsonObject? args, out string text, out bool isError)
+    {
+        text = "";
+        isError = true;
+
+        var config = ConsumerRoot.Open(root, json: false, out _);
+
+        if (config is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var local = new ServeModel(config);
+            var result = ServeTools.Call(local, toolName, args);
+
+            if (result is null)
+            {
+                text = $"Unknown tool '{toolName}'.";
+                return true;
+            }
+
+            ToolResultOf(result, out text, out isError);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or FailFast)
+        {
+            text = exception.Message;
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Runs the <c>litespec serve call &lt;tool-name&gt; [--root &lt;dir&gt;] [--args &lt;json&gt;] [--verbose]</c>
+    ///     bridge: prints the tool text on standard output and answers 0 on success, 1 when the
+    ///     tool reported an error, and 2 on a usage error or an unreadable consumer.
+    /// </summary>
+    /// <param name="args">The arguments after <c>call</c>.</param>
+    /// <returns>The exit code the serve command returns for the call.</returns>
+    internal static int CallToolCli(string[] args)
+    {
+        var parsed = CliArgs.Parse(args, ["--verbose"], ["--root", "--args"], maxPositionals: 1);
+
+        if (parsed.Help)
+        {
+            CliHost.Out.WriteLine(ServeCommand.Usage);
+            return 0;
+        }
+
+        if (parsed.Error is { } error)
+        {
+            return CommandFailure.UsageError(error, ServeCommand.Usage, json: false);
+        }
+
+        if (parsed.Positionals.Count == 0)
+        {
+            return CommandFailure.UsageError("Missing tool name.", ServeCommand.Usage, json: false);
+        }
+
+        var toolName = parsed.Positionals[0];
+        JsonObject? callArgs = null;
+
+        if (parsed.Value("--args") is { } argsJson)
+        {
+            JsonNode? node;
+
+            try
+            {
+                node = JsonNode.Parse(argsJson);
+            }
+            catch (JsonException)
+            {
+                return CommandFailure.Fail("--args is not JSON.", json: false, code: 2);
+            }
+
+            if (node is not JsonObject parsedArgs)
+            {
+                if (argsJson.Trim() == "null")
+                {
+                    callArgs = null;
+                }
+                else
+                {
+                    return CommandFailure.Fail("--args must be a JSON object.", json: false, code: 2);
+                }
+            }
+            else
+            {
+                callArgs = parsedArgs;
+            }
+        }
+
+        var config = ConsumerRoot.Open(parsed.Value("--root"), json: false, out var openExit);
+
+        if (config is null)
+        {
+            return openExit;
+        }
+
+        var answered = TryCallTool(config.Root, toolName, callArgs, parsed.Has("--verbose"), out var text, out var isError);
+
+        if (!answered)
+        {
+            if (text.Length > 0)
+            {
+                CliHost.Error.WriteLine(text);
+            }
+
+            return 2;
+        }
+
+        CliHost.Out.Write(text);
+
+        if (text.Length == 0 || !text.EndsWith('\n'))
+        {
+            CliHost.Out.WriteLine();
+        }
+
+        return isError ? 1 : 0;
+    }
+
+    /// <summary>Writes one request line to an endpoint and reads the one-line response, waiting up to the stated response timeout.</summary>
     /// <param name="endpoint">The socket path, or the full named pipe path on Windows.</param>
     /// <param name="requestLine">The request line.</param>
+    /// <param name="ioTimeoutMs">The response timeout in milliseconds: the hook timeout for hook requests, the tool-call timeout for tool calls.</param>
     /// <returns>The response line, or null when the endpoint closed without answering.</returns>
-    static string? Exchange(string endpoint, string requestLine)
+    static string? Exchange(string endpoint, string requestLine, int ioTimeoutMs)
     {
-        using var stream = Connect(endpoint);
+        using var stream = Connect(endpoint, ioTimeoutMs);
 
         using (var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true))
         {
@@ -454,10 +777,11 @@ sealed class ServeIpcServer : IDisposable
         return reader.ReadLine();
     }
 
-    /// <summary>Connects to an endpoint with the warm connect timeout.</summary>
+    /// <summary>Connects to an endpoint with the warm connect timeout and the stated response timeout.</summary>
     /// <param name="endpoint">The socket path, or the full named pipe path on Windows.</param>
+    /// <param name="ioTimeoutMs">The send and receive timeout in milliseconds on a Unix socket; a named pipe read waits without a timeout.</param>
     /// <returns>The connected stream.</returns>
-    static Stream Connect(string endpoint)
+    static Stream Connect(string endpoint, int ioTimeoutMs)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -488,8 +812,8 @@ sealed class ServeIpcServer : IDisposable
             }
 
             socket.EndConnect(pending);
-            socket.SendTimeout = IoTimeoutMs;
-            socket.ReceiveTimeout = IoTimeoutMs;
+            socket.SendTimeout = ioTimeoutMs;
+            socket.ReceiveTimeout = ioTimeoutMs;
             return new NetworkStream(socket, ownsSocket: true);
         }
         catch
@@ -552,6 +876,8 @@ sealed class ServeIpcServer : IDisposable
                 // A socket file that stays behind reads as stale at the next startup.
             }
         }
+
+        connectionGate.Dispose();
     }
 
     /// <summary>One warm response line: ok, the exit code, and the output text.</summary>
@@ -562,11 +888,41 @@ sealed class ServeIpcServer : IDisposable
     static string Response(bool ok, int exitCode, string output) =>
         new JsonObject { ["ok"] = ok, ["exitCode"] = exitCode, ["output"] = output }.ToJsonString();
 
+    /// <summary>One tool-call response line: ok, isError, and the tool output text.</summary>
+    /// <param name="ok">Whether the warm session answered the tool call.</param>
+    /// <param name="isError">Whether the tool reported an error.</param>
+    /// <param name="text">The tool output text, lines joined by a newline.</param>
+    /// <returns>The response as compact JSON on one line.</returns>
+    static string ToolCallResponse(bool ok, bool isError, string text) =>
+        new JsonObject { ["ok"] = ok, ["isError"] = isError, ["text"] = text }.ToJsonString();
+
+    /// <summary>The text and error flag of one MCP tool result object.</summary>
+    /// <param name="result">The tool result object the tool call produced.</param>
+    /// <param name="text">The first content text, or empty when the result carries none.</param>
+    /// <param name="isError">Whether the result carries the error flag true.</param>
+    static void ToolResultOf(JsonObject result, out string text, out bool isError)
+    {
+        text = "";
+
+        if (result["content"] is JsonArray content && content.Count > 0 && content[0] is JsonObject first)
+        {
+            text = StringOf(first["text"]);
+        }
+
+        isError = BoolOf(result["isError"]);
+    }
+
     /// <summary>The string a JSON node carries, or empty when it carries none.</summary>
     /// <param name="node">The node to read.</param>
     /// <returns>The string value, or empty.</returns>
     static string StringOf(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+
+    /// <summary>The boolean a JSON node carries, or false when it carries none.</summary>
+    /// <param name="node">The node to read.</param>
+    /// <returns>The boolean value, or false.</returns>
+    static bool BoolOf(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
 
     /// <summary>The string entries of a JSON array node, in order.</summary>
     /// <param name="node">The node to read.</param>
@@ -623,3 +979,15 @@ sealed class ServeIpcServer : IDisposable
         }
     }
 }
+
+/// <summary>The serve command part that runs one tool call through the warm IPC client.</summary>
+#pragma warning disable SA1402 // The partial serve command hook lives beside its IPC client in this file by the wave contract.
+public static partial class ServeCommand
+{
+    /// <summary>Runs the <c>litespec serve call</c> subcommand through the warm IPC client.</summary>
+    /// <param name="args">The arguments after <c>call</c>.</param>
+    /// <param name="exitCode">The exit code the IPC client answered.</param>
+    static partial void RunCallToolCli(string[] args, ref int? exitCode) =>
+        exitCode = ServeIpcServer.CallToolCli(args);
+}
+#pragma warning restore SA1402

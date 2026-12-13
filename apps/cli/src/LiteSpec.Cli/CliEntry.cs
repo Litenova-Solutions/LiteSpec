@@ -26,7 +26,7 @@ namespace LiteSpec.Cli;
 
 /// <summary>The command dispatch: one command line in, one exit code out, for the executable and for in-process runs.</summary>
 /// <follows>litespec/core/release#report-verification-exactly</follows>
-static class CliEntry
+static partial class CliEntry
 {
     /// <summary>The usage text the CLI prints for help and for a missing command.</summary>
     const string Usage = """
@@ -39,7 +39,7 @@ static class CliEntry
           model         Check, review, format, render or query the project model.
           scaffold      Scaffold the code files of one use case from its record.
           sync          Write the pure data the records determine.
-          serve         Serve the warm project model over MCP on standard input and output.
+          serve         Serve the warm project model over MCP or call a warm tool (serve call).
           agent         Write the agent context and path-scoped rule files.
           hook          Run the agent harness hooks for one edit or the stop.
           docs          Review changed docs or render changed book pages.
@@ -51,8 +51,8 @@ static class CliEntry
           api           Walk a running API from its OpenAPI document and report server faults.
           plan-waves    List conflict-free parallel slices from the module graph.
           upgrade       Report the release changes a project has not applied.
-          verify        Run the scenario probes, the adversarial matrices, the persistence
-                        check or the production smoke against the running product.
+          verify        Run scenario probes, adversarial matrices, persistence checks,
+                        production smoke, or full verification (verify --full).
           audit         Write the semantic review packets of the changed use cases.
 
         Run 'litespec <command> --help' for a command's options.
@@ -103,18 +103,36 @@ static class CliEntry
     }
 
     /// <summary>
-    ///     Runs the verify command its first argument names: persistence-compat, production-smoke,
-    ///     the adversarial matrices for --adversarial, and the scenario probes otherwise.
+    ///     Runs the verify command its first argument names: full verification (--full or full),
+    ///     persistence-compat, production-smoke, the adversarial matrices for --adversarial, and
+    ///     the scenario probes otherwise.
     /// </summary>
     /// <param name="args">The arguments after verify.</param>
     /// <returns>The command's exit code.</returns>
     static int Verify(string[] args) => args switch
     {
+        ["full", .. var rest] => DispatchFullVerify(rest),
+        _ when args.Contains("--full", StringComparer.Ordinal) => DispatchFullVerify(args),
         ["persistence-compat", .. var rest] => PersistenceCompatCommand.Run(rest),
         ["production-smoke", .. var rest] => ProductionSmokeCommand.Run(rest),
         _ when args.Contains("--adversarial", StringComparer.Ordinal) => AdversarialCommand.Run(args),
         _ => VerifyCommand.Run(args),
     };
+
+    /// <summary>Dispatches full verification to its linked command implementation.</summary>
+    /// <param name="args">The full-verify command arguments.</param>
+    /// <returns>The exit code, or 2 when the full-verify implementation is not linked.</returns>
+    static int DispatchFullVerify(string[] args)
+    {
+        int? exitCode = null;
+        RunFullVerify(args, ref exitCode);
+        return exitCode ?? CommandFailure.Fail("Full verification command is not linked.", json: false, code: 2);
+    }
+
+    /// <summary>Runs the full verification orchestrator when linked.</summary>
+    /// <param name="args">The full-verify command arguments.</param>
+    /// <param name="exitCode">The exit code populated by the linked implementation.</param>
+    static partial void RunFullVerify(string[] args, ref int? exitCode);
 
     /// <summary>Runs the audit command its first argument names: semantic.</summary>
     /// <param name="args">The arguments after audit.</param>

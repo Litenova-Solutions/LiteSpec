@@ -2,13 +2,14 @@
 
 ## Name
 
-`litespec verify` runs every scenario probe against the running product and reports each failed expectation.
+`litespec verify` runs every scenario probe against the running product and reports each failed expectation. With `--full` it runs the whole verification chain in stage order and writes one report for the run.
 
 ## Synopsis
 
 ```bash
 litespec verify [--root <consumer>] [--base-url <url>] [--use-case <id>]
 litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>]
+litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--skip-ui] [--skip-filmstrip] [--format json]
 ```
 
 ## Description
@@ -43,6 +44,25 @@ The command prints each finding as `path:line [S] [code] message`, the same shap
 
 In Claimwick, the submit-expense probe files a train fare as `person/ava` and expects `201`. The adversarial run replays it with no session: a `201` reply is `access-limit-failed`, because an anonymous caller files the fare. The reimburse-expense command carries `key` idempotency that returns the first result, so five parallel replays must answer one shared body, and two different success bodies are `idempotency-failed`. An `amount` of `42.5` replayed as `"x"` must be refused: a `500` answer is `input-handling-failed` and a `200` answer is `input-validation-failed`.
 
+`litespec verify --full` runs the six verification stages in a fixed order against the consumer and continues through every configured stage, so one run returns the complete failure list instead of stopping at the first failed stage. Writing `full` as the first argument after `verify` runs the same stages. A stage the project has not configured, or that `--skip-ui` or `--skip-filmstrip` turns off, records `skipped` and states the reason in its `detail`.
+
+1. `model-check`: builds the project model and collects the model findings; any open blocking finding fails the stage.
+2. `sync-check`: builds the sync plan and checks the synced files; any `sync-drift` finding fails the stage.
+3. `scenario-probes`: runs the scenario probes against `--base-url` or `verify.baseUrl` when the address is set and probes exist; with no probes the stage records `skipped` with that reason, and an unreachable host or a failed probe fails it.
+4. `adversarial-probes`: replays the probes through the access, race, and input matrices when the base address is set and probes exist.
+5. `ui-audit`: audits the routes of the running web UI in a browser when `--ui-url` or `verify.uiBaseUrl` is set and the project holds browser routes; `--skip-ui` records the stage `skipped`.
+6. `filmstrip`: runs the `verify.filmstrip` command from the consumer root under a bounded timeout when the project file sets one; `--skip-filmstrip` records the stage `skipped`.
+
+The command writes `.litespec/verify/full-report.json` with the overall `status` (`pass` or `fail`) and one entry per stage holding `name`, `status` (`pass`, `fail`, or `skipped`), `durationMs`, `blockingCount`, and `detail`. With `--format json` the command prints that report object on standard output instead of the text lines.
+
+The project file sets the two full-verification keys beside the probe address: `verify.uiBaseUrl` names the web UI host the `ui-audit` stage opens, and `--ui-url` overrides it for one run. `verify.filmstrip` names the shell command the `filmstrip` stage runs from the consumer root to render the cast-seeded filmstrip. Both keys are optional, and a stage whose key is absent records `skipped`.
+
+In Claimwick, `verify.baseUrl` names the API host, `verify.uiBaseUrl` names the web host at `http://localhost:5173`, and `verify.filmstrip` names the command that renders the seeded expense screens, so one `--full` run checks the model, the synced files, the submit-expense probes, the adversarial replays, the expense routes in a browser, and the filmstrip, and writes every stage result to `.litespec/verify/full-report.json`.
+
+`litespec model review --intent` prints only the intent provenance advisories for the Intent layer, and a plain `litespec model review --format json` run carries the same advisories under `intentProvenance`. Each advisory names one record by `id`, `file`, and `reason`. The advisories are level A and never block: the run exits 0 with advisories open, and no record field becomes required to satisfy them.
+
+The review flags a `research/*` record with no date (`dated` or `date`) and no external source or observation citation (`sources`, `source`, or a URL), a `problem/*`, `goal/*`, or `feature/*` record with no link to or from any behavior record (`use-case`, `screen`, `rule`, `aggregate`, or `flow`), and a `decision/*` record with no rationale and no alternatives that no code `<follows>` mark and no record cites. In Claimwick, a research record that states a fare policy with neither a cited source nor a date prints as one advisory, so the source is collected before the expense rules rely on it, and a feature no behavior record links to prints as orphaned intent until a use case, screen, rule, aggregate, or flow links to it.
+
 ## Arguments
 
 None.
@@ -52,17 +72,23 @@ None.
 | Option | Default | Effect |
 |:---|:---|:---|
 | `--root <consumer>` | the working directory | The folder to start from. The command uses the first folder at or above it that holds `.litespec/project.yaml`. |
-| `--base-url <url>` | `verify.baseUrl` | The API host address the probes run against. |
+| `--base-url <url>` | `verify.baseUrl` | The API host address the probes run against. With `--full` it sets the address for the `scenario-probes` and `adversarial-probes` stages. |
 | `--use-case <id>` | every probe | Run only the probes of this use case, such as `use-case/spending.submit-expense`. |
+| `--full` | off | Runs the six stages described above in order and writes `.litespec/verify/full-report.json`, continuing through every configured stage after a failed one. |
+| `--ui-url <url>` | `verify.uiBaseUrl` | Only `--full` reads it. The web UI host address the `ui-audit` stage opens, overriding `verify.uiBaseUrl` for one run. |
+| `--concurrency <n>` | the processor count clamped to the range 1 to 8 | Only `--full` reads it. The number of browser routes the `ui-audit` stage audits at one time. |
+| `--skip-ui` | off | Only `--full` reads it. Records the `ui-audit` stage `skipped` for this run. |
+| `--skip-filmstrip` | off | Only `--full` reads it. Records the `filmstrip` stage `skipped` for this run. |
+| `--format json` | text lines | Only `--full` reads it. Prints the full report object as JSON on standard output. |
 | `--help` | off | Prints the usage text and exits 0. |
 
 ## Exit Codes
 
 | Code | Meaning |
 |:--|:--|
-| `0` | Every probe passed. |
-| `1` | A probe failed or the host could not be reached. |
-| `2` | The arguments are wrong, the root holds no project file, a record file does not parse, a probe names no cast person, or no base address is set. |
+| `0` | Every probe passed, or with `--full` every non-skipped stage passed. |
+| `1` | A probe failed or the host could not be reached, or with `--full` any stage failed. |
+| `2` | The arguments are wrong, the root holds no project file, a record file does not parse, a probe names no cast person, no base address is set, or a `--full` run holds an invalid configuration value. |
 
 ## Examples
 
@@ -84,8 +110,37 @@ Run every probe against another host:
 litespec verify --root ../consumer --base-url http://localhost:5001
 ```
 
+Run every full-verification stage for the Claimwick consumer and read the stage results in `.litespec/verify/full-report.json`:
+
+```bash
+litespec verify --full --root ../consumer
+```
+
+Run the full chain without the browser stages, and print the report as JSON for a caller that reads the result:
+
+```bash
+litespec verify --full --root ../consumer --skip-ui --skip-filmstrip --format json
+```
+
+Set the full-verification keys in `.litespec/project.yaml`:
+
+```yaml
+verify:
+  baseUrl: http://localhost:5005
+  uiBaseUrl: http://localhost:5173
+  filmstrip: pnpm --filter web filmstrip
+```
+
+Print only the intent provenance advisories:
+
+```bash
+litespec model review --intent --root ../consumer
+```
+
 ## Underneath
 
 The command opens the consumer through the same root walk `litespec model check` uses and builds the project model. It collects the scenario records holding `probe`, checks each `as` against the cast `people` ids before it sends anything, signs the cast person in with an isolated cookie container for each probe, resolves each request through the shared resolver, sends it with the probe's client, evaluates the response with the shared evaluator, and runs any configured `verify.cleanup` hook afterward. The resolver, the signed-in client, and the evaluator live in `Verify/Probes` as shared types, so the adversarial run replays probes through them. The model builder reads the written report through the probe run reader beside the TRX and JUnit readers, merged by the combined test-run reader.
 
-With `--adversarial` the command skips the status, refusal, and field checks and replays each probe through the access, race, and input matrices through the same sessions and the same resolver. The race matrix reads the `idempotency.mode` of the use case each probe belongs to. Nothing beneath this command is separately runnable.
+With `--adversarial` the command skips the status, refusal, and field checks and replays each probe through the access, race, and input matrices through the same sessions and the same resolver. The race matrix reads the `idempotency.mode` of the use case each probe belongs to.
+
+With `--full` the command runs the stages in their fixed order through the commands above: the model collection for `model-check`, the sync plan checks for `sync-check`, the probe run and the adversarial matrices for the two probe stages, the browser route audit at the stated concurrency for `ui-audit`, and the `verify.filmstrip` command under a timeout for `filmstrip`. A failed stage does not stop the later stages, and the command writes `.litespec/verify/full-report.json` from the stage results it collected. Nothing beneath this command is separately runnable.

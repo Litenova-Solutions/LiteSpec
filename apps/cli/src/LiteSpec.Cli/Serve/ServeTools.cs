@@ -14,12 +14,13 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Serve;
 
 /// <summary>
-///     The four MCP tools the serve session exposes: the task packet, the open
-///     findings, the record impact, and the use-case verify slice. Every tool reads
-///     the warm model, so it answers from cache when nothing changed.
+///     The five MCP tools the serve session exposes: the task packet, the open
+///     findings, the record impact, the use-case verify slice, and the conflict-free
+///     wave plan. Every tool reads the warm model, so it answers from cache when
+///     nothing changed.
 /// </summary>
 /// <follows>litespec/core/agent#select-task-context</follows>
-static class ServeTools
+static partial class ServeTools
 {
     /// <summary>The most characters one task packet carries: 40,000 characters, about 10,000 tokens. A screen packet that holds the judgment provisions and the record fields runs to about 20,000.</summary>
     public const int PacketCap = 40000;
@@ -39,18 +40,27 @@ static class ServeTools
     /// <summary>The use-case verify slice tool name.</summary>
     public const string VerifySliceName = "litespec_verify_slice";
 
+    /// <summary>The wave-planning tool name.</summary>
+    public const string PlanWavesName = "litespec_plan_waves";
+
     /// <summary>The tool descriptors in tools/list order, each with its name, description and input schema.</summary>
     /// <returns>The MCP tool objects.</returns>
     internal static JsonArray Descriptors() => new(
         Descriptor(
             TaskPacketName,
-            "The record or records the target file path or record id implements, with their fields, the judgment provisions that govern the path, and the neighbouring files. Checked provisions are left to the checks.",
+            "The record or records the target file path or record id implements, with upstream intent, owned implementation and test files, fields, judgment provisions, and neighbouring files. Checked provisions are left to the checks.",
             new JsonObject
             {
                 ["target"] = new JsonObject
                 {
                     ["type"] = "string",
                     ["description"] = "A file path under the consumer root or a record id.",
+                },
+                ["format"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["enum"] = new JsonArray("text", "json"),
+                    ["description"] = "Output format: text or json. Defaults to text.",
                 },
             },
             ["target"]),
@@ -81,7 +91,7 @@ static class ServeTools
             ["record_id"]),
         Descriptor(
             VerifySliceName,
-            "The use case's open findings, its scenarios with proof state, and its code and test files.",
+            "The use case's open findings, its scenarios with proof state, its code and test files, and optional live sync-drift and probe execution.",
             new JsonObject
             {
                 ["use_case_id"] = new JsonObject
@@ -89,8 +99,26 @@ static class ServeTools
                     ["type"] = "string",
                     ["description"] = "The use-case record id to verify.",
                 },
+                ["execute"] = new JsonObject
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Run live sync-drift checks and targeted verify probes for the slice when true. Defaults to false.",
+                },
             },
-            ["use_case_id"]));
+            ["use_case_id"]),
+        Descriptor(
+            PlanWavesName,
+            "The conflict-free parallel slices, dependency waves, exclusive path globs, and frozen shared paths computed from the warm project model.",
+            new JsonObject
+            {
+                ["format"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["enum"] = new JsonArray("json", "text"),
+                    ["description"] = "Output format: json or text. Defaults to json.",
+                },
+            },
+            []));
 
     /// <summary>Caps a packet at <see cref="PacketCap"/> characters, stating the cut.</summary>
     /// <param name="text">The packet text.</param>
@@ -168,10 +196,11 @@ static class ServeTools
 
         var (text, isError) = name switch
         {
-            TaskPacketName => TaskPacketText(state, Required(args, "target")),
+            TaskPacketName => TaskPacketText(state, Required(args, "target"), OptionalString(args, "format", "text")),
             CheckName => CheckText(state, Paths(args)),
             ImpactName => ImpactText(state, Required(args, "record_id")),
-            VerifySliceName => VerifySliceText(state, Required(args, "use_case_id")),
+            VerifySliceName => VerifySliceText(state, Required(args, "use_case_id"), OptionalBool(args, "execute", false)),
+            PlanWavesName => PlanWavesText(state, OptionalString(args, "format", "json")),
             _ => (null as string, false),
         };
 
@@ -219,6 +248,22 @@ static class ServeTools
     static string Required(JsonObject? args, string field) =>
         args is not null && JsonValues.AsString(args[field]) is { Length: > 0 } value ? value : "";
 
+    /// <summary>The optional string argument, or the fallback when omitted or empty.</summary>
+    /// <param name="args">The tool arguments, or null.</param>
+    /// <param name="field">The argument field name.</param>
+    /// <param name="fallback">The default value when absent.</param>
+    /// <returns>The argument value or fallback.</returns>
+    static string OptionalString(JsonObject? args, string field, string fallback) =>
+        args is not null && JsonValues.AsString(args[field]) is { Length: > 0 } value ? value : fallback;
+
+    /// <summary>The optional boolean argument, or the fallback when omitted or not a boolean.</summary>
+    /// <param name="args">The tool arguments, or null.</param>
+    /// <param name="field">The argument field name.</param>
+    /// <param name="fallback">The default value when absent.</param>
+    /// <returns>The argument value or fallback.</returns>
+    static bool OptionalBool(JsonObject? args, string field, bool fallback) =>
+        args is not null && args[field] is JsonValue value && value.TryGetValue<bool>(out var flag) ? flag : fallback;
+
     /// <summary>The path list argument, or empty when the call names none.</summary>
     /// <param name="args">The tool arguments, or null.</param>
     /// <returns>The path entries in order.</returns>
@@ -236,7 +281,15 @@ static class ServeTools
     /// <param name="state">The warm model the packet reads.</param>
     /// <param name="target">The file path or record id.</param>
     /// <returns>The packet text and whether the target named nothing.</returns>
-    internal static (string Text, bool IsError) TaskPacketText(ServeModel state, string target)
+    internal static (string Text, bool IsError) TaskPacketText(ServeModel state, string target) =>
+        TaskPacketText(state, target, "text");
+
+    /// <summary>The task packet text or JSON payload for a file path or record id target.</summary>
+    /// <param name="state">The warm model the packet reads.</param>
+    /// <param name="target">The file path or record id.</param>
+    /// <param name="format">The output format: text or json.</param>
+    /// <returns>The packet text and whether the target named nothing.</returns>
+    internal static (string Text, bool IsError) TaskPacketText(ServeModel state, string target, string format)
     {
         if (target.Length == 0)
         {
@@ -311,6 +364,14 @@ static class ServeTools
         foreach (var match in judgment)
         {
             lines.AppendLine($"- {match.Entry.Id}: {match.Statement} [{string.Join("; ", match.Reasons)}]");
+        }
+
+        string? jsonOverride = null;
+        AppendSwarmPacketContext(state, records, target, format, lines, ref jsonOverride);
+
+        if (jsonOverride is not null)
+        {
+            return (Cap(jsonOverride), false);
         }
 
         lines.AppendLine("Record fields:");
@@ -414,7 +475,15 @@ static class ServeTools
     /// <param name="state">The warm model the slice reads.</param>
     /// <param name="useCaseId">The use-case record id.</param>
     /// <returns>The slice text and whether the id names no use case.</returns>
-    internal static (string Text, bool IsError) VerifySliceText(ServeModel state, string useCaseId)
+    internal static (string Text, bool IsError) VerifySliceText(ServeModel state, string useCaseId) =>
+        VerifySliceText(state, useCaseId, false);
+
+    /// <summary>The verify slice text for a use case: its findings, scenarios with proof, code, tests, and optional live execution.</summary>
+    /// <param name="state">The warm model the slice reads.</param>
+    /// <param name="useCaseId">The use-case record id.</param>
+    /// <param name="execute">Whether to run live sync-drift checks and targeted verify probes for the slice.</param>
+    /// <returns>The slice text and whether the id names no use case or execution failed.</returns>
+    internal static (string Text, bool IsError) VerifySliceText(ServeModel state, string useCaseId, bool execute)
     {
         var model = state.Model;
 
@@ -481,8 +550,47 @@ static class ServeTools
             lines.Add($"- {test}");
         }
 
-        return (CapItems(lines), false);
+        var execError = false;
+        AppendVerifySliceExecution(state, useCaseId, execute, lines, ref execError);
+
+        return (CapItems(lines), execError);
     }
+
+    /// <summary>The conflict-free wave plan text or JSON for the warm project model.</summary>
+    /// <param name="state">The warm model the wave plan reads.</param>
+    /// <param name="format">The output format: json or text.</param>
+    /// <returns>The rendered wave plan and whether rendering failed.</returns>
+    internal static (string Text, bool IsError) PlanWavesText(ServeModel state, string format)
+    {
+        string? text = null;
+        var isError = false;
+        CollectPlanWavesText(state, format, ref text, ref isError);
+        return text is null ? ("Plan waves tool is not linked.", true) : (Cap(text), isError);
+    }
+
+    /// <summary>Collects the rendered <c>litespec_plan_waves</c> output when linked.</summary>
+    /// <param name="state">The warm model the wave plan reads.</param>
+    /// <param name="format">The requested output format: json or text.</param>
+    /// <param name="text">The output text populated by the linked implementation.</param>
+    /// <param name="isError">Whether the call failed.</param>
+    static partial void CollectPlanWavesText(ServeModel state, string format, ref string? text, ref bool isError);
+
+    /// <summary>Appends upstream intent, owned implementation and test files, and optional JSON packet serialization when linked.</summary>
+    /// <param name="state">The warm model the packet reads.</param>
+    /// <param name="records">The resolved target records.</param>
+    /// <param name="target">The requested file path or record id.</param>
+    /// <param name="format">The requested output format: text or json.</param>
+    /// <param name="lines">The text packet builder to append sections to.</param>
+    /// <param name="jsonOverride">When non-null after the hook returns, replaces the text packet with structured JSON.</param>
+    static partial void AppendSwarmPacketContext(ServeModel state, List<Record> records, string target, string format, StringBuilder lines, ref string? jsonOverride);
+
+    /// <summary>Runs live slice sync-drift checks and targeted verify probes when <paramref name="execute"/> is true.</summary>
+    /// <param name="state">The warm model the slice reads.</param>
+    /// <param name="useCaseId">The use-case record id.</param>
+    /// <param name="execute">Whether live execution is requested.</param>
+    /// <param name="lines">The output lines to append execution results to.</param>
+    /// <param name="isError">Set true when execution detects blocking drift or failed probes.</param>
+    static partial void AppendVerifySliceExecution(ServeModel state, string useCaseId, bool execute, List<string> lines, ref bool isError);
 
     /// <summary>The records a task packet target implements: the record itself, or the records a path's marks name.</summary>
     /// <param name="model">The built project model.</param>
@@ -569,18 +677,25 @@ static class ServeTools
             return [];
         }
 
-        if (PathContext.Resolve(state.Config, state.JudgmentBackend, target) is not { } context)
+        var judgment = state.CurrentSnapshot.Judgment;
+
+        if (judgment is null)
+        {
+            return [];
+        }
+
+        if (PathContext.Resolve(state.Config, judgment.Backend, target) is not { } context)
         {
             return [];
         }
 
         return ProvisionRetriever.Retrieve(
-            state.JudgmentCatalog!,
-            state.JudgmentConventions,
-            state.JudgmentWaivers,
+            judgment.Catalog,
+            judgment.Conventions,
+            judgment.Waivers,
             state.Config,
             context,
-            state.JudgmentIndex!);
+            judgment.Index);
     }
 
     /// <summary>The records linking to the record, with the fields that carry the link.</summary>

@@ -8,7 +8,7 @@
 
 ```bash
 litespec model check [--root <consumer>] [--format json] [--release] [--since <ref>] [--module <module>] [--only-paths <paths...>] [--record-proof] [--verbose]
-litespec model review [--root <consumer>] [--format json]
+litespec model review [--root <consumer>] [--intent] [--format json]
 litespec model format [--root <consumer>] [--check]
 litespec model render [--root <consumer>]
 litespec model query [--root <consumer>] <id>
@@ -126,10 +126,11 @@ Check the model and read the findings from another program:
 litespec model check --root ../consumer --format json
 ```
 
-Review the prose quality a person weighs:
+Review the prose quality a person weighs, or pass `--intent` to inspect advisory intent provenance findings (also included under `intentProvenance` in `--format json`):
 
 ```bash
 litespec model review --root ../consumer
+litespec model review --root ../consumer --intent
 ```
 
 Render the generated outputs after a record change:

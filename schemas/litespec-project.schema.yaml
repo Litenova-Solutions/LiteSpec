@@ -587,6 +587,14 @@ properties:
         description: The address the API host listens on; the --base-url option overrides it.
         type: string
         pattern: '^https?://'
+      uiBaseUrl:
+        description: The address the web UI host listens on for full verification; the --ui-url option overrides it.
+        type: string
+        pattern: '^https?://'
+      filmstrip:
+        description: Optional shell command run from the consumer root to render the cast-seeded visual filmstrip during full verification.
+        type: string
+        minLength: 1
       signIn:
         description: The requests that sign one cast person in, run in order with one cookie jar per person. {person} is the cast person id without its person/ prefix.
         type: array

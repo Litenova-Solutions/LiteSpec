@@ -26,7 +26,7 @@ Every command accepts `--help`. `model check` also accepts `--format json`, whic
 - [Model Builder](model.md): checks the project model with the consumer pass, reviews its prose, formats record files, renders generated outputs, answers record queries, and reports module edges.
 - [Scaffold](scaffold.md): writes the normal per-use-case code files for one use case record, or the starting route for one screen record, written from the page template its archetype maps to, and never overwrites an existing file.
 - [Sync](sync.md): writes the pure data the records determine, from the `sync` targets and the frontend clients of the consumer declaration, and the typed screen contracts, navigation, and client tables of each frontend.
-- [Serve](serve.md): keeps the project model warm and answers the four MCP tools an agent calls: task packet, check, impact and slice verification.
+- [Serve](serve.md): keeps the project model warm and answers the five MCP tools an agent calls (task packet, check, impact, slice verification, and plan waves), including direct `serve call` IPC access.
 - [Agent Sync](agent-sync.md): writes the thin root agent context, the path-scoped rule files and the hook settings.
 - [Hook](hook.md): runs the agent harness hooks for one edit or the stop.
 - [Plan Waves](plan-waves.md): lists conflict-free parallel slices with their exclusive paths from the module graph.

@@ -76,15 +76,15 @@ public sealed class ServeTests
         Assert.Equal("litespec-serve", result["serverInfo"]!["name"]!.GetValue<string>());
     }
 
-    /// <summary>Tools/list names the four tools.</summary>
+    /// <summary>Tools/list names the five tools.</summary>
     [Fact]
-    public void ToolsListNamesFourTools()
+    public void ToolsListNamesFiveTools()
     {
         var result = ResultOf(Serve(Request(1, "tools/list")));
         var tools = Assert.IsType<JsonArray>(result["tools"]);
 
         Assert.Equal(
-            ["litespec_task_packet", "litespec_check", "litespec_impact", "litespec_verify_slice"],
+            ["litespec_task_packet", "litespec_check", "litespec_impact", "litespec_verify_slice", "litespec_plan_waves"],
             tools.Select(tool => tool!["name"]!.GetValue<string>()));
     }
 
@@ -101,6 +101,7 @@ public sealed class ServeTests
         Assert.Equal([], RequiredOf(tools["litespec_check"]));
         Assert.Equal(["record_id"], RequiredOf(tools["litespec_impact"]));
         Assert.Equal(["use_case_id"], RequiredOf(tools["litespec_verify_slice"]));
+        Assert.Equal([], RequiredOf(tools["litespec_plan_waves"]));
 
         static IReadOnlyList<string> RequiredOf(JsonObject tool) =>
             Assert.IsType<JsonArray>(tool["inputSchema"]!["required"]!).Select(node => node!.GetValue<string>()).ToList();

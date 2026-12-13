@@ -6,6 +6,7 @@ using LiteSpec.Cli.Tests.Support;
 namespace LiteSpec.Cli.Tests.Audit;
 
 /// <summary>Tests that <c>litespec ui audit</c> writes the route-suite check result the model check reads.</summary>
+[Collection("AuditBrowser")]
 public sealed class UiAuditCheckResultTests
 {
     /// <summary>An audit with no findings writes a passing route-suite check result and exits zero.</summary>
