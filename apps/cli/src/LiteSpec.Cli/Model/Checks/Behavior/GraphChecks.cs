@@ -667,9 +667,25 @@ internal static class GraphChecks
             }
         }
 
+        var rulesByRefusalCode = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var rule in model.Records)
+        {
+            if (rule.Type == RecordTypes.Rule && RefusalCode.Of(rule) is { Length: > 0 } ruleCode)
+            {
+                if (!rulesByRefusalCode.TryGetValue(ruleCode, out var list))
+                {
+                    list = [];
+                    rulesByRefusalCode[ruleCode] = list;
+                }
+
+                list.Add(rule.Id);
+            }
+        }
+
         foreach (var result in model.Records.Where(record => record.Type == RecordTypes.Result && record.Field(RecordFields.Outcome) == "refusal"))
         {
             if (RefusalCode.Of(result) is not { Length: > 0 } code
+                || !rulesByRefusalCode.TryGetValue(code, out var matchingRules)
                 || !Identifiers.TrySplit(result.Id, out _, out var home, out _)
                 || home is not { Length: > 0 }
                 || ModelBuilder.UseCaseOf(model, home) is not { } owner)
@@ -677,9 +693,9 @@ internal static class GraphChecks
                 continue;
             }
 
-            foreach (var rule in model.Records.Where(record => record.Type == RecordTypes.Rule && RefusalCode.Of(record) == code))
+            foreach (var ruleId in matchingRules)
             {
-                Reach(rule.Id, owner.Id);
+                Reach(ruleId, owner.Id);
             }
         }
 

@@ -98,49 +98,31 @@ internal static class ConventionChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void RunUnreached(ProjectModel model, List<Finding> findings)
     {
-        var conventions = ConventionFiles.LoadFiles(model.Config)
+        var remaining = ConventionFiles.LoadFiles(model.Config)
             .Where(convention => ConventionFiles.IsScopeForm(convention.Entry.AppliesTo)
                 || ConventionFiles.IsGlobForm(convention.Entry.AppliesTo))
             .ToList();
 
-        if (conventions.Count == 0)
+        if (remaining.Count == 0)
         {
             return;
         }
 
-        var targets = LoadTargets(model);
-
-        foreach (var convention in conventions)
-        {
-            if (targets.Any(target => Reaches(convention.Entry.AppliesTo, model.Config, target)))
-            {
-                continue;
-            }
-
-            findings.Add(new Finding(
-                UnreachedCode,
-                $"Convention '{convention.Entry.Id}' states Applies to '{convention.Entry.AppliesTo}', which matches no file in the project tree and no record, so rules never returns it.",
-                convention.File,
-                convention.AppliesToLine,
-                convention.Entry.Id));
-        }
-    }
-
-    /// <summary>Every <c>rules</c> target in the project: each file and folder under the root, and each written record.</summary>
-    /// <param name="model">The loaded project model that holds every record and the project configuration.</param>
-    /// <returns>The resolved target of each file, folder and record.</returns>
-    static List<PathContext> LoadTargets(ProjectModel model)
-    {
         var config = model.Config;
         var backendStack = BackendStackOf(config);
-        var targets = new List<PathContext>();
 
-        foreach (var file in SourceTree.Files(config.Root))
+        foreach (var id in model.Records
+            .Select(record => record.Id)
+            .Where(id => id.Length > 0)
+            .Distinct(StringComparer.Ordinal))
         {
-            if (PathContext.Resolve(config, backendStack, file) is { } target
-                && (config.ReadsCode || !target.IsCodePath))
+            if (PathContext.Resolve(config, backendStack, id) is { IsRecord: true } target)
             {
-                targets.Add(target);
+                remaining.RemoveAll(convention => Reaches(convention.Entry.AppliesTo, config, target));
+                if (remaining.Count == 0)
+                {
+                    return;
+                }
             }
         }
 
@@ -149,23 +131,36 @@ internal static class ConventionChecks
             if (PathContext.Resolve(config, backendStack, folder) is { } target
                 && (config.ReadsCode || !target.IsCodePath))
             {
-                targets.Add(target);
+                remaining.RemoveAll(convention => Reaches(convention.Entry.AppliesTo, config, target));
+                if (remaining.Count == 0)
+                {
+                    return;
+                }
             }
         }
 
-        foreach (var id in model.Records
-            .Select(record => record.Id)
-            .Where(id => id.Length > 0)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(id => id, StringComparer.Ordinal))
+        foreach (var file in SourceTree.Files(config.Root))
         {
-            if (PathContext.Resolve(config, backendStack, id) is { IsRecord: true } target)
+            if (PathContext.Resolve(config, backendStack, file) is { } target
+                && (config.ReadsCode || !target.IsCodePath))
             {
-                targets.Add(target);
+                remaining.RemoveAll(convention => Reaches(convention.Entry.AppliesTo, config, target));
+                if (remaining.Count == 0)
+                {
+                    return;
+                }
             }
         }
 
-        return targets;
+        foreach (var convention in remaining)
+        {
+            findings.Add(new Finding(
+                UnreachedCode,
+                $"Convention '{convention.Entry.Id}' states Applies to '{convention.Entry.AppliesTo}', which matches no file in the project tree and no record, so rules never returns it.",
+                convention.File,
+                convention.AppliesToLine,
+                convention.Entry.Id));
+        }
     }
 
     /// <summary>Whether the convention reaches the target through the matcher <c>rules</c> uses.</summary>

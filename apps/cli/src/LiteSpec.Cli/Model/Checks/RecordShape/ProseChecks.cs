@@ -49,6 +49,8 @@ internal static class ProseChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
+        var refusals = BuildRefusalIndex(model);
+
         foreach (var record in model.Records
             .Where(record => !record.Derived)
             .OrderBy(record => record.Id, StringComparer.Ordinal))
@@ -67,7 +69,7 @@ internal static class ProseChecks
 
             CheckVagueWords(record, findings);
             CheckNextStep(model, record, findings);
-            CheckRefusalMessageCode(model, record, findings);
+            CheckRefusalMessageCode(refusals, record, findings);
             CheckBannedPhrases(record, findings);
         }
     }
@@ -139,11 +141,63 @@ internal static class ProseChecks
         }
     }
 
+    /// <summary>Precomputed refusal codes for fast leak detection across all refusal messages.</summary>
+    /// <param name="OrderedCodes">Every declared refusal code in ordinal order.</param>
+    /// <param name="NormalizedTokens">Normalized word-sequence keys mapped to their first ordinal refusal code.</param>
+    private sealed record RefusalIndex(IReadOnlyList<string> OrderedCodes, Dictionary<string, string> NormalizedTokens);
+
+    /// <summary>Builds the refusal code lookup once per model.</summary>
+    /// <param name="model">The loaded project model.</param>
+    /// <returns>The precomputed refusal index.</returns>
+    private static RefusalIndex BuildRefusalIndex(ProjectModel model)
+    {
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var entry in model.RefusalSets)
+        {
+            declared.Add(entry.Code);
+        }
+
+        foreach (var result in model.Records)
+        {
+            if (result.Type == RecordTypes.Result
+                && result.Field(RecordFields.Outcome) == "refusal"
+                && RefusalCode.CodeOf(result.Field(RecordFields.Refusal)) is { Length: > 0 } code)
+            {
+                declared.Add(code);
+            }
+        }
+
+        var ordered = declared.Order(StringComparer.Ordinal).ToList();
+        var tokens = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var code in ordered)
+        {
+            var parts = code.ToLowerInvariant().Split(['.', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
+
+            if (parts.Length < 2)
+            {
+                continue;
+            }
+
+            var fullKey = string.Join('\0', parts);
+            tokens.TryAdd(fullKey, code);
+
+            if (parts.Length > 2)
+            {
+                var nameKey = string.Join('\0', parts, 1, parts.Length - 1);
+                tokens.TryAdd(nameKey, code);
+            }
+        }
+
+        return new RefusalIndex(ordered, tokens);
+    }
+
     /// <summary>Reports a refusal message or one of its translations naming a refusal code.</summary>
-    /// <param name="model">The loaded project model that holds every declared refusal code.</param>
+    /// <param name="refusals">The precomputed refusal code index.</param>
     /// <param name="record">The result record whose refusal message and translations are read.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckRefusalMessageCode(ProjectModel model, Record record, List<Finding> findings)
+    private static void CheckRefusalMessageCode(RefusalIndex refusals, Record record, List<Finding> findings)
     {
         if (record.Type != RecordTypes.Result
             || record.Field(RecordFields.Outcome) != "refusal"
@@ -178,26 +232,11 @@ internal static class ProseChecks
             return;
         }
 
-        var declared = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var entry in model.RefusalSets)
-        {
-            declared.Add(entry.Code);
-        }
-
-        foreach (var result in model.Records.Where(candidate => candidate.Type == RecordTypes.Result && candidate.Field(RecordFields.Outcome) == "refusal"))
-        {
-            if (RefusalCode.CodeOf(result.Field(RecordFields.Refusal)) is { Length: > 0 } code)
-            {
-                declared.Add(code);
-            }
-        }
-
         var own = RefusalCode.CodeOf(refusal);
 
         foreach (var text in texts)
         {
-            if (LeakedCode(text, own, declared) is { Length: > 0 } leaked)
+            if (LeakedCode(text, own, refusals) is { Length: > 0 } leaked)
             {
                 findings.Add(new Finding("refusal-code-shown", $"Result '{record.Id}' names refusal code '{leaked}' in its refusal message.", record.File, record.Line, SubjectOf(record)));
                 return;
@@ -208,65 +247,38 @@ internal static class ProseChecks
     /// <summary>The refusal code a refusal message or translation leaks, or null when it names none.</summary>
     /// <param name="text">The message or translation under test.</param>
     /// <param name="own">The wire code the refusal names, or null when it names none.</param>
-    /// <param name="declared">Every refusal code the model declares, in dotted form.</param>
+    /// <param name="refusals">Every refusal code the model declares, precomputed.</param>
     /// <returns>The leaked code in dotted form, or null.</returns>
-    private static string? LeakedCode(string text, string? own, HashSet<string> declared)
+    private static string? LeakedCode(string text, string? own, RefusalIndex refusals)
     {
         if (own is { Length: > 0 } && text.Contains(own, StringComparison.Ordinal))
         {
             return own;
         }
 
-        foreach (var code in declared.Order(StringComparer.Ordinal))
+        if (text.Contains('.', StringComparison.Ordinal))
         {
-            if (!string.Equals(code, own, StringComparison.Ordinal) && text.Contains(code, StringComparison.Ordinal))
+            foreach (var code in refusals.OrderedCodes)
             {
-                return code;
-            }
-        }
-
-        foreach (Match match in CodeToken.Matches(text))
-        {
-            foreach (var code in declared.Order(StringComparer.Ordinal))
-            {
-                if (TokenEqualsCode(match.Value, code))
+                if (!string.Equals(code, own, StringComparison.Ordinal) && text.Contains(code, StringComparison.Ordinal))
                 {
                     return code;
                 }
             }
         }
 
+        foreach (Match match in CodeToken.Matches(text))
+        {
+            var words = match.Value.ToLowerInvariant().Split(['.', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
+
+            if (words.Length >= 2
+                && refusals.NormalizedTokens.TryGetValue(string.Join('\0', words), out var matched))
+            {
+                return matched;
+            }
+        }
+
         return null;
-    }
-
-    /// <summary>Whether a raw token spells a declared refusal code: its words match the code or the code's name.</summary>
-    /// <param name="token">The raw kebab-case, dotted, or SCREAMING_SNAKE_CASE token.</param>
-    /// <param name="code">The declared refusal code in dotted form.</param>
-    /// <returns>True when the token spells the code or its name with separators and case ignored.</returns>
-    private static bool TokenEqualsCode(string token, string code)
-    {
-        var words = token.ToLowerInvariant().Split(['.', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
-
-        if (words.Length < 2)
-        {
-            return false;
-        }
-
-        var parts = code.ToLowerInvariant().Split(['.', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
-
-        if (parts.Length < 2)
-        {
-            return false;
-        }
-
-        if (words.SequenceEqual(parts, StringComparer.Ordinal))
-        {
-            return true;
-        }
-
-        var name = parts[1..];
-
-        return name.Length > 1 && words.SequenceEqual(name, StringComparer.Ordinal);
     }
 
     /// <summary>Reports a machine-read field carrying a banned marketing or LiteSpec-ese phrase.</summary>

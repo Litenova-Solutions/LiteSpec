@@ -346,7 +346,8 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         var assemblyName = type?.ContainingAssembly?.Name ?? containing.ContainingAssembly?.Name;
         if (!string.IsNullOrEmpty(assemblyName)
             && Rulebooks.IsModelProject(assemblyName!)
-            && namespaceName == assemblyName)
+            && (namespaceName == assemblyName
+                || namespaceName.StartsWith(assemblyName + ".", StringComparison.Ordinal)))
         {
             return true;
         }
@@ -354,7 +355,10 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         foreach (var reference in containing.DeclaringSyntaxReferences)
         {
             var project = Rulebooks.ProjectOf(reference.SyntaxTree.FilePath);
-            if (project is not null && Rulebooks.IsModelProject(project) && project == namespaceName)
+            if (project is not null
+                && Rulebooks.IsModelProject(project)
+                && (project == namespaceName
+                    || namespaceName.StartsWith(project + ".", StringComparison.Ordinal)))
             {
                 return true;
             }

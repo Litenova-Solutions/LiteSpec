@@ -953,6 +953,31 @@ public sealed class DomainOuterLayerAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
+    /// <summary>LS1001 accepts sub-namespaces inside the same rulebook model project.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/rulebooks#read-each-rulebook-through-its-model</proves>
+    [Fact(DisplayName = "LS1001 accepts sub-namespaces inside a rulebook model project")]
+    public Task AcceptsSubNamespacesInsideRulebookModelProject() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("src/Rulebooks/Shop.Travel/Vat/VatRate.cs", """
+                    namespace Shop.Travel.Vat;
+
+                    public readonly record struct VatRate(decimal Percent);
+                    """),
+                ("src/Rulebooks/Shop.Travel/TravelData.cs", """
+                    using Shop.Travel.Vat;
+
+                    namespace Shop.Travel;
+
+                    public sealed class TravelData
+                    {
+                        public VatRate Standard { get; } = new(0.21m);
+                    }
+                    """),
+            ],
+            assemblyName: "Shop.Travel");
+
     /// <summary>LS1001 accepts deterministic hash types from System.Security.Cryptography in Domain.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
