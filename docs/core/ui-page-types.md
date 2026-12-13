@@ -4,7 +4,7 @@
 
 **Concern:** frontend-ui
 
-A screen's `archetype` records an advisory intent taxonomy value, not a rendering contract. It helps a team choose and review a screen by the kind of behavior it serves; it does not name a component, define a layout, set a width, prescribe rendering, or generate a route. The [information architecture page](ui-ia.md) states navigation, screen jobs, flow links, detail levels, and reachability, while this page explains the screen archetypes.
+A screen's `archetype` records an advisory intent taxonomy value, and the record stays stack-neutral. It helps a team choose and review a screen by the kind of behavior it serves; it carries no component, layout, width or style. A stack's UI pack maps each archetype to the page template its routes render through, and `litespec sync` writes that template name into the screen contract. The [information architecture page](ui-ia.md) states navigation, screen jobs, flow links, detail levels, and reachability, while this page explains the screen archetypes.
 
 ## Concepts
 
@@ -62,9 +62,9 @@ Claimwick reviews the computed period figures and locks the period from that sin
 
 ### Custom
 
-`custom` names a screen whose intent no other listed archetype describes. It adds no rendering definition. A library reading-room booking screen can name `custom` when list and form do not match its intent; it does not add layout, region, component, width, or styling data.
+`custom` names a screen whose intent no other listed archetype describes. It has no default page template of its own, so a pack draws it from its shared frame and layout primitives. A library reading-room booking screen can name `custom` when list and form do not match its intent; the record adds no layout, region, component, width, or styling data.
 
-### Screen Contracts, Not Rendering
+### Screen Contracts
 
 `litespec sync` can emit typed screen-contract data and contract glue, including `screen-contracts.generated.ts`. A screen contract carries `id`, `route`, `archetype`, `template`, typed route-parameter href builders for `route` and `leadsTo`, offered use-case identifiers, permissions attached to the screen, and the `states` the screen declares, in record order, from the nine display state tokens of the [UI Information Architecture page](ui-ia.md).
 
@@ -116,7 +116,7 @@ The record does not yet state the facts below. The contract covers each one with
 - A report's export is a command only when the record says so. A read-only query that writes a file is not an export, so `exports` is empty for it.
 - A workbench that offers no read of one record carries no `workbench` block, so its decisions are not in the contract.
 
-It does not emit generated page components, rendering templates, layout maps, styles, or widths; frontend routes are written by hand from actual screen behavior and idiomatic components.
+The contract names the page template and holds no markup. It emits no generated page components, layout maps, styles, or widths; frontend routes are written from the named template and the record's behavior.
 
 ## Standards
 

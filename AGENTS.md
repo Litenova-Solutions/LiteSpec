@@ -189,7 +189,7 @@ Every addition or change to a UI Registry item ships complete in one change:
 4. **Browser stress and accessibility checks:** Run `apps/registry/tests/component-stress.spec.ts` across narrow (390px), tablet (768px), and desktop (1280px+) viewports in light and dark themes, verifying zero console or page errors, zero horizontal page overflow, zero serious or critical axe-core violations, keyboard navigation and focus return, and interactive coverage of every configurable mode.
 5. **Visual verification:** Inspect rendered screenshots of every new or changed UI Registry item in light and dark modes at narrow and desktop widths for alignment, border symmetry, truncation, touch target sizing, and spacing.
 
-Sources: `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options`, `litespec/packs/svelte/ui-package#record-the-pattern-source-and-departures-of-each-ui-registry-item`, `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source`, `litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing`, `litespec/core/authoring#use-one-term-for-one-concept`.
+Sources: `litespec/packs/svelte/ui-package#deliver-each-ui-registry-item-complete`, `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options`, `litespec/packs/svelte/ui-package#record-the-pattern-source-and-departures-of-each-ui-registry-item`, `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source`, `litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing`, `litespec/core/authoring#use-one-term-for-one-concept`.
 
 ## The Book
 
