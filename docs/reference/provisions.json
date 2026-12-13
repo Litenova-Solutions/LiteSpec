@@ -14370,6 +14370,24 @@
       "example": "The Claimwick expense list pages on the server, keying its query by view, search, from, and to and binding its pagination to the matched total the server returns, while a small held lookup list pages through \u0060createClientTableQuery\u0060 over the rows already loaded, with no load-more props on either side mixed in."
     },
     {
+      "id": "litespec/packs/svelte/data#prefetch-route-data-without-failing-the-load",
+      "heading": "Prefetch Route Data Without Failing the Load",
+      "page": "docs/packs/svelte/data.md",
+      "anchor": "prefetch-route-data-without-failing-the-load",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does any route load await a query read without catching its rejection, or call \u0060ensureQueryData\u0060 for a read the page can draw an error state for? Check each \u0060\u002Bpage.ts\u0060 beside a route.",
+      "stack": "svelte",
+      "concern": "frontend-data",
+      "artifact": "route",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A route load that prefetches its read into the query cache MUST catch the rejection of that read, so a failed read reaches the page\u0027s own error state and not the error surface.",
+      "rationale": "A load that rejects replaces the whole page with the error surface, which has no retry, no frame and no state of the screen. A caught rejection leaves the cache empty, and the page reads the same query, draws its error state with the trace identifier and offers Try again.",
+      "example": "The Claimwick expense list load calls \u0060queryClient.query({ queryKey: options.queryKey, queryFn: options.queryFn }).catch(noop)\u0060 and returns \u0060{}\u0060, so a failed list read draws the list\u0027s error state with its retry command."
+    },
+    {
       "id": "litespec/packs/svelte/data#read-route-words-in-the-readers-language",
       "heading": "Read Route Words in the Reader\u0027s Language",
       "page": "docs/packs/svelte/data.md",

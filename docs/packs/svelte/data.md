@@ -243,6 +243,22 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Reviewed for:** Does any screen slice a server page client side and present the slice as the total, pass `hasMore` to a client table query, fetch a whole server list to page it locally, or sort a server page locally while claiming server order? Check the list screens and their query modules.
 
+### Prefetch Route Data Without Failing the Load
+
+**ID:** `litespec/packs/svelte/data#prefetch-route-data-without-failing-the-load`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** A route load that prefetches its read into the query cache MUST catch the rejection of that read, so a failed read reaches the page's own error state and not the error surface.
+
+**Rationale:** A load that rejects replaces the whole page with the error surface, which has no retry, no frame and no state of the screen. A caught rejection leaves the cache empty, and the page reads the same query, draws its error state with the trace identifier and offers Try again.
+
+**Example:** The Claimwick expense list load calls `queryClient.query({ queryKey: options.queryKey, queryFn: options.queryFn }).catch(noop)` and returns `{}`, so a failed list read draws the list's error state with its retry command.
+
+**Reviewed for:** Does any route load await a query read without catching its rejection, or call `ensureQueryData` for a read the page can draw an error state for? Check each `+page.ts` beside a route.
+
 ## Conventions
 
 ### Read Route Words in the Reader's Language

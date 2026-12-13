@@ -4,7 +4,7 @@ Each provision ID resolves here to its heading, owning page, scope, record layer
 
 Run `litespec-maintain provisions` after any provision change. The repository validator fails when this page and the active standards disagree.
 
-The active release states 944 provisions in 4 groups across 5 areas.
+The active release states 945 provisions in 4 groups across 5 areas.
 
 ## Checked Share by Page
 
@@ -73,7 +73,7 @@ The active release states 944 provisions in 4 groups across 5 areas.
 | [packs/dotnet/stack](../packs/dotnet/stack.md) | 8 | 7 | 88% |
 | [packs/dotnet/workspace](../packs/dotnet/workspace.md) | 1 | 1 | 100% |
 | [packs/svelte/components](../packs/svelte/components.md) | 12 | 2 | 17% |
-| [packs/svelte/data](../packs/svelte/data.md) | 11 | 0 | 0% |
+| [packs/svelte/data](../packs/svelte/data.md) | 12 | 0 | 0% |
 | [packs/svelte/ext/check-in](../packs/svelte/ext/check-in.md) | 4 | 0 | 0% |
 | [packs/svelte/ext/public-surfaces](../packs/svelte/ext/public-surfaces.md) | 7 | 0 | 0% |
 | [packs/svelte/rendering](../packs/svelte/rendering.md) | 2 | 0 | 0% |
@@ -901,6 +901,7 @@ The active release states 944 provisions in 4 groups across 5 areas.
 | litespec/packs/svelte/data#keep-request-state-in-svelte-context | [Keep Request State in Svelte Context](../packs/svelte/data.md#keep-request-state-in-svelte-context) | rule | svelte | frontend-data | component | implementation | no | required | guidance | Does any module-level `$state` hold shared mutable state? Check the module and frame sources for state outside context. |
 | litespec/packs/svelte/data#name-every-filter-axis-in-query-keys | [Name Every Filter Axis in Query Keys](../packs/svelte/data.md#name-every-filter-axis-in-query-keys) | rule | svelte | frontend-data | any | implementation | no | required | guidance | Does any query factory read page address or window location, omit a filter axis from its query key, or recompute a total, balance, open item set, or role the server already projects? Check the query and view modules. |
 | litespec/packs/svelte/data#page-a-list-on-the-server-or-in-the-client-never-both | [Page a List on the Server or in the Client, Never Both](../packs/svelte/data.md#page-a-list-on-the-server-or-in-the-client-never-both) | rule | svelte | frontend-data | route | implementation | no | required | guidance | Does any screen slice a server page client side and present the slice as the total, pass `hasMore` to a client table query, fetch a whole server list to page it locally, or sort a server page locally while claiming server order? Check the list screens and their query modules. |
+| litespec/packs/svelte/data#prefetch-route-data-without-failing-the-load | [Prefetch Route Data Without Failing the Load](../packs/svelte/data.md#prefetch-route-data-without-failing-the-load) | rule | svelte | frontend-data | route | implementation | no | required | guidance | Does any route load await a query read without catching its rejection, or call `ensureQueryData` for a read the page can draw an error state for? Check each `+page.ts` beside a route. |
 | litespec/packs/svelte/data#read-route-words-in-the-readers-language | [Read Route Words in the Reader's Language](../packs/svelte/data.md#read-route-words-in-the-readers-language) | convention | svelte | frontend-data | route | implementation | no | default | guidance | Does every scaffolded route read its screen through `readerWords` with no locale file import? Check the route imports under `src/routes`. |
 | litespec/packs/svelte/data#read-server-state-through-app-state-getters | [Read Server State Through App State Getters](../packs/svelte/data.md#read-server-state-through-app-state-getters) | rule | svelte | frontend-data | component | implementation | no | required | guidance | Does any component read `$app/stores` or `toStore`? Check the component sources. |
 | litespec/packs/svelte/data#resolve-copy-through-the-stack-dictionary-library | [Resolve Copy Through the Stack Dictionary Library](../packs/svelte/data.md#resolve-copy-through-the-stack-dictionary-library) | rule | svelte | frontend-data | any | implementation | no | required | guidance | Does every copy call site use the dictionary library with fill, plural, typed keys, and a declared fallback? Check the copy call sites under `src`. |

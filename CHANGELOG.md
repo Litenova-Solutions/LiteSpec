@@ -186,7 +186,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (659):
+Added (660):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -722,6 +722,7 @@ Added (659):
 - `litespec/packs/svelte/data#keep-request-state-in-svelte-context`
 - `litespec/packs/svelte/data#name-every-filter-axis-in-query-keys`
 - `litespec/packs/svelte/data#page-a-list-on-the-server-or-in-the-client-never-both`
+- `litespec/packs/svelte/data#prefetch-route-data-without-failing-the-load`
 - `litespec/packs/svelte/data#read-route-words-in-the-readers-language`
 - `litespec/packs/svelte/data#read-server-state-through-app-state-getters`
 - `litespec/packs/svelte/data#resolve-copy-through-the-stack-dictionary-library`
