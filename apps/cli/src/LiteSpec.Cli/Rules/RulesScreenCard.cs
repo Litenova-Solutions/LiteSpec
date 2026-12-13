@@ -53,6 +53,7 @@ static class RulesScreenCard
         if (Text(raw, RecordFields.Route) is { Length: > 0 } route)
         {
             lines.Add($"route: {route}");
+            lines.Add($"route mark: export const litespec = {{ implements: \"{id}\" }} as const satisfies LiteSpecMark; in the <script module> of the route file, with import type {{ LiteSpecMark }} from \"#lib/app/litespec-records.ts\"");
         }
 
         if (Text(raw, "archetype") is { Length: > 0 } archetype)
@@ -64,7 +65,7 @@ static class RulesScreenCard
         if (offers.Count > 0)
         {
             lines.Add($"offers: {string.Join(", ", offers)}");
-            lines.Add("offer rule: the route calls each offered use case or links to a screen whose route offers it, and it calls no use case the screen does not offer");
+            lines.Add("offer rule: the route calls each offered use case or links to a screen whose route offers it, and it calls no use case the screen does not offer; the check reads a link written as an href on a link or Button, an href entry in a command object, a goto() call, or a path literal or resolve() call in them");
         }
 
         var leadsTo = StringList(raw, RecordFields.LeadsTo);

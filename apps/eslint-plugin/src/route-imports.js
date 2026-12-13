@@ -34,7 +34,7 @@ function isI18nSource(source) {
  * Whether a route file may import an import source.
  * @param {string} source the import source as written.
  * @returns {boolean} true for a component, block, domain, or app module, a
- * module entry point (#lib/modules/<module>/index.ts), the query cache
+ * module entry point (#lib/modules/<module>/index, with .ts or .js or no extension), the query cache
  * library, a SvelteKit app helper or the route's generated types, a
  * generated contract file, the i18n dictionary, or a stylesheet.
  */
@@ -47,7 +47,7 @@ function isAllowedRouteImport(source) {
   ) {
     return true;
   }
-  if (/^#lib\/modules\/[^/]+\/index(\.ts)?$/.test(source)) {
+  if (/^#lib\/modules\/[^/]+\/index(\.(ts|js))?$/.test(source)) {
     return true;
   }
   if (

@@ -25,6 +25,10 @@ import "../app.css";</script><p>Invoices</p>`,
           languageOptions: svelte,
         },
         {
+          code: `import { readInvoiceQueryOptions } from "#lib/modules/invoicing/index.js";`,
+          filename: "src/routes/invoices/[invoiceId]/+page.ts",
+        },
+        {
           code: `import { noop } from "@tanstack/svelte-query";
 import { readInvoiceQueryOptions } from "#lib/modules/invoicing/index";
 import { load } from "./$types";`,
