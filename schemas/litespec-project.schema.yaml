@@ -166,7 +166,7 @@ properties:
       - path
       properties:
         kind:
-          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, or pipeline definitions.'
+          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, efcore repositories, pipeline definitions, use-case messages, webapi transport, or svelte use-case hooks.'
           type: string
           enum:
           - refusal-codes
@@ -180,9 +180,13 @@ properties:
           - domain-events
           - domain-exceptions
           - marten-repositories
+          - efcore-repositories
           - pipeline-definitions
+          - use-case-messages
+          - webapi-transport
+          - svelte-use-case-hooks
         stack:
-          description: 'The stack the target writes for: dotnet or android write C#, svelte writes TypeScript. Cast targets support dotnet and svelte; event decisions and closed sets need a .NET stack.'
+          description: 'The stack the target writes for: dotnet or android write C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks supports svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
           type: string
           enum:
           - dotnet
@@ -193,6 +197,10 @@ properties:
           $ref: '#/$defs/projectPath'
         namespace:
           description: 'The C# namespace of the generated files, with {module} or {Module} for the module name. Required for a .NET stack; unused for a TypeScript stack.'
+          type: string
+          minLength: 1
+        dbContext:
+          description: 'Optional qualified EF Core DbContext type name for efcore-repositories targets, such as Claimwick.Platform.Persistence.Context.ClaimwickDbContext.'
           type: string
           minLength: 1
       allOf:

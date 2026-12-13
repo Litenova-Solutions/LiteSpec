@@ -25,6 +25,19 @@ The command reads the built project model and writes one file set per `sync` tar
 - `domain-exceptions` writes, per rule that names a refusal its aggregate declares, one C# file `<Exception>DomainException.generated.cs` in the declaring aggregate's `Exceptions` folder under the resolved module folder: a public sealed partial class deriving from the kernel `DomainException`, marked with the rule it implements, whose constructor passes the refusal meaning to the base. It declares no `Code` member, so the generator writes the `Code` override from the rule's refusal into its partial part.
 - `marten-repositories` writes, per aggregate record, one C# file `Marten<Aggregate>Repository.generated.cs` in `Infrastructure/Persistence/` when the consumer declares Marten as its .NET ORM and no hand-written repository implements `I<Aggregate>Repository`: an internal sealed partial class over the scoped document session that loads by identity and refuses an unknown identity with the aggregate's not-found domain exception, and stages stores for the pipeline commit. It stages removals too when a command whose name opens with `remove`, `delete`, or `erase` writes the aggregate. The partial declaration leaves room for hand-written custom methods beside the generated file.
 - `pipeline-definitions` writes, per command or query use case that declares a pipeline position, one C# file `<Message>Definitions.generated.cs` in `Application/UseCases/<Aggregates>/<UseCase>/Definitions/`: one sealed definition class per declared position, in authorization, audit, tenancy and idempotency order, built from the record's access, audit and idempotency facts, so a record change regenerates the declarations instead of leaving scaffolded copies stale.
+- `efcore-repositories` writes, per aggregate record, one C# file `EfCore<Aggregate>Repository.generated.cs` in `Infrastructure/Persistence/<Aggregates>/` under the resolved target folder when the consumer declares EF Core as its .NET ORM (`stackConfig.dotnet.persistence.orm: efcore`) and no hand-written non-generated file in the module implements `I<Aggregate>Repository`: an internal sealed partial class over the `dbContext` type the target names, loading by identity and refusing an unknown identity with the aggregate's not-found domain exception, staging stores through `Set<<Aggregate>>().Add(aggregate)`, and staging removals when a command whose name opens with `remove`, `delete`, or `erase` writes the aggregate. Without `dbContext` the class injects `<Module>DbContext` from `<namespace>.Infrastructure.Persistence`.
+- `use-case-messages` writes, per command or query use case record, one C# file `<Message>.generated.cs` in the use case `Inputs` folder and one `<Result>.generated.cs` in `Outputs`, under `Application/<Aggregates>/<Stem>/` for an aggregate use case or `Application/<Stem>/` for a module-level use case: a public sealed partial record implementing the command or query interface with the `<implements>` mark of the use case record identifier. A hand-written `<Message>.cs` or `<Result>.cs` in the same folder suppresses the generated file of the same name.
+- `webapi-transport` writes, per use case record reachable over HTTP, transport models in the use case WebApi folder under the resolved target folder (`WebApi/<Aggregates>/<Stem>/` for an aggregate use case or `WebApi/<Stem>/` for a module-level use case): `<Stem>Request.generated.cs` in `Requests/` when the use case declares HTTP-bound inputs, `<Stem>Response.generated.cs` in `Responses/` when it declares outputs, and `<Stem>EndpointContract.generated.cs` holding the HTTP method, route pattern, success status, and permission and refusal constants of the endpoint. A hand-written non-generated file of the same name in the same folder suppresses the generated file, and server-derived inputs such as the actor, the tenant, and the clock stay out of the request model.
+- `svelte-use-case-hooks` writes one TypeScript file, `use-case-hooks.generated.ts`, in the target folder: for every HTTP-reachable use case at least one browser screen calls, and for every HTTP use case when no screen calls are wired yet, a typed contract naming the use case identifier, its kind, its HTTP method and path, and its refusal codes, with a query key factory and a typed refusal-code union for queries and, for commands, an `invalidates` list holding every query use case that reads an aggregate the command writes.
+
+The four Wave 2 targets share the `sync` list shape of the targets above; each entry names the folder the files go in, and the .NET targets name the C# namespace:
+
+| Target | Stack | Generated files | Hand-written override | Required configuration |
+|:---|:---|:---|:---|:---|
+| `efcore-repositories` | `dotnet` | `Infrastructure/Persistence/<Aggregates>/EfCore<Aggregate>Repository.generated.cs` | A hand-written file implementing `I<Aggregate>Repository` suppresses the file | `path`, `namespace`; optional `dbContext`; `orm: efcore` |
+| `use-case-messages` | `dotnet` | `Inputs/<Message>.generated.cs` and `Outputs/<Result>.generated.cs` under `Application/<Aggregates>/<Stem>/` or `Application/<Stem>/` | Hand-written `<Message>.cs` or `<Result>.cs` in the same folder suppresses that file | `path`, `namespace` |
+| `webapi-transport` | `dotnet` | `Requests/<Stem>Request.generated.cs`, `Responses/<Stem>Response.generated.cs`, and `<Stem>EndpointContract.generated.cs` under `WebApi/<Aggregates>/<Stem>/` or `WebApi/<Stem>/` | Hand-written file of the same name suppresses that file | `path`, `namespace` |
+| `svelte-use-case-hooks` | `svelte` | `use-case-hooks.generated.ts` in the target folder | None; `litespec sync` rewrites the file on every run | `path` only; omit `namespace` |
 
 For each frontend whose project file entry names a `client`, the command also writes three TypeScript files beside the client at `<client package>/src/litespec/`:
 
@@ -54,7 +67,7 @@ A C# target with no module holding its kind writes no files, and a TypeScript ta
 
 Every file opens with a header line saying `litespec sync` wrote it from the records and naming the command to rerun, followed by `// <auto-generated/>`. The header carries no tool version. On its first run in a consumer, the command deletes the matching old `<Module><Kind>.generated.cs` file it replaces.
 
-For a .NET stack the `path` may hold `{module}` for the record module name or `{Module}` for the same name in PascalCase, and each module writes its file into its own resolved folder. Without a placeholder each module writes into `<path>/<Module>/`. The `namespace` names the C# namespace with the same placeholders. For `kind: cast`, `path` and `namespace` name the target folder and namespace directly without module placeholders. A `svelte` stack target writes `cast.ts` when `kind` is `cast`, and writes nothing for other kinds because frontend clients own those TypeScript tables.
+For a .NET stack the `path` may hold `{module}` for the record module name or `{Module}` for the same name in PascalCase, and each module writes its file into its own resolved folder. Without a placeholder each module writes into `<path>/<Module>/`. The `namespace` names the C# namespace with the same placeholders. For `kind: cast`, `path` and `namespace` name the target folder and namespace directly without module placeholders. A `svelte` stack target writes `cast.ts` when `kind` is `cast` and `use-case-hooks.generated.ts` when `kind` is `svelte-use-case-hooks`, and writes nothing for other kinds because frontend clients own those TypeScript tables.
 
 With `--check` the command writes nothing, lists each file it would write, rewrite, or delete, and exits 1 when any would change.
 
@@ -93,6 +106,75 @@ List the files that would change, without writing:
 ```bash
 litespec sync --root ../consumer --check
 ```
+
+Declare an EF Core repository target for a Claimwick module. The project file sets `stackConfig.dotnet.persistence.orm` to `efcore`, and the target names the qualified DbContext type the module registers; a project on the Marten ORM writes no files for this target:
+
+```yaml
+sync:
+  - kind: efcore-repositories
+    stack: dotnet
+    path: apps/api/src/Modules/{module}
+    namespace: Claimwick.{Module}
+    dbContext: Claimwick.Platform.Persistence.Context.ClaimwickDbContext
+```
+
+Declare the use-case message and transport targets for the same module. A hand-written `.cs` file already standing in `Inputs`, `Outputs`, `Requests`, or `Responses` keeps its place, and `litespec sync` omits the generated file of the same name:
+
+```yaml
+sync:
+  - kind: use-case-messages
+    stack: dotnet
+    path: apps/api/src/Modules/{module}
+    namespace: Claimwick.{Module}
+  - kind: webapi-transport
+    stack: dotnet
+    path: apps/api/src/Modules/{module}
+    namespace: Claimwick.{Module}
+```
+
+Declare the Svelte hooks target for the Claimwick web client. The one generated file holds a contract per HTTP use case, a query key factory per query, and the queries each command invalidates:
+
+```yaml
+sync:
+  - kind: svelte-use-case-hooks
+    stack: svelte
+    path: apps/web/src/lib/litespec
+```
+
+```ts
+export const listExpensesKeys = {
+  all: ['spending', 'list-expenses'] as const,
+  detail: (params?: Record<string, unknown>) => ['spending', 'list-expenses', params] as const,
+};
+
+export type ListExpensesRefusalCode = never;
+
+export const listExpensesContract = {
+  id: 'use-case/spending.list-expenses',
+  kind: 'query',
+  method: 'GET',
+  path: '/api/expenses',
+  refusals: [] as const,
+} as const;
+
+export type SubmitExpenseRefusalCode = 'spending.receipt-missing' | 'spending.late-submission';
+
+export const submitExpenseContract = {
+  id: 'use-case/spending.submit-expense',
+  kind: 'command',
+  method: 'POST',
+  path: '/api/expenses',
+  invalidates: ['use-case/spending.list-expenses', 'use-case/spending.get-expense'] as const,
+  refusals: ['spending.receipt-missing', 'spending.late-submission'] as const,
+} as const;
+```
+
+A command invalidates the queries that read the aggregates it writes. Both spending commands write the expense aggregate, so each one drops the cached expense queries:
+
+| Command contract | Invalidated query contracts |
+|:---|:---|
+| `submitExpenseContract` | `listExpensesContract`, `getExpenseContract` |
+| `approveExpenseContract` | `listExpensesContract`, `getExpenseContract` |
 
 ## Underneath
 

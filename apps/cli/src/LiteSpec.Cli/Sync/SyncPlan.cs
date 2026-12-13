@@ -47,7 +47,7 @@ static partial class SyncPlan
         foreach (var target in model.Config.Sync)
         {
             if (target.Stack is not ("dotnet" or "android")
-                && !(target.Kind == "cast" && target.Stack == "svelte"))
+                && !((target.Kind is "cast" or "svelte-use-case-hooks") && target.Stack == "svelte"))
             {
                 continue;
             }
@@ -77,10 +77,40 @@ static partial class SyncPlan
 
         if (target.Kind is not (
             "refusal-codes" or "permissions" or "event-decisions" or "closed-sets" or "module-wiring" or "cast"
-            or "typed-ids" or "aggregate-states" or "domain-events" or "domain-exceptions" or "marten-repositories" or "pipeline-definitions"))
+            or "typed-ids" or "aggregate-states" or "domain-events" or "domain-exceptions" or "marten-repositories"
+            or "efcore-repositories" or "pipeline-definitions" or "use-case-messages" or "webapi-transport"
+            or "svelte-use-case-hooks"))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories or pipeline-definitions.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport or svelte-use-case-hooks.";
             return false;
+        }
+
+        if (target.Kind == "svelte-use-case-hooks")
+        {
+            if (target.Stack != "svelte")
+            {
+                error = $"Sync target 'svelte-use-case-hooks' does not support stack '{target.Stack}'; use svelte.";
+                return false;
+            }
+
+            return true;
+        }
+
+        if (target.Kind is "efcore-repositories" or "use-case-messages" or "webapi-transport")
+        {
+            if (target.Stack != "dotnet")
+            {
+                error = $"Sync target '{target.Kind}' does not support stack '{target.Stack}'; use dotnet.";
+                return false;
+            }
+
+            if (target.Namespace.Length == 0)
+            {
+                error = $"Sync target '{target.Kind}' for stack '{target.Stack}' names no namespace.";
+                return false;
+            }
+
+            return true;
         }
 
         if (target.Kind == "cast")
@@ -163,10 +193,34 @@ static partial class SyncPlan
                 CollectMartenRepositories(model, target, files);
                 return files;
             }
+            case "efcore-repositories":
+            {
+                var files = new List<SyncedFile>();
+                CollectEfCoreRepositories(model, target, files);
+                return files;
+            }
             case "pipeline-definitions":
             {
                 var files = new List<SyncedFile>();
                 CollectPipelineDefinitions(model, target, files);
+                return files;
+            }
+            case "use-case-messages":
+            {
+                var files = new List<SyncedFile>();
+                CollectUseCaseMessages(model, target, files);
+                return files;
+            }
+            case "webapi-transport":
+            {
+                var files = new List<SyncedFile>();
+                CollectWebApiTransport(model, target, files);
+                return files;
+            }
+            case "svelte-use-case-hooks":
+            {
+                var files = new List<SyncedFile>();
+                CollectSvelteUseCaseHooks(model, target, files);
                 return files;
             }
             default:
@@ -216,6 +270,30 @@ static partial class SyncPlan
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectPipelineDefinitions(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated EF Core repository files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectEfCoreRepositories(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated use-case command, query, and result message files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectUseCaseMessages(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated WebApi request, response, and endpoint contract files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectWebApiTransport(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated Svelte use-case hook contracts when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectSvelteUseCaseHooks(ProjectModel model, SyncTarget target, List<SyncedFile> files);
 
     /// <summary>Renders the TypeScript files of every frontend that names a client.</summary>
     /// <param name="model">The built project model the files render from.</param>

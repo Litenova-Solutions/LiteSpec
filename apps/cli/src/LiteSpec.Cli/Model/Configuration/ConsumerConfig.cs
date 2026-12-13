@@ -668,9 +668,11 @@ sealed class ConsumerConfig
                 && JsonValues.PropString(target, "stack") is { Length: > 0 } stack
                 && JsonValues.PropString(target, "path") is { Length: > 0 } path)
             {
+                var dbContext = JsonValues.PropString(target, "dbContext");
                 found.Add(new SyncTarget(
                     kind, stack, path,
-                    JsonValues.PropString(target, "namespace") ?? ""));
+                    JsonValues.PropString(target, "namespace") ?? "",
+                    dbContext is { Length: > 0 } ? dbContext : null));
             }
         }
 

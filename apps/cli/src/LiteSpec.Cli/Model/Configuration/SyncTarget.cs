@@ -9,4 +9,5 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <param name="Stack">The stack the target writes for: dotnet or android writes C#, svelte writes TypeScript.</param>
 /// <param name="Path">The folder the target writes into, relative to the consumer root with forward slashes, with {module} or {Module} for the module name on a .NET stack.</param>
 /// <param name="Namespace">The C# namespace of the synced files, with {module} or {Module} for the module name; empty when the declaration names none.</param>
-sealed record SyncTarget(string Kind, string Stack, string Path, string Namespace);
+/// <param name="DbContext">The optional qualified EF Core DbContext type name for <c>efcore-repositories</c> targets; null when omitted.</param>
+sealed record SyncTarget(string Kind, string Stack, string Path, string Namespace, string? DbContext = null);
