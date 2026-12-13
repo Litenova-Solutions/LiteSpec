@@ -28,6 +28,8 @@
 	export interface DetailPageLabels {
 		// The page title: the header title when no record is drawn, and the header title of a master-detail page.
 		title: string;
+		// The browser tab and document title. Without it the document title is the page title.
+		documentTitle?: string;
 		description?: string;
 		// Text of the back link, and of the not-found action that returns to the list.
 		back: string;
@@ -230,6 +232,7 @@
 <div data-state={shown} class={cn('@container w-full min-w-0', className)}>
 	<PageFrame
 		title={headerTitle}
+		documentTitle={labels.documentTitle}
 		description={labels.description}
 		{backHref}
 		backLabel={labels.back}

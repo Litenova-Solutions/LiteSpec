@@ -24,6 +24,7 @@
 
 	let {
 		title,
+		documentTitle,
 		description,
 		backHref,
 		backLabel = 'Back',
@@ -48,6 +49,8 @@
 		children
 	}: {
 		title: string;
+		// The browser tab and document title. Without it the document title is the page title.
+		documentTitle?: string;
 		description?: string;
 		backHref?: string;
 		backLabel?: string;
@@ -97,6 +100,10 @@
 			(errorTraceId != null && errorTraceId !== '')
 	);
 </script>
+
+<svelte:head>
+	<title>{documentTitle ?? title}</title>
+</svelte:head>
 
 <div class={cn('@container w-full min-w-0 print:max-w-none', className)}>
 	{#if hideHeader}

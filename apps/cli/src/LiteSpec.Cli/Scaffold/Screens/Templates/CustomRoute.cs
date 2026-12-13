@@ -23,10 +23,6 @@ static class CustomRoute
         lines.Add("  // This screen has the custom archetype: compose PageFrame with the layout primitives.");
         lines.Add("</script>");
         lines.Add("");
-        lines.Add("<svelte:head>");
-        lines.Add($"  <title>{title}</title>");
-        lines.Add("</svelte:head>");
-        lines.Add("");
         lines.Add($"<PageFrame title=\"{title}\" state=\"ready\">");
         lines.Add("  {#snippet children()}");
         lines.Add("    <Stack>");

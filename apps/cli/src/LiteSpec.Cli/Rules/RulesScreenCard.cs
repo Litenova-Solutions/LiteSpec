@@ -64,6 +64,7 @@ static class RulesScreenCard
         if (offers.Count > 0)
         {
             lines.Add($"offers: {string.Join(", ", offers)}");
+            lines.Add("offer rule: the route calls each offered use case or links to a screen whose route offers it, and it calls no use case the screen does not offer");
         }
 
         var leadsTo = StringList(raw, RecordFields.LeadsTo);

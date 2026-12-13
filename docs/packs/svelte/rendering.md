@@ -9,7 +9,7 @@ A Svelte route meets the reader through its link text and its search result. Thi
 
 ### How Routes Describe Themselves
 
-A public route carries a title, a description, a canonical address, and an indexing policy. Search results and shared links read those four values. A console route carries a `noindex` marker, so search tools skip the address.
+A public route carries a title, a description, a canonical address, and an indexing policy. Search results and shared links read those four values. A console route carries a `noindex` marker, so search tools skip the address. A route drawn through a page template takes its document title from the template, which sets it from the page title or the `documentTitle` label, so the route writes no `<title>` of its own.
 
 A failing route draws the shared problem state on the error surface. The Claimwick expense list shows that state with its trace identifier when the list load fails. One surface keeps every failure in the same shape with the same recovery.
 
@@ -29,11 +29,11 @@ A SvelteKit route keeps navigation stable with a browser query client that holds
 
 **Applies to:** artifact: route
 
-**Statement:** A public route MUST define its title, its description, its canonical address, and its indexing policy, while a private route refuses indexing.
+**Statement:** A public route MUST define its title, its description, its canonical address, and its indexing policy, while a private route refuses indexing and a route drawn through a page template takes its title from the template.
 
 **Rationale:** Link text and search results read the title, description, canonical address, and indexing policy. A bare address tells the reader nothing about the page behind it. An indexed console address puts a signed-in view in public search, so private routes carry `noindex`.
 
-**Example:** A channel route states `og:*` tags and one alternate per language. A console route carries a `noindex` meta tag in its document.
+**Example:** A channel route states `og:*` tags and one alternate per language. A console route carries a `noindex` meta tag in its document and gets its title from `ListPage`, which sets the browser tab to the page title.
 
 **Reviewed for:** Does every public route define its title, description, canonical address, and indexing policy, with every private route carrying a `noindex` marker? Check the route metadata.
 

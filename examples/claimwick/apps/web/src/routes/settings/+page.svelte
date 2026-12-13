@@ -99,7 +99,6 @@
 </script>
 
 <svelte:head>
-  <title>{screen.title}</title>
   <meta name="robots" content="noindex" />
 </svelte:head>
 

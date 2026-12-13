@@ -54,6 +54,26 @@ extensions:
     activationScope: project
     replaces: []
     switchesOn: []
+  public-surfaces:
+    path: docs/packs/svelte/ext/public-surfaces.md
+    activationScope: project
+    replaces: []
+    switchesOn: []
+    registryItems:
+    - litespec-hold-timer-helpers
+    - litespec-hold-timer
+    - litespec-public-shell
+    - litespec-ticket-view
+    - litespec-theme-contrast-helpers
+  check-in:
+    path: docs/packs/svelte/ext/check-in.md
+    activationScope: project
+    replaces: []
+    switchesOn: []
+    registryItems:
+    - litespec-check-in-helpers
+    - litespec-check-in-panel
+    - litespec-sync-status
 stack:
   dotnet: '11'
   android: '36'

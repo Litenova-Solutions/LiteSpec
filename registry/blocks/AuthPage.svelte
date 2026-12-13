@@ -7,6 +7,8 @@
 
 	export interface AuthPageLabels {
 		title: string;
+		// The browser tab and document title. Without it the document title is the page title.
+		documentTitle?: string;
 		description?: string;
 		// Keyed by field name, the same as FormPage.
 		fields: FormFieldsLabels;
@@ -120,6 +122,10 @@
 	const errorCopy = $derived(labels.states.error);
 	const forbiddenCopy = $derived(labels.states.forbidden);
 </script>
+
+<svelte:head>
+	<title>{labels.documentTitle ?? labels.title}</title>
+</svelte:head>
 
 {#snippet authCard()}
 	<Card.Root class="w-full max-w-md">

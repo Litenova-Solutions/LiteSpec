@@ -39,7 +39,7 @@ function fileWithContent(pathName: string, content: string): RegistryFileWithCon
 describe("the catalog on disk", () => {
   it("holds every registry item exactly once, in the nine categories", () => {
     const registry = loadRegistry();
-    assert.strictEqual(registry.items.length, 96);
+    assert.strictEqual(registry.items.length, 104);
     assert.strictEqual(catalog.byName.has("litespec-date-picker"), false);
     assert.strictEqual(catalog.byName.has("litespec-filter-bar"), false);
     assert.strictEqual(catalog.items.length, registry.items.length);
@@ -73,7 +73,7 @@ describe("the catalog on disk", () => {
     );
     assert.deepStrictEqual(
       catalog.categories.map((category) => category.items.length),
-      [2, 13, 5, 17, 1, 13, 4, 9, 32],
+      [3, 13, 5, 18, 1, 14, 4, 11, 35],
     );
 
     const categorized = catalog.categories.flatMap((category) => category.items.map((entry) => entry.name));
@@ -158,8 +158,8 @@ describe("the catalog on disk", () => {
       assert.strictEqual(entry.prev?.pageUrl, prior.pageUrl, entry.name);
       assert.strictEqual(prior.next?.name, entry.name, prior.name);
     }
-    assert.strictEqual(catalogEntry("litespec-page-frame").prev?.name, "litespec-shell-topbar");
-    assert.strictEqual(catalogEntry("litespec-shell-topbar").next?.name, "litespec-page-frame");
+    assert.strictEqual(catalogEntry("litespec-page-frame").prev?.name, "litespec-public-shell");
+    assert.strictEqual(catalogEntry("litespec-public-shell").next?.name, "litespec-page-frame");
   });
 
   it("links every block to standard pages under the version", () => {

@@ -9,6 +9,8 @@
 	export interface LandingPageLabels {
 		// The product's name, the one h1.
 		title: string;
+		// The browser tab and document title. Without it the document title is the page title.
+		documentTitle?: string;
 		// The one sentence that says what the product is for.
 		lead: string;
 		// The copy of the error state, drawn above the next job.
@@ -51,6 +53,10 @@
 
 	const errorCopy = $derived(labels.states?.error);
 </script>
+
+<svelte:head>
+	<title>{labels.documentTitle ?? labels.title}</title>
+</svelte:head>
 
 <div data-state={state} class={cn('@container w-full min-w-0 max-w-form-body', className)}>
 	<Stack gap="section">

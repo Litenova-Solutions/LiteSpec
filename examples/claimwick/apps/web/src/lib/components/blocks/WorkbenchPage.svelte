@@ -38,6 +38,8 @@
 
 	export interface WorkbenchPageLabels {
 		title: string;
+		// The browser tab and document title. Without it the document title is the page title.
+		documentTitle?: string;
 		description?: string;
 		back?: string;
 		// Accessible name of the mode tabs. Defaults to Sections.
@@ -436,6 +438,7 @@
 <div data-state={shown} class={cn('@container w-full min-w-0', className)}>
 	<PageFrame
 		title={labels.title}
+		documentTitle={labels.documentTitle}
 		description={labels.description}
 		{backHref}
 		backLabel={labels.back ?? 'Back'}

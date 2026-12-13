@@ -115,7 +115,6 @@
 </script>
 
 <svelte:head>
-  <title>{record === null ? screen.missing : record.description}</title>
   <meta name="robots" content="noindex" />
 </svelte:head>
 

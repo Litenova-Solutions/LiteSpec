@@ -53,6 +53,8 @@
 
 	export interface SettingsPageLabels {
 		title: string;
+		// The browser tab and document title. Without it the document title is the page title.
+		documentTitle?: string;
 		description?: string;
 		back?: string;
 		// The accessible name of the section rail.
@@ -395,6 +397,7 @@
 <div data-state={shown} class={cn('@container w-full min-w-0', className)}>
 	<PageFrame
 		title={labels.title}
+		documentTitle={labels.documentTitle}
 		description={labels.description}
 		{backHref}
 		backLabel={labels.back ?? 'Back'}

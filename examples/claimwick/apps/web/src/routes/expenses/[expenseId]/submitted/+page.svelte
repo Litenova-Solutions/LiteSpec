@@ -66,7 +66,6 @@
 </script>
 
 <svelte:head>
-  <title>{screen.documentTitle}</title>
   <meta name="robots" content="noindex" />
 </svelte:head>
 

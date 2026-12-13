@@ -17,7 +17,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 ### Part A: Stack Packs and Extensions
 
 - LiteSpec ships three Stack Packs: `dotnet` for the backend, `svelte` for the web frontend, and `android` for the mobile client. Selecting a stack applies its folder with the shared folders above it. `blazor` and `react` leave the tree with their templates, guides and checks.
-- Five optional extensions remain: `delivery`, `ai-mcp`, `compat`, `realtime` and `plans`. Eight extensions fold into Core (`audit`, `tenancy`, `concurrency`, `jobs`, `outbox`, `integrations`, `locale`, `lifecycle`) and four retire (`cache`, `customer-rules`, `devices`, `queues`).
+- Seven optional extensions remain: `delivery`, `ai-mcp`, `compat`, `realtime` and `plans` for any stack, and `public-surfaces` and `check-in` for the Svelte stack. Eight extensions fold into Core (`audit`, `tenancy`, `concurrency`, `jobs`, `outbox`, `integrations`, `locale`, `lifecycle`) and four retire (`cache`, `customer-rules`, `devices`, `queues`).
 - A use case declaring an MCP tool mounts it from a declared MCP server; `mcp-tool-unmounted` reports one no server exposes.
 - Rulebooks replace the knowledge layer: the `knowledge-area` record type is now `rulebook` with id `rulebook/<name>`, `reference-data` is now `rule-table` with id `rule-table/<rulebook>.<table>`, behavior folders move from `knowledge/` to `rulebooks/`, and typed folders move from `reference-data/` to `rule-tables/`.
 - Rules and reference values live in one of four homes: universal structural primitives stay in `Kernel`, rules people edit while the product runs live on the owning aggregate root, tables read by one module live in that module's `Domain/Rulebooks/`, and compiled rules read by two or more modules live in `src/Rulebooks/` with one variant set project per variant, wired through `Platform/Rulebooks/` and the hosts. A rulebook model references only the base class library and the Kernel, and `LS1001` reports any other reference. Claimwick's travel rules ship as the `Claimwick.Travel` model with a `Germany` set and a `Netherlands` set. `LS2038` reports a module naming a variant set type, `LS2039` reports logic in a variant set, and `LS2040` reports a rulebook key built from a string literal.
@@ -126,11 +126,11 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 ### Part L: Four-Layer Svelte UI, UI Registry, Page Layouts, and Lint Plugin
 
 - The Svelte UI stack moves to four layers: upstream shadcn-svelte v1 primitives installed inline into `src/lib/components/ui/`, copy-in UI Registry items in `src/lib/components/blocks/`, product domain components in `src/lib/domain/`, and thin routes in `src/routes/`. The `@litespec/ui-svelte` wrapper package and generated Svelte route output are removed; `litespec sync` writes typed `screen-contracts.generated.ts`, navigation, permissions, refusals, capabilities, closed sets, event decisions, and cast data instead.
-- `registry/registry.json` ships 96 items: 64 UI Registry items and 32 helper modules (`registry:lib`). The UI Registry items are 2 application shells (`AppShell`, `ShellTopbar`), `PageFrame`, the 11 page templates (`ListPage`, `HomePage`, `DetailPage`, `FormPage`, `WizardPage`, `SettingsPage`, `WorkbenchPage`, `ReportPage`, `AuthPage`, `OutcomePage`, `LandingPage`), `UnderlineTabs`, 5 layout primitives (`Stack`, `Cluster`, `Grid`, `Split`, `Section`), data display and workflow items (`DataTable`, `ChartCard`, `MetricStrip`, `BreakdownList`, `QueueList`, `EmptyState`, `StatusBadge`, `FactList`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `ActionBannerStrip`, `ErrorSummary`, `UnsavedChangesGuard`, `Money`, `DocumentViewer`, `Timeline`, `ReviewAndConfirm`, `PermissionMatrix`, `CapacityMeter`, `ConditionBuilder`, `CalendarView`, `ReportTree`, `ReconciliationMatcher`, `ImportMapper`, `TimeSeriesChart`, `FunnelChart`, `Sparkline`), input items (`TableToolbar`, `Combobox`, `MultiSelectCombobox`, `DateInput`, `DateRangePicker`, `FormFields`, `MoneyInput`, `LineItemsEditor`, `FileUpload`, `PeriodPicker`, `TimeInput`, `DateTimeInput`), and overlays (`ConfirmDialog`, `CompanionSheet`, `CommandPalette`, `DetailDrawer`). The helper modules hold the pure logic of the items that share it: shell, overlay, combobox, chart, table, table toolbar, fact list, workflow, date input, list and detail layout, flow layout, layout primitive, page template, home page, money input, line items, file upload, document viewer, timeline, review and confirm, permission matrix, capacity, period, calendar, condition, report tree, import, reconciliation, chart recipe, date-time, report page, and value format helpers.
+- `registry/registry.json` ships 104 items: 69 UI Registry items and 35 helper modules (`registry:lib`). The UI Registry items are 2 application shells (`AppShell`, `ShellTopbar`), `PageFrame`, the 11 page templates (`ListPage`, `HomePage`, `DetailPage`, `FormPage`, `WizardPage`, `SettingsPage`, `WorkbenchPage`, `ReportPage`, `AuthPage`, `OutcomePage`, `LandingPage`), `UnderlineTabs`, 5 layout primitives (`Stack`, `Cluster`, `Grid`, `Split`, `Section`), data display and workflow items (`DataTable`, `ChartCard`, `MetricStrip`, `BreakdownList`, `QueueList`, `EmptyState`, `StatusBadge`, `FactList`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `ActionBannerStrip`, `ErrorSummary`, `UnsavedChangesGuard`, `Money`, `DocumentViewer`, `Timeline`, `ReviewAndConfirm`, `PermissionMatrix`, `CapacityMeter`, `ConditionBuilder`, `CalendarView`, `ReportTree`, `ReconciliationMatcher`, `ImportMapper`, `TimeSeriesChart`, `FunnelChart`, `Sparkline`), input items (`TableToolbar`, `Combobox`, `MultiSelectCombobox`, `DateInput`, `DateRangePicker`, `FormFields`, `MoneyInput`, `LineItemsEditor`, `FileUpload`, `PeriodPicker`, `TimeInput`, `DateTimeInput`), and overlays (`ConfirmDialog`, `CompanionSheet`, `CommandPalette`, `DetailDrawer`), plus the five items that two extensions own (`HoldTimer`, `PublicShell`, `TicketView`, `CheckInPanel`, `SyncStatus`). The helper modules hold the pure logic of the items that share it: shell, overlay, combobox, chart, table, table toolbar, fact list, workflow, date input, list and detail layout, flow layout, layout primitive, page template, home page, money input, line items, file upload, document viewer, timeline, review and confirm, permission matrix, capacity, period, calendar, condition, report tree, import, reconciliation, chart recipe, date-time, report page, hold timer, theme contrast, check-in, and value format helpers.
 - `DateInput` carries the calendar picker, so `DatePicker` is removed, and `TableToolbar` carries the filter tabs, facets and range presets, so `FilterBar` is removed. Each keeps every capability of both former items.
 - Every UI Registry item records its pattern, its source and its departures in `meta`, and the pattern source was opened and read on the date it is recorded.
 - `DataTable` and `table-helpers` give every column a required `kind` (`money`, `quantity`, `date`, `date-time`, `status`, `id` or `text`) that decides alignment, number rendering and truncation; money and quantity cells hold decimal text and the summary row sums them exactly. Row actions render inline up to two distinct actions and in a menu from three, and an action takes an optional icon.
-- `PageFrame` splits the page header from the page-state surface, takes no `width` and has no centered variant, offers at most four header commands, and refuses a blank title. `AppShell` owns the one `main` landmark and takes `currentPath`. `UnderlineTabs` in navigation mode renders links. `DetailDrawer` honors `size`, and `AttentionChips` "View all" navigates. `StatusBadge` takes `labelMode` and `EmptyState` takes `kind`.
+- `PageFrame` splits the page header from the page-state surface, takes no `width` and has no centered variant, offers at most four header commands, and refuses a blank title. `PageFrame` and the three templates that draw their own h1 (`AuthPage`, `OutcomePage`, `LandingPage`) set the document title from the page title, or from `documentTitle` when a route needs a different tab text, so a route drawn through a template writes no `<title>`. `AppShell` owns the one `main` landmark and takes `currentPath`. `UnderlineTabs` in navigation mode renders links. `DetailDrawer` honors `size`, and `AttentionChips` "View all" navigates. `StatusBadge` takes `labelMode` and `EmptyState` takes `kind`.
 - The options that let a route choose a layout are removed from the items: the settings page mobile navigation mode, the dashboard split ratio, the shell content width, the detail page sticky footer and badge snippet, and the centered and width variants of the page frame.
 - `litespec ui registry` adds offline `list`, `show <name>`, `add <name>`, and `diff [<name>]` commands that read the bundled UI Registry without network access, and the standalone showcase in `apps/registry` publishes interactive previews at `/7.0.0/registry` with individual manifests at `/7.0.0/r/<name>.json`.
 - The primitives are the 44 upstream shadcn-svelte primitives pinned at 1.8.2 in the `nova` style, each matching its upstream source with the registry command's substitutions applied; `card-header` is the one named exception, with a grid track of `minmax(0,1fr)`. The light `--input` border token reaches 3:1 contrast. The starter and the UI Registry Preview no longer depend on `@tanstack/table-core`, and the starter adds `svelte-sonner`.
@@ -168,6 +168,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - The shell, page frame, data table and report tree print without navigation, commands, selection controls or clipped tables: the sidebar, topbar, commands and skip link are hidden in print media, a table region shows all its rows with a repeated header row and no inner scroll, and a row does not break across pages.
 - The UI Registry Preview gallery draws a page by its slug first and by its archetype otherwise, so an archetype can have more than one fixture screen; it gains a Claimwick reconciliation workbench, a spend report with category subtotals, and an import wizard.
 - An extension can own UI Registry items: an extension entry in `litespec.manifest.yaml` may list `registryItems`, an item names its extension in `meta.extension`, `litespec ui registry list` and `show` print it, and `add` installs an extension item only when the project selects the extension. `litespec-maintain validate` reports `REGISTRY_EXTENSION_UNKNOWN`, `REGISTRY_EXTENSION_LISTING` and `REGISTRY_EXTENSION_DEPENDENCY`.
+- `public-surfaces` and `check-in` are the first extensions that own UI Registry items. `public-surfaces` owns `HoldTimer` (a countdown that warns before expiry, speaks at four moments only, and offers an extend action only when the route supplies one), `PublicShell` (a skip link, one main region and a navigation that wraps below 40rem), `TicketView` (a printable ticket whose void state says so in words and draws no code graphic) and the contrast helpers that check tenant colors against the WCAG 2.2 minimums with the unrounded ratio. `check-in` owns `CheckInPanel` (manual search beside an optional camera scan) and `SyncStatus`, and draws a check made offline as queued, never as admitted. Both pages sit under `docs/packs/svelte/ext/`, and each ships its provisions, a Preview demo and stress rows.
 - `FactList` draws its change links as one link button whether they leave the page or stay on it.
 - `ListPage`, `ReportPage` and `WorkbenchPage` take `onRetry` and `labels.retry` and draw the retry button of their error state, as `HomePage` and `DetailPage` already did.
 - An input of kind `id` that identifies an aggregate is route-bound when the screen's route has a `<aggregate>Id` parameter and the command takes exactly one input that identifies it. The screen contract carries `fromRoute` on that field, the form, workbench, settings and wizard templates draw no control for it, and the scaffold fills it from the route parameter.
@@ -185,7 +186,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (643):
+Added (659):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -726,6 +727,22 @@ Added (643):
 - `litespec/packs/svelte/data#resolve-copy-through-the-stack-dictionary-library`
 - `litespec/packs/svelte/data#supply-the-idempotency-key-value-in-generated-routes`
 - `litespec/packs/svelte/data#use-generated-contracts-directly-in-routes-and-modules`
+- `litespec/packs/svelte/ext/check-in#announce-only-the-sync-state-word`
+- `litespec/packs/svelte/ext/check-in#draw-an-offline-check-as-queued-until-the-server-admits-it`
+- `litespec/packs/svelte/ext/check-in#offer-manual-entry-beside-scan`
+- `litespec/packs/svelte/ext/check-in#state-each-outcome-in-words-and-an-icon`
+- `litespec/packs/svelte/ext/check-in#supply-the-online-flag-from-the-routes-own-probe`
+- `litespec/packs/svelte/ext/check-in#take-the-online-flag-and-the-clock-as-arguments`
+- `litespec/packs/svelte/ext/public-surfaces#announce-a-hold-only-at-its-thresholds`
+- `litespec/packs/svelte/ext/public-surfaces#check-tenant-colors-before-a-theme-is-saved`
+- `litespec/packs/svelte/ext/public-surfaces#draw-one-main-region-and-a-skip-link-in-a-public-shell`
+- `litespec/packs/svelte/ext/public-surfaces#draw-the-reference-code-as-selectable-text`
+- `litespec/packs/svelte/ext/public-surfaces#hide-ticket-actions-when-it-prints`
+- `litespec/packs/svelte/ext/public-surfaces#keep-public-navigation-visible-on-narrow-screens`
+- `litespec/packs/svelte/ext/public-surfaces#mark-a-void-ticket-in-words-and-draw-no-code`
+- `litespec/packs/svelte/ext/public-surfaces#show-a-holds-phase-as-a-word`
+- `litespec/packs/svelte/ext/public-surfaces#show-a-warning-before-a-hold-expires`
+- `litespec/packs/svelte/ext/public-surfaces#use-the-frame-width-tokens-in-a-public-shell`
 - `litespec/packs/svelte/rendering#declare-titles-and-indexing-policy-on-every-route`
 - `litespec/packs/svelte/rendering#show-route-failure-on-the-error-surface`
 - `litespec/packs/svelte/stack#keep-route-group-names-in-router-syntax`
@@ -2258,9 +2275,11 @@ Renamed (14):
 - `litespec/ext/delivery#keep-each-alert-threshold-to-its-requirements-measure` to `litespec/ext/delivery#tie-alert-thresholds-to-requirement-measures`
 - `litespec/workspace/naming#name-asynchronous-operations-completely` to `litespec/workspace/naming#reveal-asynchrony-and-cancellation-in-operation-names`
 
-Extensions added (1):
+Extensions added (3):
 
 - `ai-mcp`
+- `check-in`
+- `public-surfaces`
 
 Extensions removed (19):
 

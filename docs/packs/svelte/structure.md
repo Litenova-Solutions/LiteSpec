@@ -50,7 +50,7 @@ A module folder holds verb-named use-case API slices beside UI component and pan
 
 ### How Routes Stay Thin
 
-A route entry composes its screen and reads back the query state its loader filled. Decision, filter, and mapping logic lives in pure `.ts` modules beside the route or under its use-case slice, where unit tests reach it without rendering. The Claimwick expense list reads back its filled list key in `+page.svelte` and filters rows through a pure module function.
+A route entry composes its screen and reads back the query state its loader filled. Decision, filter, and mapping logic lives in pure `.ts` modules under its use-case slice, which the route reads through the module entry point, where unit tests reach it without rendering. The Claimwick expense list reads back its filled list key in `+page.svelte` and maps rows through `toListExpensesRows` from the spending entry point.
 
 Custom drawings live in the component that needs them and hold no form, field, button, or link element.
 
@@ -295,13 +295,13 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Applies to:** artifact: route
 
-**Statement:** A `+page.svelte` route entry MUST compose its screen and read back query state, with decision, filter, and mapping logic in pure `.ts` modules beside the route or under its use-case slice.
+**Statement:** A `+page.svelte` route entry MUST compose its screen and read back query state, with decision, filter, and mapping logic in pure `.ts` modules under its use-case slice, read through the module entry point.
 
 **Rationale:** A route that computes its own rules hides them where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition the reader checks at a glance.
 
-**Example:** The Claimwick expense list page keeps its query readback concise, with status filtering in a pure module beside the route.
+**Example:** The Claimwick expense list page keeps its query readback concise, with row mapping in `toListExpensesRows`, a pure function that the spending entry point exports.
 
-**Reviewed for:** Does any route entry hold decision, filter, or mapping logic outside pure modules? Check the route sources beside their `.ts` modules.
+**Reviewed for:** Does any route entry hold decision, filter, or mapping logic outside pure modules? Check the route sources beside the module entry points they read.
 
 ### Refuse Generic Utility Folder Names
 

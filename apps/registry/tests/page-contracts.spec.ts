@@ -152,6 +152,8 @@ for (const entry of GALLERY_ENTRIES) {
 					const meta = await page.evaluate(() => ({ lang: document.documentElement.lang, title: document.title }));
 					expect.soft(meta.lang, 'html lang is set').toMatch(/\S/);
 					expect.soft(meta.title, 'document title is not empty').toMatch(/\S/);
+					// The page template sets the document title, so the gallery route's own title never stays.
+					expect.soft(meta.title, 'the page template sets the document title').not.toContain('Pages gallery');
 
 					// Skip link: the first Tab reaches it, Enter moves focus into main.
 					if (exemptFromSkipLink) {

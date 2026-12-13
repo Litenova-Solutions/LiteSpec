@@ -32,6 +32,8 @@
 
 	export interface HomePageLabels {
 		title: string;
+		// The browser tab and document title. Without it the document title is the page title.
+		documentTitle?: string;
 		description?: string | undefined;
 		// The back link text, shown only when the route passes backHref.
 		back?: string | undefined;
@@ -170,6 +172,7 @@
 <div data-state={shown} class={cn('@container w-full min-w-0', className)}>
 	<PageFrame
 		title={labels.title}
+		documentTitle={labels.documentTitle}
 		description={labels.description}
 		backHref={backHref}
 		backLabel={labels.back}

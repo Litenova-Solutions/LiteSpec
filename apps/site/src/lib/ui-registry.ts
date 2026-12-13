@@ -123,7 +123,7 @@ interface BlockCategoryDefinition {
 // exactly one category; loadBlockCatalog fails when one does not, so a
 // new block can never disappear from the catalog without a category.
 const categoryDefinitions: BlockCategoryDefinition[] = [
-  { id: "application-shells", label: "Application Shells", slugs: ["litespec-shell-sidebar", "litespec-shell-topbar"] },
+  { id: "application-shells", label: "Application Shells", slugs: ["litespec-shell-sidebar", "litespec-shell-topbar", "litespec-public-shell"] },
   {
     id: "page-layouts",
     label: "Page Layouts",
@@ -151,13 +151,13 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
   {
     id: "data-display",
     label: "Data Display",
-    slugs: ["litespec-data-table", "litespec-chart-card", "litespec-metric-strip", "litespec-breakdown-list", "litespec-queue-list", "litespec-empty-state", "litespec-status-badge", "litespec-fact-list", "litespec-money", "litespec-timeline", "litespec-document-viewer", "litespec-capacity-meter", "litespec-calendar-view", "litespec-report-tree", "litespec-time-series-chart", "litespec-funnel-chart", "litespec-sparkline"],
+    slugs: ["litespec-data-table", "litespec-chart-card", "litespec-metric-strip", "litespec-breakdown-list", "litespec-queue-list", "litespec-empty-state", "litespec-status-badge", "litespec-fact-list", "litespec-money", "litespec-timeline", "litespec-document-viewer", "litespec-capacity-meter", "litespec-calendar-view", "litespec-report-tree", "litespec-time-series-chart", "litespec-funnel-chart", "litespec-sparkline", "litespec-ticket-view"],
   },
   { id: "filters-and-pagination", label: "Filters and Pagination", slugs: ["litespec-table-toolbar"] },
   {
     id: "input-controls",
     label: "Input Controls",
-    slugs: ["litespec-combobox", "litespec-multi-select-combobox", "litespec-date-range-picker", "litespec-date-input", "litespec-form-fields", "litespec-money-input", "litespec-line-items-editor", "litespec-file-upload", "litespec-period-picker", "litespec-time-input", "litespec-date-time-input", "litespec-condition-builder", "litespec-permission-matrix"],
+    slugs: ["litespec-combobox", "litespec-multi-select-combobox", "litespec-date-range-picker", "litespec-date-input", "litespec-form-fields", "litespec-money-input", "litespec-line-items-editor", "litespec-file-upload", "litespec-period-picker", "litespec-time-input", "litespec-date-time-input", "litespec-condition-builder", "litespec-permission-matrix", "litespec-check-in-panel"],
   },
   {
     id: "overlays-and-commands",
@@ -167,7 +167,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
   {
     id: "workflow-and-feedback",
     label: "Workflow and Feedback",
-    slugs: ["litespec-wizard-stepper", "litespec-readiness-checklist", "litespec-attention-chips", "litespec-action-banner-strip", "litespec-error-summary", "litespec-unsaved-changes-guard", "litespec-review-and-confirm", "litespec-reconciliation-matcher", "litespec-import-mapper"],
+    slugs: ["litespec-wizard-stepper", "litespec-readiness-checklist", "litespec-attention-chips", "litespec-action-banner-strip", "litespec-error-summary", "litespec-unsaved-changes-guard", "litespec-review-and-confirm", "litespec-reconciliation-matcher", "litespec-import-mapper", "litespec-hold-timer", "litespec-sync-status"],
   },
   {
     id: "headless-library",
@@ -205,6 +205,9 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
       "litespec-chart-recipe-helpers",
       "litespec-date-time-helpers",
       "litespec-report-page-helpers",
+      "litespec-hold-timer-helpers",
+      "litespec-theme-contrast-helpers",
+      "litespec-check-in-helpers",
     ],
   },
 ];

@@ -52,6 +52,14 @@ export default [
 		}
 	},
 	{
+		// A unit test states the expected value of a color the code reads as data, such as a tenant theme.
+		files: ['apps/registry/src/**/*.test.ts'],
+		plugins: { '@litespec': litespec },
+		rules: {
+			'@litespec/no-raw-color': 'off'
+		}
+	},
+	{
 		files: ['apps/registry/src/routes/**'],
 		plugins: { '@litespec': litespec },
 		rules: {

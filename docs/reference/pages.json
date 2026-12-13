@@ -4970,7 +4970,8 @@
       "title": "Overview",
       "intent": "",
       "sections": [
-        "Reading Order"
+        "Reading Order",
+        "Extensions"
       ]
     },
     {
@@ -4997,6 +4998,36 @@
         "Concepts",
         "Standards",
         "Conventions"
+      ]
+    },
+    {
+      "file": "docs/packs/svelte/ext/check-in.md",
+      "path": "packs/svelte/ext/check-in",
+      "style": "extension",
+      "area": "packs",
+      "title": "Check-In",
+      "intent": "",
+      "sections": [
+        "Activation",
+        "Baseline Relationship",
+        "Standards",
+        "Conventions",
+        "Dependencies"
+      ]
+    },
+    {
+      "file": "docs/packs/svelte/ext/public-surfaces.md",
+      "path": "packs/svelte/ext/public-surfaces",
+      "style": "extension",
+      "area": "packs",
+      "title": "Public Surfaces",
+      "intent": "",
+      "sections": [
+        "Activation",
+        "Baseline Relationship",
+        "Standards",
+        "Conventions",
+        "Dependencies"
       ]
     },
     {
@@ -5850,6 +5881,16 @@
       "id": "plans",
       "path": "docs/ext/plans.md",
       "stack": null
+    },
+    {
+      "id": "public-surfaces",
+      "path": "docs/packs/svelte/ext/public-surfaces.md",
+      "stack": "svelte"
+    },
+    {
+      "id": "check-in",
+      "path": "docs/packs/svelte/ext/check-in.md",
+      "stack": "svelte"
     }
   ],
   "layers": [
@@ -5992,6 +6033,20 @@
       "title": "Plans and Entitlements",
       "files": [
         "docs/ext/plans.md"
+      ]
+    },
+    {
+      "key": "ext/public-surfaces",
+      "title": "Public Surfaces",
+      "files": [
+        "docs/packs/svelte/ext/public-surfaces.md"
+      ]
+    },
+    {
+      "key": "ext/check-in",
+      "title": "Check-In",
+      "files": [
+        "docs/packs/svelte/ext/check-in.md"
       ]
     }
   ],

@@ -12,3 +12,10 @@ The svelte pack binds LiteSpec to a Svelte web frontend. Selecting `svelte` appl
 - [UI Package](ui-package.md): the upstream primitives, the block registry, extension points, and the route lint rules.
 - [Testing](testing.md): Vitest logic tests and Playwright route and evidence tests.
 - [Golden Slice](golden-slice.md): one complete end-to-end Svelte vertical slice in v7 style.
+
+## Extensions
+
+These extensions apply to a Svelte frontend only, and a project selects each one when its criterion holds.
+
+- [Public Surfaces](ext/public-surfaces.md): the hold timer, the public shell, the printable ticket and the tenant color check for pages a person reaches without signing in.
+- [Check-In](ext/check-in.md): the check-in panel and the sync line for a desk that admits people by code and keeps working offline.

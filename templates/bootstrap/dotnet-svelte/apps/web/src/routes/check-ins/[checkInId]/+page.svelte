@@ -44,6 +44,7 @@
   );
   const labels = $derived<DetailPageLabels>({
     ...screen,
+    documentTitle: record == null ? undefined : `${screen.title} ${record.checkInId}`,
     retry: common.retry,
     choices: { state: common.checkInStates },
     tones: { state: { recorded: "info" } },
@@ -51,7 +52,6 @@
 </script>
 
 <svelte:head>
-  <title>{record === null ? screen.states["not-found"].title : `${screen.title} ${record.checkInId}`}</title>
   <meta name="robots" content="noindex" />
 </svelte:head>
 

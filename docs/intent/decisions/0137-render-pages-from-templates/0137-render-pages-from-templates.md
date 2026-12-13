@@ -61,6 +61,7 @@ The 7.0.0 text is edited in place: the release is unpublished, so no amendment, 
 - `litespec sync` emits column kinds and the entry point's formats into the screen contract, so the `formats` field gains its first reader.
 - Claimwick's list returns `amount` as one `money` field and an expense gains a name, and the two fixtures together gain a screen for every archetype.
 - `litespec ui audit` gains the DOM checks of the plan, and the ESLint plugin gains route and item rules.
+- Items for pages a person reaches without signing in and for a check-in desk are owned by two Svelte extensions, `public-surfaces` and `check-in`, listed in the manifest with their `registryItems`. The optional extensions number seven: the five that apply to any stack and these two. A project installs their items only after it selects the extension.
 - Everything ships in 7.0.0, and the tag waits for the exit criteria: every archetype has a golden route, route-level layout classes are zero, every new check is enforced with zero findings across the gallery and the fixtures, and a benchmark first-pass rate is recorded per archetype on both fixtures.
 
 ## Revisit Conditions

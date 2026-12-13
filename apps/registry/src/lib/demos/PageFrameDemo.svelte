@@ -16,6 +16,8 @@
 	// Phone width narrows the frame's container, so its container queries use
 	// the phone sizes for the back link, actions and retry.
 	let phoneWidth = $state(false);
+	// Sets documentTitle, so the browser tab differs from the h1.
+	let ownTabTitle = $state(false);
 
 	const stateButtons: { value: PageFrameState; label: string }[] = [
 		{ value: 'ready', label: 'Ready' },
@@ -60,6 +62,14 @@
 		>
 			Phone width
 		</button>
+		<button
+			type="button"
+			aria-pressed={ownTabTitle}
+			class={toggleClass(ownTabTitle)}
+			onclick={() => (ownTabTitle = !ownTabTitle)}
+		>
+			Own tab title
+		</button>
 		{#if status !== ''}
 			<span class="text-sm text-muted-foreground" aria-live="polite">{status}</span>
 		{/if}
@@ -67,6 +77,7 @@
 
 	<div class={phoneWidth ? 'w-[390px] max-w-full' : 'w-full'}>
 	<PageFrame
+		documentTitle={ownTabTitle ? 'Projects - Workspace' : undefined}
 		title={stress ? 'Project Overview for the Complete Workspace Portfolio' : 'Project Overview'}
 		description={stress
 			? 'Progress and recent activity for this project, including every workspace and team involved in delivery.'

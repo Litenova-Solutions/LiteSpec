@@ -86,6 +86,8 @@ What the field drives:
 | `compat` | `docs/ext/compat.md` | `project` | none |
 | `realtime` | `docs/ext/realtime.md` | `local` | none |
 | `plans` | `docs/ext/plans.md` | `project` | none |
+| `public-surfaces` | `docs/packs/svelte/ext/public-surfaces.md` | `project` | none |
+| `check-in` | `docs/packs/svelte/ext/check-in.md` | `project` | none |
 
 Each entry holds `path` with the optional `activationScope`, `applicableKinds`, and `switchesOn`. The path is the extension page under `docs/ext/`, and the file name is the extension id. The scope is `project` for a selection covering the whole project, or `local` for one covering the named records. The kinds name the record types a local extension applies to, such as `use-case` and `flow` for `realtime`. `switchesOn` names the record types a selection turns on, such as `setting` and `runbook` for `delivery`. The [extensions index](../ext/README.md) lists each extension with its activation criterion.
 

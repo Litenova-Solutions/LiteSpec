@@ -21,8 +21,8 @@ namespace LiteSpec.Cli.Serve;
 /// <follows>litespec/core/agent#select-task-context</follows>
 static class ServeTools
 {
-    /// <summary>The most characters one task packet carries: 10,000 characters, about 2,500 tokens.</summary>
-    public const int PacketCap = 10000;
+    /// <summary>The most characters one task packet carries: 40,000 characters, about 10,000 tokens. A screen packet that holds the judgment provisions and the record fields runs to about 20,000.</summary>
+    public const int PacketCap = 40000;
 
     /// <summary>The task packet tool name.</summary>
     public const string TaskPacketName = "litespec_task_packet";

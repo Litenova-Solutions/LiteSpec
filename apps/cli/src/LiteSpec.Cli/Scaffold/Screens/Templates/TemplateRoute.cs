@@ -100,10 +100,6 @@ static class TemplateRoute
 
         lines.Add("</script>");
         lines.Add("");
-        lines.Add("<svelte:head>");
-        lines.Add($"  <title>{SyncNaming.EscapeLiteral(context.Screen.Title)}</title>");
-        lines.Add("</svelte:head>");
-        lines.Add("");
 
         var attributes = new List<string>();
 

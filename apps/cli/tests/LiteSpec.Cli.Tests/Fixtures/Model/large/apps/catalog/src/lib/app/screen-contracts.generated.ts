@@ -1,4 +1,8 @@
 // Written by litespec sync from the records. Edit the records, then run litespec sync.
+export const entryPointFormats = {
+  money: "code-and-decimals-with-the-column-totals-at-the-foot",
+  moment: "grouped-by-day-so-the-column-is-the-day",
+} as const;
 export const screens = {
   "screen/library-app.start": {
     id: "screen/library-app.start",

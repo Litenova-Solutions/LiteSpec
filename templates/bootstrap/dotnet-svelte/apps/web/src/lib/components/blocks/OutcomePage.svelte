@@ -17,6 +17,8 @@
 	export interface OutcomePageLabels {
 		// The one h1 of a ready result: what happened.
 		title: string;
+		// The browser tab and document title. Without it the document title is the page title.
+		documentTitle?: string;
 		description?: string | undefined;
 		// The text of each tone mark, drawn beside its icon.
 		tones: Record<OutcomeTone, string>;
@@ -93,6 +95,10 @@
 		}
 	});
 </script>
+
+<svelte:head>
+	<title>{labels.documentTitle ?? copy?.title ?? labels.title}</title>
+</svelte:head>
 
 <div data-state={shown} class={cn('@container w-full min-w-0 max-w-form-body', className)}>
 	<Stack gap="section">

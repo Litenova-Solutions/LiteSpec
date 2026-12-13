@@ -10,3 +10,6 @@ entryPoints:
   - actor/reader
   - actor/librarian
   anonymous: landing
+  formats:
+    money: code-and-decimals-with-the-column-totals-at-the-foot
+    moment: grouped-by-day-so-the-column-is-the-day
