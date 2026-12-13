@@ -1491,6 +1491,16 @@ async function expectNoBlockingViolations(
   where: string,
   options: { forcedColors?: boolean } = {},
 ): Promise<void> {
+  // A hover or focus color transition that is still running would be measured at an
+  // in-between color, so axe reads the settled state once every finite animation ends.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Number.POSITIVE_INFINITY))
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
   const builder = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]);
   if (options.forcedColors === true) builder.disableRules(["color-contrast"]);
   const results = await builder.analyze();
