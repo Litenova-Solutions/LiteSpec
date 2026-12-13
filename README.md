@@ -51,7 +51,7 @@ The part of the tool that reads one stack's code and tests and follows their mar
 
 An agent asks the tool which provisions apply instead of loading standard pages. Before it edits a file, it asks which provisions govern that file: `litespec rules <path>` lists them grouped by strength, with the reason for each, after the decisions and waivers the file follows. If a statement alone does not settle the question, `litespec rules <provision-id>` prints the full provision.
 
-To learn what the specification says, the agent queries the model: `litespec model query <record-id>` returns a single record with its computed links, while `litespec model query --search <text>` and `litespec model query --list <type>` find records. For a whole session, `litespec serve` keeps the model warm and answers four tools: the task packet, the open findings, the impact of a record, and the slice check of one use case. The agent builds only what the specification states, and when something looks missing, it asks the owner or files a backlog item; it never writes code for what the specification does not state.
+To learn what the specification says, the agent queries the model: `litespec model query <record-id>` returns a single record with its computed links, while `litespec model query --search <text>` and `litespec model query --list <type>` find records. For a whole session, `litespec serve` keeps the model warm and answers five tools: the task packet, the open findings, the impact of a record, the slice check of one use case, and the conflict-free wave plan. The agent builds only what the specification states, and when something looks missing, it asks the owner or files a backlog item; it never writes code for what the specification does not state.
 
 `litespec plan-waves` lists conflict-free parallel slices with their exclusive paths from the module graph, so several agents can work at the same time without editing the same files. Each agent reads its slice through the warm model service, writes the bounded business logic with `litespec scaffold` for one use case at a time, and writes the data the records determine with `litespec sync`. Before a slice ships, `litespec verify` runs the scenario probes against the running product and `litespec ui audit` audits the rendered pages in a browser.
 
@@ -109,7 +109,7 @@ These are the CLI commands, with each `model` and `docs` subcommand on its own r
 | `litespec sync` | Writes the pure data the records determine into the configured targets. |
 | `litespec verify` | Runs the scenario probes, the adversarial checks, the persistence check, or the production smoke against the running product. |
 | `litespec api` | Walks a running API from its OpenAPI document and reports server faults. |
-| `litespec serve` | Keeps the project model warm and answers the four MCP tools an agent calls. |
+| `litespec serve` | Keeps the project model warm and answers the five MCP tools an agent calls (or calls one tool via `serve call`). |
 | `litespec agent sync` | Writes the thin root agent context, the path-scoped rule files, and the hook settings. |
 | `litespec hook` | Reminds one edit with its provisions, or gates the stop on the blocking findings. |
 | `litespec plan-waves` | Lists conflict-free parallel slices with their exclusive paths from the module graph. |

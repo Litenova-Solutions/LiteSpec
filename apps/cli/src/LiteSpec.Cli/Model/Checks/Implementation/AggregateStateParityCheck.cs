@@ -244,7 +244,7 @@ internal static class AggregateStateParityCheck
                 && name.ValueKind == JsonValueKind.String
                 && name.GetString() is { Length: > 0 } written)
             {
-                var state = new DeclaredState(written, Naming.Pascal(written));
+                var state = new DeclaredState(written, StatePascal(written));
 
                 if (!declared.Any(existing => existing.Pascal == state.Pascal))
                 {
@@ -255,6 +255,14 @@ internal static class AggregateStateParityCheck
 
         return declared;
     }
+
+    /// <summary>Converts a declared state name (which may contain spaces, hyphens, or underscores) into PascalCase.</summary>
+    /// <param name="written">The state name as written in the aggregate record.</param>
+    /// <returns>The PascalCase state segment.</returns>
+    private static string StatePascal(string written) =>
+        string.Concat(written
+            .Split([' ', '\t', '-', '_'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(Naming.Pascal));
 
     /// <summary>Every backend state record, top-level or nested in a record, in file order, with the layer of its file.</summary>
     /// <param name="config">The consumer configuration naming the backend source roots.</param>

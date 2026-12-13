@@ -565,7 +565,15 @@ static partial class ServeTools
         string? text = null;
         var isError = false;
         CollectPlanWavesText(state, format, ref text, ref isError);
-        return text is null ? ("Plan waves tool is not linked.", true) : (Cap(text), isError);
+
+        if (text is null)
+        {
+            return ("Plan waves tool is not linked.", true);
+        }
+
+        return string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
+            ? (text, isError)
+            : (Cap(text), isError);
     }
 
     /// <summary>Collects the rendered <c>litespec_plan_waves</c> output when linked.</summary>

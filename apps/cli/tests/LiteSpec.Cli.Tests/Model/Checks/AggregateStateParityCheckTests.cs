@@ -198,6 +198,20 @@ public sealed class AggregateStateParityCheckTests
         Assert.DoesNotContain("declares state 'Active'", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A space-separated declared state name matches its PascalCase sealed state record.</summary>
+    /// <proves>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</proves>
+    [Fact]
+    public void SpaceSeparatedStateNameMatchesPascalNestedRecord()
+    {
+        using var temp = TestCli.Temp("state-parity-spaced");
+        WriteProject(temp.Path);
+        WriteNestedStates(temp.Path, "Active", "PendingReview");
+
+        var findings = Run(ModelWithRoot(temp.Path, Loan(temp.Path, "Active", "Pending review")));
+
+        Assert.Empty(findings);
+    }
+
     /// <summary>Runs the aggregate state parity check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The aggregate-state-drift findings.</returns>

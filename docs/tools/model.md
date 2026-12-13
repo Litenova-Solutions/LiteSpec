@@ -39,7 +39,7 @@ With `--only-paths <paths...>`, the command reports only the findings on the nam
 
 `check` writes nothing to the repository, except with `--record-proof`, which writes `.litespec/proof/proofs.json` from the run. Continuous integration runs the check with `--record-proof` on the pull request head, after the test run in the same job, so a merged pull request carries fresh proofs.
 
-`review` builds the same model and reports the level R findings the check sets aside: prose quality only a person can weigh, such as a missing summary or a vague word. It prints in the same shape as `check`, with the same counts and totals, and it always exits zero: its findings never block, and agents are not asked to clear them.
+`review` builds the same model and reports the level R findings the check sets aside: prose quality only a person can weigh, such as a missing summary or a vague word. Pass `--intent` to print only the advisory (level A) intent provenance findings, which `--format json` also includes under `intentProvenance`. It prints in the same shape as `check`, with the same counts and totals, and it always exits zero: its findings never block, and agents are not asked to clear them.
 
 `format` rewrites every record file under the record roots, and the glossary file, into canonical form. With `--check` it writes nothing and lists each file that would change.
 
@@ -97,7 +97,8 @@ Each project-scope skill copy carrying the generated marker is rewritten when it
 | Option | Default | Effect |
 |:---|:---|:---|
 | `--root <consumer>` | the working directory | Selects the consumer repository to read. |
-| `--format <name>` | human lines | Only `check` and `review` read it. It accepts `json` and writes one JSON object holding the `findings` and `covered` arrays, each finding with the fields the Description lists. |
+| `--format <name>` | human lines | Only `check` and `review` read it. It accepts `json` and writes one JSON object holding the `findings` and `covered` arrays (and `intentProvenance` on `review`), each finding with the fields the Description lists. |
+| `--intent` | off | Only `review` reads it. Prints only the advisory intent provenance findings (undated or unsourced research, orphaned intent records, and uncited decisions without rationale or alternatives) and exits 0. |
 | `--release` | off | Only `check` reads it. Makes `reader-missing` block for a claimed layer. |
 | `--since <ref>` | off | Only `check` reads it. Checks the tree at `<ref>` and the working tree, and blocks every finding present now and absent at `<ref>`; findings match by code, subject identifier and message, never by line. When the base cannot be built or checked, every finding blocks. Also reports every removed result, removed refusal code and changed integration event since `<ref>` as a `contract-break` finding. |
 | `--check` | off | Only `format` reads it. Writes nothing, lists each file that would change, and exits 1 when any would. |
