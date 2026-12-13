@@ -152,7 +152,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
   {
     id: "input-controls",
     label: "Input Controls",
-    slugs: ["litespec-combobox", "litespec-multi-select-combobox", "litespec-date-range-picker", "litespec-date-input"],
+    slugs: ["litespec-combobox", "litespec-multi-select-combobox", "litespec-date-range-picker", "litespec-date-input", "litespec-form-fields"],
   },
   {
     id: "overlays-and-commands",
@@ -162,7 +162,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
   {
     id: "workflow-and-feedback",
     label: "Workflow and Feedback",
-    slugs: ["litespec-wizard-stepper", "litespec-readiness-checklist", "litespec-attention-chips", "litespec-action-banner-strip", "litespec-error-summary"],
+    slugs: ["litespec-wizard-stepper", "litespec-readiness-checklist", "litespec-attention-chips", "litespec-action-banner-strip", "litespec-error-summary", "litespec-unsaved-changes-guard"],
   },
   {
     id: "headless-library",

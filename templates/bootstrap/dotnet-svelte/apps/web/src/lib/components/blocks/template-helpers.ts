@@ -3,7 +3,7 @@
 // chooses its filter control and column priority by the same rules.
 
 import type { DataTableColumnKind, DataTableColumnPriority } from './table-helpers.js';
-import type { Money, TemplateValue } from './value-format.js';
+import type { Money, MoneyPattern, TemplateValue } from './value-format.js';
 import { formatMoney } from './value-format.js';
 
 /** The state tokens a template draws, as the screen record names them, plus ready. */
@@ -197,10 +197,137 @@ export function controlOf(field: FormField): FormControl {
 /**
  * The id of the control a field draws. The error summary links to it, and a choice group's first input carries it.
  * @param name the field name, or the path of a nested field.
+ * @param prefix the id prefix of the form. Defaults to field-, so one form per page needs no prefix.
  * @returns the element id.
  */
-export function fieldAnchorOf(name: string): string {
-	return `field-${name}`;
+export function fieldAnchorOf(name: string, prefix: string = 'field-'): string {
+	return `${prefix}${name}`;
+}
+
+/**
+ * The label of a field, or its last name part when the record gives none.
+ * @param name the field name, or the path of a nested field, such as address.city.
+ * @param label the label the route gives the field, if any.
+ * @returns the label, else the part of the name after the last dot.
+ */
+export function labelFor(name: string, label: string | undefined): string {
+	return label ?? name.slice(name.lastIndexOf('.') + 1);
+}
+
+/**
+ * The field definition behind a key. A nested key resolves through its parent object.
+ * @param fields the form fields in record order.
+ * @param key the field name, or the path of a nested field.
+ * @returns the field, or a text field with no choices when the key names none.
+ */
+export function fieldDefinitionOf(fields: readonly FormField[], key: string): FormField {
+	const dot = key.indexOf('.');
+	const top = fields.find((field) => field.name === (dot === -1 ? key : key.slice(0, dot)));
+	if (dot === -1) return top ?? { name: key, kind: 'text', required: false };
+	const child = top?.fields?.find((field) => field.name === key.slice(dot + 1));
+	return child ?? { name: key, kind: 'text', required: false };
+}
+
+/**
+ * The text of a draft value for a text-like control.
+ * @param value the value of the field.
+ * @returns the text, or an empty string when the value is not text.
+ */
+export function textValueOf(value: FormValue | undefined): string {
+	return typeof value === 'string' ? value : '';
+}
+
+/**
+ * The chosen values of a draft value for a choice group.
+ * @param value the value of the field.
+ * @returns the chosen values, or an empty list when the value is not a list.
+ */
+export function listValueOf(value: FormValue | undefined): string[] {
+	return Array.isArray(value) ? value : [];
+}
+
+/**
+ * The text a choice shows: the route's text for it, or the value itself when the route gives none.
+ * @param choices the route's text by choice value, if any.
+ * @param choice the choice value.
+ * @returns the text of the choice.
+ */
+export function choiceLabelOf(choices: Readonly<Record<string, string>> | undefined, choice: string): string {
+	return choices?.[choice] ?? choice;
+}
+
+/** The two parts of a money field while the user types. */
+export interface MoneyDraft {
+	amount: string;
+	currency: string;
+}
+
+/**
+ * The two parts of a money value, for the inputs of a money field.
+ * @param value the value of the field.
+ * @returns the amount and currency of a money value, or two empty parts when the value holds no money.
+ */
+export function moneyPartsOf(value: FormValue | undefined): MoneyDraft {
+	if (isMoney(value)) return { amount: value.amount, currency: value.currency };
+	return { amount: '', currency: '' };
+}
+
+/**
+ * The money value a draft becomes. It is a value only once both parts are filled; the currency is trimmed and upper-cased.
+ * @param draft the two parts as the user left them.
+ * @returns the money value, or null while either part is blank.
+ */
+export function moneyFromDraft(draft: MoneyDraft): Money | null {
+	const amount = draft.amount.trim();
+	const currency = draft.currency.trim();
+	if (amount === '' || currency === '') return null;
+	return { amount, currency: currency.toUpperCase() };
+}
+
+/**
+ * The line a money field shows under its inputs: the value formatted in the entry point's money pattern.
+ * @param value the value of the field.
+ * @param pattern the money pattern of the entry point.
+ * @returns the formatted value, or undefined when the value holds no money or the amount is not decimal text.
+ */
+export function moneyPreviewOf(value: FormValue | undefined, pattern: MoneyPattern): string | undefined {
+	if (!isMoney(value)) return undefined;
+	try {
+		return formatMoney(value.amount, value.currency, pattern);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The chosen values of a choice group after one box changes. The result keeps the record order of the choices.
+ * @param choices the choice values in record order.
+ * @param current the values chosen before the change.
+ * @param choice the choice the user changed.
+ * @param checked true when the user ticked it, false when the user cleared it.
+ * @returns the chosen values in record order.
+ */
+export function toggledChoicesOf(
+	choices: readonly string[],
+	current: readonly string[],
+	choice: string,
+	checked: boolean,
+): string[] {
+	return choices.filter((item) => (item === choice ? checked : current.includes(item)));
+}
+
+/** The input type of a text-like field, from its record type. */
+export function inputTypeOf(field: FormField): 'email' | 'datetime-local' | 'text' {
+	if (field.kind === 'email') return 'email';
+	if (field.kind === 'date-time') return 'datetime-local';
+	return 'text';
+}
+
+/** The input mode of a numeric field, from its record type. */
+export function inputModeOf(field: FormField): 'numeric' | 'decimal' | undefined {
+	if (field.kind === 'integer') return 'numeric';
+	if (field.kind === 'decimal') return 'decimal';
+	return undefined;
 }
 
 /** The sentences a form states for a missing value and a value of the wrong shape. */

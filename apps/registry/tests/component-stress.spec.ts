@@ -1416,6 +1416,128 @@ test.describe("configurable option interaction contracts", () => {
     expectNoCollectedErrors(collected, "litespec-form-page guard");
   });
 
+  test("litespec-form-fields fills every control kind by keyboard alone and keeps each value", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-fields", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.locator("#field-title").focus();
+    await page.keyboard.type("Taxi to the client");
+    await page.locator("#field-email").focus();
+    await page.keyboard.type("name@example.com");
+    await page.locator("#field-amount").focus();
+    await page.keyboard.type("12.50");
+    await page.locator("#field-price").focus();
+    await page.keyboard.type("12.50");
+    await page.locator("#field-price-currency").focus();
+    await page.keyboard.type("EUR");
+    await page.locator("#field-agreed").focus();
+    await page.keyboard.press("Space");
+    await page.locator("#field-priority").focus();
+    await page.keyboard.press("Space");
+    await page.locator("#field-region").focus();
+    await page.keyboard.press("ArrowDown");
+    await page.locator("#field-channels").focus();
+    await page.keyboard.press("Space");
+    await page.locator('[id="field-address.city"]').focus();
+    await page.keyboard.type("Leeds");
+    await page.locator("#field-duration").focus();
+    await page.keyboard.type("PT2H");
+    // A datetime-local input takes its value whole; keys typed into its segments do not form one.
+    await page.locator("#field-sentAt").fill("2026-01-15T09:30");
+
+    await expect(page.locator("#field-title"), "form-fields-text-value-lost").toHaveValue("Taxi to the client");
+    await expect(page.locator("#field-email"), "form-fields-email-value-lost").toHaveValue("name@example.com");
+    await expect(page.locator("#field-agreed"), "form-fields-checkbox-not-ticked").toBeChecked();
+    await expect(page.locator("#field-priority"), "form-fields-radio-not-chosen").toBeChecked();
+    await expect(page.locator("#field-region"), "form-fields-select-not-chosen").toHaveValue("north");
+    await expect(page.locator("#field-channels"), "form-fields-checkbox-group-not-ticked").toBeChecked();
+    await expect(page.locator('[id="field-address.city"]'), "form-fields-nested-value-lost").toHaveValue("Leeds");
+    await expect(page.locator("#field-sentAt"), "form-fields-date-time-value-lost").toHaveValue("2026-01-15T09:30");
+    expectNoCollectedErrors(collected, "litespec-form-fields keyboard fill");
+  });
+
+  test("litespec-form-fields links each message to its control and flags only the fields that have one", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-fields", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const email = page.locator("#field-email");
+    await expect(email, "form-fields-error-not-flagged").toHaveAttribute("aria-invalid", "true");
+    await expect(email, "form-fields-error-not-described").toHaveAttribute(
+      "aria-describedby",
+      /field-email-error/,
+    );
+    await expect(page.getByText("Work email is not valid", { exact: true }), "form-fields-error-text-missing").toBeVisible();
+
+    // A field with no message is not flagged, so the error does not spread to its neighbours.
+    await expect(page.locator("#field-title"), "form-fields-clean-field-flagged").not.toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expectNoCollectedErrors(collected, "litespec-form-fields messages");
+  });
+
+  test("litespec-unsaved-changes-guard asks only when changed, Stay keeps the page, Leave proceeds, and the unload warning follows the draft", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-unsaved-changes-guard", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const leftText = page.getByText("Left the page.", { exact: true });
+    const dialog = page.getByRole("alertdialog");
+    const unload = () =>
+      page.evaluate(() => {
+        const event = new Event("beforeunload", { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+
+    // An unchanged draft leaves at once, with no question and no unload warning.
+    await expect.poll(unload, "guard-unload-warned-while-unchanged").toBe(false);
+    await page.getByRole("button", { name: "Leave the page", exact: true }).click();
+    await expect(leftText, "guard-clean-did-not-leave").toBeVisible();
+    await expect(dialog, "guard-asked-for-a-clean-draft").toHaveCount(0);
+
+    // A changed draft asks first and warns on unload: Stay keeps the page, Leave runs the navigation.
+    await page.getByRole("button", { name: "Unchanged", exact: true }).click();
+    await expect.poll(unload, "guard-unload-not-warned-while-changed").toBe(true);
+    await page.getByRole("button", { name: "Leave the page", exact: true }).click();
+    await expect(dialog, "guard-did-not-ask-for-a-changed-draft").toBeVisible();
+    await dialog.getByRole("button", { name: "Stay on the page", exact: true }).click();
+    await expect(dialog, "guard-stay-did-not-close").toBeHidden();
+    await expect(page.getByRole("button", { name: "Changed", exact: true }), "guard-stay-changed-the-draft").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-unsaved-changes-guard stay");
+  });
+
+  test("litespec-unsaved-changes-guard runs the navigation on Leave and stops the unload warning once the draft is unchanged", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-unsaved-changes-guard", {
+      theme: "light",
+      stress: true,
+      viewport: VIEWPORTS[0],
+    });
+    const leftText = page.getByText("Left the page.", { exact: true });
+    const dialog = page.getByRole("alertdialog");
+    await page.getByRole("button", { name: "Unchanged", exact: true }).click();
+    await page.getByRole("button", { name: "Leave the page", exact: true }).click();
+    await dialog.getByRole("button", { name: "Leave the page", exact: true }).click();
+    await expect(leftText, "guard-leave-did-not-proceed").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-unsaved-changes-guard at 390 px");
+    expectNoCollectedErrors(collected, "litespec-unsaved-changes-guard leave");
+  });
+
   test("litespec-error-summary takes focus when it appears and each link focuses its field", async ({ page }) => {
     const collected = collectPageErrors(page);
     await gotoPreview(page, "litespec-error-summary", {

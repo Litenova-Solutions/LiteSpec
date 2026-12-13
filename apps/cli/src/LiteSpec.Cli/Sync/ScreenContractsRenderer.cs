@@ -63,10 +63,30 @@ static class ScreenContractsRenderer
         IReadOnlyList<ScreenFormField>? Fields = null,
         ScreenFormField? Item = null);
 
-    /// <summary>The form facts of a form screen, read from the command it submits.</summary>
-    /// <param name="Command">The use-case id of the submitted command.</param>
+    /// <summary>One command a screen offers, with the caller inputs it takes.</summary>
+    /// <param name="Command">The use-case id of the command.</param>
     /// <param name="Fields">The caller inputs of the command in record order, without the identity the app mints.</param>
-    public sealed record ScreenForm(string Command, IReadOnlyList<ScreenFormField> Fields);
+    public sealed record ScreenCommand(string Command, IReadOnlyList<ScreenFormField> Fields);
+
+    /// <summary>The settings of a settings screen: one section for each command the screen offers, in record order.</summary>
+    /// <param name="Sections">The commands with their fields, in record order.</param>
+    public sealed record ScreenSettings(IReadOnlyList<ScreenCommand> Sections);
+
+    /// <summary>The report of a report screen: the query it shows, its parameters and columns, and the commands it exports through.</summary>
+    /// <param name="Query">The use-case id of the report query.</param>
+    /// <param name="Parameters">The caller inputs of the query as form fields, in record order.</param>
+    /// <param name="Columns">The columns of the query's list output in output order.</param>
+    /// <param name="Exports">The offered command use-case ids in record order.</param>
+    public sealed record ScreenReport(
+        string Query,
+        IReadOnlyList<ScreenFormField> Parameters,
+        IReadOnlyList<ScreenColumn> Columns,
+        IReadOnlyList<string> Exports);
+
+    /// <summary>The workbench of a workbench screen: the facts of the record it reads, and one decision for each command the screen offers.</summary>
+    /// <param name="Detail">The detail facts of the read query and its route parameter.</param>
+    /// <param name="Decisions">The offered commands in record order, each with its fields.</param>
+    public sealed record ScreenWorkbench(ScreenDetail Detail, IReadOnlyList<ScreenCommand> Decisions);
 
     /// <summary>The entry point formats a frontend renders its tables with.</summary>
     /// <param name="Money">The money pattern name the entry point declares.</param>
@@ -84,7 +104,10 @@ static class ScreenContractsRenderer
     /// <param name="Columns">The columns of the screen's list query in output order; null for a screen that is not a list.</param>
     /// <param name="List">The list facts of a list screen; null when the screen is not a list or its query names no row identity.</param>
     /// <param name="Detail">The detail facts of a detail screen; null when the screen is not a detail or offers no read query.</param>
-    /// <param name="Form">The form facts of a form screen; null when the screen is not a form or offers no command.</param>
+    /// <param name="Form">The submitted command of a form or wizard screen; null when the screen is not one or offers no command.</param>
+    /// <param name="Settings">The sections of a settings screen; null when the screen is not a settings screen.</param>
+    /// <param name="Report">The report of a report screen; null when the screen is not a report or offers no query that is not a read of one record.</param>
+    /// <param name="Workbench">The read facts and decisions of a workbench screen; null when the screen is not a workbench or offers no read of one record.</param>
     public sealed record ScreenContract(
         string Id,
         string Route,
@@ -96,7 +119,10 @@ static class ScreenContractsRenderer
         IReadOnlyList<ScreenColumn>? Columns = null,
         ScreenList? List = null,
         ScreenDetail? Detail = null,
-        ScreenForm? Form = null);
+        ScreenCommand? Form = null,
+        ScreenSettings? Settings = null,
+        ScreenReport? Report = null,
+        ScreenWorkbench? Workbench = null);
 
     /// <summary>
     ///     Maps the type of one record field to the table column kind a list shows it with. This is the only
@@ -176,6 +202,21 @@ static class ScreenContractsRenderer
             if (screen.Form is not null)
             {
                 lines.AddRange(FormLines(screen.Form));
+            }
+
+            if (screen.Settings is not null)
+            {
+                lines.AddRange(SettingsLines(screen.Settings));
+            }
+
+            if (screen.Report is not null)
+            {
+                lines.AddRange(ReportLines(screen.Report));
+            }
+
+            if (screen.Workbench is not null)
+            {
+                lines.AddRange(WorkbenchLines(screen.Workbench));
             }
 
             if (screen.LeadsTo.Count == 0)
@@ -284,24 +325,25 @@ static class ScreenContractsRenderer
         return $"(params: {{ {signature} }}): string => `{built}`";
     }
 
-    /// <summary>The columns line block of one list screen: one object per column in output order.</summary>
+    /// <summary>The columns line block of one screen: one object per column in output order.</summary>
     /// <param name="columns">The columns in output order.</param>
+    /// <param name="indent">The indentation of the property.</param>
     /// <returns>The lines of the columns property.</returns>
-    private static List<string> ColumnsLines(IReadOnlyList<ScreenColumn> columns)
+    private static List<string> ColumnsLines(IReadOnlyList<ScreenColumn> columns, string indent = "    ")
     {
         if (columns.Count == 0)
         {
-            return ["    columns: [] as const,"];
+            return [$"{indent}columns: [] as const,"];
         }
 
-        var lines = new List<string> { "    columns: [" };
+        var lines = new List<string> { $"{indent}columns: [" };
 
         foreach (var column in columns)
         {
-            lines.Add($"      {{ name: \"{SyncNaming.EscapeLiteral(column.Name)}\", kind: \"{SyncNaming.EscapeLiteral(column.Kind)}\" }},");
+            lines.Add($"{indent}  {{ name: \"{SyncNaming.EscapeLiteral(column.Name)}\", kind: \"{SyncNaming.EscapeLiteral(column.Kind)}\" }},");
         }
 
-        lines.Add("    ] as const,");
+        lines.Add($"{indent}] as const,");
         return lines;
     }
 
@@ -342,61 +384,152 @@ static class ScreenContractsRenderer
     /// <returns>The lines of the detail property.</returns>
     private static List<string> DetailLines(ScreenDetail detail)
     {
-        var lines = new List<string>
-        {
-            "    detail: {",
-            $"      read: \"{SyncNaming.EscapeLiteral(detail.Read)}\",",
-            $"      identity: \"{SyncNaming.EscapeLiteral(detail.Identity)}\",",
-        };
-
-        if (detail.Facts.Count == 0)
-        {
-            lines.Add("      facts: [] as const,");
-        }
-        else
-        {
-            lines.Add("      facts: [");
-
-            foreach (var fact in detail.Facts)
-            {
-                lines.Add($"        {{ name: \"{SyncNaming.EscapeLiteral(fact.Name)}\", kind: \"{SyncNaming.EscapeLiteral(fact.Kind)}\" }},");
-            }
-
-            lines.Add("      ] as const,");
-        }
-
+        var lines = new List<string> { "    detail: {" };
+        lines.AddRange(DetailBodyLines(detail, "      "));
         lines.Add("    } as const,");
         return lines;
     }
 
-    /// <summary>The form block of one form screen: the command it submits and the fields the caller sets.</summary>
-    /// <param name="form">The form facts of the screen.</param>
-    /// <returns>The lines of the form property.</returns>
-    private static List<string> FormLines(ScreenForm form)
+    /// <summary>The read, identity and facts properties of a record read, shared by the detail and workbench blocks.</summary>
+    /// <param name="detail">The detail facts of the screen.</param>
+    /// <param name="indent">The indentation of the properties.</param>
+    /// <returns>The lines of the properties.</returns>
+    private static List<string> DetailBodyLines(ScreenDetail detail, string indent)
     {
         var lines = new List<string>
         {
-            "    form: {",
-            $"      command: \"{SyncNaming.EscapeLiteral(form.Command)}\",",
+            $"{indent}read: \"{SyncNaming.EscapeLiteral(detail.Read)}\",",
+            $"{indent}identity: \"{SyncNaming.EscapeLiteral(detail.Identity)}\",",
         };
 
-        if (form.Fields.Count == 0)
+        if (detail.Facts.Count == 0)
         {
-            lines.Add("      fields: [] as const,");
+            lines.Add($"{indent}facts: [] as const,");
         }
         else
         {
-            lines.Add("      fields: [");
+            lines.Add($"{indent}facts: [");
 
-            foreach (var field in form.Fields)
+            foreach (var fact in detail.Facts)
             {
-                lines.Add($"        {FieldLiteral(field)},");
+                lines.Add($"{indent}  {{ name: \"{SyncNaming.EscapeLiteral(fact.Name)}\", kind: \"{SyncNaming.EscapeLiteral(fact.Kind)}\" }},");
             }
 
-            lines.Add("      ] as const,");
+            lines.Add($"{indent}] as const,");
         }
 
+        return lines;
+    }
+
+    /// <summary>The form block of one form or wizard screen: the command it submits and the fields the caller sets.</summary>
+    /// <param name="form">The submitted command.</param>
+    /// <returns>The lines of the form property.</returns>
+    private static List<string> FormLines(ScreenCommand form)
+    {
+        var lines = new List<string> { "    form: {" };
+        lines.AddRange(CommandBodyLines(form, "      "));
         lines.Add("    } as const,");
+        return lines;
+    }
+
+    /// <summary>The settings block of one settings screen: one section for each command it offers.</summary>
+    /// <param name="settings">The settings of the screen.</param>
+    /// <returns>The lines of the settings property.</returns>
+    private static List<string> SettingsLines(ScreenSettings settings)
+    {
+        var lines = new List<string> { "    settings: {" };
+        lines.AddRange(CommandListLines("sections", settings.Sections, "      "));
+        lines.Add("    } as const,");
+        return lines;
+    }
+
+    /// <summary>The report block of one report screen: its query, parameters, columns and exports.</summary>
+    /// <param name="report">The report of the screen.</param>
+    /// <returns>The lines of the report property.</returns>
+    private static List<string> ReportLines(ScreenReport report)
+    {
+        var lines = new List<string>
+        {
+            "    report: {",
+            $"      query: \"{SyncNaming.EscapeLiteral(report.Query)}\",",
+        };
+        lines.AddRange(FieldsLines("parameters", report.Parameters, "      "));
+        lines.AddRange(ColumnsLines(report.Columns, "      "));
+        lines.Add(report.Exports.Count == 0
+            ? "      exports: [] as const,"
+            : $"      exports: [{OffersList(report.Exports)}] as const,");
+        lines.Add("    } as const,");
+        return lines;
+    }
+
+    /// <summary>The workbench block of one workbench screen: the facts of its read and one decision for each command it offers.</summary>
+    /// <param name="workbench">The workbench of the screen.</param>
+    /// <returns>The lines of the workbench property.</returns>
+    private static List<string> WorkbenchLines(ScreenWorkbench workbench)
+    {
+        var lines = new List<string> { "    workbench: {" };
+        lines.AddRange(DetailBodyLines(workbench.Detail, "      "));
+        lines.AddRange(CommandListLines("decisions", workbench.Decisions, "      "));
+        lines.Add("    } as const,");
+        return lines;
+    }
+
+    /// <summary>The lines of a command's command and fields properties, at one indentation.</summary>
+    /// <param name="command">The command with its fields.</param>
+    /// <param name="indent">The indentation of the properties.</param>
+    /// <returns>The lines of the properties.</returns>
+    private static List<string> CommandBodyLines(ScreenCommand command, string indent)
+    {
+        var lines = new List<string> { $"{indent}command: \"{SyncNaming.EscapeLiteral(command.Command)}\"," };
+        lines.AddRange(FieldsLines("fields", command.Fields, indent));
+        return lines;
+    }
+
+    /// <summary>A named array of commands, each an object with its command and fields.</summary>
+    /// <param name="key">The property name.</param>
+    /// <param name="commands">The commands in record order.</param>
+    /// <param name="indent">The indentation of the property.</param>
+    /// <returns>The lines of the property.</returns>
+    private static List<string> CommandListLines(string key, IReadOnlyList<ScreenCommand> commands, string indent)
+    {
+        if (commands.Count == 0)
+        {
+            return [$"{indent}{key}: [] as const,"];
+        }
+
+        var lines = new List<string> { $"{indent}{key}: [" };
+
+        foreach (var command in commands)
+        {
+            lines.Add($"{indent}  {{");
+            lines.AddRange(CommandBodyLines(command, indent + "    "));
+            lines.Add($"{indent}  }},");
+        }
+
+        lines.Add($"{indent}] as const,");
+        return lines;
+    }
+
+    /// <summary>A named array of form fields, one object literal per field.</summary>
+    /// <param name="key">The property name.</param>
+    /// <param name="fields">The fields in record order.</param>
+    /// <param name="indent">The indentation of the property.</param>
+    /// <returns>The lines of the property.</returns>
+    private static List<string> FieldsLines(string key, IReadOnlyList<ScreenFormField> fields, string indent)
+    {
+        if (fields.Count == 0)
+        {
+            return [$"{indent}{key}: [] as const,"];
+        }
+
+        var lines = new List<string> { $"{indent}{key}: [" };
+
+        foreach (var field in fields)
+        {
+            lines.Add($"{indent}  {FieldLiteral(field)},");
+        }
+
+        lines.Add($"{indent}] as const,");
         return lines;
     }
 

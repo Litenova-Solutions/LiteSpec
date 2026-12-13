@@ -30,7 +30,9 @@ For each frontend whose project file entry names a `client`, the command also wr
 
 A list screen also gets its `columns`, the table column kind of each field of its list query, and its `list`: the choice filters the caller sets, the row identity, the detail screen a row opens, and the default page size, which is `null` when the query is not paged. A detail screen gets its `detail`: the read query, the route parameter that names the record, and the query's scalar output fields with their kinds.
 
-A form screen gets its `form`: the command it submits and the caller inputs of that command, with the control facts each record type states.
+A form screen gets its `form`: the command it submits and the caller inputs of that command, with the control facts each record type states. A wizard screen gets the same `form`, for its one command.
+
+A settings screen gets its `settings`: one section for each command it offers, in record order, each with its command and fields. A report screen gets its `report`: the first offered query that is not a read of one record, its caller inputs as parameters, its list columns, and the commands it offers as exports. A workbench screen gets its `workbench`: the facts of its read, as a detail screen gets them, and one decision for each command it offers, with its fields. A report or workbench screen with no qualifying read gets no such block. The page templates read these blocks as `docs/core/ui-page-types.md` states.
 
 When a use case, a permission, a refusal code, a route parameter, or an i18n key changes, `svelte-check` fails at once on the stale reference while the route files stay handcrafted `shadcn-svelte`.
 

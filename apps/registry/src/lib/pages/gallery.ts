@@ -24,8 +24,15 @@ export type GalleryTheme = (typeof GALLERY_THEMES)[number];
 // The archetypes that have a gallery page. A page template adds its archetype here with its page.
 export type GalleryArchetype = 'custom' | 'detail' | 'form' | 'home' | 'list';
 
+// The product whose shell, navigation and seeded copy a page draws: the Claimwick expense product or the library product.
+export type GalleryProduct = 'claimwick' | 'library';
+
 export interface GalleryEntry {
 	slug: string;
+	product: GalleryProduct;
+	// The navigation item the page sits under, and the breadcrumb labels after Home.
+	current: string;
+	trail: readonly string[];
 	title: string;
 	archetype: GalleryArchetype;
 	states: readonly GalleryState[];
@@ -34,30 +41,45 @@ export interface GalleryEntry {
 export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
 	{
 		slug: 'custom-expense-overview',
+		product: 'claimwick',
+		current: '#expenses',
+		trail: ['Expenses'],
 		title: 'Expense overview',
 		archetype: 'custom',
 		states: ['ready', 'empty', 'error']
 	},
 	{
 		slug: 'list-expenses',
+		product: 'claimwick',
+		current: '#expenses',
+		trail: ['Expenses'],
 		title: 'Expense list',
 		archetype: 'list',
 		states: ['ready', 'first-use', 'error']
 	},
 	{
 		slug: 'home-expenses',
+		product: 'claimwick',
+		current: '#home',
+		trail: [],
 		title: 'Home',
 		archetype: 'home',
 		states: ['ready', 'empty', 'error']
 	},
 	{
 		slug: 'detail-expense',
+		product: 'claimwick',
+		current: '#expenses',
+		trail: ['Expenses', 'EXP-1042'],
 		title: 'Expense record',
 		archetype: 'detail',
 		states: ['ready', 'not-found', 'error']
 	},
 	{
 		slug: 'new-expense',
+		product: 'claimwick',
+		current: '#new-expense',
+		trail: ['New expense'],
 		title: 'New expense',
 		archetype: 'form',
 		states: ['ready', 'refused', 'error']

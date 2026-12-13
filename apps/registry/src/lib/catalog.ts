@@ -65,6 +65,8 @@ const categoryByItem: Record<string, RegistryCategoryId> = {
 	'litespec-underline-tabs': 'layouts',
 	'litespec-list-page': 'layouts',
 	'litespec-form-page': 'layouts',
+	'litespec-form-fields': 'inputs',
+	'litespec-unsaved-changes-guard': 'feedback',
 	'litespec-error-summary': 'feedback',
 	'litespec-home-page': 'layouts',
 	'litespec-wizard-page-layout': 'layouts',
@@ -783,6 +785,23 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('guard', '(proceed) => void', false, 'An exported method. Runs proceed at once when the draft is unchanged; otherwise asks to stay or leave, and runs proceed only on leave.'),
 		prop('markSaved', '() => void', false, 'An exported method. Takes the draft as saved, so the guard and the unload warning stop until it changes again.'),
 		classProp
+	],
+	'litespec-form-fields': [
+		prop('fields', 'FormField[]', true, 'The caller inputs of the form in record order. Each draws the control its record type and option count give.'),
+		prop('values', 'FormValues (bindable)', false, 'The draft by field name. A nested field is keyed by its path, such as address.city. Defaults to an empty draft.'),
+		prop('errors', 'Record<string, string>', false, 'The message of each field that has one, by field name. Defaults to none.'),
+		prop('labels', 'FormFieldsLabels', false, 'The label, hint, placeholder and choice text of each field, by field name. A label defaults to the last part of the field name.'),
+		prop('options', 'Record<string, ComboboxOption[]>', false, 'The options of each reference field, by field name.'),
+		prop('entryFormats', 'FormEntryFormats', true, 'The money pattern of the entry point, which formats the amount under a money field.'),
+		prop('moneyParts', '{ amount, currency }', false, 'The text of the two parts of a money field. Defaults to Amount and Currency.'),
+		prop('disabled', 'boolean', false, 'Holds every control of the group. Defaults to false.'),
+		prop('idPrefix', 'string', false, 'The prefix of each control id. Defaults to field-, so two forms on one page pass different prefixes.'),
+		classProp
+	],
+	'litespec-unsaved-changes-guard': [
+		prop('dirty', 'boolean', true, 'True while the draft differs from its saved value. The guard asks only when it is true.'),
+		prop('labels', '{ title, description, stay, leave }', true, 'The text of the leave dialog: its title and description, and the buttons that stay and leave.'),
+		prop('guard', '(proceed) => void', false, 'An exported method. Runs proceed at once when not dirty; otherwise opens the dialog, and runs proceed only on leave.')
 	],
 	'litespec-error-summary': [
 		prop('items', 'ErrorSummaryItem[]', true, 'Each message, with the id of the field it names or null when it names none. The summary takes focus when it appears.'),

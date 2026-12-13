@@ -11,7 +11,7 @@
 	import HomeExpenses from './HomeExpenses.svelte';
 	import ListExpenses from './ListExpenses.svelte';
 	import GalleryControls from './GalleryControls.svelte';
-	import { galleryEntryOf, galleryStateOf, galleryThemeOf, type GalleryArchetype, type GalleryState } from './gallery.js';
+	import { galleryEntryOf, galleryStateOf, galleryThemeOf, type GalleryArchetype, type GalleryEntry, type GalleryState } from './gallery.js';
 	import type { Component } from 'svelte';
 
 	// One page per archetype. A page template adds its page here with its entry in gallery.ts.
@@ -43,9 +43,9 @@
 		});
 	});
 
-	// The Claimwick navigation, with hash links so the static gallery never
+	// Each product's navigation, with hash links so the static gallery never
 	// navigates away from its own page.
-	const navigation: AppNavigation = {
+	const claimwickNavigation: AppNavigation = {
 		groups: [
 			{
 				label: 'Expenses',
@@ -63,7 +63,35 @@
 		footerItems: [{ href: '#settings', label: 'Settings' }]
 	};
 
-	const breadcrumbs: ShellCrumb[] = [{ label: 'Home', href: '#home' }, { label: 'Expenses' }];
+	const libraryNavigation: AppNavigation = {
+		groups: [
+			{
+				label: 'Reading',
+				items: [
+					{ href: '#loans', label: 'Loans' },
+					{ href: '#place-hold', label: 'Place a hold' }
+				]
+			},
+			{
+				label: 'Librarian',
+				items: [{ href: '#shelf-check', label: 'Shelf check' }]
+			}
+		]
+	};
+
+	const products = {
+		claimwick: { navigation: claimwickNavigation, brandName: 'Claimwick', homeHref: '#home', homeLabel: 'Home' },
+		library: { navigation: libraryNavigation, brandName: 'Library', homeHref: '#loans', homeLabel: 'Loans' }
+	} as const;
+
+	// The home crumb, then the page's own trail; the last crumb is the current page and links nowhere.
+	function crumbsOf(entry: GalleryEntry): ShellCrumb[] {
+		const product = products[entry.product];
+		const labels = [product.homeLabel, ...entry.trail];
+		return labels.map((label, index) =>
+			index === labels.length - 1 ? { label } : { label, href: index === 0 ? product.homeHref : undefined }
+		);
+	}
 </script>
 
 <svelte:head>
@@ -75,12 +103,13 @@
 {/if}
 
 {#if entry !== undefined}
+	{@const product = products[entry.product]}
 	<AppShell
-		{navigation}
-		{breadcrumbs}
-		brandName="Claimwick"
-		brandHref="#home"
-		currentPath="#expenses"
+		navigation={product.navigation}
+		breadcrumbs={crumbsOf(entry)}
+		brandName={product.brandName}
+		brandHref={product.homeHref}
+		currentPath={entry.current}
 	>
 		{@const Page = pages[entry.archetype]}
 		<Page state={pageState} />

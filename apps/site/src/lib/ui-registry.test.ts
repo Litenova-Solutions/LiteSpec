@@ -39,7 +39,7 @@ function fileWithContent(pathName: string, content: string): RegistryFileWithCon
 describe("the catalog on disk", () => {
   it("holds every registry item exactly once, in the nine categories", () => {
     const registry = loadRegistry();
-    assert.strictEqual(registry.items.length, 51);
+    assert.strictEqual(registry.items.length, 53);
     assert.strictEqual(catalog.byName.has("litespec-date-picker"), false);
     assert.strictEqual(catalog.byName.has("litespec-filter-bar"), false);
     assert.strictEqual(catalog.items.length, registry.items.length);
@@ -73,7 +73,7 @@ describe("the catalog on disk", () => {
     );
     assert.deepStrictEqual(
       catalog.categories.map((category) => category.items.length),
-      [3, 8, 5, 7, 1, 4, 4, 5, 14],
+      [3, 8, 5, 7, 1, 5, 4, 6, 14],
     );
 
     const categorized = catalog.categories.flatMap((category) => category.items.map((entry) => entry.name));

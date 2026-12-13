@@ -403,7 +403,7 @@ public sealed class ScreenContractsRendererTests
                 [],
                 [],
                 ["submitting", "refused", "error"],
-                Form: new ScreenContractsRenderer.ScreenForm(
+                Form: new ScreenContractsRenderer.ScreenCommand(
                     "use-case/spending.submit-expense",
                     [
                         new ScreenContractsRenderer.ScreenFormField("amount", "decimal", true),
@@ -447,7 +447,7 @@ public sealed class ScreenContractsRendererTests
                 [],
                 [],
                 [],
-                Form: new ScreenContractsRenderer.ScreenForm("use-case/spending.settle", [])),
+                Form: new ScreenContractsRenderer.ScreenCommand("use-case/spending.settle", [])),
             new(
                 "screen/claimwick-app.expense-list",
                 "/expenses",
@@ -488,7 +488,7 @@ public sealed class ScreenContractsRendererTests
                 [],
                 [],
                 [],
-                Form: new ScreenContractsRenderer.ScreenForm(
+                Form: new ScreenContractsRenderer.ScreenCommand(
                     "use-case/shop.place-order",
                     [
                         new ScreenContractsRenderer.ScreenFormField("lines", "list", true, Item: item),
@@ -517,6 +517,160 @@ public sealed class ScreenContractsRendererTests
     public void FileSizeLimitsReadTheirRecordUnitsAsBytes(string? text, long? expected)
     {
         Assert.Equal(expected, ScreenContractsRenderer.MaxSizeBytesOf(text));
+    }
+
+    /// <summary>A settings screen renders one section for each command it offers in record order, and a settings screen with no command renders an empty list.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SettingsScreenRendersOneSectionPerCommandInRecordOrder()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.settings",
+                "/settings",
+                "settings",
+                ["use-case/spending.change-receipt-threshold", "use-case/spending.change-reminder-preference"],
+                [],
+                [],
+                ["submitting", "refused", "error"],
+                Settings: new ScreenContractsRenderer.ScreenSettings(
+                [
+                    new ScreenContractsRenderer.ScreenCommand(
+                        "use-case/spending.change-receipt-threshold",
+                        [new ScreenContractsRenderer.ScreenFormField("threshold", "money", true)]),
+                    new ScreenContractsRenderer.ScreenCommand("use-case/spending.change-reminder-preference", []),
+                ])),
+            new(
+                "screen/library-app.preferences",
+                "/preferences",
+                "settings",
+                [],
+                [],
+                [],
+                [],
+                Settings: new ScreenContractsRenderer.ScreenSettings([])),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var first = ScreenBlockOf(text, "screen/claimwick-app.settings");
+        var empty = ScreenBlockOf(text, "screen/library-app.preferences");
+
+        Assert.True(
+            first.IndexOf("use-case/spending.change-receipt-threshold", StringComparison.Ordinal)
+                < first.IndexOf("use-case/spending.change-reminder-preference", StringComparison.Ordinal),
+            "Sections render in record order.");
+        Assert.Contains("        { name: \"threshold\", kind: \"money\", required: true },\n", first);
+        Assert.Contains("      sections: [] as const,\n", empty);
+    }
+
+    /// <summary>A report renders its query, its parameters, its columns and its exports; a workbench renders its read facts and one decision for each command.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ReportAndWorkbenchRenderTheirBlocks()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.report",
+                "/reports",
+                "report",
+                ["use-case/reporting.list-reimbursed-expenses", "use-case/spending.export-expenses"],
+                [],
+                [],
+                ["loading", "empty", "error", "refused"],
+                Report: new ScreenContractsRenderer.ScreenReport(
+                    "use-case/reporting.list-reimbursed-expenses",
+                    [new ScreenContractsRenderer.ScreenFormField("from", "date", false)],
+                    [
+                        new ScreenContractsRenderer.ScreenColumn("expenseId", "id"),
+                        new ScreenContractsRenderer.ScreenColumn("amount", "quantity"),
+                    ],
+                    ["use-case/spending.export-expenses"])),
+            new(
+                "screen/claimwick-app.expense-decision",
+                "/expenses/{expenseId}/decision",
+                "workbench",
+                ["use-case/spending.approve-expense", "use-case/spending.read-expense", "use-case/spending.refuse-expense"],
+                [],
+                [],
+                ["loading", "not-found", "refused"],
+                Workbench: new ScreenContractsRenderer.ScreenWorkbench(
+                    new ScreenContractsRenderer.ScreenDetail(
+                        "use-case/spending.read-expense",
+                        "expenseId",
+                        [new ScreenContractsRenderer.ScreenFact("state", "status")]),
+                    [
+                        new ScreenContractsRenderer.ScreenCommand(
+                            "use-case/spending.approve-expense",
+                            [new ScreenContractsRenderer.ScreenFormField("expense", "id", true, Identifies: "aggregate/spending.expense")]),
+                        new ScreenContractsRenderer.ScreenCommand("use-case/spending.refuse-expense", []),
+                    ])),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var report = ScreenBlockOf(text, "screen/claimwick-app.report");
+        var workbench = ScreenBlockOf(text, "screen/claimwick-app.expense-decision");
+
+        Assert.Contains("      query: \"use-case/reporting.list-reimbursed-expenses\",\n", report);
+        Assert.Contains("      parameters: [\n        { name: \"from\", kind: \"date\", required: false },\n      ] as const,\n", report);
+        Assert.Contains("        { name: \"amount\", kind: \"quantity\" },\n", report);
+        Assert.Contains("      exports: [\"use-case/spending.export-expenses\"] as const,\n", report);
+        Assert.Contains("      read: \"use-case/spending.read-expense\",\n      identity: \"expenseId\",\n", workbench);
+        Assert.Contains("        { name: \"state\", kind: \"status\" },\n", workbench);
+        Assert.Contains("      decisions: [\n", workbench);
+        Assert.DoesNotContain("use-case/spending.read-expense\"]", report);
+    }
+
+    /// <summary>A wizard renders its one command as a form; a screen of another archetype renders none of the settings, report, workbench or form blocks.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void WizardRendersAFormAndOtherArchetypesRenderNoNewBlock()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/library-app.place-hold",
+                "/holds/new",
+                "wizard",
+                ["use-case/lending.place-hold"],
+                [],
+                [],
+                ["refused"],
+                Form: new ScreenContractsRenderer.ScreenCommand(
+                    "use-case/lending.place-hold",
+                    [new ScreenContractsRenderer.ScreenFormField("copy", "id", true, Identifies: "aggregate/lending.copy")])),
+            new(
+                "screen/library-app.loans",
+                "/loans",
+                "list",
+                ["use-case/lending.list-loans"],
+                [],
+                [],
+                []),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var wizard = ScreenBlockOf(text, "screen/library-app.place-hold");
+        var list = ScreenBlockOf(text, "screen/library-app.loans");
+
+        Assert.Contains("    form: {\n      command: \"use-case/lending.place-hold\",\n", wizard);
+        Assert.DoesNotContain("settings: {", list);
+        Assert.DoesNotContain("report: {", list);
+        Assert.DoesNotContain("workbench: {", list);
+        Assert.DoesNotContain("form: {", list);
+    }
+
+    /// <summary>The text of one screen's object in rendered contracts, from its key to its closing line.</summary>
+    /// <param name="text">The rendered contracts file.</param>
+    /// <param name="screenId">The screen record id.</param>
+    /// <returns>The screen's block.</returns>
+    private static string ScreenBlockOf(string text, string screenId)
+    {
+        var start = text.IndexOf($"  \"{screenId}\": {{", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"The contracts hold no screen '{screenId}'.");
+        var end = text.IndexOf("\n  },\n", start, StringComparison.Ordinal);
+        return text[start..end];
     }
 
     private static int CountOf(string text, string value) =>

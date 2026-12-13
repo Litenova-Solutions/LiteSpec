@@ -2445,20 +2445,13 @@
       "registryDependencies": [
         "alert",
         "button",
-        "checkbox",
-        "field",
-        "input",
-        "native-select",
-        "radio-group",
         "litespec-combobox",
-        "litespec-confirm-dialog",
-        "litespec-date-input",
         "litespec-error-summary",
-        "litespec-multi-select-combobox",
+        "litespec-form-fields",
         "litespec-page-frame",
         "litespec-stack",
         "litespec-template-helpers",
-        "litespec-value-format"
+        "litespec-unsaved-changes-guard"
       ],
       "files": [
         {
@@ -2479,7 +2472,7 @@
           {
             "what": "The unsaved-changes guard asks only when the draft differs from its first value, and never on submit.",
             "why": "A saved form that navigates on success must not ask whether to leave.",
-            "evidence": "registry/blocks/FormPage.svelte (guard, draftChanged, markSaved)"
+            "evidence": "registry/blocks/UnsavedChangesGuard.svelte (guard), registry/blocks/FormPage.svelte (draftChanged, markSaved)"
           }
         ],
         "regions": [
@@ -2504,6 +2497,112 @@
         ],
         "whenToUse": "A form screen that creates or changes one record: its inputs come from one command, it has one submit, and it may refuse a value or fail to send.",
         "whenNotToUse": "A multi-step flow (use the wizard template), a page with several independent forms, or a settings page that saves each section apart (use the settings template)."
+      }
+    },
+    {
+      "name": "litespec-form-fields",
+      "type": "registry:block",
+      "title": "LiteSpec Form Fields",
+      "description": "The fields of a form: one wrapped control per caller input, each drawn with the control its record type and option count give, with its label, hint and error.",
+      "registryDependencies": [
+        "field",
+        "checkbox",
+        "input",
+        "native-select",
+        "radio-group",
+        "litespec-combobox",
+        "litespec-date-input",
+        "litespec-multi-select-combobox",
+        "litespec-stack",
+        "litespec-template-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/FormFields.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/FormFields.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "GOV.UK text input and error message: a label above its control, one hint, one error line linked to the control; the control derived from the record type",
+        "source": "GOV.UK Design System, https://design-system.service.gov.uk/components/text-input/, read 2026-12-13; shadcn-svelte Field, https://www.shadcn-svelte.com/docs/components/field, read 2026-12-13",
+        "departures": [
+          {
+            "what": "Draws each field's control from its record type and option count, and the caller cannot choose another control.",
+            "why": "A form reads the same in every product, and a new choice list gets the same control as the others of its size.",
+            "evidence": "registry/blocks/template-helpers.ts (controlOf, choiceControlOf)"
+          },
+          {
+            "what": "The error line sits after the control, not between the hint and the input.",
+            "why": "The shadcn-svelte Field puts the error after its control so it stays aligned with the field. The control names both the hint and the error in aria-describedby, so a screen reader reads both.",
+            "evidence": "registry/blocks/FormFields.svelte (control snippet, describedBy)"
+          },
+          {
+            "what": "A money field holds two parts while the user types and becomes one value only when both parts are filled.",
+            "why": "Exact money is never a float, and a half-typed amount never reaches the submit.",
+            "evidence": "registry/blocks/template-helpers.ts (moneyFromDraft, moneyPartsOf)"
+          }
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "form",
+          "wizard",
+          "settings",
+          "workbench",
+          "auth",
+          "report"
+        ],
+        "whenToUse": "The caller inputs of one command, drawn in record order with the control each record type gives, in a form, a wizard step, a settings section, a decision or a report's parameters.",
+        "whenNotToUse": "A whole form page with its header, submit and guard (use the form page template), or a single control outside a form (use its own item)."
+      }
+    },
+    {
+      "name": "litespec-unsaved-changes-guard",
+      "type": "registry:block",
+      "title": "LiteSpec Unsaved Changes Guard",
+      "description": "Unsaved-changes guard: while the draft differs from its saved value, leaving asks to stay or leave, and the browser asks before the tab closes.",
+      "registryDependencies": [
+        "litespec-confirm-dialog"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/UnsavedChangesGuard.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/UnsavedChangesGuard.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "unsaved-changes guard: a changed draft asks before navigation, and the browser's own warning covers closing the tab",
+        "source": "MDN, Window: beforeunload event, https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event, read 2026-12-13",
+        "departures": [
+          {
+            "what": "Asks and registers the browser warning only while the draft differs from its saved value.",
+            "why": "A saved form that leaves on success must not ask, and an unchanged page has nothing to lose.",
+            "evidence": "registry/blocks/UnsavedChangesGuard.svelte (guard, the beforeunload effect)"
+          }
+        ],
+        "regions": [
+          "any"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": true,
+        "headingPolicy": "section",
+        "states": [],
+        "archetypes": [
+          "form",
+          "wizard",
+          "settings",
+          "workbench"
+        ],
+        "whenToUse": "A page whose draft a user can lose by leaving: a form, a wizard step, or a settings section that saves later.",
+        "whenNotToUse": "A page with no draft, or a control that navigates on success and has nothing left to lose."
       }
     }
   ]

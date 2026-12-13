@@ -241,6 +241,63 @@ public sealed class SyncRendererTests
         Assert.DoesNotContain("form: {", ScreenBlock(text, "screen/claimwick-app.expense-list"));
     }
 
+    /// <summary>
+    ///     The Claimwick settings, report and workbench contracts follow their records: the settings screen has a section for each
+    ///     command in record order; the report reads its list query, not the read of one expense, and its exports hold the
+    ///     offered commands only; the workbench reads one expense and decides with each command it offers, not with its list.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RenderedClaimwickSettingsReportAndWorkbenchFollowTheRecords()
+    {
+        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        var model = ModelBuilder.Build(ConsumerConfig.Load(root));
+        var text = Assert.Single(
+            SyncPlan.Build(model).Files,
+            candidate => candidate.AbsolutePath.EndsWith("screen-contracts.generated.ts", StringComparison.Ordinal)).Content;
+
+        var settings = ScreenBlock(text, "screen/claimwick-app.settings");
+        Assert.True(
+            settings.IndexOf("use-case/spending.change-receipt-threshold", StringComparison.Ordinal)
+                < settings.IndexOf("use-case/spending.change-reminder-preference", StringComparison.Ordinal),
+            "The settings sections render in record order.");
+        Assert.Contains("        { name: \"threshold\", kind: \"money\", required: true },\n", settings);
+
+        var report = ScreenBlock(text, "screen/claimwick-app.report");
+        Assert.Contains("      query: \"use-case/reporting.list-reimbursed-expenses\",\n", report);
+        Assert.Contains("      parameters: [] as const,\n", report);
+        Assert.Contains("        { name: \"amount\", kind: \"quantity\" },\n", report);
+        Assert.Contains("        { name: \"reimbursedAt\", kind: \"date-time\" },\n", report);
+        Assert.Contains("      exports: [] as const,\n", report);
+        Assert.DoesNotContain("read-expense", report);
+
+        var workbench = ScreenBlock(text, "screen/claimwick-app.expense-decision");
+        Assert.Contains("      read: \"use-case/spending.read-expense\",\n      identity: \"expenseId\",\n", workbench);
+        Assert.Contains(
+            "          command: \"use-case/spending.approve-expense\",\n"
+            + "          fields: [\n"
+            + "            { name: \"expense\", kind: \"id\", required: true, identifies: \"aggregate/spending.expense\" },\n",
+            workbench);
+        Assert.True(
+            workbench.IndexOf("use-case/spending.approve-expense", StringComparison.Ordinal)
+                < workbench.IndexOf("use-case/spending.refuse-expense", StringComparison.Ordinal),
+            "The decisions render in record order.");
+        Assert.DoesNotContain("command: \"use-case/spending.list-expenses\"", workbench);
+    }
+
+    /// <summary>The library wizard renders its one command as its form, from the record that places the hold.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RenderedLibraryWizardRendersItsCommandAsAForm()
+    {
+        var model = ModelBuilder.Build(ConsumerConfig.Load(TestCli.Fixture("Model/large")));
+        var text = Assert.Single(
+            SyncPlan.Build(model).Files,
+            candidate => candidate.AbsolutePath.EndsWith("screen-contracts.generated.ts", StringComparison.Ordinal)).Content;
+
+        Assert.Contains("    form: {\n      command: \"use-case/lending.place-hold\",\n", ScreenBlock(text, "screen/library-app.place-hold"));
+    }
+
     /// <summary>The text of one screen's object in the generated contracts, from its key to its closing line.</summary>
     /// <param name="text">The generated contracts file.</param>
     /// <param name="screenId">The screen record id.</param>

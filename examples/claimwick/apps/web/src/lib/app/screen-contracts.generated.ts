@@ -103,6 +103,30 @@ export const screens = {
     offers: ["use-case/spending.approve-expense", "use-case/spending.list-expenses", "use-case/spending.read-expense", "use-case/spending.refuse-expense"] as const,
     permissions: ["permission/approve-expense", "permission/list-expenses", "permission/read-expense"] as const,
     states: ["loading", "not-found", "refused"] as const,
+    workbench: {
+      read: "use-case/spending.read-expense",
+      identity: "expenseId",
+      facts: [
+        { name: "expenseId", kind: "id" },
+        { name: "description", kind: "text" },
+        { name: "state", kind: "text" },
+      ] as const,
+      decisions: [
+        {
+          command: "use-case/spending.approve-expense",
+          fields: [
+            { name: "expense", kind: "id", required: true, identifies: "aggregate/spending.expense" },
+          ] as const,
+        },
+        {
+          command: "use-case/spending.refuse-expense",
+          fields: [
+            { name: "expense", kind: "id", required: true, identifies: "aggregate/spending.expense" },
+            { name: "reason", kind: "text", required: true },
+          ] as const,
+        },
+      ] as const,
+    } as const,
     leadsTo: {
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
     } as const,
@@ -147,6 +171,18 @@ export const screens = {
     offers: ["use-case/reporting.list-reimbursed-expenses", "use-case/spending.export-expenses"] as const,
     permissions: ["permission/export-expenses", "permission/list-reimbursed-expenses"] as const,
     states: ["loading", "empty", "error", "refused"] as const,
+    report: {
+      query: "use-case/reporting.list-reimbursed-expenses",
+      parameters: [] as const,
+      columns: [
+        { name: "expenseId", kind: "id" },
+        { name: "employeeId", kind: "id" },
+        { name: "amount", kind: "quantity" },
+        { name: "currency", kind: "text" },
+        { name: "reimbursedAt", kind: "date-time" },
+      ] as const,
+      exports: [] as const,
+    } as const,
     leadsTo: {
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
     } as const,
@@ -159,6 +195,24 @@ export const screens = {
     offers: ["use-case/spending.change-receipt-threshold", "use-case/spending.change-reminder-preference"] as const,
     permissions: ["permission/manage-policy", "permission/manage-reminder-preference"] as const,
     states: ["submitting", "refused", "error"] as const,
+    settings: {
+      sections: [
+        {
+          command: "use-case/spending.change-receipt-threshold",
+          fields: [
+            { name: "threshold", kind: "money", required: true },
+          ] as const,
+        },
+        {
+          command: "use-case/spending.change-reminder-preference",
+          fields: [
+            { name: "manager", kind: "id", required: true, identifies: "actor/manager" },
+            { name: "receivesReminders", kind: "boolean", required: true },
+            { name: "reason", kind: "text", required: false },
+          ] as const,
+        },
+      ] as const,
+    } as const,
     leadsTo: {
       "screen/claimwick-app.expense-list": (): string => "/expenses",
     } as const,

@@ -280,9 +280,14 @@ static class SyncPlan
                     listFacts.DefaultLimit);
             }
 
-            var detail = archetype == DetailArchetype ? DetailOf(model, offers, route) : null;
-            var form = archetype == FormArchetype
-                ? FormOf(model, screen.Ids(RecordFields.Offers).Distinct(StringComparer.Ordinal).ToList())
+            var recordOffers = screen.Ids(RecordFields.Offers).Distinct(StringComparer.Ordinal).ToList();
+            var commands = CommandsOf(model, recordOffers);
+            var read = archetype is DetailArchetype or WorkbenchArchetype ? DetailOf(model, offers, route) : null;
+            var form = archetype is FormArchetype or WizardArchetype ? commands.FirstOrDefault() : null;
+            var settings = archetype == SettingsArchetype ? new ScreenContractsRenderer.ScreenSettings(commands) : null;
+            var report = archetype == ReportArchetype ? ReportOf(model, offers, commands) : null;
+            var workbench = archetype == WorkbenchArchetype && read is not null
+                ? new ScreenContractsRenderer.ScreenWorkbench(read, commands)
                 : null;
 
             contracts.Add(new ScreenContractsRenderer.ScreenContract(
@@ -295,8 +300,11 @@ static class SyncPlan
                 states,
                 listFacts?.Columns,
                 list,
-                detail,
-                form));
+                archetype == DetailArchetype ? read : null,
+                form,
+                settings,
+                report,
+                workbench));
         }
 
         return contracts;
@@ -308,8 +316,20 @@ static class SyncPlan
     /// <summary>The archetype whose screens carry detail facts.</summary>
     private const string DetailArchetype = "detail";
 
-    /// <summary>The archetype whose screens carry form fields.</summary>
+    /// <summary>The archetype whose screens carry a submitted command's fields.</summary>
     private const string FormArchetype = "form";
+
+    /// <summary>The archetype whose screen carries its one command's fields, as a form does.</summary>
+    private const string WizardArchetype = "wizard";
+
+    /// <summary>The archetype whose screens carry one section for each command they offer.</summary>
+    private const string SettingsArchetype = "settings";
+
+    /// <summary>The archetype whose screens carry a report query, its parameters, columns and exports.</summary>
+    private const string ReportArchetype = "report";
+
+    /// <summary>The archetype whose screens carry the facts of a record read and one decision for each command they offer.</summary>
+    private const string WorkbenchArchetype = "workbench";
 
     /// <summary>
     ///     The detail facts of a detail screen. The route names one parameter, which names the record; the read query
@@ -332,12 +352,7 @@ static class SyncPlan
 
         foreach (var offered in offers)
         {
-            if (!model.ById.TryGetValue(offered, out var query)
-                || query.Type != RecordTypes.UseCase
-                || query.Field(RecordFields.Kind) != "query"
-                || !IsUnpaged(query)
-                || !ObjectsIn(query.Raw, RecordFields.Inputs).Any(input => JsonString(input, RecordFields.Origin) == "caller"
-                    && JsonString(input, RecordFields.Type) == RecordFields.Id))
+            if (!model.ById.TryGetValue(offered, out var query) || !ReadsOneRecord(query))
             {
                 continue;
             }
@@ -388,16 +403,35 @@ static class SyncPlan
         !query.Raw.TryGetProperty(RecordFields.Paging, out var paging)
         || JsonString(paging, RecordFields.Mode) is null or "none";
 
+    /// <summary>Whether a record is a query use case.</summary>
+    /// <param name="record">The record.</param>
+    /// <returns>True for a use case whose kind is query.</returns>
+    private static bool IsQuery(Record record) =>
+        record.Type == RecordTypes.UseCase && record.Field(RecordFields.Kind) == "query";
+
     /// <summary>
-    ///     The form facts of a form screen: the first command the screen offers in record order, with its caller
-    ///     inputs in record order, leaving out the input the created route names, because the app mints that
-    ///     identity. Null when the screen offers no command.
+    ///     Whether a query reads one record: an unpaged query that takes a caller identifier. The detail read and the
+    ///     report exclusion both use this one rule, so a query counts as a read in one place only.
+    /// </summary>
+    /// <param name="query">The use-case record.</param>
+    /// <returns>True when the query reads one record by identity.</returns>
+    private static bool ReadsOneRecord(Record query) =>
+        IsQuery(query)
+        && IsUnpaged(query)
+        && ObjectsIn(query.Raw, RecordFields.Inputs).Any(input => JsonString(input, RecordFields.Origin) == "caller"
+            && JsonString(input, RecordFields.Type) == RecordFields.Id);
+
+    /// <summary>
+    ///     The commands a screen offers, in record order. Each carries its caller inputs in record order, leaving out
+    ///     the input the created route names, because the app mints that identity.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="recordOffers">The offered use-case ids in record order.</param>
-    /// <returns>The form facts, or null.</returns>
-    private static ScreenContractsRenderer.ScreenForm? FormOf(ProjectModel model, IReadOnlyList<string> recordOffers)
+    /// <returns>The offered commands in record order; empty when the screen offers none.</returns>
+    private static List<ScreenContractsRenderer.ScreenCommand> CommandsOf(ProjectModel model, IReadOnlyList<string> recordOffers)
     {
+        var commands = new List<ScreenContractsRenderer.ScreenCommand>();
+
         foreach (var offered in recordOffers)
         {
             if (!model.ById.TryGetValue(offered, out var command)
@@ -414,7 +448,53 @@ static class SyncPlan
                 .Select(input => FormFieldOf(input, ""))
                 .ToList();
 
-            return new ScreenContractsRenderer.ScreenForm(offered, fields);
+            commands.Add(new ScreenContractsRenderer.ScreenCommand(offered, fields));
+        }
+
+        return commands;
+    }
+
+    /// <summary>
+    ///     The report of a report screen: the first offered query that is not a read of one record and that either
+    ///     pages its result or returns a list, its caller inputs as parameters, the columns of its list output, and
+    ///     the offered commands as exports. Null when no offered query qualifies.
+    /// </summary>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="offers">The offered use-case ids in identifier order.</param>
+    /// <param name="commands">The offered commands in record order.</param>
+    /// <returns>The report, or null.</returns>
+    private static ScreenContractsRenderer.ScreenReport? ReportOf(
+        ProjectModel model,
+        IReadOnlyList<string> offers,
+        IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands)
+    {
+        foreach (var offered in offers)
+        {
+            if (!model.ById.TryGetValue(offered, out var query) || !IsQuery(query) || ReadsOneRecord(query))
+            {
+                continue;
+            }
+
+            var items = ListItemsOf(query);
+
+            if (items is null && IsUnpaged(query))
+            {
+                continue;
+            }
+
+            var parameters = ObjectsIn(query.Raw, RecordFields.Inputs)
+                .Where(input => JsonString(input, RecordFields.Origin) == "caller")
+                .Select(input => FormFieldOf(input, ""))
+                .ToList();
+            var columns = items is { } rows
+                ? ColumnsOf(rows, StatesOfReads(model, query))
+                : new List<ScreenContractsRenderer.ScreenColumn>();
+
+            return new ScreenContractsRenderer.ScreenReport(
+                offered,
+                parameters,
+                columns,
+                commands.Select(command => command.Command).ToList());
         }
 
         return null;
@@ -488,44 +568,67 @@ static class SyncPlan
         foreach (var offered in offers)
         {
             if (!model.ById.TryGetValue(offered, out var query)
-                || query.Type != RecordTypes.UseCase
-                || query.Field(RecordFields.Kind) != "query"
-                || !query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
-                || !outputs.TryGetProperty(RecordFields.Include, out var include)
-                || include.ValueKind != JsonValueKind.Object)
+                || !IsQuery(query)
+                || ListItemsOf(query) is not { } items)
             {
                 continue;
             }
 
-            var readStates = StatesOfReads(model, query);
+            var fields = ObjectsIn(items, RecordFields.Fields).ToList();
 
-            foreach (var group in include.EnumerateObject())
+            return new ListFacts(
+                ColumnsOf(items, StatesOfReads(model, query)),
+                FiltersOf(query),
+                IdentityOf(items, fields),
+                PageSizeOf(query));
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     The row item node of the first list output of a query: the first output group field whose type is a list
+    ///     with an item shape, in output order. Null when the query returns no list.
+    /// </summary>
+    /// <param name="query">The query use-case record.</param>
+    /// <returns>The item node, or null.</returns>
+    private static JsonElement? ListItemsOf(Record query)
+    {
+        if (!query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
+            || !outputs.TryGetProperty(RecordFields.Include, out var include)
+            || include.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        foreach (var group in include.EnumerateObject())
+        {
+            foreach (var listField in ObjectsIn(group.Value, RecordFields.Fields))
             {
-                foreach (var listField in ObjectsIn(group.Value, RecordFields.Fields))
+                if (JsonString(listField, RecordFields.Type) == "list"
+                    && listField.TryGetProperty(RecordFields.Items, out var items)
+                    && items.ValueKind == JsonValueKind.Object)
                 {
-                    if (JsonString(listField, RecordFields.Type) != "list"
-                        || !listField.TryGetProperty(RecordFields.Items, out var items)
-                        || items.ValueKind != JsonValueKind.Object)
-                    {
-                        continue;
-                    }
-
-                    var fields = ObjectsIn(items, RecordFields.Fields).ToList();
-                    var columns = fields
-                        .Select(field => new ScreenContractsRenderer.ScreenColumn(
-                            JsonString(field, RecordFields.Name) ?? "",
-                            ScreenContractsRenderer.ColumnKindOf(
-                                JsonString(field, RecordFields.Type),
-                                IsLifecycleChoice(field, readStates))))
-                        .ToList();
-
-                    return new ListFacts(columns, FiltersOf(query), IdentityOf(items, fields), PageSizeOf(query));
+                    return items;
                 }
             }
         }
 
         return null;
     }
+
+    /// <summary>The columns of a list's row fields in output order, each with the kind its record type gives.</summary>
+    /// <param name="items">The row item node of the list output.</param>
+    /// <param name="readStates">The lifecycle states of the aggregate the query reads.</param>
+    /// <returns>The columns.</returns>
+    private static List<ScreenContractsRenderer.ScreenColumn> ColumnsOf(JsonElement items, IReadOnlySet<string> readStates) =>
+        ObjectsIn(items, RecordFields.Fields)
+            .Select(field => new ScreenContractsRenderer.ScreenColumn(
+                JsonString(field, RecordFields.Name) ?? "",
+                ScreenContractsRenderer.ColumnKindOf(
+                    JsonString(field, RecordFields.Type),
+                    IsLifecycleChoice(field, readStates))))
+            .ToList();
 
     /// <summary>The choice inputs a query takes from its caller, with their choices in record order.</summary>
     /// <param name="query">The query use-case record.</param>

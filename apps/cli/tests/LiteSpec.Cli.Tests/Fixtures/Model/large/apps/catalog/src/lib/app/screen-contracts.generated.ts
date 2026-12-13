@@ -20,6 +20,12 @@ export const screens = {
     offers: ["use-case/lending.place-hold"] as const,
     permissions: ["permission/place-hold"] as const,
     states: ["refused"] as const,
+    form: {
+      command: "use-case/lending.place-hold",
+      fields: [
+        { name: "copyId", kind: "id", required: true, identifies: "aggregate/lending.copy" },
+      ] as const,
+    } as const,
     leadsTo: {
       "screen/library-app.loans": (): string => "/loans",
     } as const,
