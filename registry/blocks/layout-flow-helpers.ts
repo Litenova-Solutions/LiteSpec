@@ -1,10 +1,10 @@
 import type { AttentionChipItem } from './AttentionChips.svelte';
+import { draftChanged, type FormField, type FormValues } from './template-helpers.js';
 
 /**
  * Pure logic for the page layout UI Registry items: the wizard's step flow,
- * the settings section and unsaved-changes guard, and the home page's
- * attention rules. Components draw what these functions return and decide
- * nothing themselves.
+ * the settings sections, and the home page's attention rules. Components draw
+ * what these functions return and decide nothing themselves.
  */
 
 /** True on the last step, and on every step once the wizard is finished. */
@@ -42,26 +42,70 @@ export function wizardCompletedCount(completedCount: number, stepCount: number):
   return Math.min(stepCount, Math.max(0, Math.trunc(completedCount)));
 }
 
-/**
- * The section that is shown. A section id that is not in the list falls back
- * to the first section, and an empty list has no section.
- */
-export function settingsActiveId(sectionIds: readonly string[], activeId: string): string {
-  if (sectionIds.includes(activeId)) return activeId;
-  return sectionIds[0] ?? '';
+/** The part of a settings section the helpers read: its use case id, its fields and whether Save covers every field. */
+export interface SettingsSectionShape {
+  command: string;
+  fields: readonly FormField[];
+  saveAll?: boolean;
 }
 
 /**
- * A link to another page leaves the form, so it asks first while changes are
- * unsaved. A section button stays on the page and never asks.
+ * The DOM id of a settings section, made from its use case id. The rail links
+ * to it, so the id holds no slash or dot.
+ * @param sectionId the use case id of the section's command.
+ * @returns the id, with every run of other characters changed to a hyphen.
  */
-export function navigationNeedsGuard(dirty: boolean, href: string | undefined): boolean {
-  return dirty && href !== undefined && href !== '';
+export function settingsSectionAnchorOf(sectionId: string): string {
+  return `settings-${sectionId.replace(/[^A-Za-z0-9_-]+/g, '-')}`;
 }
 
-/** The browser warns when the tab closes with unsaved changes, unless the page is already leaving. */
-export function unloadNeedsWarning(dirty: boolean, leaving: boolean): boolean {
-  return dirty && !leaving;
+/**
+ * Drops the named fields from a draft. A switch that applies at once is kept
+ * out of the Save, so changing it never marks its section changed.
+ */
+function withoutFields(draft: FormValues, names: readonly string[]): FormValues {
+  return Object.fromEntries(Object.entries(draft).filter(([name]) => !names.includes(name)));
+}
+
+/**
+ * The boolean fields of a section that apply at once. A section that saves all
+ * its fields at once has none: its booleans are checkboxes saved with the rest.
+ */
+function switchedFieldsOf(section: SettingsSectionShape): string[] {
+  if (section.saveAll === true) return [];
+  return section.fields.filter((field) => field.kind === 'boolean').map((field) => field.name);
+}
+
+/**
+ * The sections whose draft differs from its saved value. A boolean of a section
+ * that does not save all at once is applied by its switch, so it does not count.
+ * @param sections the sections in the order the page draws them.
+ * @param saved each section's draft as last saved, by section id.
+ * @param values each section's draft now, by section id.
+ * @returns the ids of the changed sections, in section order.
+ */
+export function settingsChangedIds(
+  sections: readonly SettingsSectionShape[],
+  saved: Readonly<Record<string, FormValues>>,
+  values: Readonly<Record<string, FormValues>>
+): string[] {
+  return sections
+    .filter((section) => {
+      const switched = switchedFieldsOf(section);
+      return draftChanged(
+        withoutFields(saved[section.command] ?? {}, switched),
+        withoutFields(values[section.command] ?? {}, switched)
+      );
+    })
+    .map((section) => section.command);
+}
+
+/**
+ * Whether a section draws a Save button. A section whose fields all apply at
+ * once through switches has nothing to save.
+ */
+export function settingsHasSave(section: SettingsSectionShape): boolean {
+  return section.saveAll === true || section.fields.some((field) => field.kind !== 'boolean');
 }
 
 /** The attention row shows when it has a chip or an action, and it comes first on the page. */

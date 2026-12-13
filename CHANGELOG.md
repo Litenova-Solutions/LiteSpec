@@ -126,7 +126,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 ### Part L: Four-Layer Svelte UI, UI Registry, Page Layouts, and Lint Plugin
 
 - The Svelte UI stack moves to four layers: upstream shadcn-svelte v1 primitives installed inline into `src/lib/components/ui/`, copy-in UI Registry items in `src/lib/components/blocks/`, product domain components in `src/lib/domain/`, and thin routes in `src/routes/`. The `@litespec/ui-svelte` wrapper package and generated Svelte route output are removed; `litespec sync` writes typed `screen-contracts.generated.ts`, navigation, permissions, refusals, capabilities, closed sets, event decisions, and cast data instead.
-- `registry/registry.json` ships 53 items: 39 UI Registry items and 14 helper modules (`registry:lib`). The UI Registry items are 3 application shells (`AppShell`, `ShellTopbar`, `ShellAuth`), `PageFrame`, the page templates `ListPage`, `HomePage`, `DetailPage` and `FormPage`, 2 generic page layouts (`WizardPageLayout`, `SettingsPageLayout`), `UnderlineTabs`, 5 layout primitives (`Stack`, `Cluster`, `Grid`, `Split`, `Section`), data display and workflow items (`DataTable`, `ChartCard`, `MetricStrip`, `BreakdownList`, `QueueList`, `EmptyState`, `StatusBadge`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `ActionBannerStrip`, `ErrorSummary`), input items (`TableToolbar`, `Combobox`, `MultiSelectCombobox`, `DateInput`, `DateRangePicker`, `FormFields`), the `UnsavedChangesGuard` workflow item, and overlays (`ConfirmDialog`, `CompanionSheet`, `CommandPalette`, `DetailDrawer`). The helper modules hold the pure logic of the items that share it: shell, overlay, combobox, chart, table, table toolbar, workflow, date input, list and detail layout, flow layout, layout primitive, page template, home page, and value format helpers.
+- `registry/registry.json` ships 59 items: 44 UI Registry items and 15 helper modules (`registry:lib`). The UI Registry items are 2 application shells (`AppShell`, `ShellTopbar`), `PageFrame`, the 11 page templates (`ListPage`, `HomePage`, `DetailPage`, `FormPage`, `WizardPage`, `SettingsPage`, `WorkbenchPage`, `ReportPage`, `AuthPage`, `OutcomePage`, `LandingPage`), `UnderlineTabs`, 5 layout primitives (`Stack`, `Cluster`, `Grid`, `Split`, `Section`), data display and workflow items (`DataTable`, `ChartCard`, `MetricStrip`, `BreakdownList`, `QueueList`, `EmptyState`, `StatusBadge`, `FactList`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `ActionBannerStrip`, `ErrorSummary`, `UnsavedChangesGuard`), input items (`TableToolbar`, `Combobox`, `MultiSelectCombobox`, `DateInput`, `DateRangePicker`, `FormFields`), and overlays (`ConfirmDialog`, `CompanionSheet`, `CommandPalette`, `DetailDrawer`). The helper modules hold the pure logic of the items that share it: shell, overlay, combobox, chart, table, table toolbar, fact list, workflow, date input, list and detail layout, flow layout, layout primitive, page template, home page, and value format helpers.
 - `DateInput` carries the calendar picker, so `DatePicker` is removed, and `TableToolbar` carries the filter tabs, facets and range presets, so `FilterBar` is removed. Each keeps every capability of both former items.
 - Every UI Registry item records its pattern, its source and its departures in `meta`, and the pattern source was opened and read on the date it is recorded.
 - `DataTable` and `table-helpers` give every column a required `kind` (`money`, `quantity`, `date`, `date-time`, `status`, `id` or `text`) that decides alignment, number rendering and truncation; money and quantity cells hold decimal text and the summary row sums them exactly. Row actions render inline up to two distinct actions and in a menu from three, and an action takes an optional icon.
@@ -151,6 +151,9 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - `FormPage` draws a form from the command's inputs: `controlOf` derives each control from the record type and the option count, the error summary (`ErrorSummary`, its own UI Registry item) takes focus after a refused submit and links each error to its field, a refusal sentence sits beside the field its rule governs, and a changed draft asks the person to stay or leave through `guard` while `beforeunload` covers closing the tab.
 - `FormFields` draws the fields of a command's inputs and `UnsavedChangesGuard` asks before a changed draft is left; `FormPage` composes both, and the wizard, settings, workbench, sign-in and report pages use the same two items.
 - `litespec sync` also writes `settings` (one section for each offered command), `report` (the query, its parameters and columns, and the export commands), `workbench` (the read facts and one decision for each offered command) and the `form` block for a wizard screen.
+- `WizardPage` replaces `WizardPageLayout` and `SettingsPage` replaces `SettingsPageLayout`. `WizardPage` draws the step list, the current step's fields, the answers with a change link back to each step, and the one final command; Next validates only its step. `SettingsPage` draws a section rail and one form for each section with its own draft, Save and refusal; a Save is primary only while its section is changed.
+- `WorkbenchPage` draws one record with the evidence beside the decision: the facts (through `FactList`), an optional document and modes, and one decision at a time with its fields and one primary button. `ReportPage` draws the parameters, the results table with an exact totals row and negative money in the destructive colour with a true minus, the sections a route passes, and the export commands.
+- `AuthPage` replaces `ShellAuth`, `OutcomePage` draws what happened and the next step, and `LandingPage` draws the one next job. `FactList` draws record facts as a description list formatted by column kind, and `DetailPage` draws its facts through it.
 - `PageFrame` names its body region `body`, so `content` names only the home page's rest region. `QueueList` draws a lone section as a captioned group instead of a one-tab list. The `refusal` region joins the region vocabulary of the usage contract.
 - `EmptyState` draws no border of its own, because the region it sits in supplies the frame.
 - `litespec init --bootstrap` stamps the running LiteSpec package version (including release candidate suffixes) into `apps/api/Directory.Packages.props` and `apps/web/package.json` via `__LITESPEC_VERSION__` alongside `.config/dotnet-tools.json` and `.litespec/project.yaml`, preventing `toolchain-drift` on prerelease starters.
@@ -158,7 +161,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (627):
+Added (631):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -735,12 +738,15 @@ Added (627):
 - `litespec/packs/svelte/ui-package#declare-the-usage-contract-of-each-ui-registry-item`
 - `litespec/packs/svelte/ui-package#define-the-theme-once-in-the-application-stylesheet`
 - `litespec/packs/svelte/ui-package#derive-each-form-control-from-the-field-type`
+- `litespec/packs/svelte/ui-package#draw-a-section-save-as-primary-only-while-its-section-has-changes`
+- `litespec/packs/svelte/ui-package#draw-exact-totals-for-the-summable-columns-of-a-report`
 - `litespec/packs/svelte/ui-package#draw-the-state-a-template-is-given-and-mark-it`
 - `litespec/packs/svelte/ui-package#fill-the-container-without-margin-or-fixed-width`
 - `litespec/packs/svelte/ui-package#give-every-column-one-kind`
 - `litespec/packs/svelte/ui-package#hide-mode-controls-when-no-row-can-act`
 - `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source`
 - `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry`
+- `litespec/packs/svelte/ui-package#keep-a-draft-a-save-and-a-refusal-for-each-settings-section`
 - `litespec/packs/svelte/ui-package#keep-contextual-help-out-of-critical-work-paths`
 - `litespec/packs/svelte/ui-package#keep-layout-choices-out-of-item-options`
 - `litespec/packs/svelte/ui-package#keep-one-stable-shell-frame-width`
@@ -766,6 +772,7 @@ Added (627):
 - `litespec/packs/svelte/ui-package#set-row-height-by-density`
 - `litespec/packs/svelte/ui-package#show-each-fact-once-with-one-command-zone`
 - `litespec/packs/svelte/ui-package#show-progress-through-the-progress-primitive`
+- `litespec/packs/svelte/ui-package#show-the-answers-with-a-change-link-before-the-final-wizard-command`
 - `litespec/packs/svelte/ui-package#smart-default-workbench-mode-and-honest-controls`
 - `litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing`
 - `litespec/packs/svelte/ui-package#switch-block-layout-at-container-breakpoints`

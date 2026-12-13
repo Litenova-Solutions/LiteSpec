@@ -144,45 +144,156 @@
       }
     },
     {
-      "name": "litespec-shell-auth",
+      "name": "litespec-auth-page",
       "type": "registry:block",
-      "title": "LiteSpec Auth Shell",
-      "description": "Centered single-card authentication layout with a single h1 heading and zero card nesting.",
+      "title": "LiteSpec Auth Page",
+      "description": "Auth page template: one centered card with one h1, the sign-in fields with their autocomplete values and a password reveal toggle, an error summary that takes focus, a refusal sentence, and a recovery link.",
       "registryDependencies": [
-        "card",
         "alert",
         "button",
-        "litespec-shell-helpers"
+        "card",
+        "litespec-error-summary",
+        "litespec-form-fields",
+        "litespec-shell-helpers",
+        "litespec-template-helpers"
       ],
       "files": [
         {
-          "path": "registry/blocks/ShellAuth.svelte",
+          "path": "registry/blocks/AuthPage.svelte",
           "type": "registry:block",
-          "target": "src/lib/components/blocks/ShellAuth.svelte"
+          "target": "src/lib/components/blocks/AuthPage.svelte"
         }
       ],
       "meta": {
-        "pattern": "centered sign-in card (authentication layout)",
-        "source": "web.dev, Sign-in form best practices, https://web.dev/articles/sign-in-form-best-practices, read 2026-12-12",
+        "pattern": "centered sign-in card: one h1, field errors and a refusal in an error summary that takes focus, a password reveal toggle, and a recovery link",
+        "source": "web.dev, Sign-in form best practices, https://web.dev/articles/sign-in-form-best-practices, read 2026-12-12; GOV.UK error summary, read 2026-12-13",
         "departures": [
           {
-            "what": "The item draws the card, the one h1 and the recovery link. The route supplies the fields, and the item adds no autocomplete values or show-password control.",
-            "why": "The shell is a layout and does not know the field types. The source guidance on autocomplete values and a show-password toggle with type=\"button\" applies to the route field markup.",
-            "evidence": "registry/blocks/ShellAuth.svelte (authCard snippet, recoveryHref prop, errorId passed to children)"
+            "what": "The item takes the autocomplete value and the secret marker of each field from the route's field data, and draws every field through FormFields.",
+            "why": "A sign-in field must hide its value and name its autocomplete value. FormFields draws both from the marks the route passes, so the sign-in fields and the other forms share one control path.",
+            "evidence": "registry/blocks/AuthPage.svelte (fields passed to FormFields), registry/blocks/FormFields.svelte (FormFieldMarks, the secret and autocomplete branches)"
+          },
+          {
+            "what": "A wrong sign-in is refused with one sentence in the error summary, and the email stays filled in.",
+            "why": "A sign-in refusal names no single field, and the source guidance keeps what the person typed so they correct only the wrong part.",
+            "evidence": "registry/blocks/AuthPage.svelte (refusal prop, items), apps/registry/src/lib/demos/AuthPageDemo.svelte (onSubmit)"
           }
         ],
         "regions": [
-          "shell"
+          "form",
+          "recovery"
         ],
         "minContainerWidth": "xs",
         "ownsChrome": false,
         "headingPolicy": "page",
-        "states": [],
+        "states": [
+          "ready",
+          "submitting",
+          "refused",
+          "error",
+          "forbidden"
+        ],
         "archetypes": [
           "auth"
         ],
-        "whenToUse": "A sign-in, sign-up or reset screen that shows one centered card with one h1.",
-        "whenNotToUse": "A screen inside the signed-in app; use a shell with the page frame."
+        "defaultTemplateFor": "auth",
+        "whenToUse": "A sign-in, sign-up or reset screen that shows one centered card with one h1, its fields and a recovery link.",
+        "whenNotToUse": "A screen inside the signed-in app; use the page frame. A form that creates or changes a record (use the form template)."
+      }
+    },
+    {
+      "name": "litespec-outcome-page",
+      "type": "registry:block",
+      "title": "LiteSpec Outcome Page",
+      "description": "Outcome page template: a tone mark with an icon and text, the one h1 stating what happened, a description, reference facts, and the next commands with one primary; loading, not-found and error states.",
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "skeleton",
+        "litespec-cluster",
+        "litespec-stack",
+        "litespec-template-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/OutcomePage.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/OutcomePage.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "outcome page: what happened in one h1, the reference facts, and the next step as one primary command",
+        "source": "docs/core/ui-page-types.md, Outcome, read 2026-12-13",
+        "departures": [
+          {
+            "what": "The tone is drawn with an icon and text in a status token, and a not-found or error result takes its own tone.",
+            "why": "A status given by colour alone fails the accessibility rule, and a missing record reads as a warning while a failed load reads as a danger.",
+            "evidence": "registry/blocks/OutcomePage.svelte (toneClass, toneIcon, markTone)"
+          }
+        ],
+        "regions": [
+          "result",
+          "next"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "loading",
+          "not-found",
+          "error"
+        ],
+        "archetypes": [
+          "outcome"
+        ],
+        "defaultTemplateFor": "outcome",
+        "whenToUse": "A confirmation of one completed action, or of a record that is missing or could not load, with the next step.",
+        "whenNotToUse": "A form that refuses a value (use the form template), or a list of results (use the list template)."
+      }
+    },
+    {
+      "name": "litespec-landing-page",
+      "type": "registry:block",
+      "title": "LiteSpec Landing Page",
+      "description": "Landing page template: the product name as the one h1, one sentence that says what the product is for, and one primary next command with an optional secondary link; ready and error states.",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "litespec-cluster",
+        "litespec-stack",
+        "litespec-template-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/LandingPage.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/LandingPage.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "landing page: product name, one sentence on what it is for, and one next job",
+        "source": "docs/core/ui-page-types.md, Landing, read 2026-12-13",
+        "departures": [],
+        "regions": [
+          "lead",
+          "next"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "error"
+        ],
+        "archetypes": [
+          "landing"
+        ],
+        "defaultTemplateFor": "landing",
+        "whenToUse": "The start page of an anonymous or first-time reader, which leads to one next job.",
+        "whenNotToUse": "A signed-in home with attention items and figures (use the home template), or a page that needs its own navigation."
       }
     },
     {
@@ -248,6 +359,7 @@
           "landing",
           "custom"
         ],
+        "defaultTemplateFor": "custom",
         "whenToUse": "Every route page draws its h1, header commands and state (ready, loading, empty, error, forbidden) through it.",
         "whenNotToUse": "A region inside a page; the frame is the outer layer of a page only."
       }
@@ -825,10 +937,41 @@
       }
     },
     {
+      "name": "litespec-fact-list-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Fact List Helpers",
+      "description": "Pure helpers of the fact list: the text a fact value draws by its column kind, the plain text a status is looked up by, and whether a fact has no value.",
+      "registryDependencies": [
+        "litespec-table-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/fact-list-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/fact-list-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the fact-list-helpers item",
+        "source": "LiteSpec convention, no published pattern, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that formats a record fact value by its column kind, or decides whether a fact draws a dash.",
+        "whenNotToUse": "Code that draws a fact list; use FactList."
+      }
+    },
+    {
       "name": "litespec-workflow-helpers",
       "type": "registry:lib",
       "title": "LiteSpec Workflow Helpers",
-      "description": "Pure helpers for wizard step status, progress percentages, readiness counts and pill-to-chip mapping.",
+      "description": "Pure helpers for wizard step status and step flow, the review facts of a wizard, progress percentages, readiness counts and pill-to-chip mapping.",
+      "registryDependencies": [
+        "litespec-fact-list-helpers",
+        "litespec-status-badge",
+        "litespec-table-helpers",
+        "litespec-template-helpers",
+        "litespec-value-format"
+      ],
       "files": [
         {
           "path": "registry/blocks/workflow-helpers.ts",
@@ -842,10 +985,7 @@
         "departures": [],
         "whenToUse": "Code that orders wizard steps and works out the progress figure.",
         "whenNotToUse": "Visual step lists; use the wizard stepper."
-      },
-      "registryDependencies": [
-        "litespec-status-badge"
-      ]
+      }
     },
     {
       "name": "litespec-wizard-stepper",
@@ -1736,15 +1876,87 @@
         "archetypes": [
           "list"
         ],
+        "defaultTemplateFor": "list",
         "whenToUse": "A list screen: a header with one command zone, a toolbar with the filters and the count, the rows as a table, a bulk bar, and a pager past one page.",
         "whenNotToUse": "A page with no list of records, or a list of records drawn as cards (this template draws a table only)."
+      }
+    },
+    {
+      "name": "litespec-report-page",
+      "type": "registry:block",
+      "title": "LiteSpec Report Page",
+      "description": "Report page template: the header with its command zone and the export buttons, the parameters applied on Apply, the results as a table with a totals row, a section for charts and breakdowns, and the states.",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "litespec-combobox",
+        "litespec-data-table",
+        "litespec-empty-state",
+        "litespec-form-fields",
+        "litespec-page-frame",
+        "litespec-section",
+        "litespec-stack",
+        "litespec-table-helpers",
+        "litespec-template-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/ReportPage.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/ReportPage.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "report page: header with one command zone, parameters applied on Apply, results as a table with a totals row, sections for charts and breakdowns, and exports",
+        "source": "docs/core/ui-page-types.md, Report, read 2026-12-13; the Report screen record and its query output in the Claimwick example, read 2026-12-13",
+        "departures": [
+          {
+            "what": "The totals row is computed from the rows; the route cannot pass a total of its own.",
+            "why": "A total drawn from the rows cannot disagree with them, and money is added as decimal text, never as a float.",
+            "evidence": "registry/blocks/ReportPage.svelte (summaryOf, summaryCells); registry/blocks/table-helpers.ts (computeSummaryCells, sumDecimalText)"
+          },
+          {
+            "what": "A negative money amount is drawn in the destructive colour under the red money pattern, with a true minus sign.",
+            "why": "The entry point's pattern names the sign convention, so every report draws a refund the same way.",
+            "evidence": "registry/blocks/value-format.ts (moneyToneOf, formatMoney); registry/blocks/ReportPage.svelte (moneyCell)"
+          },
+          {
+            "what": "Apply is the only way the parameters reach the report, and it stays disabled until a parameter differs from the set last applied.",
+            "why": "A report runs on a choice the user confirms, not on every change, and an unchanged set would run the same query again.",
+            "evidence": "registry/blocks/ReportPage.svelte (applied, dirty, apply)"
+          }
+        ],
+        "regions": [
+          "header",
+          "parameters",
+          "sections",
+          "exports"
+        ],
+        "minContainerWidth": "md",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "refused",
+          "error",
+          "forbidden"
+        ],
+        "archetypes": [
+          "report"
+        ],
+        "defaultTemplateFor": "report",
+        "whenToUse": "A report screen: parameters the user applies, results as a table with a totals row, charts or breakdowns beside them, and exports of the same report.",
+        "whenNotToUse": "A list of records the user acts on one by one (use the list page), or a form that creates a record (use the form page)."
       }
     },
     {
       "name": "litespec-layout-flow-helpers",
       "type": "registry:lib",
       "title": "LiteSpec Layout Flow Helpers",
-      "description": "Pure helpers for wizard steps, settings navigation guards, dashboard attention and unsaved-change warnings.",
+      "description": "Pure helpers for wizard steps, settings sections and home page attention.",
       "files": [
         {
           "path": "registry/blocks/layout-flow-helpers.ts",
@@ -1760,7 +1972,8 @@
         "whenNotToUse": "Code that draws a flow; use a page layout."
       },
       "registryDependencies": [
-        "litespec-attention-chips"
+        "litespec-attention-chips",
+        "litespec-template-helpers"
       ]
     },
     {
@@ -1822,6 +2035,7 @@
         "archetypes": [
           "home"
         ],
+        "defaultTemplateFor": "home",
         "whenToUse": "A home screen: attention items and the queues that need the person first, then summary figures and the content.",
         "whenNotToUse": "A list, a record or a form page, or a page with neither attention items nor summary figures."
       }
@@ -1851,43 +2065,55 @@
       }
     },
     {
-      "name": "litespec-wizard-page-layout",
+      "name": "litespec-wizard-page",
       "type": "registry:block",
-      "title": "LiteSpec Wizard Page Layout",
-      "description": "Wizard page layout composing PageFrame with a step indicator, readiness checklist, and footer actions.",
-      "dependencies": [
-        "@lucide/svelte"
-      ],
+      "title": "LiteSpec Wizard Page",
+      "description": "Wizard page template: the header with the back link, one step list, the fields of one step drawn through the form fields, a review of the answers with change links before the last command, one primary command per step, and the unsaved-changes guard.",
       "registryDependencies": [
         "button",
-        "card",
+        "alert",
+        "skeleton",
+        "litespec-combobox",
+        "litespec-error-summary",
+        "litespec-fact-list",
+        "litespec-form-fields",
+        "litespec-layout-flow-helpers",
         "litespec-page-frame",
+        "litespec-stack",
+        "litespec-template-helpers",
+        "litespec-unsaved-changes-guard",
+        "litespec-value-format",
         "litespec-wizard-stepper",
-        "litespec-readiness-checklist",
-        "litespec-layout-flow-helpers"
+        "litespec-workflow-helpers"
       ],
       "files": [
         {
-          "path": "registry/blocks/WizardPageLayout.svelte",
+          "path": "registry/blocks/WizardPage.svelte",
           "type": "registry:block",
-          "target": "src/lib/components/blocks/WizardPageLayout.svelte"
+          "target": "src/lib/components/blocks/WizardPage.svelte"
         }
       ],
       "meta": {
-        "pattern": "wizard (one step list, a required title, one card per step, explicit Next and Back)",
-        "source": "docs/core/ui-page-types.md, Wizard, read 2026-12-12",
+        "pattern": "wizard: one step list, a required title, the fields of one step at a time, a review of the answers with change links before the final command, and explicit Back and Next",
+        "source": "docs/core/ui-page-types.md, Wizard, read 2026-12-12; GOV.UK Design System, Check answers pattern, read 2026-12-13 (https://design-system.service.gov.uk/patterns/check-answers/)",
         "departures": [
           {
-            "what": "Adds an optional readiness checklist of separate checks beside the stepper",
-            "why": "A step holds a value the reader gives, while a check such as a missing approval is a condition the reader cannot fill in, so it needs its own list",
-            "evidence": "registry/blocks/WizardPageLayout.svelte (readiness prop, ReadinessChecklist)"
+            "what": "Adds an optional readiness checklist of separate checks beside the stepper.",
+            "why": "A step holds a value the reader gives, while a check such as a missing approval is a condition the reader cannot fill in, so it needs its own list.",
+            "evidence": "registry/blocks/WizardPage.svelte (readiness snippet, steps region)"
+          },
+          {
+            "what": "Next checks only the fields of its step, and the final command checks every step and moves the page to the first step with a failing field.",
+            "why": "A reader cannot send a wizard with a failing field hidden on an earlier step, so the page returns to that step with its message.",
+            "evidence": "registry/blocks/WizardPage.svelte (goNext, submitAll)"
           }
         ],
         "regions": [
           "header",
           "steps",
           "current-step",
-          "review"
+          "review",
+          "actions"
         ],
         "minContainerWidth": "sm",
         "ownsChrome": false,
@@ -1895,15 +2121,67 @@
         "states": [
           "ready",
           "loading",
-          "empty",
+          "submitting",
+          "refused",
           "error",
           "forbidden"
         ],
         "archetypes": [
           "wizard"
         ],
-        "whenToUse": "A multi-step task page with one step list and a review before the last command.",
-        "whenNotToUse": "A single form with no steps."
+        "defaultTemplateFor": "wizard",
+        "whenToUse": "A multi-step task page: one step list, the fields of one step at a time, and a review of the answers before the last command.",
+        "whenNotToUse": "A single form with no steps, which uses FormPage."
+      }
+    },
+    {
+      "name": "litespec-fact-list",
+      "type": "registry:block",
+      "title": "LiteSpec Fact List",
+      "description": "Fact list: each record fact as a label and its value in a description list, formatted by its column kind, with an optional change link per fact.",
+      "registryDependencies": [
+        "button",
+        "litespec-fact-list-helpers",
+        "litespec-status-badge"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/FactList.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/FactList.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "summary list: each fact as a key and a value, with a change link on each answer the reader can change",
+        "source": "docs/core/ui-page-types.md, Detail, read 2026-12-13; GOV.UK Design System, Summary list, read 2026-12-13 (https://design-system.service.gov.uk/components/summary-list/)",
+        "departures": [
+          {
+            "what": "Money and moments are formatted by the entry point patterns, a status is a StatusBadge, and a missing value is a dash.",
+            "why": "A route cannot choose a different format than the record states, so one record reads the same in a detail page and in a review.",
+            "evidence": "registry/blocks/fact-list-helpers.ts (factTextOf, isNoFactValue), registry/blocks/FactList.svelte (factValue)"
+          },
+          {
+            "what": "A change link is an anchor when it leaves the page and a button when it stays on it.",
+            "why": "A wizard returns to an earlier step without a route change, and a button announces that as an action.",
+            "evidence": "registry/blocks/FactList.svelte (changeControl)"
+          }
+        ],
+        "regions": [
+          "facts",
+          "review"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "detail",
+          "form",
+          "wizard",
+          "workbench"
+        ],
+        "whenToUse": "Record facts that a reader reads as a label and a value, such as a record page facts region or the answers of a review before a command.",
+        "whenNotToUse": "Fields the reader fills in, which use FormFields; or many records, which use DataTable."
       }
     },
     {
@@ -1915,12 +2193,14 @@
         "button",
         "alert",
         "skeleton",
+        "litespec-fact-list",
+        "litespec-fact-list-helpers",
+        "litespec-layout-list-detail-helpers",
         "litespec-page-frame",
         "litespec-split",
         "litespec-stack",
         "litespec-status-badge",
         "litespec-table-helpers",
-        "litespec-layout-list-detail-helpers",
         "litespec-template-helpers",
         "litespec-value-format"
       ],
@@ -1943,7 +2223,7 @@
           {
             "what": "The fact list draws each value from its column kind: money and moments from the entry point patterns, a status as a StatusBadge, and a missing value as a dash.",
             "why": "A route cannot choose a different format than the record states, so one record reads the same in every product.",
-            "evidence": "registry/blocks/DetailPage.svelte (factText, factValue)"
+            "evidence": "registry/blocks/FactList.svelte (factTextOf, factValue)"
           },
           {
             "what": "The refusal notice draws above the page content, not in the header zone.",
@@ -1972,37 +2252,48 @@
         "archetypes": [
           "detail"
         ],
+        "defaultTemplateFor": "detail",
         "whenToUse": "One record's page with its status and commands, a fact list, its document and its activity; or the same record beside its list on a master-detail page.",
         "whenNotToUse": "A list of records or a page with no single record."
       }
     },
     {
-      "name": "litespec-settings-page-layout",
+      "name": "litespec-settings-page",
       "type": "registry:block",
-      "title": "LiteSpec Settings Page Layout",
-      "description": "Settings page layout composing PageFrame with a section navigation rail and save and discard controls.",
+      "title": "LiteSpec Settings Page",
+      "description": "Settings page template: the header, a section rail, and one section per command the screen offers, each with its own draft and Save. A boolean applies at once through a switch unless its section saves all its fields.",
       "registryDependencies": [
+        "alert",
         "button",
-        "spinner",
-        "litespec-page-frame",
+        "skeleton",
+        "litespec-combobox",
+        "litespec-form-fields",
         "litespec-layout-flow-helpers",
-        "alert-dialog"
+        "litespec-page-frame",
+        "litespec-section",
+        "litespec-template-helpers",
+        "litespec-unsaved-changes-guard"
       ],
       "files": [
         {
-          "path": "registry/blocks/SettingsPageLayout.svelte",
+          "path": "registry/blocks/SettingsPage.svelte",
           "type": "registry:block",
-          "target": "src/lib/components/blocks/SettingsPageLayout.svelte"
+          "target": "src/lib/components/blocks/SettingsPage.svelte"
         }
       ],
       "meta": {
-        "pattern": "settings page (one section nav, explicit saving with a save and discard bar, and a guard before leaving with unsaved changes)",
+        "pattern": "settings page: one section per command, each with its own draft and Save, a section rail, an unsaved-changes guard, and a switch that applies a setting at once",
         "source": "Primer, Saving, https://primer.style/ui-patterns/saving, read 2026-12-12",
         "departures": [
           {
-            "what": "Leaving through a section link with unsaved changes asks in an alert dialog; the source describes only the beforeunload warning when the page closes or reloads",
-            "why": "beforeunload does not run for a link that changes the route inside the app, so the item asks in its own dialog for that case",
-            "evidence": "registry/blocks/SettingsPageLayout.svelte (navigationNeedsGuard, AlertDialog.Root, svelte:window onbeforeunload)"
+            "what": "Each section has its own draft, Save button, busy state and messages, and saving one section never changes another section's draft.",
+            "why": "Each section is one command with its own fields, so one section's save must not discard another section's unsaved change.",
+            "evidence": "registry/blocks/SettingsPage.svelte (save, savedDraftsOf, changedIds)"
+          },
+          {
+            "what": "A boolean of a section that does not save all at once applies when it changes, through a Switch, and reverts when the route rejects it.",
+            "why": "A setting that takes effect at once reads as a switch, and holding it for a Save would show a state the product does not have.",
+            "evidence": "registry/blocks/SettingsPage.svelte (applySwitch), registry/blocks/FormFields.svelte (booleanControl)"
           }
         ],
         "regions": [
@@ -2016,15 +2307,17 @@
         "states": [
           "ready",
           "loading",
-          "empty",
+          "submitting",
+          "refused",
           "error",
           "forbidden"
         ],
         "archetypes": [
           "settings"
         ],
-        "whenToUse": "A settings page with a rail of sections and a save model per section.",
-        "whenNotToUse": "A page that changes one record's data; use a form page."
+        "defaultTemplateFor": "settings",
+        "whenToUse": "A settings screen with a rail of sections, where each section is one command with its own fields and its own save.",
+        "whenNotToUse": "A page that changes one record's data in one submit (use the form page template), or a multi-step flow (use the wizard template)."
       }
     },
     {
@@ -2348,6 +2641,9 @@
       "type": "registry:lib",
       "title": "LiteSpec Value Format",
       "description": "Formats for a money amount and an instant from the record patterns: exact decimal money with the currency own decimals, and moments with the zone stated once or on every value.",
+      "registryDependencies": [
+        "litespec-table-helpers"
+      ],
       "files": [
         {
           "path": "registry/blocks/value-format.ts",
@@ -2495,6 +2791,7 @@
         "archetypes": [
           "form"
         ],
+        "defaultTemplateFor": "form",
         "whenToUse": "A form screen that creates or changes one record: its inputs come from one command, it has one submit, and it may refuse a value or fail to send.",
         "whenNotToUse": "A multi-step flow (use the wizard template), a page with several independent forms, or a settings page that saves each section apart (use the settings template)."
       }
@@ -2503,13 +2800,18 @@
       "name": "litespec-form-fields",
       "type": "registry:block",
       "title": "LiteSpec Form Fields",
-      "description": "The fields of a form: one wrapped control per caller input, each drawn with the control its record type and option count give, with its label, hint and error.",
+      "description": "The fields of a form: one wrapped control per caller input, each drawn with the control its record type and option count give, with its label, hint and error, and a secret text field with its reveal toggle.",
+      "dependencies": [
+        "@lucide/svelte"
+      ],
       "registryDependencies": [
         "field",
+        "button",
         "checkbox",
         "input",
         "native-select",
         "radio-group",
+        "switch",
         "litespec-combobox",
         "litespec-date-input",
         "litespec-multi-select-combobox",
@@ -2603,6 +2905,80 @@
         ],
         "whenToUse": "A page whose draft a user can lose by leaving: a form, a wizard step, or a settings section that saves later.",
         "whenNotToUse": "A page with no draft, or a control that navigates on success and has nothing left to lose."
+      }
+    },
+    {
+      "name": "litespec-workbench-page",
+      "type": "registry:block",
+      "title": "LiteSpec Workbench Page",
+      "description": "Workbench page template: one record with its facts and document beside the decision the person makes on it, the decision's fields through the form parts, a refusal beside the field it governs, and the unsaved-changes guard.",
+      "registryDependencies": [
+        "button",
+        "field",
+        "radio-group",
+        "skeleton",
+        "litespec-combobox",
+        "litespec-confirm-dialog",
+        "litespec-error-summary",
+        "litespec-fact-list",
+        "litespec-form-fields",
+        "litespec-page-frame",
+        "litespec-split",
+        "litespec-stack",
+        "litespec-status-badge",
+        "litespec-table-helpers",
+        "litespec-template-helpers",
+        "litespec-underline-tabs",
+        "litespec-unsaved-changes-guard",
+        "litespec-value-format",
+        "litespec-workflow-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/WorkbenchPage.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/WorkbenchPage.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "workbench: header with one status and the commands that are not decisions, modes as tabs, the record's facts and document as the evidence beside the decision region, one decision chosen at a time with one primary action",
+        "source": "docs/core/ui-page-types.md, Workbench (section and the workbench contract block), read 2026-12-13; composition plan 5.4, workbench row",
+        "departures": [
+          {
+            "what": "The decision region is the aside on wide containers and follows the evidence on narrow ones, and it holds one decision at a time.",
+            "why": "A person decides on one record with its evidence in view; a second decision on the same screen would split the attention the decision needs.",
+            "evidence": "registry/blocks/WorkbenchPage.svelte (Split aside, the decision region)"
+          },
+          {
+            "what": "A decision with no fields sends after a confirmation only when its copy gives one; a decision with fields sends when its draft passes.",
+            "why": "A field-less decision has nothing to check before it runs, so the confirmation is the only guard it can have.",
+            "evidence": "registry/blocks/WorkbenchPage.svelte (sendWithoutFields, confirmDecision)"
+          }
+        ],
+        "regions": [
+          "header",
+          "modes",
+          "panes",
+          "decision"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "loading",
+          "not-found",
+          "forbidden",
+          "refused",
+          "submitting",
+          "error"
+        ],
+        "archetypes": [
+          "workbench"
+        ],
+        "defaultTemplateFor": "workbench",
+        "whenToUse": "A screen that shows one record with the evidence a person needs and asks for a decision on it: approve or refuse a claim, match a reconciliation item, or return a case.",
+        "whenNotToUse": "A record page with no decision (use the detail template), a multi-step flow (use the wizard template), or a form that creates a record (use the form template)."
       }
     }
   ]

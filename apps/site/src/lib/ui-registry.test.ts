@@ -39,7 +39,7 @@ function fileWithContent(pathName: string, content: string): RegistryFileWithCon
 describe("the catalog on disk", () => {
   it("holds every registry item exactly once, in the nine categories", () => {
     const registry = loadRegistry();
-    assert.strictEqual(registry.items.length, 53);
+    assert.strictEqual(registry.items.length, 59);
     assert.strictEqual(catalog.byName.has("litespec-date-picker"), false);
     assert.strictEqual(catalog.byName.has("litespec-filter-bar"), false);
     assert.strictEqual(catalog.items.length, registry.items.length);
@@ -73,7 +73,7 @@ describe("the catalog on disk", () => {
     );
     assert.deepStrictEqual(
       catalog.categories.map((category) => category.items.length),
-      [3, 8, 5, 7, 1, 5, 4, 6, 14],
+      [2, 13, 5, 8, 1, 5, 4, 6, 15],
     );
 
     const categorized = catalog.categories.flatMap((category) => category.items.map((entry) => entry.name));
@@ -137,10 +137,10 @@ describe("the catalog on disk", () => {
     assert.deepStrictEqual(
       catalog.items.filter((entry) => entry.viewportShaped).map((entry) => entry.name).sort(),
       [
+        "litespec-auth-page",
         "litespec-command-palette",
         "litespec-companion-sheet",
         "litespec-detail-drawer",
-        "litespec-shell-auth",
         "litespec-shell-sidebar",
         "litespec-shell-topbar",
       ],
@@ -158,8 +158,8 @@ describe("the catalog on disk", () => {
       assert.strictEqual(entry.prev?.pageUrl, prior.pageUrl, entry.name);
       assert.strictEqual(prior.next?.name, entry.name, prior.name);
     }
-    assert.strictEqual(catalogEntry("litespec-page-frame").prev?.name, "litespec-shell-auth");
-    assert.strictEqual(catalogEntry("litespec-shell-auth").next?.name, "litespec-page-frame");
+    assert.strictEqual(catalogEntry("litespec-page-frame").prev?.name, "litespec-shell-topbar");
+    assert.strictEqual(catalogEntry("litespec-shell-topbar").next?.name, "litespec-page-frame");
   });
 
   it("links every block to standard pages under the version", () => {
@@ -213,8 +213,8 @@ describe("the catalog on disk", () => {
     assert.ok(catalogEntry("litespec-metric-strip").whenToUse.note.includes("cards variant"));
     assert.ok(catalogEntry("litespec-confirm-dialog").whenToUse.note.includes("standard"));
     assert.ok(catalogEntry("litespec-confirm-dialog").whenToUse.note.includes("name-to-confirm"));
-    assert.ok(catalogEntry("litespec-settings-page-layout").whenToUse.note.includes("settings"));
-    assert.deepStrictEqual(catalogEntry("litespec-settings-page-layout").whenToUse.alternatives, []);
+    assert.ok(catalogEntry("litespec-settings-page").whenToUse.note.includes("settings"));
+    assert.deepStrictEqual(catalogEntry("litespec-settings-page").whenToUse.alternatives, []);
   });
 });
 

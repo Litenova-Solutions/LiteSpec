@@ -56,7 +56,7 @@ Beyond the seven DOM invariants, the sweep measures the rendered page against th
 
 | Code | Meaning | Level |
 |:---|:---|:---|
-| `frame-left-edge-drift` | A top-level region inside `main` starts more than 1 px from the content edge of the frame, which is the element the shell marks with `data-frame`, or `main` when none is marked | Blocks |
+| `frame-left-edge-drift` | A top-level region inside `main` starts more than 1 px from the content edge of its frame, which is the nearest element above it that the shell or the page marks with `data-frame`, or `main` when none is marked | Blocks |
 | `text-too-small` | Visible text, other than text only a screen reader reads, is under 12 px | Blocks |
 | `target-too-small` | An interactive element is under 24 px, or under 44 px below 40 rem; a checkbox, radio, or switch counts its label, and a link inside running text is exempt | Blocks |
 | `command-missing` | A command the screen record offers has no visible control marked `data-command` with its use case identifier | Blocks |

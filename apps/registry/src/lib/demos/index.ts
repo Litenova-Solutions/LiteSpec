@@ -17,7 +17,7 @@ export type DemoLoader = () => Promise<{ default: DemoComponent }>;
 export const demoLoaders: Record<string, DemoLoader> = {
 	'litespec-shell-sidebar': () => import('./AppShellDemo.svelte'),
 	'litespec-shell-topbar': () => import('./ShellTopbarDemo.svelte'),
-	'litespec-shell-auth': () => import('./ShellAuthDemo.svelte'),
+	'litespec-auth-page': () => import('./AuthPageDemo.svelte'),
 	'litespec-page-frame': () => import('./PageFrameDemo.svelte'),
 	'litespec-stack': () => import('./StackDemo.svelte'),
 	'litespec-cluster': () => import('./ClusterDemo.svelte'),
@@ -36,6 +36,7 @@ export const demoLoaders: Record<string, DemoLoader> = {
 	'litespec-chart-helpers': () => import('./HelperModuleDemo.svelte'),
 	'litespec-table-toolbar-helpers': () => import('./HelperModuleDemo.svelte'),
 	'litespec-workflow-helpers': () => import('./HelperModuleDemo.svelte'),
+	'litespec-fact-list-helpers': () => import('./HelperModuleDemo.svelte'),
 	'litespec-date-input-helpers': () => import('./HelperModuleDemo.svelte'),
 	'litespec-layout-list-detail-helpers': () => import('./HelperModuleDemo.svelte'),
 	'litespec-layout-flow-helpers': () => import('./HelperModuleDemo.svelte'),
@@ -60,14 +61,19 @@ export const demoLoaders: Record<string, DemoLoader> = {
 	'litespec-underline-tabs': () => import('./UnderlineTabsDemo.svelte'),
 	'litespec-detail-drawer': () => import('./DetailDrawerDemo.svelte'),
 	'litespec-list-page': () => import('./ListPageDemo.svelte'),
+	'litespec-report-page': () => import('./ReportPageDemo.svelte'),
 	'litespec-form-page': () => import('./FormPageDemo.svelte'),
 	'litespec-form-fields': () => import('./FormFieldsDemo.svelte'),
 	'litespec-unsaved-changes-guard': () => import('./UnsavedChangesGuardDemo.svelte'),
 	'litespec-error-summary': () => import('./ErrorSummaryDemo.svelte'),
 	'litespec-home-page': () => import('./HomePageDemo.svelte'),
-	'litespec-wizard-page-layout': () => import('./WizardPageLayoutDemo.svelte'),
+	'litespec-wizard-page': () => import('./WizardPageDemo.svelte'),
+	'litespec-fact-list': () => import('./FactListDemo.svelte'),
 	'litespec-detail-page': () => import('./DetailPageDemo.svelte'),
-	'litespec-settings-page-layout': () => import('./SettingsPageLayoutDemo.svelte')
+	'litespec-workbench-page': () => import('./WorkbenchPageDemo.svelte'),
+	'litespec-outcome-page': () => import('./OutcomePageDemo.svelte'),
+	'litespec-landing-page': () => import('./LandingPageDemo.svelte'),
+	'litespec-settings-page': () => import('./SettingsPageDemo.svelte')
 };
 
 export function hasDemo(slug: string): boolean {

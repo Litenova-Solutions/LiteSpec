@@ -52,7 +52,7 @@ The audit codes are:
 | `overlay-scroll-locked` | The body scroll stays locked after the dialog or sheet closes. | Unlock the body scroll when the dialog or sheet closes. |
 | `overlay-focus-lost` | Focus does not return to the invoking control after the dialog or sheet closes. | Restore focus to the invoking control on close. |
 | `focus-visible-missing` | A keyboard-focusable element shows no visible focus indicator while focused. | Show a visible focus indicator on every focusable element while it is focused. |
-| `frame-left-edge-drift` | A top-level region starts more than 1 px from the content edge of the frame, the element the shell marks with `data-frame`. | Place the region directly in the page template with no margin or width of its own. |
+| `frame-left-edge-drift` | A top-level region starts more than 1 px from the content edge of its frame, the nearest element above it that the shell or the page marks with `data-frame`. | Place the region directly in the page template with no margin or width of its own. |
 | `text-too-small` | Visible text is under 12 px. | Draw the text through a type role, the smallest of which is 12 px. |
 | `target-too-small` | An interactive element is under 24 px, or under 44 px below 40 rem. | Draw the control through a UI Registry item, which takes its size from the touch rule of the token block. |
 | `command-missing` | A command the screen record offers has no visible control marked `data-command` with its use case identifier. | Draw a control for each offered command in the command zone of the template and mark it with `data-command`. |

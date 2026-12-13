@@ -94,7 +94,7 @@
 	const attentionBadgeClass =
 		'border-status-destructive-border bg-status-destructive-bg text-status-destructive-fg';
 
-	// The shell owns the one main element. Items that sit inside it, such as ShellAuth,
+	// The shell owns the one main element. Items that sit inside it, such as AuthPage,
 	// read this key and draw a div instead of a second main.
 	setContext(appShellContextKey, true);
 

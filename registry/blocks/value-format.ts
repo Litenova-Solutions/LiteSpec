@@ -1,3 +1,5 @@
+import type { DataTableColumnKind } from './table-helpers.js';
+
 // Formats for money and moments in a table cell. Money stays exact: an amount
 // is decimal text, never a JavaScript number, so no digit is rounded away.
 // The patterns are the options of the Writing an Amount and Writing a Moment
@@ -139,4 +141,70 @@ export function momentZone(isos: readonly string[]): string | null {
 	const offsets = new Set(isos.map(offsetOf));
 	if (offsets.size !== 1) return null;
 	return zoneLabelOf([...offsets][0] ?? 0);
+}
+
+/**
+ * The cell text of a typed value: money in the entry point's money pattern, a moment in its moment pattern, a calendar date as a day, and every other value as its text.
+ * @param kind the column kind the value sits in.
+ * @param value the value of the row, or undefined when the row has none.
+ * @param formats the money and moment patterns of the entry point.
+ * @returns the text the cell shows, empty for no value.
+ */
+export function cellTextOf(
+	kind: DataTableColumnKind,
+	value: TemplateValue | undefined,
+	formats: { money: MoneyPattern; moment: MomentPattern }
+): string {
+	if (value === null || value === undefined) return '';
+	if (typeof value === 'object') return formatMoney(value.amount, value.currency, formats.money);
+	if (kind === 'date-time' && typeof value === 'string') return formatMoment(value, formats.moment);
+	if (kind === 'date' && typeof value === 'string') return formatDay(value);
+	return String(value);
+}
+
+/**
+ * The tone of one money amount. The red pattern draws a negative amount in the destructive colour; the other patterns keep every amount neutral.
+ * @param amount decimal text, such as "-12.50".
+ * @param pattern the money pattern the entry point renders.
+ * @returns negative for a minus sign on a non-zero amount under the red pattern, otherwise neutral. Zero reads neutral, even written with a minus.
+ */
+export function moneyToneOf(amount: string, pattern: MoneyPattern): 'negative' | 'neutral' {
+	if (pattern !== 'money-out-in-red-with-a-true-minus') return 'neutral';
+	return /^-[\d.]*[1-9]/.test(amount) ? 'negative' : 'neutral';
+}
+
+/**
+ * The one currency a money column holds, for a column total.
+ * @param values the values of the column, one per row.
+ * @returns the currency when every money value shares it, or null when there is none or they differ.
+ */
+export function sharedCurrencyOf(values: readonly (TemplateValue | undefined)[]): string | null {
+	const currencies = new Set<string>();
+	for (const value of values) {
+		if (typeof value === 'object' && value !== null) currencies.add(value.currency);
+	}
+	return currencies.size === 1 ? [...currencies][0] ?? null : null;
+}
+
+/**
+ * The zone a table states once above its rows, from the moment columns of the rows.
+ * @param rows the rows of the table.
+ * @param names the names of the moment columns.
+ * @param moment the moment pattern the entry point renders.
+ * @returns the zone label when the pattern states the zone once and every instant shares one offset; otherwise null.
+ */
+export function tableZoneOf(
+	rows: readonly Readonly<Record<string, TemplateValue>>[],
+	names: readonly string[],
+	moment: MomentPattern
+): string | null {
+	if (moment !== 'one-form-per-table-with-the-zone-stated-once') return null;
+	return momentZone(
+		rows.flatMap((row) =>
+			names.flatMap((name) => {
+				const value = row[name];
+				return typeof value === 'string' ? [value] : [];
+			})
+		)
+	);
 }

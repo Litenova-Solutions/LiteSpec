@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { currencyDigits, formatDay, formatMoney, formatMoment, momentZone } from '#blocks/value-format.js';
+import {
+	cellTextOf,
+	currencyDigits,
+	formatDay,
+	formatMoney,
+	formatMoment,
+	momentZone,
+	moneyToneOf,
+	sharedCurrencyOf,
+	tableZoneOf
+} from '#blocks/value-format.js';
 
 // Expected values come from ISO 4217 (USD 2 decimals, JPY 0, KWD 3) and from the
 // option names of the Writing an Amount and Writing a Moment records.
@@ -94,5 +104,72 @@ describe('formatDay', () => {
 	it('refuses text that is not a calendar date', () => {
 		expect(() => formatDay('12/12/2026')).toThrow(RangeError);
 		expect(() => formatDay('2026-13-01')).toThrow(RangeError);
+	});
+});
+
+describe('moneyToneOf', () => {
+	const red = 'money-out-in-red-with-a-true-minus';
+
+	it('draws a negative amount in the destructive tone under the red pattern', () => {
+		expect(moneyToneOf('-0.50', red)).toBe('negative');
+		expect(moneyToneOf('-10', red)).toBe('negative');
+	});
+
+	it('keeps a positive amount, a zero and a pattern without red neutral', () => {
+		expect(moneyToneOf('12.50', red)).toBe('neutral');
+		expect(moneyToneOf('-0.00', red)).toBe('neutral');
+		expect(moneyToneOf('0', red)).toBe('neutral');
+		expect(moneyToneOf('-0.50', 'code-and-the-currency-s-own-decimals')).toBe('neutral');
+	});
+});
+
+describe('cellTextOf', () => {
+	const formats = { money: 'code-and-the-currency-s-own-decimals', moment: 'one-form-per-table-with-the-zone-stated-once' } as const;
+
+	it('writes money, a moment, a calendar date and other values as the cell text', () => {
+		expect(cellTextOf('money', { amount: '12.5', currency: 'USD' }, formats)).toBe('USD 12.50');
+		expect(cellTextOf('date-time', '2026-12-12T09:00:00+01:00', formats)).toBe('12 Dec 2026, 09:00');
+		expect(cellTextOf('date', '2026-12-12', formats)).toBe('12 Dec 2026');
+		expect(cellTextOf('quantity', '-3.5', formats)).toBe('-3.5');
+	});
+
+	it('writes no text for a missing value', () => {
+		expect(cellTextOf('text', null, formats)).toBe('');
+		expect(cellTextOf('text', undefined, formats)).toBe('');
+	});
+});
+
+describe('sharedCurrencyOf', () => {
+	it('returns the currency every money value shares', () => {
+		expect(sharedCurrencyOf([{ amount: '1.00', currency: 'USD' }, null, { amount: '2.00', currency: 'USD' }])).toBe('USD');
+	});
+
+	it('returns null when the currencies differ, or when no money value exists', () => {
+		expect(sharedCurrencyOf([{ amount: '1.00', currency: 'USD' }, { amount: '2.00', currency: 'EUR' }])).toBeNull();
+		expect(sharedCurrencyOf([])).toBeNull();
+		expect(sharedCurrencyOf([null, 'text'])).toBeNull();
+	});
+});
+
+describe('tableZoneOf', () => {
+	const rows = [
+		{ reimbursedAt: '2026-12-12T09:00:00+01:00' },
+		{ reimbursedAt: '2026-12-13T10:30:00+01:00' }
+	];
+
+	it('states the zone once when the pattern asks for it and every instant shares one offset', () => {
+		expect(tableZoneOf(rows, ['reimbursedAt'], 'one-form-per-table-with-the-zone-stated-once')).toBe('UTC+01:00');
+	});
+
+	it('states no zone under the other moment patterns, with no rows, or when the offsets differ', () => {
+		expect(tableZoneOf(rows, ['reimbursedAt'], 'a-time-with-the-zone-on-every-value')).toBeNull();
+		expect(tableZoneOf([], ['reimbursedAt'], 'one-form-per-table-with-the-zone-stated-once')).toBeNull();
+		expect(
+			tableZoneOf(
+				[{ reimbursedAt: '2026-12-12T09:00:00+01:00' }, { reimbursedAt: '2026-12-12T09:00:00Z' }],
+				['reimbursedAt'],
+				'one-form-per-table-with-the-zone-stated-once'
+			)
+		).toBeNull();
 	});
 });

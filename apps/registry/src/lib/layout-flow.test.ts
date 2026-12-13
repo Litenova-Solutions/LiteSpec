@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	attentionChipsWithoutLink,
 	homeHasAttention,
-	navigationNeedsGuard,
-	settingsActiveId,
-	unloadNeedsWarning,
+	settingsChangedIds,
+	settingsHasSave,
+	settingsSectionAnchorOf,
 	wizardCompletedCount,
 	wizardIsLastStep,
 	wizardShowsBack,
@@ -13,9 +13,9 @@ import {
 
 // Expected values come from the specification: a wizard is on its last step
 // when it is finished or the current step is the final one, a counted
-// attention chip links to the list it counts, a settings link asks before it
-// leaves unsaved changes, and a section that does not exist falls back to the
-// first section.
+// attention chip links to the list it counts, a settings section is changed
+// only by a field its Save sends, and a settings section with a Save button
+// has a field that is saved rather than applied at once.
 
 describe('wizardIsLastStep', () => {
 	it('positive: the final step of four is the last step', () => {
@@ -74,46 +74,81 @@ describe('wizardCompletedCount', () => {
 	});
 });
 
-describe('settingsActiveId', () => {
-	it('positive: a section that exists stays the active section', () => {
-		expect(settingsActiveId(['profile', 'billing'], 'billing')).toBe('billing');
+describe('settingsSectionAnchorOf', () => {
+	it('positive: a use case id becomes a DOM id with its slashes and dots replaced', () => {
+		expect(settingsSectionAnchorOf('use-case/spending.change-receipt-threshold')).toBe(
+			'settings-use-case-spending-change-receipt-threshold'
+		);
 	});
 
-	it('negative: an unknown section falls back to the first section', () => {
-		expect(settingsActiveId(['profile', 'billing'], 'removed')).toBe('profile');
+	it('negative: the id never keeps a slash or a dot, which a DOM id cannot hold in a link', () => {
+		expect(settingsSectionAnchorOf('a/b.c')).not.toMatch(/[/.]/);
 	});
 
-	it('boundary: an empty list has no active section', () => {
-		expect(settingsActiveId([], 'profile')).toBe('');
-	});
-});
-
-describe('navigationNeedsGuard', () => {
-	it('positive: a link with unsaved changes asks before it leaves', () => {
-		expect(navigationNeedsGuard(true, '/settings/billing')).toBe(true);
-	});
-
-	it('negative: a link with no unsaved changes goes straight through', () => {
-		expect(navigationNeedsGuard(false, '/settings/billing')).toBe(false);
-	});
-
-	it('boundary: a section button or an empty link never asks, because it does not leave', () => {
-		expect(navigationNeedsGuard(true, undefined)).toBe(false);
-		expect(navigationNeedsGuard(true, '')).toBe(false);
+	it('boundary: a plain id keeps its letters and hyphens', () => {
+		expect(settingsSectionAnchorOf('profile')).toBe('settings-profile');
 	});
 });
 
-describe('unloadNeedsWarning', () => {
-	it('positive: closing the tab with unsaved changes warns', () => {
-		expect(unloadNeedsWarning(true, false)).toBe(true);
+const threshold = {
+	command: 'use-case/spending.change-receipt-threshold',
+	fields: [{ name: 'threshold', kind: 'money', required: true }]
+} as const;
+const reminders = {
+	command: 'use-case/spending.change-reminder-preference',
+	fields: [
+		{ name: 'manager', kind: 'id', required: true, identifies: 'actor/manager' },
+		{ name: 'receivesReminders', kind: 'boolean', required: true },
+		{ name: 'reason', kind: 'text', required: false }
+	]
+} as const;
+
+describe('settingsChangedIds', () => {
+	it('positive: only the section whose draft differs from its saved value is changed', () => {
+		const saved = {
+			[threshold.command]: { threshold: { amount: '25.00', currency: 'EUR' } },
+			[reminders.command]: { manager: 'EMP-101', receivesReminders: true, reason: '' }
+		};
+		const values = {
+			[threshold.command]: { threshold: { amount: '30.00', currency: 'EUR' } },
+			[reminders.command]: { manager: 'EMP-101', receivesReminders: true, reason: '' }
+		};
+		expect(settingsChangedIds([threshold, reminders], saved, values)).toEqual([threshold.command]);
 	});
 
-	it('negative: closing the tab with no unsaved changes does not warn', () => {
-		expect(unloadNeedsWarning(false, false)).toBe(false);
+	it('negative: a draft equal to its saved value is not changed, so no section asks to be saved', () => {
+		const draft = { [threshold.command]: { threshold: { amount: '25.00', currency: 'EUR' } } };
+		expect(settingsChangedIds([threshold], draft, draft)).toEqual([]);
 	});
 
-	it('boundary: a page that is already leaving after the user chose Leave does not warn again', () => {
-		expect(unloadNeedsWarning(true, true)).toBe(false);
+	it('boundary: a switch that applies at once does not make its section changed, and a save-all section counts its boolean', () => {
+		const saved = { [reminders.command]: { manager: 'EMP-101', receivesReminders: true, reason: '' } };
+		const switched = { [reminders.command]: { manager: 'EMP-101', receivesReminders: false, reason: '' } };
+		expect(settingsChangedIds([reminders], saved, switched)).toEqual([]);
+		const saveAll = { ...reminders, saveAll: true };
+		expect(settingsChangedIds([saveAll], saved, switched)).toEqual([reminders.command]);
+	});
+});
+
+describe('settingsHasSave', () => {
+	it('positive: a section with a text or money field has a Save button', () => {
+		expect(settingsHasSave(threshold)).toBe(true);
+	});
+
+	it('negative: a section whose only field is a switch has nothing to save', () => {
+		expect(settingsHasSave({ command: 'demo.toggle', fields: [{ name: 'on', kind: 'boolean', required: false }] })).toBe(
+			false
+		);
+	});
+
+	it('boundary: a switch-only section that saves all its fields keeps its Save button', () => {
+		expect(
+			settingsHasSave({
+				command: 'demo.toggle',
+				fields: [{ name: 'on', kind: 'boolean', required: false }],
+				saveAll: true
+			})
+		).toBe(true);
 	});
 });
 

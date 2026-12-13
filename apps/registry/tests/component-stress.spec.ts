@@ -272,9 +272,11 @@ test.describe("registry manifest", () => {
       "litespec-detail-drawer",
       "litespec-list-page",
       "litespec-home-page",
-      "litespec-wizard-page-layout",
+      "litespec-wizard-page",
+      "litespec-fact-list",
       "litespec-detail-page",
-      "litespec-settings-page-layout",
+      "litespec-settings-page",
+      "litespec-workbench-page",
     ]) {
       expect(PREVIEW_SLUGS, `preview-slug-missing ${slug}`).toContain(slug);
     }
@@ -1416,6 +1418,108 @@ test.describe("configurable option interaction contracts", () => {
     expectNoCollectedErrors(collected, "litespec-form-page guard");
   });
 
+  test("litespec-workbench-page swaps the fields and the primary button when a decision is chosen", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-workbench-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const decisionRegion = page.locator('[data-region="decision"]');
+    await expect(decisionRegion.locator('[data-command="demo.approve-request"]'), "workbench-approve-not-drawn").toBeVisible();
+    await expect(page.getByRole("radio", { name: "Receipt missing", exact: true }), "workbench-reason-drawn-for-approve").toHaveCount(0);
+    await page.getByRole("radio", { name: "Refuse", exact: true }).click();
+    await expect(decisionRegion.locator('[data-command="demo.approve-request"]'), "workbench-approve-still-drawn").toHaveCount(0);
+    await expect(decisionRegion.locator('[data-command="demo.refuse-request"]'), "workbench-refuse-not-drawn").toHaveText("Refuse");
+    await expect(page.getByRole("radio", { name: "Receipt missing", exact: true }), "workbench-reason-not-drawn").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-workbench-page decision swap");
+  });
+
+  test("litespec-workbench-page keeps a refused draft and draws the refusal beside the field it governs", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-workbench-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("radio", { name: "Refuse", exact: true }).click();
+    await page.locator("#field-note").fill("Same lunch, booked twice");
+    await page.getByRole("button", { name: "refused", exact: true }).click();
+    const decisionRegion = page.locator('[data-region="decision"]');
+    await expect(
+      decisionRegion.getByText("A request over EUR 25.00 needs its receipt", { exact: false }).first(),
+      "workbench-refusal-missing",
+    ).toBeVisible();
+    await expect(page.locator("#field-note"), "workbench-refused-draft-lost").toHaveValue("Same lunch, booked twice");
+    expectNoCollectedErrors(collected, "litespec-workbench-page refused draft");
+  });
+
+  test("litespec-workbench-page asks before a decision with no fields runs, and runs it on confirm", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-workbench-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const dialog = page.getByRole("alertdialog");
+    const sent = page.getByText("Decision sent: demo.reopen-request", { exact: false });
+    await page.getByRole("radio", { name: "Reopen", exact: true }).click();
+    await page.locator('[data-command="demo.reopen-request"]').click();
+    await expect(dialog, "workbench-confirm-not-asked").toBeVisible();
+    await dialog.getByRole("button", { name: "Keep it closed", exact: true }).click();
+    await expect(dialog, "workbench-cancel-did-not-close").toBeHidden();
+    await expect(sent, "workbench-cancel-sent-the-decision").toHaveCount(0);
+    await page.locator('[data-command="demo.reopen-request"]').click();
+    await dialog.getByRole("button", { name: "Reopen", exact: true }).click();
+    await expect(sent, "workbench-confirm-did-not-send").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-workbench-page confirmed decision");
+  });
+
+  test("litespec-workbench-page puts the decision after the evidence on a phone and beside it on a desktop", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-workbench-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[0],
+    });
+    const panes = await page.locator('[data-region="panes"]').boundingBox();
+    const decision = await page.locator('[data-region="decision"]').boundingBox();
+    expect(panes, "workbench-panes-has-no-box-at-390").not.toBeNull();
+    expect(decision, "workbench-decision-has-no-box-at-390").not.toBeNull();
+    if (panes === null || decision === null) return;
+    expect(decision.y, "workbench-decision-not-after-evidence-at-390").toBeGreaterThanOrEqual(panes.y + panes.height - 1);
+    await expectNoHorizontalOverflow(page, "litespec-workbench-page at 390 px");
+
+    await page.setViewportSize(VIEWPORTS[2]);
+    const wide = await page.locator('[data-region="panes"]').boundingBox();
+    const beside = await page.locator('[data-region="decision"]').boundingBox();
+    expect(wide, "workbench-panes-has-no-box-at-1280").not.toBeNull();
+    expect(beside, "workbench-decision-has-no-box-at-1280").not.toBeNull();
+    if (wide === null || beside === null) return;
+    expect(beside.x, "workbench-decision-not-beside-evidence-at-1280").toBeGreaterThanOrEqual(wide.x + wide.width - 1);
+    await expectNoHorizontalOverflow(page, "litespec-workbench-page at 1280 px");
+    expectNoCollectedErrors(collected, "litespec-workbench-page evidence and decision");
+  });
+
+  test("litespec-workbench-page completes a refusal by keyboard alone and sends once", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-workbench-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("radio", { name: "Refuse", exact: true }).focus();
+    await page.keyboard.press("Space");
+    await page.locator("#field-reason").focus();
+    await page.keyboard.press("Space");
+    await page.locator("#field-note").focus();
+    await page.keyboard.type("Same lunch, booked twice");
+    await page.locator('[data-command="demo.refuse-request"]').focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Decision sent: demo.refuse-request", { exact: false }), "workbench-keyboard-refusal-not-sent").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-workbench-page keyboard completion");
+  });
+
   test("litespec-form-fields fills every control kind by keyboard alone and keeps each value", async ({ page }) => {
     const collected = collectPageErrors(page);
     await gotoPreview(page, "litespec-form-fields", {
@@ -1482,6 +1586,52 @@ test.describe("configurable option interaction contracts", () => {
       "true",
     );
     expectNoCollectedErrors(collected, "litespec-form-fields messages");
+  });
+
+  test("litespec-form-fields reveals a secret field on its toggle, keeps the value and exposes aria-pressed", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-fields", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const passphrase = page.locator("#field-passphrase");
+    await passphrase.fill("correct horse");
+    await expect(passphrase, "form-fields-secret-not-hidden").toHaveAttribute("type", "password");
+    const show = page.getByRole("button", { name: "Show passphrase", exact: true });
+    await expect(show, "form-fields-reveal-not-pressed").toHaveAttribute("aria-pressed", "false");
+    await show.click();
+    const hide = page.getByRole("button", { name: "Hide passphrase", exact: true });
+    await expect(hide, "form-fields-reveal-focus-lost").toBeFocused();
+    await expect(passphrase, "form-fields-secret-not-revealed").toHaveAttribute("type", "text");
+    await expect(passphrase, "form-fields-reveal-lost-value").toHaveValue("correct horse");
+    await expect(hide, "form-fields-hide-not-pressed").toHaveAttribute("aria-pressed", "true");
+    await hide.click();
+    await expect(passphrase, "form-fields-secret-not-hidden-again").toHaveAttribute("type", "password");
+    expectNoCollectedErrors(collected, "litespec-form-fields reveal");
+  });
+
+  test("litespec-form-fields passes an autocomplete value to its input and none to a field without one", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-fields", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await expect(page.locator("#field-passphrase"), "form-fields-autocomplete-missing").toHaveAttribute(
+      "autocomplete",
+      "new-password",
+    );
+    await expect(page.locator("#field-email"), "form-fields-email-autocomplete-missing").toHaveAttribute(
+      "autocomplete",
+      "email",
+    );
+    await expect(page.locator("#field-title"), "form-fields-autocomplete-invented").not.toHaveAttribute("autocomplete");
+    expectNoCollectedErrors(collected, "litespec-form-fields autocomplete");
   });
 
   test("litespec-unsaved-changes-guard asks only when changed, Stay keeps the page, Leave proceeds, and the unload warning follows the draft", async ({
@@ -2029,19 +2179,288 @@ test.describe("configurable option interaction contracts", () => {
     expectNoCollectedErrors(collected, "litespec-home-page");
   });
 
-  test("litespec-settings-page-layout fits a phone width with no blocking violations", async ({
+  test("litespec-settings-page fits a phone width with no blocking violations", async ({
     page,
   }) => {
     const collected = collectPageErrors(page);
-    await gotoPreview(page, "litespec-settings-page-layout", {
+    await gotoPreview(page, "litespec-settings-page", {
       theme: "light",
       stress: false,
       viewport: VIEWPORTS[0],
     });
-    await expectNoHorizontalOverflow(page, "litespec-settings-page-layout at 390px");
-    await expectNoBlockingViolations(page, "litespec-settings-page-layout at 390px");
-    expectNoCollectedErrors(collected, "litespec-settings-page-layout");
+    await expectNoHorizontalOverflow(page, "litespec-settings-page at 390px");
+    await expectNoBlockingViolations(page, "litespec-settings-page at 390px");
+    expectNoCollectedErrors(collected, "litespec-settings-page");
   });
+  test("litespec-settings-page saves one section, leaves the other section's draft alone, and enables Save only while its section changed", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-settings-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const save = page.getByRole("button", { name: "Save threshold", exact: true });
+    const saveReminders = page.getByRole("button", { name: "Save reminders", exact: true });
+    await expect(save, "settings-save-enabled-before-a-change").toBeDisabled();
+    await expect(saveReminders, "settings-save-enabled-before-a-change").toBeDisabled();
+    await page.getByLabel("Reason for the change", { exact: true }).fill("Quarter review");
+    await expect(saveReminders, "settings-save-disabled-after-a-change").toBeEnabled();
+    await expect(save, "settings-save-enabled-without-a-change").toBeDisabled();
+    await page.getByLabel("Amount", { exact: true }).fill("30.00");
+    await expect(save, "settings-save-disabled-after-a-change").toBeEnabled();
+    await save.click();
+    await expect(page.getByRole("status").filter({ hasText: "Threshold saved." }), "settings-section-not-saved").toBeVisible();
+    await expect(page.getByLabel("Reason for the change", { exact: true }), "settings-other-draft-lost").toHaveValue(
+      "Quarter review",
+    );
+    await expect(saveReminders, "settings-other-section-state-lost").toBeEnabled();
+    expectNoCollectedErrors(collected, "litespec-settings-page save one section");
+  });
+
+  test("litespec-settings-page keeps a refused draft and shows the refusal beside its field", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-settings-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByLabel("Amount", { exact: true }).fill("75.00");
+    await page.getByRole("button", { name: "Save threshold", exact: true }).click();
+    await expect(
+      page.getByText("A threshold above EUR 50.00 needs approval from finance. Lower it, then save again.", { exact: true }),
+      "settings-refusal-not-shown",
+    ).toBeVisible();
+    await expect(page.getByLabel("Amount", { exact: true }), "settings-refused-draft-lost").toHaveValue("75.00");
+    await expect(page.getByRole("button", { name: "Save threshold", exact: true }), "settings-refused-save-disabled").toBeEnabled();
+    expectNoCollectedErrors(collected, "litespec-settings-page refused save");
+  });
+
+  test("litespec-settings-page applies a switch at once, without a Save", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-settings-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const reminders = page.getByRole("switch", { name: "Send me reminders", exact: true });
+    await expect(reminders, "settings-switch-not-on").toHaveAttribute("aria-checked", "true");
+    await reminders.click();
+    await expect(reminders, "settings-switch-did-not-apply").toHaveAttribute("aria-checked", "false");
+    await expect(page.getByText("demo.change-reminders receivesReminders is false", { exact: true }), "settings-switch-not-applied").toBeVisible();
+    await expect(page.getByRole("button", { name: "Save reminders", exact: true }), "settings-switch-made-the-section changed").toBeDisabled();
+    expectNoCollectedErrors(collected, "litespec-settings-page switch");
+  });
+
+  test("litespec-settings-page moves to a section from the rail", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-settings-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Summary email", exact: true }).click();
+    await expect(page, "settings-rail-link-did-not-move").toHaveURL(/#settings-demo-change-digest$/);
+    await expect(page.getByRole("heading", { name: "Summary email", exact: true }), "settings-section-not-in-view").toBeInViewport();
+    expectNoCollectedErrors(collected, "litespec-settings-page rail");
+  });
+
+  test("litespec-settings-page asks before leaving only while a section is changed, and leaves on confirm", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-settings-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const leftText = page.getByText("Left the page.", { exact: true });
+    const dialog = page.getByRole("alertdialog");
+    await page.getByLabel("Amount", { exact: true }).fill("30.00");
+    await page.getByRole("button", { name: "Leave the page", exact: true }).click();
+    await expect(dialog, "settings-guard-did-not-ask").toBeVisible();
+    await dialog.getByRole("button", { name: "Stay on the page", exact: true }).click();
+    await expect(dialog, "settings-guard-stay-did-not-close").toBeHidden();
+    await expect(leftText, "settings-guard-stay-navigated").toHaveCount(0);
+    await page.getByLabel("Amount", { exact: true }).fill("25.00");
+    await page.getByRole("button", { name: "Leave the page", exact: true }).click();
+    await expect(dialog, "settings-guard-asked-for-an-unchanged-page").toHaveCount(0);
+    await expect(leftText, "settings-guard-did-not-leave").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-settings-page guard");
+  });
+
+  test("litespec-settings-page completes a section by keyboard alone with Enter in its field", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-settings-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const amount = page.getByLabel("Amount", { exact: true });
+    await amount.focus();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("20.00");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("status").filter({ hasText: "Threshold saved." }), "settings-enter-did-not-save").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-settings-page keyboard");
+  });
+
+  test("litespec-settings-page draws each state token the address forces, and marks the root with it", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await page.setViewportSize(VIEWPORTS[1]);
+    for (const token of ["loading", "error", "forbidden"] as const) {
+      await page.goto(`${previewPath("litespec-settings-page", "light", NORMAL_MODE)}&litespec-state=${token}`);
+      await expect(page.locator("div[data-state]:not([data-slot])"), `settings-state-not-drawn ${token}`).toHaveAttribute(
+        "data-state",
+        token,
+      );
+    }
+    expectNoCollectedErrors(collected, "litespec-settings-page forced states");
+  });
+
+  test("litespec-settings-page with stress copy fits a phone width with no horizontal overflow", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-settings-page", {
+      theme: "light",
+      stress: true,
+      viewport: VIEWPORTS[0],
+    });
+    await expectNoHorizontalOverflow(page, "litespec-settings-page stress at 390px");
+    expectNoCollectedErrors(collected, "litespec-settings-page stress");
+  });
+  test("litespec-wizard-page refuses a blank Next, moves focus to the error summary and links each message to its field", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-wizard-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.locator('[data-slot="error-summary"]'), "wizard-summary-not-focused").toBeFocused();
+    await expect(
+      page.getByRole("link", { name: "Request title is required", exact: true }),
+      "wizard-summary-link-missing",
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Request title is required", exact: true }).click();
+    await expect(page.locator("#field-title"), "wizard-summary-link-did-not-focus-field").toBeFocused();
+    expectNoCollectedErrors(collected, "litespec-wizard-page blank Next");
+  });
+
+  test("litespec-wizard-page keeps the answers of a step when Back returns to it", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-wizard-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.locator("#field-title").fill("Taxi to the client");
+    await page.locator("#field-amount").fill("12.50");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.locator("#field-email"), "wizard-next-did-not-reach-owner-step").toBeVisible();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(page.locator("#field-title"), "wizard-back-title-lost").toHaveValue("Taxi to the client");
+    await expect(page.locator("#field-amount"), "wizard-back-amount-lost").toHaveValue("12.50");
+    expectNoCollectedErrors(collected, "litespec-wizard-page Back keeps answers");
+  });
+
+  test("litespec-wizard-page completes by keyboard alone, reviews the answers and sends once through one primary command", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-wizard-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.locator("#field-title").focus();
+    await page.keyboard.type("Taxi to the client");
+    await page.locator("#field-amount").focus();
+    await page.keyboard.type("12.50");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#field-email"), "wizard-keyboard-enter-did-not-advance").toBeVisible();
+    await page.locator("#field-email").focus();
+    await page.keyboard.type("name@example.com");
+    await page.getByRole("button", { name: "Next", exact: true }).press("Enter");
+    const review = page.locator('[data-region="review"]');
+    await expect(review.locator("dd", { hasText: "Taxi to the client" }), "wizard-review-title-missing").toBeVisible();
+    await expect(review.locator("dd", { hasText: "name@example.com" }), "wizard-review-email-missing").toBeVisible();
+    await expect(page.getByRole("button", { name: "Next", exact: true }), "wizard-next-on-review").toHaveCount(0);
+    const send = page.locator('[data-command="demo.create-request"]');
+    await expect(send, "wizard-final-command-missing").toHaveCount(1);
+    await send.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Request sent", { exact: false }), "wizard-keyboard-submit-not-sent").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-wizard-page keyboard completion");
+  });
+
+  test("litespec-wizard-page returns from the review to the step a change link names", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-wizard-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.locator("#field-title").fill("Taxi");
+    await page.locator("#field-amount").fill("12.50");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.getByRole("combobox", { name: "Owner", exact: true }).click();
+    await page.getByRole("option", { name: "Ava Brandt", exact: true }).click();
+    await page.locator("#field-email").fill("name@example.com");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.locator('[data-region="review"]'), "wizard-review-not-drawn").toBeVisible();
+    await page.getByRole("button", { name: "Change request title", exact: true }).click();
+    await expect(page.locator("#field-title"), "wizard-change-link-did-not-return").toBeVisible();
+    await expect(page.locator("#field-title"), "wizard-change-link-lost-answer").toHaveValue("Taxi");
+    expectNoCollectedErrors(collected, "litespec-wizard-page change link");
+  });
+
+  test("litespec-wizard-page draws the refusal beside the amount it governs and keeps no overflow at 390 px", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-wizard-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[0],
+    });
+    await page.getByRole("button", { name: "refused", exact: true }).click();
+    await expect(
+      page.locator("#field-amount-error"),
+      "wizard-refusal-not-beside-amount",
+    ).toContainText("Requests above EUR 25.00 need a receipt");
+    await expectNoHorizontalOverflow(page, "litespec-wizard-page at 390 px");
+    expectNoCollectedErrors(collected, "litespec-wizard-page refused");
+  });
+
+  test("litespec-fact-list draws each kind as its record reads, a dash for no value, and a change link of each kind", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-fact-list", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const amount = page.locator("dl > div", { has: page.locator("dt", { hasText: /^Amount$/ }) });
+    await expect(amount.locator("dd"), "fact-list-money-not-formatted").toContainText("EUR 48.90");
+    await expect(page.getByRole("link", { name: "Change amount", exact: true }), "fact-list-anchor-change-missing").toHaveAttribute(
+      "href",
+      "#amount",
+    );
+    const note = page.locator("dl > div", { has: page.locator("dt", { hasText: /^Note$/ }) });
+    await expect(note.locator("dd"), "fact-list-empty-value-not-a-dash").toHaveText("-");
+    await page.getByRole("button", { name: "Change owner", exact: true }).click();
+    await expect(page.getByText("Owner change pressed.", { exact: true }), "fact-list-button-change-did-not-run").toBeVisible();
+    await page.setViewportSize(VIEWPORTS[0]);
+    await expectNoHorizontalOverflow(page, "litespec-fact-list at 390 px");
+    expectNoCollectedErrors(collected, "litespec-fact-list");
+  });
+
   test("litespec-wizard-stepper shows nine steps, one current step and one progress bar", async ({
     page,
   }) => {
@@ -2175,19 +2594,113 @@ test.describe("configurable option interaction contracts", () => {
     expectNoCollectedErrors(collected, "litespec-shell-sidebar current item");
   });
 
-  test("litespec-shell-auth renders one main inside and outside the app shell", async ({
+  test("litespec-auth-page renders one main inside and outside the app shell", async ({
     page,
   }) => {
     const collected = collectPageErrors(page);
-    await gotoPreview(page, "litespec-shell-auth", {
+    await gotoPreview(page, "litespec-auth-page", {
       theme: "light",
       stress: false,
       viewport: VIEWPORTS[1],
     });
-    await expect(page.getByRole("main"), "shell-auth-main-count-first").toHaveCount(1);
+    await expect(page.getByRole("main"), "auth-page-main-count-first").toHaveCount(1);
     await page.getByRole("switch", { name: "Inside app shell", exact: true }).click();
-    await expect(page.getByRole("main"), "shell-auth-main-count-second").toHaveCount(1);
-    expectNoCollectedErrors(collected, "litespec-shell-auth main");
+    await expect(page.getByRole("main"), "auth-page-main-count-second").toHaveCount(1);
+    expectNoCollectedErrors(collected, "litespec-auth-page main");
+  });
+
+  test("litespec-auth-page reveals the password on the toggle and keeps the value", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-auth-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const password = page.locator("#field-password");
+    await password.fill("library");
+    await expect(password, "auth-password-not-hidden-by-default").toHaveAttribute("type", "password");
+    const toggle = page.getByRole("button", { name: "Show password", exact: true });
+    await expect(toggle, "auth-reveal-not-pressed").toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect(password, "auth-password-not-revealed").toHaveAttribute("type", "text");
+    await expect(password, "auth-reveal-lost-value").toHaveValue("library");
+    await expect(page.getByRole("button", { name: "Hide password", exact: true }), "auth-hide-name-missing").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await page.getByRole("button", { name: "Hide password", exact: true }).click();
+    await expect(password, "auth-password-not-hidden-again").toHaveAttribute("type", "password");
+    expectNoCollectedErrors(collected, "litespec-auth-page reveal");
+  });
+
+  test("litespec-auth-page moves focus to the error summary on a blank submit and keeps a wrong sign-in's email", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-auth-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.locator('[data-command="library-app.sign-in"]').click();
+    await expect(page.locator('[data-slot="error-summary"]'), "auth-summary-not-focused").toBeFocused();
+    await expect(
+      page.getByRole("link", { name: "Enter your email", exact: true }),
+      "auth-summary-link-missing",
+    ).toBeVisible();
+    await page.locator("#field-email").fill("ava@example.org");
+    await page.locator("#field-password").fill("wrong-password");
+    await page.locator('[data-command="library-app.sign-in"]').click();
+    await expect(
+      page.getByText("The email and password do not match", { exact: false }),
+      "auth-refusal-missing",
+    ).toBeVisible();
+    await expect(page.locator("#field-email"), "auth-refusal-cleared-email").toHaveValue("ava@example.org");
+    expectNoCollectedErrors(collected, "litespec-auth-page refusal");
+  });
+
+  test("litespec-auth-page signs in by keyboard alone", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-auth-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.locator("#field-email").focus();
+    await page.keyboard.type("ava@example.org");
+    await page.locator("#field-password").focus();
+    await page.keyboard.type("library");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Signed in as ava@example.org", { exact: false }), "auth-keyboard-sign-in-missing").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-auth-page keyboard sign-in");
+  });
+
+  test("litespec-outcome-page has one h1 and one primary next command", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-outcome-page", {
+      theme: "light",
+      stress: true,
+      viewport: VIEWPORTS[0],
+    });
+    await expect(page.getByRole("heading", { level: 1 }), "outcome-h1-count").toHaveCount(1);
+    await expect(page.locator('[data-region="next"] [data-primary]'), "outcome-primary-count").toHaveCount(1);
+    await expect(page.locator('[data-region="next"] [data-command]'), "outcome-command-count").toHaveCount(3);
+    await expectNoHorizontalOverflow(page, "litespec-outcome-page at 390 px");
+    expectNoCollectedErrors(collected, "litespec-outcome-page h1 and primary");
+  });
+
+  test("litespec-landing-page has one h1 and one primary command, and the command runs", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-landing-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await expect(page.getByRole("heading", { level: 1 }), "landing-h1-count").toHaveCount(1);
+    await expect(page.locator('[data-region="next"] [data-command]'), "landing-primary-count").toHaveCount(1);
+    await page.locator('[data-region="next"] [data-command]').click();
+    await expect(page.getByText("Opened sign in.", { exact: true }), "landing-primary-did-not-run").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-landing-page primary");
   });
 
   test("litespec-detail-drawer fills the phone width less the gutter, scales with size on desktop, and returns focus to its opener", async ({
@@ -2322,5 +2835,96 @@ test.describe("layout primitive behavior", () => {
     await expect(page.getByRole("heading", { level: 4, name: "Owners" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 5, name: "Reviewers and approvers" })).toBeVisible();
     expectNoCollectedErrors(collected, "litespec-section");
+  });
+});
+
+test.describe("litespec-report-page", () => {
+  test("Apply stays disabled until a parameter changes, then runs once and states the applied parameters once", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const apply = page.getByRole("button", { name: "Apply", exact: true });
+    await expect(apply, "report-apply-enabled-before-a-change").toBeDisabled();
+    await page.getByLabel("May", { exact: true }).check();
+    await expect(apply, "report-apply-disabled-after-a-change").toBeEnabled();
+    await apply.click();
+    await expect(page.getByText("Applied 1 times. Exported 0 times.", { exact: true }), "report-apply-not-run-once").toBeVisible();
+    await expect(apply, "report-apply-enabled-after-running").toBeDisabled();
+    await expect(page.getByText(/^Showing /), "report-applied-sentence-not-stated-once").toHaveCount(1);
+    await expect(page.getByText("Showing May, refunds left out.", { exact: true })).toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-report-page apply");
+  });
+
+  test("the totals row sums the money and quantity columns exactly", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    // 12.50 + 40.00 - 3.25 + 0.10 + 7.65 + 120.00 = 177.00; lines 1 + 2 + 1 + 1 + 3 + 1 = 9.
+    const foot = page.locator("tfoot");
+    await expect(foot, "report-total-money-not-exact").toContainText("USD 177.00");
+    await expect(foot, "report-total-quantity-not-exact").toContainText("9");
+    expectNoCollectedErrors(collected, "litespec-report-page totals");
+  });
+
+  test("a negative amount is drawn with a true minus in the destructive colour", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const negative = page.getByText("USD \u22123.25", { exact: true });
+    const positive = page.getByText("USD 12.50", { exact: true });
+    await expect(negative, "report-negative-not-true-minus").toBeVisible();
+    const negativeColor = await negative.evaluate((node) => getComputedStyle(node).color);
+    const positiveColor = await positive.evaluate((node) => getComputedStyle(node).color);
+    expect(negativeColor, "report-negative-same-colour-as-positive").not.toBe(positiveColor);
+    expectNoCollectedErrors(collected, "litespec-report-page negative");
+  });
+
+  test("an empty result keeps the parameters on screen", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("button", { name: "empty", exact: true }).click();
+    await expect(page.getByText("No expenses in this period", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Include refunds")).toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-report-page empty");
+  });
+
+  test("an export draws its command and runs once when pressed", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const exportButton = page.locator('[data-command="use-case/reporting.export-report"]');
+    await expect(exportButton, "report-export-command-missing").toBeVisible();
+    await exportButton.click();
+    await expect(page.getByText("Applied 0 times. Exported 1 times.", { exact: true }), "report-export-not-run").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-report-page export");
+  });
+
+  test("a wide report with long text keeps its table inside 390 px", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-page", {
+      theme: "light",
+      stress: true,
+      viewport: VIEWPORTS[0],
+    });
+    await expectNoHorizontalOverflow(page, "litespec-report-page at 390 px");
+    expectNoCollectedErrors(collected, "litespec-report-page wide");
   });
 });

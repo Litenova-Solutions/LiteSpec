@@ -2,7 +2,7 @@
 	import type { ComboboxOption } from './Combobox.svelte';
 	import type { FormFieldsLabels, FormEntryFormats } from './FormFields.svelte';
 	import type { UnsavedChangesLabels } from './UnsavedChangesGuard.svelte';
-	import type { FormField, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
+	import type { FormField, FormRefusal, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
 
 	// The part of a form screen contract the template reads. The generated contract
 	// carries more fields; a structural subset is enough.
@@ -29,12 +29,6 @@
 		errorSummaryTitle?: string;
 		leave: UnsavedChangesLabels;
 		states: Partial<Record<TemplateState, { title: string; description?: string }>>;
-	}
-
-	export interface FormRefusal {
-		// The field the rule governs. The sentence sits beside it; without one, the sentence stands in the summary alone.
-		field?: string;
-		text: string;
 	}
 </script>
 

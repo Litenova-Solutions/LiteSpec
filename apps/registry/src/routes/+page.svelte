@@ -104,7 +104,7 @@
 	const viewportShapedSlugs = new Set([
 		'litespec-shell-sidebar',
 		'litespec-shell-topbar',
-		'litespec-shell-auth',
+		'litespec-auth-page',
 		'litespec-companion-sheet',
 		'litespec-detail-drawer',
 		'litespec-command-palette'

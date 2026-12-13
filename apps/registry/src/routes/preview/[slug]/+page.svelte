@@ -44,7 +44,7 @@
 	const viewportShapedSlugs = new Set([
 		'litespec-shell-sidebar',
 		'litespec-shell-topbar',
-		'litespec-shell-auth',
+		'litespec-auth-page',
 		'litespec-companion-sheet',
 		'litespec-detail-drawer',
 		'litespec-command-palette'
@@ -145,13 +145,13 @@
 	const fullBleedSlugs = new Set([
 		'litespec-shell-sidebar',
 		'litespec-shell-topbar',
-		'litespec-shell-auth',
+		'litespec-auth-page',
 		'litespec-page-frame',
 		'litespec-list-page',
 		'litespec-home-page',
-		'litespec-wizard-page-layout',
+		'litespec-wizard-page',
 		'litespec-detail-page',
-		'litespec-settings-page-layout'
+		'litespec-settings-page'
 	]);
 	const isFullBleed = $derived(fullBleedSlugs.has(data.slug));
 	const widthStyle = $derived(

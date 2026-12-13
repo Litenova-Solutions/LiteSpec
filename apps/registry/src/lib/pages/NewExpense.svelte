@@ -1,5 +1,6 @@
 <script lang="ts">
-	import FormPage, { type FormContract, type FormPageLabels, type FormRefusal } from '#blocks/FormPage.svelte';
+	import FormPage, { type FormContract, type FormPageLabels } from '#blocks/FormPage.svelte';
+	import type { FormRefusal } from '#blocks/template-helpers.js';
 	import type { FormValues, TemplateCommand } from '#blocks/template-helpers.js';
 	import type { GalleryState } from './gallery.js';
 

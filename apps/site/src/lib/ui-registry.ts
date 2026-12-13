@@ -123,7 +123,7 @@ interface BlockCategoryDefinition {
 // exactly one category; loadBlockCatalog fails when one does not, so a
 // new block can never disappear from the catalog without a category.
 const categoryDefinitions: BlockCategoryDefinition[] = [
-  { id: "application-shells", label: "Application Shells", slugs: ["litespec-shell-sidebar", "litespec-shell-topbar", "litespec-shell-auth"] },
+  { id: "application-shells", label: "Application Shells", slugs: ["litespec-shell-sidebar", "litespec-shell-topbar"] },
   {
     id: "page-layouts",
     label: "Page Layouts",
@@ -133,8 +133,13 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
       "litespec-home-page",
       "litespec-detail-page",
       "litespec-form-page",
-      "litespec-wizard-page-layout",
-      "litespec-settings-page-layout",
+      "litespec-wizard-page",
+      "litespec-settings-page",
+      "litespec-workbench-page",
+      "litespec-report-page",
+      "litespec-auth-page",
+      "litespec-outcome-page",
+      "litespec-landing-page",
       "litespec-underline-tabs",
     ],
   },
@@ -146,7 +151,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
   {
     id: "data-display",
     label: "Data Display",
-    slugs: ["litespec-data-table", "litespec-chart-card", "litespec-metric-strip", "litespec-breakdown-list", "litespec-queue-list", "litespec-empty-state", "litespec-status-badge"],
+    slugs: ["litespec-data-table", "litespec-chart-card", "litespec-metric-strip", "litespec-breakdown-list", "litespec-queue-list", "litespec-empty-state", "litespec-status-badge", "litespec-fact-list"],
   },
   { id: "filters-and-pagination", label: "Filters and Pagination", slugs: ["litespec-table-toolbar"] },
   {
@@ -176,6 +181,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
       "litespec-date-input-helpers",
       "litespec-layout-flow-helpers",
       "litespec-home-page-helpers",
+      "litespec-fact-list-helpers",
       "litespec-layout-helpers",
       "litespec-layout-list-detail-helpers",
       "litespec-overlay-helpers",
@@ -191,7 +197,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
 const viewportShapedSlugs = new Set([
   "litespec-shell-sidebar",
   "litespec-shell-topbar",
-  "litespec-shell-auth",
+  "litespec-auth-page",
   "litespec-companion-sheet",
   "litespec-detail-drawer",
   "litespec-command-palette",
@@ -250,7 +256,7 @@ const whenToUseNotes: Record<string, string> = {
   "litespec-detail-drawer": "Show detail beside the current list without leaving it. For a full-page detail view use litespec-detail-page.",
   "litespec-detail-page": "Show detail as its own page. For detail beside the current list use litespec-detail-drawer.",
   "litespec-confirm-dialog": "Use the standard confirmation for a standard action, or name-to-confirm when the user must type a name to confirm a destructive action.",
-  "litespec-settings-page-layout": "Lay out settings as grouped sections with a section rail. See the Pattern Decision Guide for when a settings page fits instead of a detail page.",
+  "litespec-settings-page": "Lay out settings as grouped sections with a section rail. See the Pattern Decision Guide for when a settings page fits instead of a detail page.",
 };
 
 const DEFAULT_WHEN_TO_USE_NOTE = "See When to Use and Alternatives in the Pattern Decision Guide for the job this item fits and the alternatives to consider.";

@@ -60,16 +60,15 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { cn } from '#lib/utils.js';
+	import FactList, { type FactListItem } from './FactList.svelte';
 	import PageFrame, { type PageFrameState } from './PageFrame.svelte';
 	import Split from './Split.svelte';
 	import Stack from './Stack.svelte';
 	import StatusBadge from './StatusBadge.svelte';
+	import { rawTextOf } from './fact-list-helpers.js';
 	import { factsToShow, masterDetailPaneState } from './layout-list-detail-helpers.js';
 	import { readForcedState, type TemplateState as State } from './template-helpers.js';
-	import { formatDay, formatMoment, formatMoney } from './value-format.js';
 	import type { Snippet } from 'svelte';
-
-	type DetailFact = DetailContract['detail']['facts'][number];
 
 	let {
 		contract,
@@ -122,12 +121,6 @@
 	const factRows = $derived(factsToShow(contract.detail.facts, [labels.titleFact, labels.statusFact]));
 	const zone = $derived<readonly TemplateCommand[]>(record === null ? [] : commands);
 
-	function rawText(value: TemplateValue | undefined): string {
-		if (value === null || value === undefined) return '';
-		if (typeof value === 'object') return `${value.currency} ${value.amount}`;
-		return String(value);
-	}
-
 	function choiceText(name: string, value: string): string {
 		return labels.choices[name]?.[value] ?? value;
 	}
@@ -137,10 +130,10 @@
 	}
 
 	// The record title is the header title; a master-detail page keeps its own title in the header.
-	const titleText = $derived(rawText(valueOf(labels.titleFact)) || labels.title);
+	const titleText = $derived(rawTextOf(valueOf(labels.titleFact)) || labels.title);
 	const headerTitle = $derived(master === undefined ? titleText : labels.title);
 
-	const statusText = $derived(rawText(valueOf(labels.statusFact)));
+	const statusText = $derived(rawTextOf(valueOf(labels.statusFact)));
 	const statusProps = $derived(
 		statusText === ''
 			? undefined
@@ -150,15 +143,15 @@
 				},
 	);
 
-	function factText(kind: DataTableColumnKind, value: TemplateValue): string {
-		if (typeof value === 'object' && value !== null) {
-			return formatMoney(value.amount, value.currency, entryFormats.money);
-		}
-		if (typeof value !== 'string') return String(value);
-		if (kind === 'date-time') return formatMoment(value, entryFormats.moment);
-		if (kind === 'date') return formatDay(value);
-		return value;
-	}
+	// The facts the fact list draws: the record's value of each fact, or a dash when the record holds none.
+	const factItems = $derived<FactListItem[]>(
+		factRows.map((fact) => ({
+			name: fact.name,
+			kind: fact.kind,
+			label: labels.facts[fact.name] ?? fact.name,
+			value: valueOf(fact.name) ?? null,
+		})),
+	);
 
 	function backToList(): void {
 		narrowView = 'list';
@@ -181,19 +174,6 @@
 			data-command={command.id}>{command.label}</Button
 		>
 	{/each}
-{/snippet}
-
-{#snippet factValue(fact: DetailFact)}
-	{#if valueOf(fact.name) === null || valueOf(fact.name) === undefined || valueOf(fact.name) === ''}
-		-
-	{:else if fact.kind === 'status'}
-		<StatusBadge
-			label={choiceText(fact.name, rawText(valueOf(fact.name)))}
-			tone={labels.tones?.[fact.name]?.[rawText(valueOf(fact.name))] ?? 'neutral'}
-		/>
-	{:else}
-		{factText(fact.kind, valueOf(fact.name) as TemplateValue)}
-	{/if}
 {/snippet}
 
 {#snippet detailSide()}
@@ -229,16 +209,7 @@
 					data-region="facts"
 					class={cn('min-w-0', documentBody !== undefined && '@lg:col-start-2 @lg:row-start-1')}
 				>
-					<dl class="grid gap-tight">
-						{#each factRows as fact (fact.name)}
-							<div class="flex flex-wrap items-baseline justify-between gap-tight">
-								<dt class="text-muted-foreground">{labels.facts[fact.name] ?? fact.name}</dt>
-								<dd class={cn('min-w-0 text-end font-medium break-words', fact.kind === 'money' && 'tabular-nums')}>
-									{@render factValue(fact)}
-								</dd>
-							</div>
-						{/each}
-					</dl>
+					<FactList facts={factItems} {entryFormats} choices={labels.choices} tones={labels.tones} />
 				</section>
 				{#if documentBody !== undefined}
 					<div data-region="document" class="min-w-0 @lg:col-start-1 @lg:row-start-1">

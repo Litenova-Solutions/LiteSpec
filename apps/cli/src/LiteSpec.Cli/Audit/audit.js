@@ -395,15 +395,15 @@
     notes.push('Region checks skipped: the page has no data-region element.');
   }
 
-  // frame-left-edge-drift: each top-level region starts on the frame's content edge.
+  // frame-left-edge-drift: each top-level region starts on the content edge of its frame.
   if (mainEl && topRegions.length > 0) {
-    // The shell marks the element that holds the page content with data-frame; without it, main is the frame.
-    const frameEl = mainEl.querySelector('[data-frame]');
-    const frameLeft = frameEl
-      ? frameEl.getBoundingClientRect().left + (parseFloat(getComputedStyle(frameEl).paddingLeft) || 0)
-      : mainEl.getBoundingClientRect().left + (parseFloat(getComputedStyle(mainEl).paddingLeft) || 0);
+    // The shell, or a page that draws its own content column, marks the element that holds the regions with
+    // data-frame; the nearest marked ancestor is a region's frame, and main is the frame when none is marked.
+    const contentLeft = (element) => element.getBoundingClientRect().left + (parseFloat(getComputedStyle(element).paddingLeft) || 0);
 
     for (const region of topRegions) {
+      const frameEl = region.closest('[data-frame]');
+      const frameLeft = contentLeft(frameEl && mainEl.contains(frameEl) ? frameEl : mainEl);
       const left = region.getBoundingClientRect().left;
 
       if (Math.abs(left - frameLeft) > 1) {

@@ -25,14 +25,16 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 |:---|:---|:---|:---|
 | Application Shells | AppShell | `litespec-shell-sidebar` | Sidebar shell with one main landmark, breadcrumbs, current path, palette trigger, theme toggle, skip link, and navigation badges |
 | Application Shells | ShellTopbar | `litespec-shell-topbar` | Topbar shell with horizontal navigation, skip link, and theme toggle |
-| Application Shells | ShellAuth | `litespec-shell-auth` | Centered single-card sign-in layout with one heading, an error association, and a recovery link, built on Card and Field |
+| Application Shells | AuthPage | `litespec-auth-page` | Auth page template: one centered card with one h1, the sign-in fields with their autocomplete values and a password reveal toggle, an error summary that takes focus, a refusal sentence, and a recovery link; states ready, submitting, refused, error and forbidden |
 | Page Layouts | PageFrame | `litespec-page-frame` | Page header with one heading, description, back link, badge, actions, and tabs, plus a state surface for ready, loading, empty, error, signed out, no business, and forbidden; no width option |
 | Page Layouts | FormPage | `litespec-form-page` | Form page template: a header, an error summary that takes focus, field groups whose controls come from each record type, an optional review, one submit with secondary commands, and an unsaved-changes guard; states ready, submitting, refused, error, and forbidden; the body is capped at the form width |
+| Page Layouts | ReportPage | `litespec-report-page` | Report page template: a header with one command zone and the export buttons, the parameters applied on Apply, the results as a table with a totals row drawn from the rows, a section for charts and breakdowns, and the states ready, loading, empty, refused, error, and forbidden; no width option |
 | Page Layouts | ListPage | `litespec-list-page` | List page template: one command zone in the header, a toolbar with the filters and the count, the rows as a table drawn from the column kinds, a summary above the table, a bulk bar, and a pager shown past one page; states ready, loading, first-use, no-results, error, and forbidden; no width option |
 | Page Layouts | HomePage | `litespec-home-page` | Home page template: one command zone in the header, attention chips and the queues that need the person first, a banner, summary figures in one metric strip, and content as cards of equal height; states ready, loading, empty, error, and forbidden; no width option |
-| Page Layouts | WizardPageLayout | `litespec-wizard-page-layout` | Wizard page inside PageFrame with one step list, an optional readiness checklist, and footer actions; title required |
+| Page Layouts | WizardPage | `litespec-wizard-page` | Wizard page template: the header with a back link, one step list, one step's fields drawn through the form fields or the step's own content, a review of the answers with change links before the last command, one primary command per step, and the unsaved-changes guard; states ready, loading, submitting, refused, error, and forbidden; no width option |
 | Page Layouts | DetailPage | `litespec-detail-page` | Record page template: the header with the record title, one status and one command zone; the facts from the read query; the document beside the facts on wide containers; the activity; a master pane beside the record for list-detail with a narrow switch at `@lg:`; states ready, loading, not-found, forbidden, error, and refused; no width option |
-| Page Layouts | SettingsPageLayout | `litespec-settings-page-layout` | Settings page inside PageFrame with one section navigation, a save and discard bar while changes are unsaved, and a leave guard |
+| Page Layouts | WorkbenchPage | `litespec-workbench-page` | Workbench page template: the header with one status and the commands that are not decisions, modes as tabs when given, the record's facts and document as the evidence, and one decision chosen at a time beside it (the aside on wide containers, after the evidence on narrow ones) with its fields and one primary action; a decision with no fields asks first when its copy gives a confirmation; states ready, loading, not-found, forbidden, refused, submitting, and error; no width option |
+| Page Layouts | SettingsPage | `litespec-settings-page` | Settings page template: a header, a section rail, and one section per command, each with its own draft, Save and messages; a boolean applies at once through a Switch unless its section saves all its fields; states ready, loading, submitting, refused, error, and forbidden; the leave guard asks while a section is changed; no width option |
 | Page Layouts | UnderlineTabs | `litespec-underline-tabs` | Underline tab row in tabs mode (stock Tabs with panels) or navigation mode (links with `aria-current`) |
 | Layout Primitives | Stack | `litespec-stack` | Vertical rhythm with one gap from a spacing role and no margin on any child |
 | Layout Primitives | Cluster | `litespec-cluster` | Wrapping inline group for toolbars, chip rows, and action rows, with a gap role and a justify value |
@@ -45,13 +47,14 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Data Display | BreakdownList | `litespec-breakdown-list` | Amount breakdown with a share bar per row and an optional prior value with a change badge |
 | Data Display | QueueList | `litespec-queue-list` | Work queue in sections shown as tabs, each row with one inline action and the rest in a menu, with per-section loading, empty, and error states |
 | Data Display | EmptyState | `litespec-empty-state` | Empty state with a first-use or no-results kind, density variants, an optional icon and description, and an actions slot, built on the stock Empty parts |
+| Data Display | FactList | `litespec-fact-list` | Record facts as a label and a value in a description list, formatted by column kind: money and moments by the entry point patterns, a status as a badge, and a missing value as a dash; an optional change link per fact, an anchor or a button |
 | Data Display | StatusBadge | `litespec-status-badge` | Closed state to badge mapping with one icon per state and a truncate or wrap label mode |
 | Filters and Pagination | Table Toolbar | `litespec-table-toolbar` | Search, view tabs, faceted and range filters, applied chips, view and export controls, group-by over the whole filtered set, and pagination for table screens; the range filter applies on Apply |
 | Input Controls | Combobox | `litespec-combobox` | Single-select grouped list in a popover with a search field; the label is required and description and error sit in a Field |
 | Input Controls | MultiSelectCombobox | `litespec-multi-select-combobox` | Multi-select grouped list with removable badges, an optional maximum, and an error state; the label is required and sits in a Field |
 | Input Controls | DateRangePicker | `litespec-date-range-picker` | ISO date range with presets, a clear control, and a range check, built on popover and range-calendar primitives with Date Input for its ends |
 | Input Controls | DateInput | `litespec-date-input` | Typed date entry in the locale's date format or ISO `YYYY-MM-DD`, with an optional calendar popover, min and max bounds, and an invalid state |
-| Input Controls | FormFields | `litespec-form-fields` | The fields of a form: one wrapped control per caller input, each drawn with the control its record type and option count give, with its label, hint, and error, and a prefix so two forms on one page never share an id |
+| Input Controls | FormFields | `litespec-form-fields` | The fields of a form: one wrapped control per caller input, each drawn with the control its record type and option count give, with its label, hint, and error, a secret text field with its reveal toggle, and a prefix so two forms on one page never share an id |
 | Overlays and Commands | ConfirmDialog | `litespec-confirm-dialog` | Standard and destructive confirmation with a typed-name gate for irreversible deletes, pending state, and refusal display; an outside click does not dismiss a destructive confirm |
 | Overlays and Commands | CompanionSheet | `litespec-companion-sheet` | Assistant sheet with messages, sourced answers, starter prompts, and ask, stop, and retry controls; the Stop control stays visible while an answer is in flight |
 | Overlays and Commands | CommandPalette | `litespec-command-palette` | Searchable command dialog opened by Mod+K, with grouped and recent items, shortcuts, and badges; a shortcut that a browser owns is not shown |
@@ -70,9 +73,11 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 
 The table above names each UI Registry item with the behavior that earns its place, grouped by the job a route reaches for first. Date entry is one UI Registry item, DateInput, because typed entry and the calendar are two ways to set one value and share one validation. Combobox chooses one grouped value, MultiSelectCombobox chooses many values shown as removable badges, and DateRangePicker chooses a start and end with presets.
 
-Fourteen helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-helpers`, `table-toolbar-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, `layout-flow-helpers`, `home-page-helpers`, `layout-roles`, `template-helpers`, and `value-format` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
+Fifteen helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-helpers`, `table-toolbar-helpers`, `fact-list-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, `layout-flow-helpers`, `home-page-helpers`, `layout-roles`, `template-helpers`, and `value-format` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
 
-The page template ListPage draws a list page from the screen contract, DetailPage draws a record page from it, and HomePage draws a home page from the attention items, summary figures and queues a route passes. The two remaining generic page layouts (WizardPageLayout and SettingsPageLayout) compose PageFrame with named slots, so a route fills slots instead of hand-drawing the page frame again. A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
+Eleven page templates draw a page each from the screen contract and the typed data a route passes: ListPage, DetailPage, HomePage, FormPage, WizardPage, SettingsPage, WorkbenchPage, ReportPage, AuthPage, OutcomePage and LandingPage. A route fills a template's inputs instead of hand-drawing the page frame again, and a page that no template fits composes PageFrame with the layout primitives.
+
+A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
 
 ### How the Token Block Sets Spacing, Type, and Touch Size
 
@@ -151,7 +156,7 @@ The table above names each of the thirteen rules with what it fails on and the f
 
 ### How a Page Template Draws a Page
 
-A list, detail, form, or other page is drawn by one page template, and a route fills the template's inputs instead of drawing its regions. The page templates are `HomePage`, `ListPage`, `DetailPage`, and `FormPage`.
+A list, detail, form, or other page is drawn by one page template, and a route fills the template's inputs instead of drawing its regions. The page templates are `HomePage`, `ListPage`, `DetailPage`, `FormPage`, `WizardPage`, `SettingsPage`, `WorkbenchPage`, `ReportPage`, `AuthPage`, `OutcomePage`, and `LandingPage`.
 
 The list template, `ListPage`, draws its regions in order: the header with the page's one command zone, the toolbar with the filters and the count, the results, the bulk bar when one is given, and the pager. A route passes the screen contract, the labels, the rows, and the state. The template reads the column kind to choose the cell: money is exact text in the pattern the entry point names, a moment is written in the entry point's moment pattern, and a status is a status badge toned by the route's labels.
 
@@ -817,6 +822,54 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Reviewed for:** Does the form open a stay-or-leave question only after a field changed, and does a saved draft stop asking? Change a field, then leave through the back link and the browser's own navigation.
 
+### Keep a Draft, a Save and a Refusal for Each Settings Section
+
+**ID:** `litespec/packs/svelte/ui-package#keep-a-draft-a-save-and-a-refusal-for-each-settings-section`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A settings template MUST keep a separate draft, Save command and refusal for each section, so that saving or refusing one section never changes another section's fields.
+
+**Rationale:** A settings page holds unrelated rules, and a person who changes one expects only that rule to change. A shared draft makes a refusal in one section discard or block the others.
+
+**Example:** In Claimwick's settings page, changing the receipt threshold and pressing Save threshold saves that section. A refusal of the threshold shows its sentence beside the amount and leaves the Approval reminders section as it was.
+
+**Reviewed for:** Does each section own its draft, error list and save state? Change two sections, save one, and check that the other keeps its unsaved draft.
+
+### Show the Answers with a Change Link Before the Final Wizard Command
+
+**ID:** `litespec/packs/svelte/ui-package#show-the-answers-with-a-change-link-before-the-final-wizard-command`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A wizard template MUST show the person's answers with a link back to each step before its final command.
+
+**Rationale:** The final command commits every step at once, so the person needs one place to see what they are about to commit and a way back to fix it without losing the other answers.
+
+**Example:** In the library's place-a-hold wizard, the last step lists the chosen copy and the pickup branch, each with a Change link that returns to its step with the other answers kept.
+
+**Reviewed for:** Does the last step list every answer with a change link, and does following a link keep the other answers? Complete the wizard and use each link.
+
+### Draw Exact Totals for the Summable Columns of a Report
+
+**ID:** `litespec/packs/svelte/ui-package#draw-exact-totals-for-the-summable-columns-of-a-report`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A report template MUST draw a totals row whose figure for each money or quantity column is the exact decimal sum of that column's rows.
+
+**Rationale:** A report is read for its totals, and a float sum that drifts by a cent loses the reader's trust in every other figure. Summing decimal text keeps the total equal to what the rows show.
+
+**Example:** The Claimwick reimbursed-expenses report lists 970.60 in USD at the foot of its amount column, the exact sum of its rows.
+
+**Checked by:** The unit tests of `value-format` and `table-helpers` sum decimal text for every currency in their cases, and the stress suite compares the drawn totals row with the sum of the rows of `litespec-report-page`.
+
 ### Verify Every Registry Block and Its Configurable Options
 
 **ID:** `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options`
@@ -886,6 +939,24 @@ The template draws the state token it is given, and marks its root `data-state` 
 **Example:** Claimwick's submit expense form draws the description as a text input, the amount as a numeric input, and the receipt, a reference to a receipt record, as a combobox.
 
 **Reviewed for:** Does each form field use the control that `controlOf` returns for its type and option count, with no route choice? Compare the form's controls with its command inputs.
+
+### Draw a Section Save as Primary Only While Its Section Has Changes
+
+**ID:** `litespec/packs/svelte/ui-package#draw-a-section-save-as-primary-only-while-its-section-has-changes`
+
+**Strength:** default
+
+**Applies to:** artifact: component
+
+**Default:** A settings section draws its Save as the primary button while the section has unsaved changes, and as an outline button that is disabled while it has none.
+
+**Replacement:** A consumer can replace this default with an explicit local convention.
+
+**Rationale:** A page with several sections would show one primary button for each of them, so the page would offer many main actions. Drawing the primary button only where there is something to save keeps one main action per changed section, and usually one on the page.
+
+**Example:** Claimwick's settings page opens with two outline Save buttons. After the threshold changes, only Save threshold turns primary.
+
+**Reviewed for:** Does a section's Save change from outline to primary when its section changes? Check `SettingsPage` and the route health sweep's `primary-action-count` finding on the page.
 
 ### Show Each Fact Once with One Command Zone
 

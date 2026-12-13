@@ -1,15 +1,16 @@
 <script lang="ts">
-	import FormFields, { type FormFieldsLabels } from '#blocks/FormFields.svelte';
+	import FormFields, { type FormFieldMarks, type FormFieldsLabels } from '#blocks/FormFields.svelte';
 	import type { FormField, FormValues } from '#blocks/template-helpers.js';
 	import type { DemoProps } from './types.js';
 
 	let { stress = false }: DemoProps = $props();
 
 	// One field of every control kind the registry draws, in record order.
-	const fields: FormField[] = [
+	const fields: (FormField & FormFieldMarks)[] = [
 		{ name: 'title', kind: 'text', required: true },
-		{ name: 'email', kind: 'email', required: true },
+		{ name: 'email', kind: 'email', required: true, autocomplete: 'email' },
 		{ name: 'amount', kind: 'decimal', required: true },
+		{ name: 'passphrase', kind: 'text', required: false, secret: true, autocomplete: 'new-password' },
 		{ name: 'price', kind: 'money', required: false },
 		{ name: 'agreed', kind: 'boolean', required: true },
 		{ name: 'dueDate', kind: 'date', required: false },
@@ -64,6 +65,7 @@
 			hint: 'A short name for the request.'
 		},
 		email: { label: 'Work email', placeholder: 'name@example.com' },
+		passphrase: { label: 'Passphrase', hint: 'Hidden until you press the reveal toggle.' },
 		amount: { label: 'Amount', hint: 'Decimal text, without a currency sign.' },
 		price: { label: 'Price', hint: 'The amount and its three-letter currency code.' },
 		agreed: { label: 'I confirm the details are correct' },
@@ -87,6 +89,7 @@
 		title: '',
 		email: '',
 		amount: '',
+		passphrase: '',
 		price: null,
 		agreed: false,
 		dueDate: '',
@@ -118,6 +121,7 @@
 		{errors}
 		{labels}
 		options={{ owner: owners }}
+		revealLabels={{ show: 'Show passphrase', hide: 'Hide passphrase' }}
 		entryFormats={{ money: 'code-and-the-currency-s-own-decimals' }}
 	/>
 </div>

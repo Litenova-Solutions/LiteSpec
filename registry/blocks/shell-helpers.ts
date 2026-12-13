@@ -1,4 +1,4 @@
-/** The context key that AppShell sets and ShellAuth reads, so the auth shell draws a div inside the shell. */
+/** The context key that AppShell sets and AuthPage reads, so the auth page draws a div inside the shell. */
 export const appShellContextKey = 'litespec.app-shell';
 
 /** The fields the shell rules read from a navigation item. */

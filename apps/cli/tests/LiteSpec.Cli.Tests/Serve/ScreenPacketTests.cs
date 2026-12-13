@@ -115,7 +115,7 @@ public sealed class ScreenPacketTests
 
         Assert.False(isError);
         Assert.Contains("UI Registry items for archetype auth (", text, StringComparison.Ordinal);
-        Assert.Contains("- litespec-shell-auth: regions shell.", text, StringComparison.Ordinal);
+        Assert.Contains("- litespec-auth-page: regions form, recovery.", text, StringComparison.Ordinal);
         Assert.DoesNotContain("litespec-data-table", text, StringComparison.Ordinal);
     }
 

@@ -2,6 +2,7 @@
 	import type { ComboboxOption } from './Combobox.svelte';
 	import type { MoneyPattern } from './value-format.js';
 	import type { FormField, FormValues } from './template-helpers.js';
+	import type { FullAutoFill } from 'svelte/elements';
 
 	export interface FormFieldLabels {
 		label: string;
@@ -22,6 +23,19 @@
 		amount: string;
 		currency: string;
 	}
+
+	// Marks the route adds to a field. They are drawing data, never contract facts: a secret text field
+	// draws as a password with a reveal toggle, and autocomplete is the autocomplete value of its input.
+	export interface FormFieldMarks {
+		secret?: boolean;
+		autocomplete?: FullAutoFill;
+	}
+
+	// The accessible names of the reveal toggle of each secret field.
+	export interface FormFieldsRevealLabels {
+		show: string;
+		hide: string;
+	}
 </script>
 
 <script lang="ts">
@@ -34,7 +48,11 @@
 		FieldSet
 	} from '#lib/components/ui/field/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
+	import EyeIcon from '@lucide/svelte/icons/eye';
+	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
 	import { NativeSelect, NativeSelectOption } from '#lib/components/ui/native-select/index.js';
 	import { RadioGroup, RadioGroupItem } from '#lib/components/ui/radio-group/index.js';
 	import Combobox from './Combobox.svelte';
@@ -67,12 +85,14 @@
 		options = {},
 		entryFormats,
 		moneyParts = { amount: 'Amount', currency: 'Currency' },
+		revealLabels = { show: 'Show', hide: 'Hide' },
 		disabled = false,
 		idPrefix = 'field-',
+		booleanControl = 'checkbox',
 		class: className = undefined
 	}: {
 		// One caller input each, in record order.
-		fields: readonly FormField[];
+		fields: readonly (FormField & FormFieldMarks)[];
 		values?: FormValues;
 		// The message of each field that has one, by field name.
 		errors?: Record<string, string>;
@@ -82,9 +102,13 @@
 		entryFormats: FormEntryFormats;
 		// The text of the two parts of a money field.
 		moneyParts?: FormFieldsMoneyParts;
+		// The accessible names of the reveal toggle. Required when a field is secret; defaults to Show and Hide.
+		revealLabels?: FormFieldsRevealLabels;
 		disabled?: boolean;
 		// The prefix of each control id. Two forms on one page pass different prefixes.
 		idPrefix?: string;
+		// A boolean draws as a checkbox in a submit form, and as a switch that applies at once in a settings section.
+		booleanControl?: 'checkbox' | 'switch';
 		class?: string | undefined;
 	} = $props();
 
@@ -99,6 +123,13 @@
 		const next = { ...moneyPartOf(key), [part]: text };
 		moneyDrafts = { ...moneyDrafts, [key]: next };
 		values[key] = moneyFromDraft(next);
+	}
+
+	// A secret field shows its text only while its own reveal toggle is pressed.
+	let revealed = $state<Record<string, boolean>>({});
+
+	function toggleReveal(key: string): void {
+		revealed = { ...revealed, [key]: !revealed[key] };
 	}
 
 	function toggleChoice(key: string, choice: string, checked: boolean): void {
@@ -139,7 +170,22 @@
 	}
 </script>
 
-{#snippet control(field: FormField, key: string)}
+{#snippet textInput(field: FormField & FormFieldMarks, key: string, id: string, placeholder: string | undefined, invalid: boolean, describedBy: string | undefined, className: string | undefined)}
+	<Input
+		{id}
+		type={field.secret === true && revealed[key] !== true ? 'password' : inputTypeOf(field)}
+		inputmode={inputModeOf(field)}
+		autocomplete={field.autocomplete}
+		value={textValueOf(values[key])}
+		oninput={(event) => setText(key, event.currentTarget.value)}
+		{placeholder}
+		class={className}
+		aria-invalid={invalid ? true : undefined}
+		aria-describedby={describedBy}
+	/>
+{/snippet}
+
+{#snippet control(field: FormField & FormFieldMarks, key: string)}
 	{@const kind = controlOf(field)}
 	{@const copy = labels[key]}
 	{@const id = fieldAnchorOf(key, idPrefix)}
@@ -189,13 +235,23 @@
 		</FieldSet>
 	{:else if kind === 'checkbox'}
 		<Field orientation="horizontal" data-invalid={invalid}>
-			<Checkbox
-				{id}
-				checked={values[key] === true}
-				onCheckedChange={(checked) => setValue(key, checked === true)}
-				aria-invalid={invalid ? true : undefined}
-				aria-describedby={describedBy(key, hasHint)}
-			/>
+			{#if booleanControl === 'switch'}
+				<Switch
+					{id}
+					checked={values[key] === true}
+					onCheckedChange={(checked) => setValue(key, checked === true)}
+					aria-invalid={invalid ? true : undefined}
+					aria-describedby={describedBy(key, hasHint)}
+				/>
+			{:else}
+				<Checkbox
+					{id}
+					checked={values[key] === true}
+					onCheckedChange={(checked) => setValue(key, checked === true)}
+					aria-invalid={invalid ? true : undefined}
+					aria-describedby={describedBy(key, hasHint)}
+				/>
+			{/if}
 			<FieldLabel for={id} class="min-h-11 sm:min-h-6">{label}</FieldLabel>
 		</Field>
 		{#if hasHint}
@@ -311,21 +367,35 @@
 			ariaInvalid={invalid}
 		/>
 	{:else}
+		{@const marked = field.secret === true || field.autocomplete !== undefined}
 		<Field data-invalid={invalid}>
 			<FieldLabel for={id}>{label}</FieldLabel>
 			{#if hasHint}
 				<FieldDescription id={`${id}-hint`}>{copy?.hint}</FieldDescription>
 			{/if}
-			<Input
-				{id}
-				type={inputTypeOf(field)}
-				inputmode={inputModeOf(field)}
-				value={textValueOf(values[key])}
-				oninput={(event) => setText(key, event.currentTarget.value)}
-				placeholder={copy?.placeholder}
-				aria-invalid={invalid ? true : undefined}
-				aria-describedby={describedBy(key, hasHint)}
-			/>
+			{#if marked}
+				<div class="flex min-w-0 gap-2">
+					{@render textInput(field, key, id, copy?.placeholder, invalid, describedBy(key, hasHint), 'min-w-0 flex-1')}
+					{#if field.secret === true}
+						<Button
+							variant="outline"
+							size="icon-sm"
+							class="shrink-0"
+							aria-label={revealed[key] === true ? revealLabels.hide : revealLabels.show}
+							aria-pressed={revealed[key] === true}
+							onclick={() => toggleReveal(key)}
+						>
+							{#if revealed[key] === true}
+								<EyeOffIcon class="size-4" aria-hidden="true" />
+							{:else}
+								<EyeIcon class="size-4" aria-hidden="true" />
+							{/if}
+						</Button>
+					{/if}
+				</div>
+			{:else}
+				{@render textInput(field, key, id, copy?.placeholder, invalid, describedBy(key, hasHint), undefined)}
+			{/if}
 			{#if message !== undefined}
 				<FieldError id={errorId}>{message}</FieldError>
 			{/if}
@@ -333,7 +403,7 @@
 	{/if}
 {/snippet}
 
-{#snippet fieldAt(field: FormField, key: string, depth: number)}
+{#snippet fieldAt(field: FormField & FormFieldMarks, key: string, depth: number)}
 	{#if depth === 0 && controlOf(field) === 'field-group'}
 		<FieldSet>
 			<FieldLegend>{labelFor(key, labels[key]?.label)}</FieldLegend>

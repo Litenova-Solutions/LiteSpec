@@ -22,7 +22,7 @@ export const GALLERY_THEMES = ['light', 'dark'] as const;
 export type GalleryTheme = (typeof GALLERY_THEMES)[number];
 
 // The archetypes that have a gallery page. A page template adds its archetype here with its page.
-export type GalleryArchetype = 'custom' | 'detail' | 'form' | 'home' | 'list';
+export type GalleryArchetype = 'auth' | 'custom' | 'detail' | 'form' | 'home' | 'landing' | 'list' | 'outcome' | 'report' | 'settings' | 'wizard' | 'workbench';
 
 // The product whose shell, navigation and seeded copy a page draws: the Claimwick expense product or the library product.
 export type GalleryProduct = 'claimwick' | 'library';
@@ -83,6 +83,69 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
 		title: 'New expense',
 		archetype: 'form',
 		states: ['ready', 'refused', 'error']
+	},
+	{
+		slug: 'place-hold',
+		product: 'library',
+		current: '#place-hold',
+		trail: ['Place a hold'],
+		title: 'Place a hold',
+		archetype: 'wizard',
+		states: ['ready', 'refused', 'error']
+	},
+	{
+		slug: 'expense-decision',
+		product: 'claimwick',
+		current: '#expenses',
+		trail: ['Expenses', 'EXP-1042', 'Decision'],
+		title: 'Expense decision',
+		archetype: 'workbench',
+		states: ['ready', 'refused', 'error']
+	},
+	{
+		slug: 'sign-in',
+		product: 'library',
+		current: '#loans',
+		trail: ['Sign in'],
+		title: 'Sign in',
+		archetype: 'auth',
+		states: ['ready', 'refused', 'error']
+	},
+	{
+		slug: 'start',
+		product: 'library',
+		current: '#loans',
+		trail: [],
+		title: 'Library start',
+		archetype: 'landing',
+		states: ['ready', 'error']
+	},
+	{
+		slug: 'expense-submitted',
+		product: 'claimwick',
+		current: '#expenses',
+		trail: ['Expenses', 'EXP-1042', 'Submitted'],
+		title: 'Expense submitted',
+		archetype: 'outcome',
+		states: ['ready', 'not-found', 'error']
+	},
+	{
+		slug: 'settings',
+		product: 'claimwick',
+		current: '#settings',
+		trail: ['Settings'],
+		title: 'Settings',
+		archetype: 'settings',
+		states: ['ready', 'refused', 'error']
+	},
+	{
+		slug: 'report-expenses',
+		product: 'claimwick',
+		current: '#report',
+		trail: ['Report'],
+		title: 'Reimbursed expenses',
+		archetype: 'report',
+		states: ['ready', 'empty', 'error']
 	}
 ];
 

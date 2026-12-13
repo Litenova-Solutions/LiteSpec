@@ -104,6 +104,13 @@ export type FormFieldKind =
 	| 'list';
 
 /** One caller input of a form, in record order. Its fields are the nested inputs of an object. */
+/** A refusal of a command: the sentence, and the field the rule governs when it governs one. */
+export interface FormRefusal {
+	// The field the rule governs. The sentence sits beside it; without one, the sentence stands in the summary alone.
+	field?: string;
+	text: string;
+}
+
 export interface FormField {
 	name: string;
 	kind: FormFieldKind;

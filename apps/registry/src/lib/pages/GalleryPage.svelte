@@ -7,20 +7,34 @@
 	import { untrack } from 'svelte';
 	import CustomExpenseOverview from './CustomExpenseOverview.svelte';
 	import DetailExpense from './DetailExpense.svelte';
+	import ClaimwickSettings from './ClaimwickSettings.svelte';
+	import ExpenseSubmitted from './ExpenseSubmitted.svelte';
+	import LibrarySignIn from './LibrarySignIn.svelte';
+	import LibraryStart from './LibraryStart.svelte';
+	import ExpenseDecision from './ExpenseDecision.svelte';
 	import NewExpense from './NewExpense.svelte';
+	import PlaceHold from './PlaceHold.svelte';
 	import HomeExpenses from './HomeExpenses.svelte';
 	import ListExpenses from './ListExpenses.svelte';
+	import ClaimwickReport from './ClaimwickReport.svelte';
 	import GalleryControls from './GalleryControls.svelte';
 	import { galleryEntryOf, galleryStateOf, galleryThemeOf, type GalleryArchetype, type GalleryEntry, type GalleryState } from './gallery.js';
 	import type { Component } from 'svelte';
 
 	// One page per archetype. A page template adds its page here with its entry in gallery.ts.
 	const pages: Record<GalleryArchetype, Component<{ state?: GalleryState }>> = {
+		auth: LibrarySignIn,
+		landing: LibraryStart,
+		outcome: ExpenseSubmitted,
+		settings: ClaimwickSettings,
 		custom: CustomExpenseOverview,
 		detail: DetailExpense,
 		form: NewExpense,
+		workbench: ExpenseDecision,
 		home: HomeExpenses,
-		list: ListExpenses
+		list: ListExpenses,
+		report: ClaimwickReport,
+		wizard: PlaceHold
 	};
 
 	const entry = $derived(galleryEntryOf(page.params.slug ?? ''));

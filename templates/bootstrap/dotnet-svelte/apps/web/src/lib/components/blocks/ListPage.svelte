@@ -58,7 +58,7 @@
 	import type { DataTableColumn, FacetOption, FilterTab } from './table-helpers.js';
 	import { showsPager } from './layout-list-detail-helpers.js';
 	import { filterControlOf, listColumnPriorityOf, readForcedState, type TemplateState as State } from './template-helpers.js';
-	import { formatDay, formatMoment, formatMoney, momentZone } from './value-format.js';
+	import { cellTextOf, tableZoneOf } from './value-format.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cn } from '#lib/utils.js';
 	import type { Snippet } from 'svelte';
@@ -119,14 +119,6 @@
 		return labels.choices[name]?.[value] ?? value;
 	}
 
-	function cellText(kind: DataTableColumnKind, value: TemplateValue | undefined): string {
-		if (value === null || value === undefined) return '';
-		if (typeof value === 'object') return formatMoney(value.amount, value.currency, entryFormats.money);
-		if (kind === 'date-time' && typeof value === 'string') return formatMoment(value, entryFormats.moment);
-		if (kind === 'date' && typeof value === 'string') return formatDay(value);
-		return String(value);
-	}
-
 	// Filters: the first filter with up to five choices is a tab row; every other filter is a facet.
 	const tabFilter = $derived(contract.list.filters.find((filter) => filterControlOf(filter.choices.length) === 'tabs'));
 	const facetFilters = $derived(
@@ -172,24 +164,13 @@
 					cell: statusCell,
 				};
 			}
-			return { ...base, accessor: (row: ListRow) => cellText(column.kind, row[column.name]) };
+			return { ...base, accessor: (row: ListRow) => cellTextOf(column.kind, row[column.name], entryFormats) };
 		}),
 	);
 
 	// The moment zone is stated once above the table when the pattern says so.
 	const dateTimeNames = $derived(contract.columns.filter((column) => column.kind === 'date-time').map((column) => column.name));
-	const zone = $derived(
-		entryFormats.moment === 'one-form-per-table-with-the-zone-stated-once'
-			? momentZone(
-					rows.flatMap((row) =>
-						dateTimeNames.flatMap((name) => {
-							const value = row[name];
-							return typeof value === 'string' ? [value] : [];
-						}),
-					),
-				)
-			: null,
-	);
+	const zone = $derived(tableZoneOf(rows, dateTimeNames, entryFormats.moment));
 
 	function copyFor(token: State): { title: string; description?: string } {
 		return labels.states[token] ?? { title: labels.title };
