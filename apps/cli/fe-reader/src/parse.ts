@@ -385,6 +385,26 @@ function linkPattern(node: ts.Expression, resolveNames: Set<string>): string | n
   return null;
 }
 
+// The prefix of a screen id: a link written through a generated contract names
+// its target screen by id, and a path pattern always starts with a slash, so
+// the two never collide in one list of link patterns.
+const SCREEN_ID_PREFIX = "screen/";
+
+// The screen id a call through the generated contract's `leadsTo` map names:
+// `contract.leadsTo["screen/x"](...)`, or `leadsTo["screen/x"](...)` after the
+// map is destructured. Any other callee, or a key that is not a literal screen
+// id, names no screen.
+function leadsToScreenOfCallee(callee: ts.Expression): string | null {
+  const target = unwrapExpression(callee);
+  if (!ts.isElementAccessExpression(target)) return null;
+  const map = unwrapExpression(target.expression);
+  const mapName = ts.isPropertyAccessExpression(map) ? map.name.text : ts.isIdentifier(map) ? map.text : null;
+  if (mapName !== "leadsTo") return null;
+  const key = target.argumentExpression;
+  if ((ts.isStringLiteral(key) || ts.isNoSubstitutionTemplateLiteral(key)) && key.text.startsWith(SCREEN_ID_PREFIX)) return key.text;
+  return null;
+}
+
 // Whether the target is a link pattern: a full path from the root.
 function isLinkPattern(value: string | null): value is string {
   return value !== null && value.startsWith("/");
@@ -477,7 +497,9 @@ export function collectNavigations(sourceFile: ts.SourceFile, lineOffset: number
 // Every screen link of a source in source order: the same sites the
 // navigation reader finds, with each template substitution replaced by `*`
 // and each `resolve` route id parameter segment replaced by `*`, so a
-// parameterised target still names its screen.
+// parameterised target still names its screen. An `href` entry of an object
+// literal links too, as it does in markup, so a list of commands held in a
+// route script links each command's target.
 export function collectLinks(sourceFile: ts.SourceFile, lineOffset: number, gotoNames: Set<string>, resolveNames: Set<string>): LinkSite[] {
   const links: LinkSite[] = [];
   const push = (target: ts.Expression | null, node: ts.Node): void => {
@@ -486,6 +508,12 @@ export function collectLinks(sourceFile: ts.SourceFile, lineOffset: number, goto
     if (isLinkPattern(pattern)) links.push({ pattern, line: lineOf(sourceFile, node) + lineOffset });
   };
   walk(sourceFile, node => {
+    if (ts.isPropertyAssignment(node)
+      && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name))
+      && node.name.text === "href") {
+      push(node.initializer, node);
+      return;
+    }
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const left = unwrapExpression(node.left);
       if (isLocationTarget(left)
@@ -495,6 +523,8 @@ export function collectLinks(sourceFile: ts.SourceFile, lineOffset: number, goto
       return;
     }
     if (ts.isCallExpression(node)) {
+      const screen = leadsToScreenOfCallee(node.expression);
+      if (screen !== null) links.push({ pattern: screen, line: lineOf(sourceFile, node) + lineOffset });
       const target = unwrapExpression(node.expression);
       if (ts.isPropertyAccessExpression(target)
         && (target.name.text === "assign" || target.name.text === "replace")
@@ -771,9 +801,31 @@ export function collectSvelteMarkupNavigations(fragment: unknown, text: string, 
   return navigations;
 }
 
+// The screen id a Svelte call expression names through the generated
+// contract's `leadsTo` map, read as the TypeScript side reads it.
+function svelteLeadsToScreen(node: Record<string, unknown>): string | null {
+  if (node["type"] !== "CallExpression") return null;
+  const callee = node["callee"];
+  if (!isRecord(callee) || callee["type"] !== "MemberExpression" || callee["computed"] !== true) return null;
+  const map = callee["object"];
+  const mapName = isRecord(map)
+    ? map["type"] === "Identifier" && typeof map["name"] === "string"
+      ? map["name"]
+      : map["type"] === "MemberExpression" && map["computed"] !== true && isRecord(map["property"]) && typeof map["property"]["name"] === "string"
+        ? map["property"]["name"]
+        : null
+    : null;
+  if (mapName !== "leadsTo") return null;
+  const key = callee["property"];
+  if (isRecord(key) && key["type"] === "Literal" && typeof key["value"] === "string" && key["value"].startsWith(SCREEN_ID_PREFIX)) return key["value"];
+  return null;
+}
+
 // Every screen link of a Svelte fragment in document order: each markup
-// navigation above with its full pattern, plus every `href` property of an
-// object literal inside a component attribute expression.
+// navigation above with its full pattern, every `href` property of an
+// object literal inside a component attribute expression, and every call
+// through the generated contract's `leadsTo` map anywhere in the markup,
+// which links by screen id.
 export function collectSvelteMarkupLinks(fragment: unknown, text: string, resolveNames: Set<string>): LinkSite[] {
   const links: LinkSite[] = [];
   const seen = new Set<object>();
@@ -784,6 +836,11 @@ export function collectSvelteMarkupLinks(fragment: unknown, text: string, resolv
     }
     if (!isRecord(node) || seen.has(node)) return;
     seen.add(node);
+    const screen = svelteLeadsToScreen(node);
+    if (screen !== null) {
+      const start = node["start"];
+      links.push({ pattern: screen, line: typeof start === "number" ? lineOfOffset(text, start) : 1 });
+    }
     const isLink = node["type"] === "RegularElement" && (node["name"] === "a" || node["name"] === "form");
     const isButton = node["type"] === "Component" && node["name"] === "Button";
     if (isLink || isButton) {

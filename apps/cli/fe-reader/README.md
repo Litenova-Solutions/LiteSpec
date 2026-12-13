@@ -14,6 +14,7 @@ The frontend reader is a small TypeScript program that reports the facts the CLI
 - Route marks with addresses.
 - The generated-client operations each route reaches.
 - The full-page navigations each route takes.
+- The screen links each route makes: a path in an `href`, an `href` entry of an object literal, a `goto()` call or a `location` assignment, or a literal screen id in a call through the generated `leadsTo` map.
 - The annotations, navigation targets and assertions of browser tests.
 
 It parses every file in syntax-only mode, never executes anything, and answers one JSON request on standard input with one JSON facts document on standard output.

@@ -315,7 +315,7 @@ internal static class ScreenChecks
             {
                 foreach (var linked in ScreenRecords(model))
                 {
-                    if (linked.Id == screen.Id || LinkMatchesRoute(pattern, linked.Field(RecordFields.Route)) == false)
+                    if (linked.Id == screen.Id || LinkNamesScreen(pattern, linked) == false)
                     {
                         continue;
                     }
@@ -356,6 +356,15 @@ internal static class ScreenChecks
             });
         }
     }
+
+    /// <summary>Decides whether a link names a screen record: a pattern that starts with <c>screen/</c> is the screen id a call through the generated contract's <c>leadsTo</c> map names, and any other pattern is a path that must match the screen's route.</summary>
+    /// <param name="pattern">The link pattern or screen id as the route makes it.</param>
+    /// <param name="screen">The screen record under test.</param>
+    /// <returns>True when the link names the screen; otherwise false.</returns>
+    private static bool LinkNamesScreen(string pattern, Record screen) =>
+        pattern.StartsWith("screen/", StringComparison.Ordinal)
+            ? string.Equals(pattern, screen.Id, StringComparison.Ordinal)
+            : LinkMatchesRoute(pattern, screen.Field(RecordFields.Route));
 
     /// <summary>Decides whether a screen link pattern names a screen record's route: a <c>*</c> pattern segment matches any one route segment, a <c>{param}</c> route segment matches any one pattern segment, and other segments match by ordinal equality. Segment counts must be equal; a trailing slash and a query string are ignored.</summary>
     /// <param name="pattern">The link pattern as the route makes it.</param>

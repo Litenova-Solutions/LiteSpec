@@ -215,6 +215,181 @@ public sealed class ScreenLinkReachTests
         Assert.Empty(WithCode(model, "screen-offers-drift"));
     }
 
+    /// <summary>Markup Call Through The Contract Leads To Map Reaches The Screen It Names.</summary>
+    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    [Fact]
+    public void MarkupCallThroughTheContractLeadsToMapReachesTheScreenItNames()
+    {
+        using var temp = TestCli.Temp("screen-links");
+        WriteLinkProject(
+            temp.Path,
+            ListWith("""<ListPage title="Expenses" backHref={contract.leadsTo["screen/app.expense-form"]()} />"""),
+            FormOffering("submitExpense"));
+        var model = BuildModel(
+            temp.Path,
+            [Screen("screen/app.expense-form", "/expenses/new", ["use-case/spending.submit-expense"], temp.Path)]);
+
+        if (model is null)
+        {
+            return;
+        }
+
+        var list = model.Screens.Single(screen => screen.ScreenId == "screen/app.expense-list");
+        Assert.Equal(["screen/app.expense-form"], list.LinkedPatterns);
+        Assert.Empty(WithCode(model, "screen-offers-drift"));
+    }
+
+    /// <summary>Script Navigation Through The Contract Leads To Map Reaches The Screen It Names.</summary>
+    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    [Fact]
+    public void ScriptNavigationThroughTheContractLeadsToMapReachesTheScreenItNames()
+    {
+        using var temp = TestCli.Temp("screen-links");
+        WriteLinkProject(
+            temp.Path,
+            ListWith("""<ListPage title="Expenses" />""", """await goto(contract.leadsTo["screen/app.expense-form"]?.() ?? "/expenses/new");"""),
+            FormOffering("submitExpense"));
+        var model = BuildModel(
+            temp.Path,
+            [Screen("screen/app.expense-form", "/expenses/new", ["use-case/spending.submit-expense"], temp.Path)]);
+
+        if (model is null)
+        {
+            return;
+        }
+
+        var list = model.Screens.Single(screen => screen.ScreenId == "screen/app.expense-list");
+        Assert.Equal(["screen/app.expense-form"], list.LinkedPatterns);
+        Assert.Empty(WithCode(model, "screen-offers-drift"));
+    }
+
+    /// <summary>Leads To Call Naming A Screen That Misses The Offered Command Still Reports Offers Drift.</summary>
+    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    [Fact]
+    public void LeadsToCallNamingAScreenThatMissesTheOfferedCommandStillReportsOffersDrift()
+    {
+        using var temp = TestCli.Temp("screen-links");
+        WriteLinkProject(
+            temp.Path,
+            ListWith("""<ListPage title="Expenses" backHref={contract.leadsTo["screen/app.expense-form"]()} />"""),
+            FormOffering("listExpenses"));
+        var model = BuildModel(
+            temp.Path,
+            [Screen("screen/app.expense-form", "/expenses/new", ["use-case/spending.list-expenses"], temp.Path)]);
+
+        if (model is null)
+        {
+            return;
+        }
+
+        var finding = Assert.Single(WithCode(model, "screen-offers-drift"));
+        Assert.Contains("use-case/spending.submit-expense", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Calls That Are Not The Contract Leads To Map Make No Screen Link.</summary>
+    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    [Fact]
+    public void CallsThatAreNotTheContractLeadsToMapMakeNoScreenLink()
+    {
+        using var temp = TestCli.Temp("screen-links");
+        WriteLinkProject(
+            temp.Path,
+            ListWith(
+                """<ListPage title="Expenses" backHref={routes["screen/app.expense-form"]()} next={contract.leadsTo["/expenses/new"]()} up={contract.leadsTo[key]()} />"""),
+            FormOffering("submitExpense"));
+        var model = BuildModel(
+            temp.Path,
+            [Screen("screen/app.expense-form", "/expenses/new", ["use-case/spending.submit-expense"], temp.Path)]);
+
+        if (model is null)
+        {
+            return;
+        }
+
+        var list = model.Screens.Single(screen => screen.ScreenId == "screen/app.expense-list");
+        Assert.Empty(list.LinkedPatterns);
+        Assert.Single(WithCode(model, "screen-offers-drift"));
+    }
+
+    /// <summary>Href Entry Of An Object In The Route Script Reaches The Screen It Names.</summary>
+    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    [Fact]
+    public void HrefEntryOfAnObjectInTheRouteScriptReachesTheScreenItNames()
+    {
+        using var temp = TestCli.Temp("screen-links");
+        WriteLinkProject(
+            temp.Path,
+            ListWith("""<ListPage title="Expenses" commands={commands} />""", """const commands = [{ id: "use-case/spending.submit-expense", label: "New", href: "/expenses/new" }];"""),
+            FormOffering("submitExpense"));
+        var model = BuildModel(
+            temp.Path,
+            [Screen("screen/app.expense-form", "/expenses/new", ["use-case/spending.submit-expense"], temp.Path)]);
+
+        if (model is null)
+        {
+            return;
+        }
+
+        var list = model.Screens.Single(screen => screen.ScreenId == "screen/app.expense-list");
+        Assert.Equal(["/expenses/new"], list.LinkedPatterns);
+        Assert.Empty(WithCode(model, "screen-offers-drift"));
+    }
+
+    /// <summary>Object Entries Other Than Href In The Route Script Make No Screen Link.</summary>
+    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    [Fact]
+    public void ObjectEntriesOtherThanHrefInTheRouteScriptMakeNoScreenLink()
+    {
+        using var temp = TestCli.Temp("screen-links");
+        WriteLinkProject(
+            temp.Path,
+            ListWith("""<ListPage title="Expenses" commands={commands} />""", """const commands = [{ label: "/expenses/new", target: "/expenses/new", href: someValue }];"""),
+            FormOffering("submitExpense"));
+        var model = BuildModel(
+            temp.Path,
+            [Screen("screen/app.expense-form", "/expenses/new", ["use-case/spending.submit-expense"], temp.Path)]);
+
+        if (model is null)
+        {
+            return;
+        }
+
+        var list = model.Screens.Single(screen => screen.ScreenId == "screen/app.expense-list");
+        Assert.Empty(list.LinkedPatterns);
+        Assert.Single(WithCode(model, "screen-offers-drift"));
+    }
+
+    static string ListWith(string markup, string? navigation = null) =>
+        $$"""
+        <script module>
+          export const litespec = { implements: "screen/app.expense-list" };
+        </script>
+
+        <script>
+          import { listExpenses } from "../../api-client/src/client.gen";
+          const rows = listExpenses();
+          {{navigation}}
+        </script>
+
+        <!-- ListPage -->
+        {{markup}}
+        """;
+
+    static string FormOffering(string call) =>
+        $$"""
+        <script module>
+          export const litespec = { implements: "screen/app.expense-form" };
+        </script>
+
+        <script>
+          import { {{call}} } from "../../../api-client/src/client.gen";
+          const result = {{call}}();
+        </script>
+
+        <!-- FormPage -->
+        <h1>New expense</h1>
+        """;
+
     static ProjectModel? BuildModel(string root, IReadOnlyList<Record> extraScreens)
     {
         var config = ConsumerConfig.Load(root);

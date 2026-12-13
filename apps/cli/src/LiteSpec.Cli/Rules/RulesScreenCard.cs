@@ -65,7 +65,7 @@ static class RulesScreenCard
         if (offers.Count > 0)
         {
             lines.Add($"offers: {string.Join(", ", offers)}");
-            lines.Add("offer rule: the route calls each offered use case or links to a screen whose route offers it, and it calls no use case the screen does not offer; the check reads a link written as an href on a link or Button, an href entry in a command object, a goto() call, or a path literal or resolve() call in them");
+            lines.Add("offer rule: the route calls each offered use case or links to a screen whose route offers it, and it calls no use case the screen does not offer; the check reads a link written as an href on a link or Button, an href entry in an object literal in markup or in the route script, a goto() call, or a path literal or resolve() call in them, or a call through the contract leadsTo map with a literal screen id such as contract.leadsTo[\"screen/<id>\"]()");
         }
 
         var leadsTo = StringList(raw, RecordFields.LeadsTo);
