@@ -30,8 +30,9 @@ static class PublishLocalCommand
         package, the framework-dependent package, and the native package of the
         machine the command runs on, which is what the restore installs. It also packs
         @litespec/eslint-plugin with pnpm pack at the same dev
-        version into <feed>/npm, rewrites every consumer package.json naming it to a
-        file: tarball path relative to that package, and runs
+        version into <feed>/npm, rewrites every consumer package.json naming it, and every
+        pnpm-workspace.yaml overrides entry pinning it, to a file: tarball path relative
+        to that package, and runs
         pnpm install --no-frozen-lockfile in each consumer that names it. Building the reader first
         keeps a stale bundle out of the tool package; a failed reader build stops
         the run before the first pack.
@@ -257,6 +258,7 @@ static class PublishLocalCommand
 
         var cliProject = Path.Combine(root, "apps", "cli", "src", "LiteSpec.Cli", "LiteSpec.Cli.csproj");
         var analyzersProject = Path.Combine(root, "apps", "analyzers", "src", "LiteSpec.Analyzers", "LiteSpec.Analyzers.csproj");
+        var codeFixesProject = Path.Combine(root, "apps", "analyzers", "src", "LiteSpec.Analyzers.CodeFixes", "LiteSpec.Analyzers.CodeFixes.csproj");
 
         if (!File.Exists(cliProject) || !File.Exists(analyzersProject))
         {
@@ -409,6 +411,24 @@ static class PublishLocalCommand
                             plan.NpmCurrent.Add(file);
                         }
                     }
+
+                    // A workspace overrides entry pins the same tarball from the consumer root, so it takes the new path too; a consumer with no workspace file or no such entry is left alone.
+                    var workspaceFile = Path.Combine(consumer, PublishNpm.WorkspaceFile);
+                    var workspaceText = ReadIfExists(workspaceFile);
+
+                    if (workspaceText is not null)
+                    {
+                        var (workspaceUpdated, workspaceChanged) = PublishNpm.SetWorkspaceReferences(workspaceText, consumer, tarballsByPackage);
+
+                        if (workspaceChanged)
+                        {
+                            plan.NpmNew[workspaceFile] = workspaceUpdated;
+                        }
+                        else if (PublishNpm.NamesWorkspaceOverride(workspaceText))
+                        {
+                            plan.NpmCurrent.Add(workspaceFile);
+                        }
+                    }
                 }
                 catch (InvalidOperationException exception)
                 {
@@ -521,23 +541,22 @@ static class PublishLocalCommand
             phaseWatch.Restart();
             currentPhase = "nuget-pack";
 
+            string? packFailure;
+
             try
             {
-                foreach (var pack in packs)
-                {
-                    var project = pack.Project == PublishPackProject.Cli ? cliProject : analyzersProject;
-
-                    if (Pack(root, project, version, feed, pack.Extra) is { } failure)
-                    {
-                        Console.Error.WriteLine(failure);
-                        PrintTimings();
-                        return 1;
-                    }
-                }
+                packFailure = PackNuGet(root, packs, version, feed, cliProject, analyzersProject, codeFixesProject);
             }
             finally
             {
                 RestoreLockFiles(locks);
+            }
+
+            if (packFailure is not null)
+            {
+                Console.Error.WriteLine(packFailure);
+                PrintTimings();
+                return 1;
             }
 
             nugetPackMs = phaseWatch.ElapsedMilliseconds;
@@ -902,16 +921,129 @@ static class PublishLocalCommand
         return SourceTree.Files(root, static name => name.Equals("packages.lock.json", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>Packs every NuGet package of the run into the feed.</summary>
+    /// <param name="root">The LiteSpec repository root the command packs from.</param>
+    /// <param name="packs">The packs a run performs, in run order.</param>
+    /// <param name="version">The dev version to pack.</param>
+    /// <param name="feed">The absolute feed folder.</param>
+    /// <param name="cliProject">The absolute CLI project path.</param>
+    /// <param name="analyzersProject">The absolute analyzers project path.</param>
+    /// <param name="codeFixesProject">The absolute code fixes project path.</param>
+    /// <returns>The failure message, or null when every pack succeeded.</returns>
+    static string? PackNuGet(
+        string root,
+        IReadOnlyList<PublishPack> packs,
+        string version,
+        string feed,
+        string cliProject,
+        string analyzersProject,
+        string codeFixesProject)
+    {
+        // The code fixes build builds the analyzers graph once, so the analyzers pack below only gathers its outputs while the CLI packs run beside it.
+        if (Build(root, codeFixesProject, version) is { } buildFailure)
+        {
+            return buildFailure;
+        }
+
+        // The top-level CLI pack packs from the restored assets without building, so the CLI restore runs here, before the packs.
+        if (Restore(root, cliProject, version) is { } restoreFailure)
+        {
+            return restoreFailure;
+        }
+
+        var analyzers = packs.FirstOrDefault(pack => pack.Project == PublishPackProject.Analyzers);
+        Task<string?>? analyzersTask = analyzers is null
+            ? null
+            : Task.Run(() => Pack(root, analyzersProject, version, feed, analyzers.Extra, noRestore: true));
+        string? cliFailure = null;
+
+        // The CLI packs share the one CLI project, so they stay in order on this lane; the top-level pack among them packs without building or restoring.
+        foreach (var pack in packs.Where(pack => pack.Project == PublishPackProject.Cli))
+        {
+            var topLevel = IsTopLevelPack(pack);
+            cliFailure = Pack(root, cliProject, version, feed, pack.Extra, noBuild: topLevel, noRestore: topLevel);
+
+            if (cliFailure is not null)
+            {
+                break;
+            }
+        }
+
+        return cliFailure ?? analyzersTask?.GetAwaiter().GetResult();
+    }
+
+    /// <summary>Whether a pack is the top-level tool package, which packs from the restored assets alone.</summary>
+    /// <param name="pack">The pack to test.</param>
+    /// <returns>True when the pack carries the top-level tool flag.</returns>
+    static bool IsTopLevelPack(PublishPack pack) => pack.Extra.Contains("-p:TopLevelToolPackage=true");
+
+    /// <summary>Builds one project in Release at the dev version.</summary>
+    /// <param name="root">The LiteSpec repository root the command builds from.</param>
+    /// <param name="project">The absolute project path.</param>
+    /// <param name="version">The dev version the build carries.</param>
+    /// <returns>The failure message, or null when the build succeeded.</returns>
+    static string? Build(string root, string project, string version)
+    {
+        var built = Run("dotnet", ["build", project, "--configuration", "Release", "-p:Version=" + version], root, TimeSpan.FromMinutes(PackTimeoutMinutes));
+
+        if (built.TimedOut)
+        {
+            return $"dotnet build {Path.GetFileName(project)} did not finish in {PackTimeoutMinutes} minutes.";
+        }
+
+        if (built.Status != 0)
+        {
+            return $"dotnet build {Path.GetFileName(project)} failed:{LastLine(built)}";
+        }
+
+        return null;
+    }
+
+    /// <summary>Restores one project at the dev version.</summary>
+    /// <param name="root">The LiteSpec repository root the command restores from.</param>
+    /// <param name="project">The absolute project path.</param>
+    /// <param name="version">The dev version the restore carries.</param>
+    /// <returns>The failure message, or null when the restore succeeded.</returns>
+    static string? Restore(string root, string project, string version)
+    {
+        var restored = Run("dotnet", ["restore", project, "-p:Version=" + version], root, TimeSpan.FromMinutes(PackTimeoutMinutes));
+
+        if (restored.TimedOut)
+        {
+            return $"dotnet restore {Path.GetFileName(project)} did not finish in {PackTimeoutMinutes} minutes.";
+        }
+
+        if (restored.Status != 0)
+        {
+            return $"dotnet restore {Path.GetFileName(project)} failed:{LastLine(restored)}";
+        }
+
+        return null;
+    }
+
     /// <summary>Packs one project into the feed at the dev version.</summary>
     /// <param name="root">The LiteSpec repository root the command packs from.</param>
     /// <param name="project">The absolute project path.</param>
     /// <param name="version">The dev version to pack.</param>
     /// <param name="feed">The absolute feed folder.</param>
     /// <param name="extra">The extra pack settings, such as the top-level tool flag.</param>
+    /// <param name="noBuild">Whether the pack skips the build and packs the outputs already built.</param>
+    /// <param name="noRestore">Whether the pack skips the restore and uses the assets already restored.</param>
     /// <returns>The failure message, or null when the pack succeeded.</returns>
-    static string? Pack(string root, string project, string version, string feed, IReadOnlyList<string> extra)
+    static string? Pack(string root, string project, string version, string feed, IReadOnlyList<string> extra, bool noBuild = false, bool noRestore = false)
     {
         var args = new List<string> { "pack", project, "--configuration", "Release", "-p:Version=" + version, "--output", feed };
+
+        if (noBuild)
+        {
+            args.Add("--no-build");
+        }
+
+        if (noRestore)
+        {
+            args.Add("--no-restore");
+        }
+
         args.AddRange(extra);
         var packed = Run("dotnet", args, root, TimeSpan.FromMinutes(PackTimeoutMinutes));
 

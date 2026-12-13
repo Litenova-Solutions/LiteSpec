@@ -953,17 +953,34 @@ public sealed class DomainOuterLayerAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
-    /// <summary>LS1001 reports System.Security.Cryptography and System.Text.Json types in Domain.</summary>
+    /// <summary>LS1001 accepts deterministic hash types from System.Security.Cryptography in Domain.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
-    [Fact(DisplayName = "LS1001 reports System.Security.Cryptography and System.Text.Json types in Domain")]
+    [Fact(DisplayName = "LS1001 accepts deterministic SHA256 hashing in Domain")]
+    public Task AcceptsDeterministicSha256InDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            using System;
+            using System.Security.Cryptography;
+
+            namespace Shop.Orders;
+
+            public sealed class OrderDigest
+            {
+                public byte[] Compute(ReadOnlySpan<byte> source) => SHA256.HashData(source);
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 reports impure System.Security.Cryptography and System.Text.Json types in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports impure System.Security.Cryptography and System.Text.Json types in Domain")]
     public Task ReportsCryptographyAndTextJsonTypesInDomain() =>
         Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
             namespace Shop.Orders;
 
             public sealed class OrderService
             {
-                public void Track(System.Security.Cryptography.{|LS1001:SHA256|} hasher, System.Text.Json.{|LS1001:JsonDocument|} document)
+                public void Track(System.Security.Cryptography.{|LS1001:RandomNumberGenerator|} rng, System.Text.Json.{|LS1001:JsonDocument|} document)
                 {
                 }
             }

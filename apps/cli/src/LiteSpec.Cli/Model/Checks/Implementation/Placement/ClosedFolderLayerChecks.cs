@@ -652,9 +652,6 @@ internal static partial class ClosedFolderChecks
         .Where(suffix => suffix is "Handler.cs" or "Validator.cs" or "Parser.cs" or "Mappings.cs")
         .ToArray();
 
-    /// <summary>The pipeline concerns a hand-written definition file in a Definitions folder names: each file is the use case message with one concern and the Definition suffix.</summary>
-    private static readonly string[] PipelineDefinitionConcerns = ["Audit", "Authorization", "Idempotency", "Tenancy"];
-
     /// <summary>Reports the layout of one Application use case folder: any subfolder outside Inputs, Outputs and Definitions, each message or result beside the actor, each invented helper or flat sub-type, and each nested record inside its messages and results. Inputs, Outputs and Definitions are the only allowed homes for sub-types, and each exists only when it holds a part.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under Application UseCases.</param>
@@ -792,7 +789,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every definition file under one Application Definitions folder that names no use case pipeline definition: the folder holds audit, authorization, idempotency and tenancy definitions under the use case name, each hand-written in its own file or together in the synced generated definitions file.</summary>
+    /// <summary>Reports every definition file under one Application Definitions folder that names no use case pipeline definition: the folder holds pipeline definitions under the use case name, each hand-written in its own file with a PascalCase concern or together in the synced generated definitions file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="definitions">The absolute Definitions folder under an Application use case folder.</param>
     /// <param name="useCase">The use case folder name as written on disk.</param>
@@ -806,15 +803,54 @@ internal static partial class ClosedFolderChecks
             var fileName = Path.GetFileName(file);
             var generated = string.Equals(fileName, useCase + "CommandDefinitions.generated.cs", StringComparison.Ordinal)
                 || string.Equals(fileName, useCase + "QueryDefinitions.generated.cs", StringComparison.Ordinal);
-            var handWritten = PipelineDefinitionConcerns.Any(concern =>
-                string.Equals(fileName, useCase + "Command" + concern + "Definition.cs", StringComparison.Ordinal)
-                || string.Equals(fileName, useCase + "Query" + concern + "Definition.cs", StringComparison.Ordinal));
+            var handWritten = IsHandWrittenDefinition(fileName, useCase + "Command")
+                || IsHandWrittenDefinition(fileName, useCase + "Query");
 
             if (!generated && !handWritten)
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Definitions/', which holds only '{useCase}(Command|Query)(Audit|Authorization|Idempotency|Tenancy)Definition.cs' and '{useCase}(Command|Query)Definitions.generated.cs'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Definitions/', which holds only '{useCase}(Command|Query)<Concern>Definition.cs' and '{useCase}(Command|Query)Definitions.generated.cs'.", file, 1, null));
             }
         }
+    }
+
+    /// <summary>Decides whether a file name is a hand-written pipeline definition for one message: the message name, a non-empty PascalCase ASCII concern, and the Definition suffix.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <param name="message">The use case message name, such as BorrowCopyCommand.</param>
+    /// <returns>True when the file name names one pipeline definition of the message.</returns>
+    private static bool IsHandWrittenDefinition(string fileName, string message)
+    {
+        const string suffix = "Definition.cs";
+        var concernLength = fileName.Length - message.Length - suffix.Length;
+
+        if (concernLength <= 0
+            || !fileName.StartsWith(message, StringComparison.Ordinal)
+            || !fileName.EndsWith(suffix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return IsPascalCaseConcern(fileName.AsSpan(message.Length, concernLength));
+    }
+
+    /// <summary>Decides whether a pipeline definition concern is a non-empty PascalCase ASCII identifier.</summary>
+    /// <param name="concern">The concern named between the message and the Definition suffix.</param>
+    /// <returns>True when the concern starts with an upper-case ASCII letter and holds only ASCII letters and digits.</returns>
+    private static bool IsPascalCaseConcern(ReadOnlySpan<char> concern)
+    {
+        if (concern.Length == 0 || concern[0] is not (>= 'A' and <= 'Z'))
+        {
+            return false;
+        }
+
+        foreach (var character in concern)
+        {
+            if (character is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9')))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Reports the layout of one WebApi use case folder: any subfolder outside Requests and Responses, each file outside the endpoint and its endpoint contract, each request or response beside the endpoint, each Mcp tool inside WebApi, and each nested record inside its transport models. Requests and Responses are the only allowed homes for transport sub-types, and each exists only when it holds a part.</summary>

@@ -81,6 +81,58 @@ public sealed class ClosedFolderSyncIntegrationTests
         Assert.Equal("code-placement-drift", finding.Code);
     }
 
+    /// <summary>A hand-written definition file with a custom PascalCase concern beside the standard pipeline definitions reports no drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void CustomPascalCaseDefinitionConcernReportsNoDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        WriteProject(temp.Path);
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path),
+            BorrowCopyRecord(temp.Path));
+        var (_, sync) = RenderAndWrite(temp.Path, model, "use-case/lending.borrow-copy");
+        var definitions = Assert.Single(
+            sync.Files,
+            file => file.AbsolutePath.EndsWith("BorrowCopyCommandDefinitions.generated.cs", StringComparison.Ordinal));
+        var hold = Path.Combine(Path.GetDirectoryName(definitions.AbsolutePath)!, "BorrowCopyCommandHoldDefinition.cs");
+        WriteFile(hold, "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;\n\npublic sealed class BorrowCopyCommandHoldDefinition\n{\n}\n");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A definition file with no concern and a helper file in Definitions still report drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void EmptyConcernAndHelperDefinitionFilesReportDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        WriteProject(temp.Path);
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path),
+            BorrowCopyRecord(temp.Path));
+        var (_, sync) = RenderAndWrite(temp.Path, model, "use-case/lending.borrow-copy");
+        var definitions = Assert.Single(
+            sync.Files,
+            file => file.AbsolutePath.EndsWith("BorrowCopyCommandDefinitions.generated.cs", StringComparison.Ordinal));
+        var folder = Path.GetDirectoryName(definitions.AbsolutePath)!;
+        var emptyConcern = Path.Combine(folder, "BorrowCopyCommandDefinition.cs");
+        var helper = Path.Combine(folder, "BorrowCopyHelper.cs");
+        WriteFile(emptyConcern, "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;\n\npublic sealed class BorrowCopyCommandDefinition\n{\n}\n");
+        WriteFile(helper, "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;\n\npublic sealed class BorrowCopyHelper\n{\n}\n");
+
+        var findings = Run(model);
+        var emptyFinding = Assert.Single(findings, found => found.Path == emptyConcern);
+        Assert.Equal("code-placement-drift", emptyFinding.Code);
+        Assert.Contains("BorrowCopy(Command|Query)<Concern>Definition.cs", emptyFinding.Message, StringComparison.Ordinal);
+        var helperFinding = Assert.Single(findings, found => found.Path == helper);
+        Assert.Equal("code-placement-drift", helperFinding.Code);
+    }
+
     /// <summary>Renders the scaffold and sync files of one use case in memory and writes every returned file under the temp root. The sync plan builds before any file is written, so no hand-written scaffold file suppresses its generated counterpart.</summary>
     /// <param name="root">The fixture root folder.</param>
     /// <param name="model">The project model holding the records.</param>

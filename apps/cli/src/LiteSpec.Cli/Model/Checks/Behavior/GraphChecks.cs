@@ -480,13 +480,6 @@ internal static class GraphChecks
         foreach (var useCase in model.Records.Where(record =>
             record.Type == RecordTypes.UseCase && record.Field(RecordFields.Kind) == "command"))
         {
-            var useCaseId = Identifiers.BaseId(useCase.Id);
-
-            if (tenantErasureSteps.Contains(useCaseId, StringComparer.Ordinal) && !otherProcessSteps.Contains(useCaseId, StringComparer.Ordinal))
-            {
-                continue;
-            }
-
             foreach (var written in useCase.Ids(RecordFields.Writes))
             {
                 if (!writers.TryGetValue(written, out var commands))
@@ -526,6 +519,12 @@ internal static class GraphChecks
 
                 foreach (var command in missing)
                 {
+                    var commandId = Identifiers.BaseId(command.Id);
+                    if (tenantErasureSteps.Contains(commandId, StringComparer.Ordinal) && !otherProcessSteps.Contains(commandId, StringComparer.Ordinal))
+                    {
+                        continue;
+                    }
+
                     findings.Add(new Finding("rule-sibling-uncited", $"Command '{command.Id}' writes '{aggregate}' without citing invariant '{rule.Id}', which {citing.Count} of {commands.Count} commands writing '{aggregate}' cite.", command.File, command.Line, SubjectOf(command)));
                 }
             }

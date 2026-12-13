@@ -1,5 +1,7 @@
+using System.Text.Json.Nodes;
 using LiteSpec.Maintain.Tests.Support;
 using PublishLocalEdits = LiteSpec.Maintain.PublishLocal.PublishLocal;
+using PublishNpmEdits = LiteSpec.Maintain.PublishLocal.PublishNpm;
 
 namespace LiteSpec.Maintain.Tests.PublishLocal;
 
@@ -249,4 +251,229 @@ public sealed class PublishLocalMultiTests
                 ["Timings:", "fe-reader: 12 ms", "nuget-pack: 340 ms", "npm-pack: 56 ms", "consumer-restore: 78 ms", "total: 500 ms"]),
             PublishLocalEdits.FormatTimings(12, 340, 56, 78, 500));
     }
+
+    /// <summary>SetWorkspaceReferences rewrites the overrides entry and preserves comments, indentation, and unrelated lines.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetWorkspaceReferencesRewritesTheOverrideAndPreservesComments()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        const string text = """
+            # the consumer workspace
+            overrides:
+              # the lint plugin pin
+              '@litespec/eslint-plugin': 'file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.1.tgz' # local pin
+              react: 18.0.0
+            packages:
+              - apps/*
+            """;
+        const string expected = """
+            # the consumer workspace
+            overrides:
+              # the lint plugin pin
+              '@litespec/eslint-plugin': 'file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz' # local pin
+              react: 18.0.0
+            packages:
+              - apps/*
+            """;
+
+        var (updated, changed) = PublishNpmEdits.SetWorkspaceReferences(text, consumer, LintTarballs(consumer));
+
+        Assert.True(changed);
+        Assert.Equal(expected, updated);
+    }
+
+    /// <summary>SetWorkspaceReferences rewrites an entry nested under pnpm overrides.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetWorkspaceReferencesRewritesANestedPnpmOverridesEntry()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        const string text = """
+            pnpm:
+              overrides:
+                "@litespec/eslint-plugin": "file:.agents/local-feed/npm/litespec-eslint-plugin-old.tgz"
+            onlyBuiltDependencies: []
+            """;
+        const string expected = """
+            pnpm:
+              overrides:
+                "@litespec/eslint-plugin": "file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz"
+            onlyBuiltDependencies: []
+            """;
+
+        var (updated, changed) = PublishNpmEdits.SetWorkspaceReferences(text, consumer, LintTarballs(consumer));
+
+        Assert.True(changed);
+        Assert.Equal(expected, updated);
+    }
+
+    /// <summary>SetWorkspaceReferences rewrites an entry in a one-line flow overrides map.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetWorkspaceReferencesRewritesAFlowOverridesEntry()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        const string text = """overrides: { "@litespec/eslint-plugin": "file:old.tgz", "react": "18.0.0" }""";
+        const string expected = """overrides: { "@litespec/eslint-plugin": "file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz", "react": "18.0.0" }""";
+
+        var (updated, changed) = PublishNpmEdits.SetWorkspaceReferences(text, consumer, LintTarballs(consumer));
+
+        Assert.True(changed);
+        Assert.Equal(expected, updated);
+    }
+
+    /// <summary>SetWorkspaceReferences rewrites an unquoted entry.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetWorkspaceReferencesRewritesAnUnquotedEntry()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        const string text = """
+            overrides:
+              @litespec/eslint-plugin: file:old.tgz
+            """;
+        const string expected = """
+            overrides:
+              @litespec/eslint-plugin: file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz
+            """;
+
+        var (updated, changed) = PublishNpmEdits.SetWorkspaceReferences(text, consumer, LintTarballs(consumer));
+
+        Assert.True(changed);
+        Assert.Equal(expected, updated);
+    }
+
+    /// <summary>SetWorkspaceReferences leaves a file without a file: override for the package untouched.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetWorkspaceReferencesLeavesFilesWithoutAFileOverrideUntouched()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+
+        const string noOverrides = """
+            packages:
+              - apps/*
+            """;
+        var (first, firstChanged) = PublishNpmEdits.SetWorkspaceReferences(noOverrides, consumer, LintTarballs(consumer));
+
+        Assert.False(firstChanged);
+        Assert.Equal(noOverrides, first);
+
+        const string otherOnly = """
+            overrides:
+              react: 18.0.0
+            """;
+        var (second, secondChanged) = PublishNpmEdits.SetWorkspaceReferences(otherOnly, consumer, LintTarballs(consumer));
+
+        Assert.False(secondChanged);
+        Assert.Equal(otherOnly, second);
+
+        const string versionPin = """
+            overrides:
+              '@litespec/eslint-plugin': '^7.0.0'
+            """;
+        var (third, thirdChanged) = PublishNpmEdits.SetWorkspaceReferences(versionPin, consumer, LintTarballs(consumer));
+
+        Assert.False(thirdChanged);
+        Assert.Equal(versionPin, third);
+    }
+
+    /// <summary>SetWorkspaceReferences leaves a current file: override alone.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetWorkspaceReferencesLeavesACurrentOverrideAlone()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        const string text = """
+            overrides:
+              '@litespec/eslint-plugin': 'file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz'
+            """;
+
+        var (updated, changed) = PublishNpmEdits.SetWorkspaceReferences(text, consumer, LintTarballs(consumer));
+
+        Assert.False(changed);
+        Assert.Equal(text, updated);
+    }
+
+    /// <summary>SetWorkspaceReferences preserves CRLF line endings.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetWorkspaceReferencesPreservesCrlfLineEndings()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        var text = string.Join("\r\n", ["overrides:", "  '@litespec/eslint-plugin': 'file:old.tgz'", "react: 18.0.0"]) + "\r\n";
+        var expected = string.Join("\r\n", ["overrides:", "  '@litespec/eslint-plugin': 'file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz'", "react: 18.0.0"]) + "\r\n";
+
+        var (updated, changed) = PublishNpmEdits.SetWorkspaceReferences(text, consumer, LintTarballs(consumer));
+
+        Assert.True(changed);
+        Assert.Equal(expected, updated);
+    }
+
+    /// <summary>NamesWorkspaceOverride finds a file: pin and misses a version pin and a file with no overrides.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void NamesWorkspaceOverrideFindsOnlyFilePins()
+    {
+        Assert.True(PublishNpmEdits.NamesWorkspaceOverride("""
+            overrides:
+              '@litespec/eslint-plugin': 'file:old.tgz'
+            """));
+        Assert.False(PublishNpmEdits.NamesWorkspaceOverride("""
+            overrides:
+              '@litespec/eslint-plugin': '^7.0.0'
+            """));
+        Assert.False(PublishNpmEdits.NamesWorkspaceOverride("packages:\n  - apps/*\n"));
+    }
+
+    /// <summary>SetNpmReferences rewrites a pnpm overrides file: pin in package.json and leaves a version pin alone.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetNpmReferencesRewritesAPnpmOverridesFilePin()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        const string text = """
+            {
+              "name": "consumer",
+              "pnpm": {
+                "overrides": {
+                  "@litespec/eslint-plugin": "file:old.tgz",
+                  "react": "18.0.0"
+                }
+              }
+            }
+            """;
+
+        var (updated, changed) = PublishNpmEdits.SetNpmReferences(text, consumer, LintTarballs(consumer));
+
+        Assert.True(changed);
+        var overrides = JsonNode.Parse(updated)!.AsObject()["pnpm"]!.AsObject()["overrides"]!.AsObject();
+        Assert.Equal(
+            "file:.agents/local-feed/npm/litespec-eslint-plugin-7.0.0-dev.42.tgz",
+            overrides["@litespec/eslint-plugin"]!.GetValue<string>());
+        Assert.Equal("18.0.0", overrides["react"]!.GetValue<string>());
+
+        const string versionPin = """{ "pnpm": { "overrides": { "@litespec/eslint-plugin": "^7.0.0" } } }""";
+        var (second, secondChanged) = PublishNpmEdits.SetNpmReferences(versionPin, consumer, LintTarballs(consumer));
+
+        Assert.False(secondChanged);
+        Assert.Equal(versionPin, second);
+    }
+
+    /// <summary>The tarballs a workspace test packs the lint plugin at, under the consumer feed.</summary>
+    /// <param name="consumer">The consumer folder the tarball path is relative to.</param>
+    /// <returns>The tarball by package for the lint plugin.</returns>
+    static Dictionary<string, string> LintTarballs(string consumer) => new(StringComparer.Ordinal)
+    {
+        ["@litespec/eslint-plugin"] = Path.Combine(consumer, ".agents", "local-feed", "npm", "litespec-eslint-plugin-7.0.0-dev.42.tgz"),
+    };
 }

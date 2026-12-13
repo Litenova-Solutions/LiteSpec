@@ -37,6 +37,7 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         "System.Linq",
         "System.Numerics",
         "System.Runtime.CompilerServices",
+        "System.Security.Cryptography",
         "System.Text",
         "System.Text.RegularExpressions",
         "System.Threading",
@@ -299,6 +300,14 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         if (namespaceName == "System.Threading.Tasks")
         {
             return type.Name != "Task" && type.Name != "ValueTask";
+        }
+
+        if (namespaceName == "System.Security.Cryptography")
+        {
+            return type.Name is not (
+                "SHA256" or "SHA384" or "SHA512" or
+                "HMACSHA256" or "HMACSHA384" or "HMACSHA512" or
+                "CryptographicOperations");
         }
 
         return false;

@@ -45,7 +45,7 @@ public sealed class RuleSiblingTeardownTests
         Assert.Equal("use-case/spending.refuse-expense", finding.Subject);
     }
 
-    /// <summary>Tenant Erasure Step Command Excluded From Sibling Counts.</summary>
+    /// <summary>Tenant Erasure Step Command Preserves Sibling Majority Threshold.</summary>
     /// <proves>litespec/core/use-cases#cite-the-invariants-most-writers-cite</proves>
     [Fact]
     public void TenantErasureStepCommandExcludedFromSiblingCounts()
@@ -61,9 +61,8 @@ public sealed class RuleSiblingTeardownTests
             TestModel.Record("use-case", "use-case/spending.erase-expense", Path.Combine(temp.Path, "erase-expense.yaml"), """{"kind": "command", "writes": ["aggregate/spending.expense"], "steps": [{"statement": "Spending erases the expense."}]}"""),
             TestModel.Record("process", "process/spending.purge-tenant", Path.Combine(temp.Path, "purge-tenant.yaml"), """{"participants": ["module/spending"], "steps": [{"id": "erase-expense", "runs": "use-case/spending.erase-expense"}], "erases": "tenant"}"""));
 
-        var finding = Assert.Single(Checker.Check(model).Findings, found => found.Code == "rule-sibling-uncited");
-        Assert.Equal("Command 'use-case/spending.refuse-expense' writes 'aggregate/spending.expense' without citing invariant 'rule/expense.reimbursed-once', which 2 of 3 commands writing 'aggregate/spending.expense' cite.", finding.Message);
-        Assert.Equal("use-case/spending.refuse-expense", finding.Subject);
+        // With 2 citing and 2 not citing (including the erasure step), majority is not crossed so neither reports.
+        Assert.DoesNotContain(Checker.Check(model).Findings, found => found.Code == "rule-sibling-uncited");
     }
 
     /// <summary>Command Run By Tenant Erasure And Plain Process Steps Still Reports.</summary>

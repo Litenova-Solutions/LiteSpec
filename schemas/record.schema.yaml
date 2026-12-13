@@ -5204,7 +5204,6 @@ $defs:
     - title
     - job
     - archetype
-    - states
     properties:
       type:
         const: screen

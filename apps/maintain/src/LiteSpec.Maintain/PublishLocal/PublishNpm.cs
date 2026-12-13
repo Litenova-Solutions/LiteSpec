@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace LiteSpec.Maintain.PublishLocal;
 
@@ -12,6 +13,14 @@ static class PublishNpm
 {
     /// <summary>The LiteSpec Svelte lint package.</summary>
     internal const string LintPackage = "@litespec/eslint-plugin";
+
+    /// <summary>The pnpm workspace file a consumer root may hold.</summary>
+    internal const string WorkspaceFile = "pnpm-workspace.yaml";
+
+    /// <summary>The overrides key that starts a pnpm overrides block or flow map.</summary>
+    static readonly Regex OverridesStart = new(
+        """^\s*["']?(overrides|pnpm\.overrides)["']?\s*:\s*(?<rest>.*)$""",
+        RegexOptions.Compiled);
 
     /// <summary>The dependency sections a consumer package.json rewrite covers.</summary>
     static readonly string[] DependencySections = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
@@ -96,6 +105,19 @@ static class PublishNpm
             }
         }
 
+        if (root["pnpm"] is JsonObject pnpm && pnpm["overrides"] is JsonObject overrides)
+        {
+            foreach (var package in PackageNames)
+            {
+                if (overrides[package] is JsonValue pinned
+                    && pinned.TryGetValue<string>(out var stated)
+                    && stated.StartsWith("file:", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
         return false;
     }
 
@@ -167,6 +189,29 @@ static class PublishNpm
             }
         }
 
+        if (root["pnpm"] is JsonObject pnpm && pnpm["overrides"] is JsonObject overrides)
+        {
+            foreach (var (package, tarball) in tarballsByPackage)
+            {
+                if (overrides[package] is not JsonValue pinned
+                    || !pinned.TryGetValue<string>(out var stated)
+                    || !stated.StartsWith("file:", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var reference = FileReference(packageDir, tarball);
+
+                if (stated == reference)
+                {
+                    continue;
+                }
+
+                overrides[package] = reference;
+                changed = true;
+            }
+        }
+
         if (!changed)
         {
             return (text, false);
@@ -181,6 +226,161 @@ static class PublishNpm
     internal static List<string> NpmPackageFiles(string consumer)
     {
         return SourceTree.Files(consumer, static name => name.Equals("package.json", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Whether a pnpm workspace file pins a LiteSpec npm package to a file: tarball in its overrides.</summary>
+    /// <param name="text">The pnpm-workspace.yaml text.</param>
+    /// <returns>True when an overrides entry names a LiteSpec npm package with a file: value.</returns>
+    internal static bool NamesWorkspaceOverride(string text) => WorkspaceOverrideValues(text).Count > 0;
+
+    /// <summary>Rewrites the file: tarball an overrides entry pins a LiteSpec npm package to, line by line.</summary>
+    /// <param name="text">The pnpm-workspace.yaml text.</param>
+    /// <param name="packageDir">The absolute consumer folder holding the workspace file.</param>
+    /// <param name="tarballsByPackage">Each LiteSpec npm package with its absolute tarball path.</param>
+    /// <returns>The workspace file text and whether it changed; every other line, comment, and indentation stays untouched.</returns>
+    internal static (string Text, bool Changed) SetWorkspaceReferences(
+        string text,
+        string packageDir,
+        IReadOnlyDictionary<string, string> tarballsByPackage)
+    {
+        var values = WorkspaceOverrideValues(text);
+
+        if (values.Count == 0)
+        {
+            return (text, false);
+        }
+
+        var lines = text.Split('\n');
+        var changed = false;
+
+        foreach (var (line, package, value, index, length) in values
+            .OrderByDescending(entry => entry.Line)
+            .ThenByDescending(entry => entry.Index))
+        {
+            if (!tarballsByPackage.TryGetValue(package, out var tarball))
+            {
+                continue;
+            }
+
+            var reference = FileReference(packageDir, tarball);
+
+            if (value == reference)
+            {
+                continue;
+            }
+
+            var core = lines[line];
+            lines[line] = core[..index] + reference + core[(index + length)..];
+            changed = true;
+        }
+
+        return changed ? (string.Join("\n", lines), true) : (text, false);
+    }
+
+    /// <summary>Every overrides entry that pins a packed npm package to a file: value, with the span holding the value.</summary>
+    /// <param name="text">The pnpm-workspace.yaml text.</param>
+    /// <returns>Each entry with its line number, package, stated value, and the value span on that line.</returns>
+    static List<(int Line, string Package, string Value, int Index, int Length)> WorkspaceOverrideValues(string text)
+    {
+        var values = new List<(int Line, string Package, string Value, int Index, int Length)>();
+        var lines = text.Split('\n');
+        var inBlock = false;
+        var blockIndent = 0;
+        var flowDepth = 0;
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var core = lines[i].TrimEnd('\r');
+
+            if (string.IsNullOrWhiteSpace(core) || core.TrimStart().StartsWith('#'))
+            {
+                continue;
+            }
+
+            var indent = core.Length - core.TrimStart().Length;
+
+            if (inBlock && indent <= blockIndent)
+            {
+                inBlock = false;
+            }
+
+            if (flowDepth == 0 && OverridesStart.Match(core) is { Success: true } start)
+            {
+                var rest = start.Groups["rest"].Value.TrimStart();
+
+                if (rest.Length == 0 || rest.StartsWith('#'))
+                {
+                    inBlock = true;
+                    blockIndent = indent;
+                }
+                else if (rest.StartsWith('{'))
+                {
+                    ScanWorkspaceLine(core, i, anchored: false, values);
+                    flowDepth = BraceBalance(rest);
+                }
+
+                continue;
+            }
+
+            if (inBlock)
+            {
+                ScanWorkspaceLine(core, i, anchored: true, values);
+            }
+            else if (flowDepth > 0)
+            {
+                ScanWorkspaceLine(core, i, anchored: false, values);
+                flowDepth = Math.Max(0, flowDepth + BraceBalance(core));
+            }
+        }
+
+        return values;
+    }
+
+    /// <summary>Adds every file: entry for a packed npm package on one workspace line to the values.</summary>
+    /// <param name="core">The line without its line ending.</param>
+    /// <param name="line">The line number.</param>
+    /// <param name="anchored">Whether the entry must start the line after its indentation.</param>
+    /// <param name="values">The entries found so far.</param>
+    static void ScanWorkspaceLine(
+        string core,
+        int line,
+        bool anchored,
+        List<(int Line, string Package, string Value, int Index, int Length)> values)
+    {
+        foreach (var package in PackageNames)
+        {
+            var name = Regex.Escape(package);
+            var pattern = (anchored ? "^\\s*(?:" : "(?:") + $"\"{name}\"|'{name}'|{name}" + ")\\s*:\\s*(?<q>[\"']?)(?<val>file:[^\"'\\s,}]+)\\k<q>";
+            var match = Regex.Match(core, pattern);
+
+            if (match.Success)
+            {
+                var value = match.Groups["val"];
+                values.Add((line, package, value.Value, value.Index, value.Length));
+            }
+        }
+    }
+
+    /// <summary>The net count of opening over closing braces on one line.</summary>
+    /// <param name="line">The line text.</param>
+    /// <returns>Opening braces minus closing braces.</returns>
+    static int BraceBalance(string line)
+    {
+        var balance = 0;
+
+        foreach (var character in line)
+        {
+            if (character == '{')
+            {
+                balance++;
+            }
+            else if (character == '}')
+            {
+                balance--;
+            }
+        }
+
+        return balance;
     }
 
     /// <summary>Parses a package.json file.</summary>

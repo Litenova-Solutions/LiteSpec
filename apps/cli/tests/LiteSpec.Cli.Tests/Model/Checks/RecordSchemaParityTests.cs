@@ -113,7 +113,7 @@ public sealed class RecordSchemaParityTests
         ("external-system", "vendor"),
         ("runbook", "trigger"),
         ("waiver", "reason"), ("waiver", "waives"), ("waiver", "kind"), ("waiver", "expiresOn"), ("waiver", "exitWhen"), ("waiver", "closedBy"),
-        ("screen", "route"), ("screen", "job"), ("screen", "states"),
+        ("screen", "route"), ("screen", "job"),
         ("entry-point", "kind"), ("entry-point", "audience"),
     ];
 
@@ -178,6 +178,22 @@ public sealed class RecordSchemaParityTests
     {
         Assert.True(SchemaProblems(type, id, json).Count > 0, $"The schema accepts {label}.");
         Assert.True(ModelShapeMessages(type, id, json).Count > 0, $"The model check accepts {label}.");
+    }
+
+    /// <summary>A screen that declares no states, and a screen with an empty states list, pass the schema and the model check; a screen with an unknown display state name fails the schema.</summary>
+    [Fact]
+    public void ScreenStatesAreOptionalButStateNamesStayBounded()
+    {
+        var baseline = Baselines["screen"];
+        var withoutStates = Without(baseline.Json, "states");
+        var emptyStates = Replace(baseline.Json, "states", "[]");
+        var invalidState = Replace(baseline.Json, "states", "[{\"name\": \"default\", \"shows\": \"The ready state.\"}]");
+
+        Assert.Empty(SchemaProblems("screen", baseline.Id, withoutStates));
+        Assert.Empty(ModelShapeMessages("screen", baseline.Id, withoutStates));
+        Assert.Empty(SchemaProblems("screen", baseline.Id, emptyStates));
+        Assert.Empty(ModelShapeMessages("screen", baseline.Id, emptyStates));
+        Assert.True(SchemaProblems("screen", baseline.Id, invalidState).Count > 0, "The schema accepts a screen state named default.");
     }
 
     /// <summary>The problems the record schema reports for the record.</summary>

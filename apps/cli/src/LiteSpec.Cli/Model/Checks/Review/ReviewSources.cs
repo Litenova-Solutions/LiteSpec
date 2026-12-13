@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+using System.Runtime.CompilerServices;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
@@ -11,17 +13,46 @@ namespace LiteSpec.Cli.Model.Checks.Review;
 ///     Every backend C# file a review signal reads, and its parsed tree: the backend roots in read
 ///     order, outside the test projects and generated file names, skipping auto-generated markers
 ///     and files that do not parse. The trees arrive in ordinal path order, so findings stay stable
-///     between runs. Checks leave out generated and migrated types themselves.
+///     between runs. Checks leave out generated and migrated types themselves. One configuration
+///     lists and parses its files once, so every check of that configuration shares the result; a
+///     new configuration, as a reload loads, parses again.
 /// </summary>
 /// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 internal static class ReviewSources
 {
+    /// <summary>The backend files of one configuration, computed once and shared by every check of that configuration.</summary>
+    private static readonly ConditionalWeakTable<ConsumerConfig, Lazy<IReadOnlyList<string>>> BackendFilesCache = new();
+
+    /// <summary>The parsed trees of one configuration, computed once and shared by every check of that configuration.</summary>
+    private static readonly ConditionalWeakTable<ConsumerConfig, Lazy<IReadOnlyList<ReviewSource>>> TreesCache = new();
+
+    /// <summary>Guards creation of the cached lazy values so concurrent checks share one instance per configuration.</summary>
+    private static readonly object CacheGate = new();
+
     /// <summary>Every backend file with its parsed tree, in ordinal path order.</summary>
     /// <param name="config">The consumer configuration naming the source roots.</param>
     /// <returns>Each readable backend file with its tree.</returns>
-    internal static IReadOnlyList<ReviewSource> Trees(ConsumerConfig config)
+    internal static IReadOnlyList<ReviewSource> Trees(ConsumerConfig config) => TreesLazyFor(config).Value;
+
+    /// <summary>The shared lazy trees of one configuration.</summary>
+    /// <param name="config">The consumer configuration naming the source roots.</param>
+    /// <returns>The lazy trees that parse on first use.</returns>
+    private static Lazy<IReadOnlyList<ReviewSource>> TreesLazyFor(ConsumerConfig config)
     {
-        var files = BackendFiles(config);
+        lock (CacheGate)
+        {
+            return TreesCache.GetValue(
+                config,
+                key => new Lazy<IReadOnlyList<ReviewSource>>(() => LoadTrees(key), LazyThreadSafetyMode.ExecutionAndPublication));
+        }
+    }
+
+    /// <summary>Every backend file with its parsed tree, in ordinal path order.</summary>
+    /// <param name="config">The consumer configuration naming the source roots.</param>
+    /// <returns>Each readable backend file with its tree.</returns>
+    private static ReadOnlyCollection<ReviewSource> LoadTrees(ConsumerConfig config)
+    {
+        var files = BackendFilesOf(config);
 
         // Each file reads and parses on its own, so the files run in parallel into one slot each,
         // and the slots join in file order, which keeps the findings stable between runs.
@@ -39,13 +70,36 @@ internal static class ReviewSources
             }
         }
 
-        return sources;
+        return sources.AsReadOnly();
     }
 
     /// <summary>Every backend C# file the review signals read, outside the test projects and generated file names, in ordinal path order.</summary>
     /// <param name="config">The consumer configuration naming the source roots.</param>
     /// <returns>Each compared file in ordinal path order.</returns>
-    internal static List<string> BackendFiles(ConsumerConfig config)
+    internal static List<string> BackendFiles(ConsumerConfig config) => new(BackendFilesOf(config));
+
+    /// <summary>The backend files of one configuration, shared by every check of that configuration.</summary>
+    /// <param name="config">The consumer configuration naming the source roots.</param>
+    /// <returns>Each compared file in ordinal path order.</returns>
+    private static IReadOnlyList<string> BackendFilesOf(ConsumerConfig config) => BackendFilesLazyFor(config).Value;
+
+    /// <summary>The shared lazy backend files of one configuration.</summary>
+    /// <param name="config">The consumer configuration naming the source roots.</param>
+    /// <returns>The lazy backend files that are listed on first use.</returns>
+    private static Lazy<IReadOnlyList<string>> BackendFilesLazyFor(ConsumerConfig config)
+    {
+        lock (CacheGate)
+        {
+            return BackendFilesCache.GetValue(
+                config,
+                key => new Lazy<IReadOnlyList<string>>(() => LoadBackendFiles(key), LazyThreadSafetyMode.ExecutionAndPublication));
+        }
+    }
+
+    /// <summary>Every backend C# file the review signals read, outside the test projects and generated file names, in ordinal path order.</summary>
+    /// <param name="config">The consumer configuration naming the source roots.</param>
+    /// <returns>Each compared file in ordinal path order.</returns>
+    private static ReadOnlyCollection<string> LoadBackendFiles(ConsumerConfig config)
     {
         var files = new List<string>();
 
@@ -64,7 +118,7 @@ internal static class ReviewSources
 
         files.Sort(StringComparer.Ordinal);
 
-        return files;
+        return files.AsReadOnly();
     }
 
     /// <summary>Whether the file sits under a configured test root.</summary>
