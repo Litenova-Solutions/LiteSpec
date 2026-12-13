@@ -111,7 +111,7 @@
         </div>
       {/if}
       <div class="min-w-0 flex-1 space-y-0.5">
-        <div class="flex items-center gap-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
           {#if item.kindLabel !== undefined && item.kindLabel !== ''}
             <Badge variant="secondary" class="h-auto min-h-5 max-w-40 min-w-0 shrink" title={item.kindLabel}>
               <span class="min-w-0 truncate">{item.kindLabel}</span>
@@ -121,13 +121,13 @@
             <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
             <a
               href={item.href}
-              class="min-w-0 flex-1 truncate rounded-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              class="max-w-full min-w-0 truncate rounded-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               title={item.title}
             >
               {item.title}
             </a>
           {:else}
-            <span class="min-w-0 flex-1 truncate font-medium" title={item.title}>
+            <span class="max-w-full min-w-0 truncate font-medium" title={item.title}>
               {item.title}
             </span>
           {/if}
@@ -271,6 +271,18 @@
     <div class="flex items-center gap-2 border-y py-6 text-sm text-muted-foreground">
       <Inbox class="size-4 shrink-0" aria-hidden="true" />
       <p class="break-words">{emptyText}</p>
+    </div>
+  {:else if sections.length === 1}
+    <!-- One section has nothing to switch to, so it reads as a caption over its list, not a tab. -->
+    {@const only = sections[0]!}
+    <div role="group" aria-label={only.label}>
+      <p class="flex items-baseline gap-2 pb-2 text-sm text-muted-foreground">
+        <span>{only.label}</span>
+        {#if only.countText !== undefined && only.countText !== ''}
+          <span class="tabular-nums">{only.countText}</span>
+        {/if}
+      </p>
+      {@render sectionBody(only)}
     </div>
   {:else}
     <Tabs.Root value={effectiveActiveId} onValueChange={selectSection}>

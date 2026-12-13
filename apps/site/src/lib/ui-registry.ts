@@ -130,10 +130,10 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
     slugs: [
       "litespec-page-frame",
       "litespec-list-page",
-      "litespec-master-detail-layout",
-      "litespec-dashboard-layout",
+      "litespec-home-page",
+      "litespec-detail-page",
+      "litespec-form-page",
       "litespec-wizard-page-layout",
-      "litespec-detail-page-layout",
       "litespec-settings-page-layout",
       "litespec-underline-tabs",
     ],
@@ -162,7 +162,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
   {
     id: "workflow-and-feedback",
     label: "Workflow and Feedback",
-    slugs: ["litespec-wizard-stepper", "litespec-readiness-checklist", "litespec-attention-chips", "litespec-action-banner-strip"],
+    slugs: ["litespec-wizard-stepper", "litespec-readiness-checklist", "litespec-attention-chips", "litespec-action-banner-strip", "litespec-error-summary"],
   },
   {
     id: "headless-library",
@@ -175,6 +175,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
       "litespec-combobox-helpers",
       "litespec-date-input-helpers",
       "litespec-layout-flow-helpers",
+      "litespec-home-page-helpers",
       "litespec-layout-helpers",
       "litespec-layout-list-detail-helpers",
       "litespec-overlay-helpers",
@@ -234,8 +235,8 @@ const alternativeSlugsByName: Record<string, string[]> = {
   "litespec-date-range-picker": ["litespec-date-input"],
   "litespec-combobox": ["litespec-multi-select-combobox"],
   "litespec-multi-select-combobox": ["litespec-combobox"],
-  "litespec-detail-drawer": ["litespec-detail-page-layout"],
-  "litespec-detail-page-layout": ["litespec-detail-drawer"],
+  "litespec-detail-drawer": ["litespec-detail-page"],
+  "litespec-detail-page": ["litespec-detail-drawer"],
 };
 
 // The one-line choice note of an item where the Pattern Decision Guide
@@ -246,8 +247,8 @@ const whenToUseNotes: Record<string, string> = {
   "litespec-combobox": "Select one value from a searchable list. For several values use litespec-multi-select-combobox.",
   "litespec-multi-select-combobox": "Select several values from a searchable list. For one value use litespec-combobox.",
   "litespec-metric-strip": "Show a row of summary values. Choose the strip form for a dashboard header, or the cards variant when each metric needs its own card.",
-  "litespec-detail-drawer": "Show detail beside the current list without leaving it. For a full-page detail view use litespec-detail-page-layout.",
-  "litespec-detail-page-layout": "Show detail as its own page. For detail beside the current list use litespec-detail-drawer.",
+  "litespec-detail-drawer": "Show detail beside the current list without leaving it. For a full-page detail view use litespec-detail-page.",
+  "litespec-detail-page": "Show detail as its own page. For detail beside the current list use litespec-detail-drawer.",
   "litespec-confirm-dialog": "Use the standard confirmation for a standard action, or name-to-confirm when the user must type a name to confirm a destructive action.",
   "litespec-settings-page-layout": "Lay out settings as grouped sections with a section rail. See the Pattern Decision Guide for when a settings page fits instead of a detail page.",
 };

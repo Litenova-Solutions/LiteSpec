@@ -3,6 +3,16 @@
 // The patterns are the options of the Writing an Amount and Writing a Moment
 // records (schemas/record.schema.yaml, the entry point's money and moment).
 
+// Exact money: the amount is decimal text and the currency an ISO 4217 code.
+export interface Money {
+	amount: string;
+	currency: string;
+}
+
+// A value a page template draws: text for ids, text, quantities, dates and statuses;
+// a boolean for a status that is yes or no; exact money; null for no value.
+export type TemplateValue = string | boolean | Money | null;
+
 export type MoneyPattern =
 	| 'code-and-the-currency-s-own-decimals'
 	| 'code-and-decimals-with-the-column-totals-at-the-foot'

@@ -2,7 +2,7 @@ import type { AttentionChipItem } from './AttentionChips.svelte';
 
 /**
  * Pure logic for the page layout UI Registry items: the wizard's step flow,
- * the settings section and unsaved-changes guard, and the dashboard's
+ * the settings section and unsaved-changes guard, and the home page's
  * attention rules. Components draw what these functions return and decide
  * nothing themselves.
  */
@@ -65,7 +65,7 @@ export function unloadNeedsWarning(dirty: boolean, leaving: boolean): boolean {
 }
 
 /** The attention row shows when it has a chip or an action, and it comes first on the page. */
-export function dashboardHasAttention(chipCount: number, hasAction: boolean): boolean {
+export function homeHasAttention(chipCount: number, hasAction: boolean): boolean {
   return chipCount > 0 || hasAction;
 }
 

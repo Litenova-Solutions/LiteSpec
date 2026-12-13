@@ -280,6 +280,11 @@ static class SyncPlan
                     listFacts.DefaultLimit);
             }
 
+            var detail = archetype == DetailArchetype ? DetailOf(model, offers, route) : null;
+            var form = archetype == FormArchetype
+                ? FormOf(model, screen.Ids(RecordFields.Offers).Distinct(StringComparer.Ordinal).ToList())
+                : null;
+
             contracts.Add(new ScreenContractsRenderer.ScreenContract(
                 screen.Id,
                 route,
@@ -289,7 +294,9 @@ static class SyncPlan
                 leadsTo,
                 states,
                 listFacts?.Columns,
-                list));
+                list,
+                detail,
+                form));
         }
 
         return contracts;
@@ -297,6 +304,165 @@ static class SyncPlan
 
     /// <summary>The archetype whose screens carry columns and list facts.</summary>
     private const string ListArchetype = "list";
+
+    /// <summary>The archetype whose screens carry detail facts.</summary>
+    private const string DetailArchetype = "detail";
+
+    /// <summary>The archetype whose screens carry form fields.</summary>
+    private const string FormArchetype = "form";
+
+    /// <summary>
+    ///     The detail facts of a detail screen. The route names one parameter, which names the record; the read query
+    ///     is the first offered query that is not paged and takes a caller identity; the facts are its scalar output
+    ///     fields in record order, with object and list fields left out. Null when the route names no single
+    ///     parameter or no offered query reads one record.
+    /// </summary>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="offers">The offered use-case ids in identifier order.</param>
+    /// <param name="route">The screen route.</param>
+    /// <returns>The detail facts, or null.</returns>
+    private static ScreenContractsRenderer.ScreenDetail? DetailOf(ProjectModel model, IReadOnlyList<string> offers, string route)
+    {
+        var parameters = ScreenContractsRenderer.RouteParameters(route);
+
+        if (parameters.Count != 1)
+        {
+            return null;
+        }
+
+        foreach (var offered in offers)
+        {
+            if (!model.ById.TryGetValue(offered, out var query)
+                || query.Type != RecordTypes.UseCase
+                || query.Field(RecordFields.Kind) != "query"
+                || !IsUnpaged(query)
+                || !ObjectsIn(query.Raw, RecordFields.Inputs).Any(input => JsonString(input, RecordFields.Origin) == "caller"
+                    && JsonString(input, RecordFields.Type) == RecordFields.Id))
+            {
+                continue;
+            }
+
+            var facts = new List<ScreenContractsRenderer.ScreenFact>();
+
+            if (query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
+                && outputs.TryGetProperty(RecordFields.Include, out var include)
+                && include.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var group in include.EnumerateObject())
+                {
+                    foreach (var field in ObjectsIn(group.Value, RecordFields.Fields))
+                    {
+                        var type = JsonString(field, RecordFields.Type) ?? "";
+
+                        if (type is "object" or "list")
+                        {
+                            continue;
+                        }
+
+                        facts.Add(new ScreenContractsRenderer.ScreenFact(
+                            JsonString(field, RecordFields.Name) ?? "",
+                            FactKindOf(type)));
+                    }
+                }
+            }
+
+            return new ScreenContractsRenderer.ScreenDetail(offered, parameters[0], facts);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     The kind a detail fact shows with: a choice is a status, as the detail rule states, and every other type
+    ///     takes the column kind its record type gives.
+    /// </summary>
+    /// <param name="type">The output field record type.</param>
+    /// <returns>The fact kind text.</returns>
+    private static string FactKindOf(string type) =>
+        type == RecordFields.Choice ? "status" : ScreenContractsRenderer.ColumnKindOf(type, isLifecycleState: false);
+
+    /// <summary>Whether a query returns its result unpaged: it declares no paging, or paging mode none.</summary>
+    /// <param name="query">The query use-case record.</param>
+    /// <returns>True when the query is not paged.</returns>
+    private static bool IsUnpaged(Record query) =>
+        !query.Raw.TryGetProperty(RecordFields.Paging, out var paging)
+        || JsonString(paging, RecordFields.Mode) is null or "none";
+
+    /// <summary>
+    ///     The form facts of a form screen: the first command the screen offers in record order, with its caller
+    ///     inputs in record order, leaving out the input the created route names, because the app mints that
+    ///     identity. Null when the screen offers no command.
+    /// </summary>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="recordOffers">The offered use-case ids in record order.</param>
+    /// <returns>The form facts, or null.</returns>
+    private static ScreenContractsRenderer.ScreenForm? FormOf(ProjectModel model, IReadOnlyList<string> recordOffers)
+    {
+        foreach (var offered in recordOffers)
+        {
+            if (!model.ById.TryGetValue(offered, out var command)
+                || command.Type != RecordTypes.UseCase
+                || command.Field(RecordFields.Kind) != "command")
+            {
+                continue;
+            }
+
+            var minted = CreatedParameters(command);
+            var fields = ObjectsIn(command.Raw, RecordFields.Inputs)
+                .Where(input => JsonString(input, RecordFields.Origin) == "caller"
+                    && !minted.Contains(JsonString(input, RecordFields.Name) ?? "", StringComparer.Ordinal))
+                .Select(input => FormFieldOf(input, ""))
+                .ToList();
+
+            return new ScreenContractsRenderer.ScreenForm(offered, fields);
+        }
+
+        return null;
+    }
+
+    /// <summary>The route parameters of the created-resource route a command answers with, or none.</summary>
+    /// <param name="command">The command use-case record.</param>
+    /// <returns>The parameter names, which name the inputs the app mints.</returns>
+    private static List<string> CreatedParameters(Record command) =>
+        command.Raw.TryGetProperty(RecordFields.Http, out var http)
+        && http.ValueKind == JsonValueKind.Object
+        && JsonString(http, RecordFields.Created) is { } created
+            ? ScreenContractsRenderer.RouteParameters(created)
+            : [];
+
+    /// <summary>
+    ///     One form field read from one input or item node: its name, its record type as the kind, whether it is
+    ///     required, and the control facts the record states. A list item takes the list's name, and a row shape
+    ///     with fields reads as an object.
+    /// </summary>
+    /// <param name="node">The input, field or item node.</param>
+    /// <param name="fallbackName">The name used when the node names none, such as a list item.</param>
+    /// <returns>The form field.</returns>
+    private static ScreenContractsRenderer.ScreenFormField FormFieldOf(JsonElement node, string fallbackName)
+    {
+        var name = JsonString(node, RecordFields.Name) ?? fallbackName;
+        var kind = JsonString(node, RecordFields.Type)
+            ?? (node.TryGetProperty(RecordFields.Fields, out _) ? "object" : "");
+        var required = node.TryGetProperty(RecordFields.Required, out var requiredValue)
+            && requiredValue.ValueKind == JsonValueKind.True;
+        var choices = JsonStrings(node, RecordFields.Choices);
+        var contentTypes = JsonStrings(node, RecordFields.ContentTypes);
+        var fields = ObjectsIn(node, RecordFields.Fields).Select(field => FormFieldOf(field, "")).ToList();
+        var item = node.TryGetProperty(RecordFields.Items, out var items) && items.ValueKind == JsonValueKind.Object
+            ? FormFieldOf(items, name)
+            : null;
+
+        return new ScreenContractsRenderer.ScreenFormField(
+            name,
+            kind,
+            required,
+            choices.Count > 0 ? choices : null,
+            JsonString(node, RecordFields.Identifies),
+            contentTypes.Count > 0 ? contentTypes : null,
+            ScreenContractsRenderer.MaxSizeBytesOf(JsonString(node, RecordFields.MaxSize)),
+            fields.Count > 0 ? fields : null,
+            item);
+    }
 
     /// <summary>The list facts a list screen reads from its first offered list query.</summary>
     /// <param name="Columns">The columns in output order, each with the kind its record type gives.</param>

@@ -1,18 +1,10 @@
 <script lang="ts" module>
 	import type { DataTableColumnKind } from './table-helpers.js';
 	import type { StatusTone } from './status-tone.js';
-	import type { MomentPattern, MoneyPattern } from './value-format.js';
+	import type { MomentPattern, MoneyPattern, TemplateValue } from './value-format.js';
 	import type { TemplateCommand, TemplateState } from './template-helpers.js';
 
-	export interface ListMoney {
-		amount: string;
-		currency: string;
-	}
-
-	// A cell value: text for ids, text, quantities, dates and statuses; a boolean for a
-	// status that is yes or no; exact money; null for no value.
-	export type ListRowValue = string | boolean | ListMoney | null;
-	export type ListRow = Record<string, ListRowValue>;
+	export type ListRow = Record<string, TemplateValue>;
 
 	// The part of a list screen contract the template reads. The generated contract
 	// carries more fields; a structural subset is enough.
@@ -117,7 +109,7 @@
 	const frameState = $derived<PageFrameState>(shown === 'error' || shown === 'forbidden' ? shown : 'ready');
 	const pageSize = $derived(contract.list.defaultLimit);
 
-	function rawText(value: ListRowValue | undefined): string {
+	function rawText(value: TemplateValue | undefined): string {
 		if (value === null || value === undefined) return '';
 		if (typeof value === 'object') return `${value.currency} ${value.amount}`;
 		return String(value);
@@ -127,7 +119,7 @@
 		return labels.choices[name]?.[value] ?? value;
 	}
 
-	function cellText(kind: DataTableColumnKind, value: ListRowValue | undefined): string {
+	function cellText(kind: DataTableColumnKind, value: TemplateValue | undefined): string {
 		if (value === null || value === undefined) return '';
 		if (typeof value === 'object') return formatMoney(value.amount, value.currency, entryFormats.money);
 		if (kind === 'date-time' && typeof value === 'string') return formatMoment(value, entryFormats.moment);

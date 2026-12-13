@@ -45,6 +45,16 @@ export const screens = {
     offers: ["use-case/health.read-check-in"] as const,
     permissions: [] as const,
     states: ["loading", "empty", "error"] as const,
+    detail: {
+      read: "use-case/health.read-check-in",
+      identity: "checkInId",
+      facts: [
+        { name: "checkInId", kind: "id" },
+        { name: "recordedAt", kind: "date-time" },
+        { name: "note", kind: "text" },
+        { name: "state", kind: "text" },
+      ] as const,
+    } as const,
     leadsTo: {
       "screen/team-expenses-app.check-in-list": (): string => "/check-ins",
     } as const,

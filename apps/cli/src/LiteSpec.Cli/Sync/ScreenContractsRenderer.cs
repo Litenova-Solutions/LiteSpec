@@ -31,6 +31,43 @@ static class ScreenContractsRenderer
     /// <param name="DefaultLimit">The default page size of the query, or null when the query is not paged and the list shows every row it returns.</param>
     public sealed record ScreenList(IReadOnlyList<ScreenFilter> Filters, string Identity, string? RowOpens, int? DefaultLimit);
 
+    /// <summary>One fact of a detail screen: a scalar field of its read query and the kind its record type gives.</summary>
+    /// <param name="Name">The output field name.</param>
+    /// <param name="Kind">The fact kind, one of the kinds the table helper accepts.</param>
+    public sealed record ScreenFact(string Name, string Kind);
+
+    /// <summary>The detail facts of a detail screen, read from the query that reads the record.</summary>
+    /// <param name="Read">The use-case id of the read query.</param>
+    /// <param name="Identity">The route parameter that names the record.</param>
+    /// <param name="Facts">The scalar output fields of the read query in record order.</param>
+    public sealed record ScreenDetail(string Read, string Identity, IReadOnlyList<ScreenFact> Facts);
+
+    /// <summary>One field of a form: a caller input of its command, with the control facts its record type states.</summary>
+    /// <param name="Name">The input name.</param>
+    /// <param name="Kind">The record type of the input, verbatim.</param>
+    /// <param name="Required">Whether the command requires the input.</param>
+    /// <param name="Choices">The choices of a choice field, in record order.</param>
+    /// <param name="Identifies">The aggregate an id field references.</param>
+    /// <param name="ContentTypes">The media types a file field accepts.</param>
+    /// <param name="MaxSize">The largest file in bytes.</param>
+    /// <param name="Fields">The fields of an object field, in record order.</param>
+    /// <param name="Item">The item shape of a list field.</param>
+    public sealed record ScreenFormField(
+        string Name,
+        string Kind,
+        bool Required,
+        IReadOnlyList<string>? Choices = null,
+        string? Identifies = null,
+        IReadOnlyList<string>? ContentTypes = null,
+        long? MaxSize = null,
+        IReadOnlyList<ScreenFormField>? Fields = null,
+        ScreenFormField? Item = null);
+
+    /// <summary>The form facts of a form screen, read from the command it submits.</summary>
+    /// <param name="Command">The use-case id of the submitted command.</param>
+    /// <param name="Fields">The caller inputs of the command in record order, without the identity the app mints.</param>
+    public sealed record ScreenForm(string Command, IReadOnlyList<ScreenFormField> Fields);
+
     /// <summary>The entry point formats a frontend renders its tables with.</summary>
     /// <param name="Money">The money pattern name the entry point declares.</param>
     /// <param name="Moment">The moment pattern name the entry point declares.</param>
@@ -46,6 +83,8 @@ static class ScreenContractsRenderer
     /// <param name="States">The display states the screen declares besides its ready state, in record order.</param>
     /// <param name="Columns">The columns of the screen's list query in output order; null for a screen that is not a list.</param>
     /// <param name="List">The list facts of a list screen; null when the screen is not a list or its query names no row identity.</param>
+    /// <param name="Detail">The detail facts of a detail screen; null when the screen is not a detail or offers no read query.</param>
+    /// <param name="Form">The form facts of a form screen; null when the screen is not a form or offers no command.</param>
     public sealed record ScreenContract(
         string Id,
         string Route,
@@ -55,7 +94,9 @@ static class ScreenContractsRenderer
         IReadOnlyList<LeadsToTarget> LeadsTo,
         IReadOnlyList<string> States,
         IReadOnlyList<ScreenColumn>? Columns = null,
-        ScreenList? List = null);
+        ScreenList? List = null,
+        ScreenDetail? Detail = null,
+        ScreenForm? Form = null);
 
     /// <summary>
     ///     Maps the type of one record field to the table column kind a list shows it with. This is the only
@@ -127,6 +168,16 @@ static class ScreenContractsRenderer
                 lines.AddRange(ListLines(screen.List));
             }
 
+            if (screen.Detail is not null)
+            {
+                lines.AddRange(DetailLines(screen.Detail));
+            }
+
+            if (screen.Form is not null)
+            {
+                lines.AddRange(FormLines(screen.Form));
+            }
+
             if (screen.LeadsTo.Count == 0)
             {
                 lines.Add("    leadsTo: {} as const,");
@@ -156,7 +207,7 @@ static class ScreenContractsRenderer
     /// <summary>The route parameters one route names: each {name} segment in first-use order.</summary>
     /// <param name="route">The screen route, or null when the target names no route.</param>
     /// <returns>The distinct parameter names in first-use order, or empty for a fixed route.</returns>
-    private static List<string> RouteParameters(string? route)
+    internal static List<string> RouteParameters(string? route)
     {
         var parameters = new List<string>();
 
@@ -284,6 +335,146 @@ static class ScreenContractsRenderer
         lines.Add($"      defaultLimit: {(list.DefaultLimit is { } limit ? limit.ToString(System.Globalization.CultureInfo.InvariantCulture) : "null")},");
         lines.Add("    } as const,");
         return lines;
+    }
+
+    /// <summary>The detail block of one detail screen: its read query, the route parameter that names the record, and its facts.</summary>
+    /// <param name="detail">The detail facts of the screen.</param>
+    /// <returns>The lines of the detail property.</returns>
+    private static List<string> DetailLines(ScreenDetail detail)
+    {
+        var lines = new List<string>
+        {
+            "    detail: {",
+            $"      read: \"{SyncNaming.EscapeLiteral(detail.Read)}\",",
+            $"      identity: \"{SyncNaming.EscapeLiteral(detail.Identity)}\",",
+        };
+
+        if (detail.Facts.Count == 0)
+        {
+            lines.Add("      facts: [] as const,");
+        }
+        else
+        {
+            lines.Add("      facts: [");
+
+            foreach (var fact in detail.Facts)
+            {
+                lines.Add($"        {{ name: \"{SyncNaming.EscapeLiteral(fact.Name)}\", kind: \"{SyncNaming.EscapeLiteral(fact.Kind)}\" }},");
+            }
+
+            lines.Add("      ] as const,");
+        }
+
+        lines.Add("    } as const,");
+        return lines;
+    }
+
+    /// <summary>The form block of one form screen: the command it submits and the fields the caller sets.</summary>
+    /// <param name="form">The form facts of the screen.</param>
+    /// <returns>The lines of the form property.</returns>
+    private static List<string> FormLines(ScreenForm form)
+    {
+        var lines = new List<string>
+        {
+            "    form: {",
+            $"      command: \"{SyncNaming.EscapeLiteral(form.Command)}\",",
+        };
+
+        if (form.Fields.Count == 0)
+        {
+            lines.Add("      fields: [] as const,");
+        }
+        else
+        {
+            lines.Add("      fields: [");
+
+            foreach (var field in form.Fields)
+            {
+                lines.Add($"        {FieldLiteral(field)},");
+            }
+
+            lines.Add("      ] as const,");
+        }
+
+        lines.Add("    } as const,");
+        return lines;
+    }
+
+    /// <summary>One form field as a single TypeScript object literal, with the properties its record type states and nothing else.</summary>
+    /// <param name="field">The form field.</param>
+    /// <returns>The object literal text.</returns>
+    private static string FieldLiteral(ScreenFormField field)
+    {
+        var parts = new List<string>
+        {
+            $"name: \"{SyncNaming.EscapeLiteral(field.Name)}\"",
+            $"kind: \"{SyncNaming.EscapeLiteral(field.Kind)}\"",
+            $"required: {(field.Required ? "true" : "false")}",
+        };
+
+        if (field.Choices is { Count: > 0 } choices)
+        {
+            parts.Add($"choices: [{OffersList(choices)}]");
+        }
+
+        if (field.Identifies is { Length: > 0 } identifies)
+        {
+            parts.Add($"identifies: \"{SyncNaming.EscapeLiteral(identifies)}\"");
+        }
+
+        if (field.ContentTypes is { Count: > 0 } contentTypes)
+        {
+            parts.Add($"contentTypes: [{OffersList(contentTypes)}]");
+        }
+
+        if (field.MaxSize is { } maxSize)
+        {
+            parts.Add($"maxSize: {maxSize.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        }
+
+        if (field.Fields is { Count: > 0 } fields)
+        {
+            parts.Add($"fields: [{string.Join(", ", fields.Select(FieldLiteral))}]");
+        }
+
+        if (field.Item is { } item)
+        {
+            parts.Add($"item: {FieldLiteral(item)}");
+        }
+
+        return "{ " + string.Join(", ", parts) + " }";
+    }
+
+    /// <summary>
+    ///     The size in bytes of one record file size limit such as "5 MB". The record writes the limit as a number
+    ///     and a unit of B, KB, MB or GB; the contract carries bytes.
+    /// </summary>
+    /// <param name="text">The record limit text, or null when the field names none.</param>
+    /// <returns>The limit in bytes, or null when the text is absent or not a limit.</returns>
+    public static long? MaxSizeBytesOf(string? text)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        var match = System.Text.RegularExpressions.Regex.Match(text, "^([0-9]+(?:\\.[0-9]+)?) (B|KB|MB|GB)$");
+
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var multiplier = match.Groups[2].Value switch
+        {
+            "KB" => 1024m,
+            "MB" => 1024m * 1024m,
+            "GB" => 1024m * 1024m * 1024m,
+            _ => 1m,
+        };
+        var bytes = decimal.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) * multiplier;
+
+        return bytes > long.MaxValue ? null : (long)decimal.Truncate(bytes);
     }
 
     /// <summary>The quoted literal list of one identifier array.</summary>

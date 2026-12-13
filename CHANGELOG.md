@@ -126,7 +126,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 ### Part L: Four-Layer Svelte UI, UI Registry, Page Layouts, and Lint Plugin
 
 - The Svelte UI stack moves to four layers: upstream shadcn-svelte v1 primitives installed inline into `src/lib/components/ui/`, copy-in UI Registry items in `src/lib/components/blocks/`, product domain components in `src/lib/domain/`, and thin routes in `src/routes/`. The `@litespec/ui-svelte` wrapper package and generated Svelte route output are removed; `litespec sync` writes typed `screen-contracts.generated.ts`, navigation, permissions, refusals, capabilities, closed sets, event decisions, and cast data instead.
-- `registry/registry.json` ships 49 items: 36 UI Registry items and 13 helper modules (`registry:lib`). The UI Registry items are 3 application shells (`AppShell`, `ShellTopbar`, `ShellAuth`), `PageFrame`, the page template `ListPage` and 5 generic page layouts (`MasterDetailLayout`, `DashboardLayout`, `WizardPageLayout`, `DetailPageLayout`, `SettingsPageLayout`), `UnderlineTabs`, 5 layout primitives (`Stack`, `Cluster`, `Grid`, `Split`, `Section`), data display and workflow items (`DataTable`, `ChartCard`, `MetricStrip`, `BreakdownList`, `QueueList`, `EmptyState`, `StatusBadge`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `ActionBannerStrip`), input items (`TableToolbar`, `Combobox`, `MultiSelectCombobox`, `DateInput`, `DateRangePicker`), and overlays (`ConfirmDialog`, `CompanionSheet`, `CommandPalette`, `DetailDrawer`). The helper modules hold the pure logic of the items that share it: shell, overlay, combobox, chart, table, table toolbar, workflow, date input, list and detail layout, flow layout, layout primitive, page template, and value format helpers.
+- `registry/registry.json` ships 51 items: 37 UI Registry items and 14 helper modules (`registry:lib`). The UI Registry items are 3 application shells (`AppShell`, `ShellTopbar`, `ShellAuth`), `PageFrame`, the page templates `ListPage`, `HomePage`, `DetailPage` and `FormPage`, 2 generic page layouts (`WizardPageLayout`, `SettingsPageLayout`), `UnderlineTabs`, 5 layout primitives (`Stack`, `Cluster`, `Grid`, `Split`, `Section`), data display and workflow items (`DataTable`, `ChartCard`, `MetricStrip`, `BreakdownList`, `QueueList`, `EmptyState`, `StatusBadge`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `ActionBannerStrip`, `ErrorSummary`), input items (`TableToolbar`, `Combobox`, `MultiSelectCombobox`, `DateInput`, `DateRangePicker`), and overlays (`ConfirmDialog`, `CompanionSheet`, `CommandPalette`, `DetailDrawer`). The helper modules hold the pure logic of the items that share it: shell, overlay, combobox, chart, table, table toolbar, workflow, date input, list and detail layout, flow layout, layout primitive, page template, home page, and value format helpers.
 - `DateInput` carries the calendar picker, so `DatePicker` is removed, and `TableToolbar` carries the filter tabs, facets and range presets, so `FilterBar` is removed. Each keeps every capability of both former items.
 - Every UI Registry item records its pattern, its source and its departures in `meta`, and the pattern source was opened and read on the date it is recorded.
 - `DataTable` and `table-helpers` give every column a required `kind` (`money`, `quantity`, `date`, `date-time`, `status`, `id` or `text`) that decides alignment, number rendering and truncation; money and quantity cells hold decimal text and the summary row sums them exactly. Row actions render inline up to two distinct actions and in a menu from three, and an action takes an optional icon.
@@ -146,13 +146,17 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - A page template marks its root `data-state` with the state it draws and draws the state named by `litespec-state` in the address when the template draws that state, so `litespec ui audit` reaches each declared state. Each offered command is a control marked `data-command` with its use case identifier.
 - `value-format` writes money and moments from the entry point's pattern options, and money stays exact decimal text from the record to the cell. `template-helpers` holds the state tokens, the forced state read, and the command shape that the page templates share.
 - The `archetype` field stays stack-neutral: `litespec/core/ui-page-types#keep-screen-archetype-stack-neutral` replaces the non-rendering rule, and each stack pack maps every archetype to its default page template.
+- `litespec sync` writes a `detail` block for a detail screen (the read query, the route identity, and the query's scalar outputs as `facts` with column kinds) and a `form` block for a form screen (the command and its caller-origin inputs as `fields`, in record order, without the input that the created route names) into `screen-contracts.generated.ts`.
+- `HomePage` replaces `DashboardLayout`: it draws the header with the one command zone, the attention items, the summary figures (money through the entry point's money pattern), and the rest of the content in cards of equal height. `DetailPage` replaces `DetailPageLayout` and `MasterDetailLayout`: it draws the header with status and commands, the facts of the read query as a description list, the document beside the facts, and the activity, and a `master` snippet draws the list pane beside the detail with the narrow-width switch between them.
+- `FormPage` draws a form from the command's inputs: `controlOf` derives each control from the record type and the option count, the error summary (`ErrorSummary`, its own UI Registry item) takes focus after a refused submit and links each error to its field, a refusal sentence sits beside the field its rule governs, and a changed draft asks the person to stay or leave through `guard` while `beforeunload` covers closing the tab.
+- `PageFrame` names its body region `body`, so `content` names only the home page's rest region. `QueueList` draws a lone section as a captioned group instead of a one-tab list. The `refusal` region joins the region vocabulary of the usage contract.
 - `EmptyState` draws no border of its own, because the region it sits in supplies the frame.
 - `litespec init --bootstrap` stamps the running LiteSpec package version (including release candidate suffixes) into `apps/api/Directory.Packages.props` and `apps/web/package.json` via `__LITESPEC_VERSION__` alongside `.config/dotnet-tools.json` and `.litespec/project.yaml`, preventing `toolchain-drift` on prerelease starters.
 
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (624):
+Added (627):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -720,6 +724,7 @@ Added (624):
 - `litespec/packs/svelte/structure#use-the-stack-file-extension`
 - `litespec/packs/svelte/testing#keep-web-test-mocks-to-the-stack-libraries`
 - `litespec/packs/svelte/testing#refuse-a-test-without-an-assertion`
+- `litespec/packs/svelte/ui-package#ask-before-a-changed-form-is-left`
 - `litespec/packs/svelte/ui-package#carry-the-token-block-in-the-application-stylesheet`
 - `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`
 - `litespec/packs/svelte/ui-package#compose-regions-from-the-layout-primitives`
@@ -727,6 +732,7 @@ Added (624):
 - `litespec/packs/svelte/ui-package#decide-row-actions-per-table`
 - `litespec/packs/svelte/ui-package#declare-the-usage-contract-of-each-ui-registry-item`
 - `litespec/packs/svelte/ui-package#define-the-theme-once-in-the-application-stylesheet`
+- `litespec/packs/svelte/ui-package#derive-each-form-control-from-the-field-type`
 - `litespec/packs/svelte/ui-package#draw-the-state-a-template-is-given-and-mark-it`
 - `litespec/packs/svelte/ui-package#fill-the-container-without-margin-or-fixed-width`
 - `litespec/packs/svelte/ui-package#give-every-column-one-kind`
@@ -743,6 +749,7 @@ Added (624):
 - `litespec/packs/svelte/ui-package#leave-the-frame-to-the-template-region`
 - `litespec/packs/svelte/ui-package#mark-destructive-single-row-actions`
 - `litespec/packs/svelte/ui-package#mark-each-region-and-primitive-with-its-data-region`
+- `litespec/packs/svelte/ui-package#move-focus-to-an-error-summary-that-links-each-field-error`
 - `litespec/packs/svelte/ui-package#name-rows-from-readable-text`
 - `litespec/packs/svelte/ui-package#one-primary-cta-per-screen-view`
 - `litespec/packs/svelte/ui-package#pair-horizontal-overflow-with-hidden-vertical-overflow`

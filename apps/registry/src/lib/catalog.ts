@@ -64,10 +64,11 @@ const categoryByItem: Record<string, RegistryCategoryId> = {
 	'litespec-section': 'layouts',
 	'litespec-underline-tabs': 'layouts',
 	'litespec-list-page': 'layouts',
-	'litespec-master-detail-layout': 'layouts',
-	'litespec-dashboard-layout': 'layouts',
+	'litespec-form-page': 'layouts',
+	'litespec-error-summary': 'feedback',
+	'litespec-home-page': 'layouts',
 	'litespec-wizard-page-layout': 'layouts',
-	'litespec-detail-page-layout': 'layouts',
+	'litespec-detail-page': 'layouts',
 	'litespec-settings-page-layout': 'layouts',
 	'litespec-data-table': 'data',
 	'litespec-chart-card': 'data',
@@ -101,7 +102,8 @@ const categoryByItem: Record<string, RegistryCategoryId> = {
 	'litespec-layout-flow-helpers': 'library',
 	'litespec-layout-helpers': 'library',
 	'litespec-value-format': 'library',
-	'litespec-template-helpers': 'library'
+	'litespec-template-helpers': 'library',
+	'litespec-home-page-helpers': 'library'
 };
 
 export function categoryOf(item: RegistryItem): RegistryCategoryId {
@@ -764,6 +766,29 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('detailDrawer', 'Snippet', false, 'Drawer rendered after the page, outside its regions.'),
 		classProp
 	],
+	'litespec-form-page': [
+		prop('contract', 'FormContract', true, 'The form screen contract: the command the form submits, its fields in record order, and the states the screen declares.'),
+		prop('entryFormats', 'FormEntryFormats', true, 'The money pattern of the entry point, which formats the amount under a money field.'),
+		prop('labels', 'FormPageLabels', true, 'Title, description, back text, the label, hint and placeholder of each field, the money parts, the submit text, the required and invalid sentences, the leave dialog and the copy of each state.'),
+		prop('values', 'FormValues (bindable)', false, 'The draft by field name. A nested field is keyed by its path, such as address.city. Defaults to an empty draft.'),
+		prop('errors', 'Record<string, string>', false, 'Messages from the route by field name, such as a check the server ran. Defaults to none.'),
+		prop('refusal', '{ field?, text }', false, 'The refusal sentence. It sits beside the field the rule governs when it names one.'),
+		prop('state', 'TemplateState', false, 'ready, submitting, refused, error or forbidden. Defaults to ready. A forced state from the address takes its place.'),
+		prop('commands', 'TemplateCommand[]', false, 'Secondary commands beside the submit button, such as cancel. The submit is the one primary action.'),
+		prop('options', 'Record<string, ComboboxOption[]>', false, 'The options of each reference field, by field name.'),
+		prop('onSubmit', '(values) => void | Promise<void>', true, 'Called with the draft once the required fields and their shapes pass. The form is held until it returns.'),
+		prop('review', 'Snippet', false, 'Drawn after the field groups and before the actions. Drawn only when given.'),
+		prop('documentTitle', '(title) => string', false, 'Builds the document title from the page title. Without it the template sets no document title.'),
+		prop('backHref', 'string', false, 'Address of the back link in the header.'),
+		prop('guard', '(proceed) => void', false, 'An exported method. Runs proceed at once when the draft is unchanged; otherwise asks to stay or leave, and runs proceed only on leave.'),
+		prop('markSaved', '() => void', false, 'An exported method. Takes the draft as saved, so the guard and the unload warning stop until it changes again.'),
+		classProp
+	],
+	'litespec-error-summary': [
+		prop('items', 'ErrorSummaryItem[]', true, 'Each message, with the id of the field it names or null when it names none. The summary takes focus when it appears.'),
+		prop('title', 'string', false, 'Heading of the summary. Defaults to There is a problem.'),
+		classProp
+	],
 	'litespec-value-format': [
 		prop('formatMoney', '(amount, currency, pattern) => string', false, 'Exact decimal amount to the code and the currency own decimals. Refuses text that is not decimal text.'),
 		prop('formatMoment', '(iso, pattern, locale?) => string', false, 'Instant to the wall-clock date and time in its own offset. The zone is stated on every value only by the last pattern.'),
@@ -778,45 +803,37 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('readForcedState', '(allowed) => TemplateState | null', false, 'The state the address forces through litespec-state, when the template can draw it.'),
 		prop('forcedStateOf', '(search, allowed) => TemplateState | null', false, 'The forced state of a query string.'),
 		prop('filterControlOf', '(choiceCount) => FilterControl', false, 'none for no choices, tabs for one to five, facet above five.'),
-		prop('listColumnPriorityOf', '(kind, firstText) => DataTableColumnPriority', false, 'Container-size priority of a list column from its kind.')
+		prop('listColumnPriorityOf', '(kind, firstText) => DataTableColumnPriority', false, 'Container-size priority of a list column from its kind.'),
+		prop('controlOf', '(field) => FormControl', false, 'The control a form field draws, from its record type and option count (plan Appendix C).'),
+		prop('validationErrorsOf', '(fields, values, labelOf, messages) => Record<string, string>', false, 'The required and invalid messages of a draft, by field name. Object and list fields are not checked.'),
+		prop('formErrorItemsOf', '(fields, errors, refusal?) => FormErrorItem[]', false, 'The error summary entries in record order, each message once; the refusal replaces its field message.'),
+		prop('draftChanged', '(initial, current) => boolean', false, 'Whether a draft differs from its first value.')
 	],
-	'litespec-master-detail-layout': [
-		...layoutHeadingProps,
-		...pageFrameStateProps,
-		prop('actions', 'Snippet', false, 'Header actions beside the title.'),
-		prop('status', '{ label, tone? }', false, 'Status badge shown beside the title.'),
-		prop('tabs', 'Snippet', false, 'Tab strip rendered under the header.'),
-		prop('summary', 'Snippet', false, 'Summary content above the two panes.'),
-		prop('listLabel', 'string', true, 'Accessible label of the list section.'),
-		prop('detailLabel', 'string', true, 'Accessible label of the detail section.'),
-		prop('narrowView', "'list' | 'detail' (bindable)", false, 'Pane shown on narrow containers. Defaults to list.'),
-		prop('onBackToList', '() => void', false, 'Called by the back to list button on narrow containers.'),
-		prop('backToListLabel', 'string', false, 'Label of the back to list button. Defaults to Back to list.'),
-		prop('hasDetail', 'boolean', false, 'Shows the detail pane; false keeps only the list. Defaults to true.'),
-		prop('emptyDetailText', 'string', false, 'Text shown before an item is selected. Defaults to Select an item to see its details.'),
-		prop('detailHref', 'string', false, 'Canonical detail address of the selected record, linked from the detail pane.'),
-		prop('openDetailLabel', 'string', false, 'Label of the link to the canonical detail address. Defaults to Open full page.'),
-		prop('list', 'Snippet', false, 'The master list content.'),
-		prop('detail', 'Snippet', false, 'The detail content for the selected item.'),
-		prop('detailFooter', 'Snippet', false, 'Actions pinned below the detail pane.'),
-		classProp
+	'litespec-home-page-helpers': [
+		prop('homeFigureText', '(kind, value, formats) => string | undefined', false, 'Text of one summary figure: money by the money pattern, dates by the day and moment formats, undefined for no value.'),
+		prop('HomeFigureFormats', 'interface', true, 'The money and moment patterns a figure is drawn in.')
 	],
-	'litespec-dashboard-layout': [
-		...layoutHeadingProps,
-		...pageFrameStateProps,
-		prop('actions', 'Snippet', false, 'Header actions beside the title.'),
-		prop('badge', 'Snippet', false, 'Badge rendered beside the title.'),
+	'litespec-home-page': [
+		prop('contract', 'HomeContract', true, 'The home screen contract: the states the screen declares.'),
+		prop('entryFormats', 'HomeEntryFormats', true, 'The money and moment patterns of the entry point, which format the summary figures.'),
+		prop('labels', 'HomePageLabels', true, 'Title, description, back link text, the attention and queue headings, the retry text and the copy of each state.'),
+		prop('state', 'TemplateState', false, 'The state drawn: ready, loading, empty, error or forbidden. Defaults to ready. A forced state from the address takes its place when the contract declares it.'),
+		prop('commands', 'TemplateCommand[]', false, 'The commands of the one command zone in the header. The primary command is filled.'),
+		prop('backHref', 'string', false, 'Address of the back link in the header.'),
 		prop('tabs', 'Snippet', false, 'Tab strip rendered under the header.'),
-		prop('controls', 'Snippet', false, 'Controls row above the attention chips.'),
-		prop('attentionItems', 'AttentionChipItem[]', false, 'Attention chips row data, shown first.'),
-		prop('attentionAction', 'AttentionChipAction', false, 'Trailing action of the attention row.'),
-		prop('attentionLabel', 'string', false, 'Accessible label of the attention chips group.'),
-		prop('banner', 'Snippet', false, 'Banner shown between the attention chips and the metrics.'),
-		prop('metricsItems', 'MetricStripItem[]', false, 'Metric strip data.'),
-		prop('primary', 'Snippet', false, 'Main column of the chart and breakdown row; paired with secondary on wide containers.'),
-		prop('secondary', 'Snippet', false, 'Side column beside primary on wide containers.'),
-		prop('queues', 'Snippet', false, 'Work queue content, shown above the chart row.'),
-		prop('children', 'Snippet', false, 'Extra content below the chart row.'),
+		prop('attention', 'AttentionChipItem[]', false, 'Attention chips, drawn first. A chip with a count links to the list it counts.'),
+		prop('attentionAction', 'AttentionChipAction', false, 'Trailing action of the attention chips.'),
+		prop('banner', 'Snippet', false, 'Banner drawn in the attention region, below the chips.'),
+		prop('queues', 'QueueListSection[]', false, 'Queues of the work that needs the person first, drawn in the attention region.'),
+		prop('controls', 'Snippet', false, 'Controls drawn above the summary figures, such as a reporting period.'),
+		prop('figures', 'HomeFigure[]', false, 'Summary figures, one MetricStrip. A money value is formatted by the money pattern; a date by the moment pattern.'),
+		prop('primary', 'Snippet', false, 'Main card of the content region. Paired with secondary on wide containers, where both stretch to one height.'),
+		prop('secondary', 'Snippet', false, 'Side card beside primary on wide containers.'),
+		prop('content', 'Snippet', false, 'Content below the paired cards, or alone when there are no cards.'),
+		prop('emptyActions', 'Snippet', false, 'Actions of the empty state that replaces the content region.'),
+		prop('guardActionHref', 'string', false, 'Address of the button on the forbidden state.'),
+		prop('errorTraceId', 'string | null', false, 'Trace identifier shown with the error state, when the route has one.'),
+		prop('onRetry', '() => void', false, 'Called by the retry button of the error state.'),
 		classProp
 	],
 	'litespec-wizard-page-layout': [
@@ -846,17 +863,21 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('children', 'Snippet', false, 'Fields of the current step.'),
 		classProp
 	],
-	'litespec-detail-page-layout': [
-		...layoutHeadingProps,
-		...pageFrameStateProps,
-		prop('actions', 'Snippet', false, 'Header actions beside the title.'),
-		prop('tabs', 'Snippet', false, 'Tab strip rendered under the header.'),
-		prop('status', '{ label, tone? }', false, 'Status badge shown beside the title; the only status API.'),
-		prop('factsLabel', 'string', false, 'Accessible label of the facts region. Defaults to Details.'),
-		prop('facts', 'Snippet', false, 'Key facts shown beside the document on wide containers.'),
-		prop('documentBody', 'Snippet', false, 'The record document.'),
-		prop('activityLabel', 'string', false, 'Accessible label of the activity region. Defaults to Activity.'),
-		prop('activity', 'Snippet', false, 'Activity of the record, shown last.'),
+	'litespec-detail-page': [
+		prop('contract', 'DetailContract', true, 'The detail screen contract: the facts of the read query, each with its column kind.'),
+		prop('entryFormats', 'DetailEntryFormats', true, 'The money and moment patterns of the entry point, which format the fact values.'),
+		prop('labels', 'DetailPageLabels', true, 'Title, description, back link text, fact and value text, the fact names of the title and the status, status tones, and the copy of each state.'),
+		prop('record', 'DetailRecord | null', false, 'The record drawn: the value of each fact name. Null draws no record.'),
+		prop('state', 'TemplateState', false, 'The state drawn: ready, loading, not-found, forbidden, error or refused. Defaults to ready. A forced state from the address takes its place.'),
+		prop('commands', 'TemplateCommand[]', false, 'The commands of the one command zone in the header. The primary command is filled. Drawn only with a record.'),
+		prop('backHref', 'string', false, 'Link target of the back link and of the not-found action.'),
+		prop('onRetry', '() => void', false, 'Called by the retry button of the error state.'),
+		prop('detailHref', 'string', false, 'Canonical detail address of the selected record, linked from the master pane.'),
+		prop('master', 'Snippet', false, 'The list beside the record. Given, the page is a master-detail page: the list is the aside of a Split.'),
+		prop('narrowView', "'list' | 'detail' (bindable)", false, 'Pane shown on narrow containers when there is a master pane. Defaults to list.'),
+		prop('onBackToList', '() => void', false, 'Called by the back to list button on narrow containers.'),
+		prop('documentBody', 'Snippet', false, 'The record document: beside the facts on wide containers, below them on narrow ones. Absent when not given.'),
+		prop('activity', 'Snippet', false, 'The activity of the record, drawn last. Absent when not given.'),
 		classProp
 	],
 	'litespec-settings-page-layout': [
@@ -1005,9 +1026,10 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('orderRange', '(start, end) => { start, end }', false, 'Orders a start and end date so the start is not after the end, and reports whether they were swapped.')
 	],
 	'litespec-layout-list-detail-helpers': [
-		prop('MasterDetailPaneState', "'hidden' | 'empty' | 'selected'", true, 'State of the detail pane of a master detail layout.'),
+		prop('MasterDetailPaneState', "'hidden' | 'empty' | 'selected'", true, 'State of the detail pane of a detail page.'),
 		prop('showsPager', '(totalCount, pageSize) => boolean', false, 'Whether a list shows its pager: only when its rows need more than one page.'),
-		prop('masterDetailPaneState', '(hasDetail, hasSelection) => MasterDetailPaneState', false, 'State of the detail pane from whether it is shown and whether an item is selected.')
+		prop('masterDetailPaneState', '(hasDetail, hasSelection) => MasterDetailPaneState', false, 'State of the detail pane of a detail page from whether it has a master pane and whether a record is selected.'),
+		prop('factsToShow', '(facts, shownInHeader) => facts', false, 'The facts a detail page lists: the facts its header does not show.')
 	],
 	'litespec-layout-helpers': [
 		prop('gapClass', 'Record<GapRole, string>', false, 'Gap role to the spacing class: tight, group, section, page.'),
@@ -1027,7 +1049,7 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('settingsActiveId', '(sectionIds, activeId) => string', false, 'The active settings section id, falling back to the first section.'),
 		prop('navigationNeedsGuard', '(dirty, href) => boolean', false, 'Whether a section link must ask before leaving with unsaved changes.'),
 		prop('unloadNeedsWarning', '(dirty, leaving) => boolean', false, 'Whether the beforeunload warning applies: unsaved changes and no in-app leave under way.'),
-		prop('dashboardHasAttention', '(chipCount, hasAction) => boolean', false, 'Whether the dashboard shows the attention row: any chip or an action.'),
+		prop('homeHasAttention', '(chipCount, hasAction) => boolean', false, 'Whether the home page shows the attention row: any chip or an action.'),
 		prop('attentionChipsWithoutLink', '(items) => string[]', false, 'Ids of attention chips with a count text but neither href nor onSelect.')
 	]
 };

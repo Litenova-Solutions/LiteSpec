@@ -1741,59 +1741,6 @@
       }
     },
     {
-      "name": "litespec-master-detail-layout",
-      "type": "registry:block",
-      "title": "LiteSpec Master Detail Layout",
-      "description": "Master-detail page layout composing PageFrame with list and detail slots and a narrow list-detail switch.",
-      "dependencies": [
-        "@lucide/svelte"
-      ],
-      "registryDependencies": [
-        "button",
-        "litespec-page-frame",
-        "litespec-status-badge",
-        "litespec-layout-list-detail-helpers"
-      ],
-      "files": [
-        {
-          "path": "registry/blocks/MasterDetailLayout.svelte",
-          "type": "registry:block",
-          "target": "src/lib/components/blocks/MasterDetailLayout.svelte"
-        }
-      ],
-      "meta": {
-        "pattern": "master-detail (a list beside a detail pane; the pane shows the selected record and links to its canonical detail address)",
-        "source": "docs/core/ui-ia.md, Follow Overview Section List Detail Navigation, read 2026-12-12",
-        "departures": [
-          {
-            "what": "The selected record opens in a pane beside the list, not on its own page; the Open full page link goes to the canonical detail address",
-            "why": "The list stays visible while the reader compares records, and the record keeps one canonical address reached through the link",
-            "evidence": "registry/blocks/MasterDetailLayout.svelte (paneState, detailHref, openDetailLabel)"
-          }
-        ],
-        "regions": [
-          "header",
-          "panes"
-        ],
-        "minContainerWidth": "lg",
-        "ownsChrome": false,
-        "headingPolicy": "page",
-        "states": [
-          "ready",
-          "loading",
-          "empty",
-          "error",
-          "forbidden"
-        ],
-        "archetypes": [
-          "list",
-          "detail"
-        ],
-        "whenToUse": "A list and the selected record side by side on wide frames, one pane at a time on narrow ones.",
-        "whenNotToUse": "A list with no detail to show beside it."
-      }
-    },
-    {
       "name": "litespec-layout-flow-helpers",
       "type": "registry:lib",
       "title": "LiteSpec Layout Flow Helpers",
@@ -1817,34 +1764,47 @@
       ]
     },
     {
-      "name": "litespec-dashboard-layout",
+      "name": "litespec-home-page",
       "type": "registry:block",
-      "title": "LiteSpec Dashboard Layout",
-      "description": "Dashboard page layout composing PageFrame with metric, banner, attention, and content slots.",
+      "title": "LiteSpec Home Page",
+      "description": "Home page template: the header with its one command zone, the attention chips and the queues that need the person first, the summary figures, then the content as cards of equal height.",
       "registryDependencies": [
+        "button",
+        "skeleton",
         "litespec-page-frame",
-        "litespec-metric-strip",
         "litespec-attention-chips",
-        "litespec-layout-flow-helpers"
+        "litespec-queue-list",
+        "litespec-metric-strip",
+        "litespec-empty-state",
+        "litespec-split",
+        "litespec-stack",
+        "litespec-grid",
+        "litespec-cluster",
+        "litespec-layout-flow-helpers",
+        "litespec-home-page-helpers",
+        "litespec-template-helpers",
+        "litespec-table-helpers",
+        "litespec-value-format"
       ],
       "files": [
         {
-          "path": "registry/blocks/DashboardLayout.svelte",
+          "path": "registry/blocks/HomePage.svelte",
           "type": "registry:block",
-          "target": "src/lib/components/blocks/DashboardLayout.svelte"
+          "target": "src/lib/components/blocks/HomePage.svelte"
         }
       ],
       "meta": {
-        "pattern": "home (attention chips first, then controls, a banner, a metric strip, the work queues, then a chart row of equal height)",
+        "pattern": "home: attention first (chips, banner and the queues that need the person), then summary figures, then the content as cards of equal height",
         "source": "docs/core/ui-page-types.md, Home, read 2026-12-12",
         "departures": [
           {
-            "what": "Stacks the metric strip above the work queues instead of placing the figures beside the waiting work",
+            "what": "Stacks the summary figures below the attention region instead of placing the figures beside the waiting work",
             "why": "One column keeps one reading order at every width, so the queues follow the attention chips and the figures on a phone and on a desktop alike",
-            "evidence": "registry/blocks/DashboardLayout.svelte (the space-y-6 stack of chips, controls, banner, MetricStrip, queues)"
+            "evidence": "registry/blocks/HomePage.svelte (one Stack of the attention, summary and content regions)"
           }
         ],
         "regions": [
+          "header",
           "attention",
           "summary",
           "content"
@@ -1862,8 +1822,32 @@
         "archetypes": [
           "home"
         ],
-        "whenToUse": "A home page with attention items first, then summary figures and content.",
-        "whenNotToUse": "A list or a record page."
+        "whenToUse": "A home screen: attention items and the queues that need the person first, then summary figures and the content.",
+        "whenNotToUse": "A list, a record or a form page, or a page with neither attention items nor summary figures."
+      }
+    },
+    {
+      "name": "litespec-home-page-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Home Page Helpers",
+      "description": "Pure rules of the home page: how one summary figure is drawn, with its money, date and moment text.",
+      "registryDependencies": [
+        "litespec-table-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/home-page-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/home-page-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "home: one summary figure drawn as text by its kind, money through the money pattern and dates through the day and moment formats",
+        "source": "docs/core/ui-page-types.md, Home, read 2026-12-12",
+        "departures": [],
+        "whenToUse": "A home template draws a summary figure from a typed value.",
+        "whenNotToUse": "A route that formats its own figures."
       }
     },
     {
@@ -1923,27 +1907,53 @@
       }
     },
     {
-      "name": "litespec-detail-page-layout",
+      "name": "litespec-detail-page",
       "type": "registry:block",
-      "title": "LiteSpec Detail Page Layout",
-      "description": "Detail page layout composing PageFrame with a status badge, aside, footer, and content slots.",
+      "title": "LiteSpec Detail Page",
+      "description": "Detail page template: the header with the record title, its one status and one command zone, a fact list, the document beside the facts when one is given, and the activity. A master pane beside the record turns it into a list-detail page.",
       "registryDependencies": [
+        "button",
+        "alert",
+        "skeleton",
         "litespec-page-frame",
-        "litespec-status-badge"
+        "litespec-split",
+        "litespec-stack",
+        "litespec-status-badge",
+        "litespec-table-helpers",
+        "litespec-layout-list-detail-helpers",
+        "litespec-template-helpers",
+        "litespec-value-format"
       ],
       "files": [
         {
-          "path": "registry/blocks/DetailPageLayout.svelte",
+          "path": "registry/blocks/DetailPage.svelte",
           "type": "registry:block",
-          "target": "src/lib/components/blocks/DetailPageLayout.svelte"
+          "target": "src/lib/components/blocks/DetailPage.svelte"
         }
       ],
       "meta": {
-        "pattern": "record page (one status and one command zone in the header, facts beside the document, activity below)",
-        "source": "docs/core/ui-page-types.md, Detail, read 2026-12-12",
-        "departures": [],
+        "pattern": "record page: header with the record title, one status and one command zone, facts, the document beside the facts when wide, and activity; a master pane beside the record for list-detail",
+        "source": "docs/core/ui-page-types.md, Detail, read 2026-12-13",
+        "departures": [
+          {
+            "what": "The master pane is a snippet that draws the Split primitive with the list as the aside, not a second layout.",
+            "why": "A detail shown beside its list is slot content of the one detail template, so a route picks the variant by the slots it fills.",
+            "evidence": "registry/blocks/DetailPage.svelte (master snippet, Split with asideContent)"
+          },
+          {
+            "what": "The fact list draws each value from its column kind: money and moments from the entry point patterns, a status as a StatusBadge, and a missing value as a dash.",
+            "why": "A route cannot choose a different format than the record states, so one record reads the same in every product.",
+            "evidence": "registry/blocks/DetailPage.svelte (factText, factValue)"
+          },
+          {
+            "what": "The refusal notice draws above the page content, not in the header zone.",
+            "why": "PageFrame has no slot under the title. The notice sits in reading order beside the commands it refuses.",
+            "evidence": "registry/blocks/DetailPage.svelte (refused Alert, data-region refusal)"
+          }
+        ],
         "regions": [
           "header",
+          "refusal",
           "facts",
           "document",
           "activity"
@@ -1954,14 +1964,15 @@
         "states": [
           "ready",
           "loading",
-          "empty",
+          "not-found",
+          "forbidden",
           "error",
-          "forbidden"
+          "refused"
         ],
         "archetypes": [
           "detail"
         ],
-        "whenToUse": "One record's page with its status and commands, a fact list, its document and its activity.",
+        "whenToUse": "One record's page with its status and commands, a fact list, its document and its activity; or the same record beside its list on a master-detail page.",
         "whenNotToUse": "A list of records or a page with no single record."
       }
     },
@@ -2364,7 +2375,8 @@
       "title": "LiteSpec Template Helpers",
       "description": "Shared helpers of the page templates: the state tokens, the forced state from the address, the command shape, the filter control and the column priority by kind.",
       "registryDependencies": [
-        "litespec-table-helpers"
+        "litespec-table-helpers",
+        "litespec-value-format"
       ],
       "files": [
         {
@@ -2379,6 +2391,119 @@
         "departures": [],
         "whenToUse": "A page template or a route reads the state token, the command shape, or the filter and column rules.",
         "whenNotToUse": "A route that draws its own layout; use the page templates instead."
+      }
+    },
+    {
+      "name": "litespec-error-summary",
+      "type": "registry:block",
+      "title": "LiteSpec Error Summary",
+      "description": "Error summary of a form: a labelled region at the top of the form body that takes focus when it appears, with one link to each field that has a message.",
+      "registryDependencies": [
+        "alert"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/ErrorSummary.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/ErrorSummary.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "GOV.UK error summary: one summary when a form has errors, focused when it appears, each message linking to the field it names",
+        "source": "https://design-system.service.gov.uk/components/error-summary/, GOV.UK Design System, read 2026-12-13",
+        "departures": [
+          {
+            "what": "The summary sits after the page header, not above the main content, because the page frame draws the h1 first.",
+            "why": "The h1 names the page for every state, so a screen reader meets the title before the errors; the summary is still the first thing in the form body.",
+            "evidence": "registry/blocks/FormPage.svelte (data-region error-summary follows the PageFrame header)"
+          },
+          {
+            "what": "The summary is a labelled region with the destructive alert look and no live region.",
+            "why": "Focus announces it once; a live region as well would read the same messages twice.",
+            "evidence": "registry/blocks/ErrorSummary.svelte (role region, onMount focus, no aria-live)"
+          }
+        ],
+        "regions": [
+          "error-summary"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": true,
+        "headingPolicy": "section",
+        "states": [],
+        "archetypes": [
+          "form"
+        ],
+        "whenToUse": "A form with one or more field errors or a refusal that names a field: the summary lists each message once and links to its field.",
+        "whenNotToUse": "A message about the whole page with no field to link to; use an alert in the page body instead, and a field message beside one field."
+      }
+    },
+    {
+      "name": "litespec-form-page",
+      "type": "registry:block",
+      "title": "LiteSpec Form Page",
+      "description": "Form page template: the header, an error summary that takes focus, field groups with the control each record type derives, an optional review, one submit and the commands, and the unsaved-changes guard.",
+      "registryDependencies": [
+        "alert",
+        "button",
+        "checkbox",
+        "field",
+        "input",
+        "native-select",
+        "radio-group",
+        "litespec-combobox",
+        "litespec-confirm-dialog",
+        "litespec-date-input",
+        "litespec-error-summary",
+        "litespec-multi-select-combobox",
+        "litespec-page-frame",
+        "litespec-stack",
+        "litespec-template-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/FormPage.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/FormPage.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "form page: header, error summary that takes focus, field groups, one primary submit, and an unsaved-changes guard; controls derived from the record type",
+        "source": "docs/core/ui-page-types.md, Form, read 2026-12-12; GOV.UK error summary, read 2026-12-13",
+        "departures": [
+          {
+            "what": "The control of each field comes from its record type and option count, and the route cannot choose another.",
+            "why": "A form reads the same in every product, and a new choice list gets the same control as the others of its size.",
+            "evidence": "registry/blocks/template-helpers.ts (controlOf, choiceControlOf)"
+          },
+          {
+            "what": "The unsaved-changes guard asks only when the draft differs from its first value, and never on submit.",
+            "why": "A saved form that navigates on success must not ask whether to leave.",
+            "evidence": "registry/blocks/FormPage.svelte (guard, draftChanged, markSaved)"
+          }
+        ],
+        "regions": [
+          "header",
+          "error-summary",
+          "field-groups",
+          "review",
+          "actions"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "page",
+        "states": [
+          "ready",
+          "submitting",
+          "refused",
+          "error",
+          "forbidden"
+        ],
+        "archetypes": [
+          "form"
+        ],
+        "whenToUse": "A form screen that creates or changes one record: its inputs come from one command, it has one submit, and it may refuse a value or fail to send.",
+        "whenNotToUse": "A multi-step flow (use the wizard template), a page with several independent forms, or a settings page that saves each section apart (use the settings template)."
       }
     }
   ]

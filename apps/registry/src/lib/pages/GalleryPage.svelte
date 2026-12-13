@@ -6,9 +6,22 @@
 	import { mode, setMode } from 'mode-watcher';
 	import { untrack } from 'svelte';
 	import CustomExpenseOverview from './CustomExpenseOverview.svelte';
+	import DetailExpense from './DetailExpense.svelte';
+	import NewExpense from './NewExpense.svelte';
+	import HomeExpenses from './HomeExpenses.svelte';
 	import ListExpenses from './ListExpenses.svelte';
 	import GalleryControls from './GalleryControls.svelte';
-	import { galleryEntryOf, galleryStateOf, galleryThemeOf } from './gallery.js';
+	import { galleryEntryOf, galleryStateOf, galleryThemeOf, type GalleryArchetype, type GalleryState } from './gallery.js';
+	import type { Component } from 'svelte';
+
+	// One page per archetype. A page template adds its page here with its entry in gallery.ts.
+	const pages: Record<GalleryArchetype, Component<{ state?: GalleryState }>> = {
+		custom: CustomExpenseOverview,
+		detail: DetailExpense,
+		form: NewExpense,
+		home: HomeExpenses,
+		list: ListExpenses
+	};
 
 	const entry = $derived(galleryEntryOf(page.params.slug ?? ''));
 	// Prerendering forbids reading the query, so the page draws its defaults on the server
@@ -69,10 +82,7 @@
 		brandHref="#home"
 		currentPath="#expenses"
 	>
-		{#if entry?.archetype === 'list'}
-			<ListExpenses state={pageState} />
-		{:else}
-			<CustomExpenseOverview state={pageState} />
-		{/if}
+		{@const Page = pages[entry.archetype]}
+		<Page state={pageState} />
 	</AppShell>
 {/if}

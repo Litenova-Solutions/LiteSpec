@@ -133,7 +133,7 @@
 		</div>
 	{/if}
 
-	<div data-region="content" class="w-full min-w-0">
+	<div data-region="body" class="w-full min-w-0">
 		{#if frameState === 'loading'}
 			<div class="grid gap-3" role="status" aria-busy="true">
 				<Skeleton class="h-24 w-full" />

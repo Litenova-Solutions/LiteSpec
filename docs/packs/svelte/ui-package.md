@@ -27,11 +27,11 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Application Shells | ShellTopbar | `litespec-shell-topbar` | Topbar shell with horizontal navigation, skip link, and theme toggle |
 | Application Shells | ShellAuth | `litespec-shell-auth` | Centered single-card sign-in layout with one heading, an error association, and a recovery link, built on Card and Field |
 | Page Layouts | PageFrame | `litespec-page-frame` | Page header with one heading, description, back link, badge, actions, and tabs, plus a state surface for ready, loading, empty, error, signed out, no business, and forbidden; no width option |
+| Page Layouts | FormPage | `litespec-form-page` | Form page template: a header, an error summary that takes focus, field groups whose controls come from each record type, an optional review, one submit with secondary commands, and an unsaved-changes guard; states ready, submitting, refused, error, and forbidden; the body is capped at the form width |
 | Page Layouts | ListPage | `litespec-list-page` | List page template: one command zone in the header, a toolbar with the filters and the count, the rows as a table drawn from the column kinds, a summary above the table, a bulk bar, and a pager shown past one page; states ready, loading, first-use, no-results, error, and forbidden; no width option |
-| Page Layouts | MasterDetailLayout | `litespec-master-detail-layout` | List and detail panes inside PageFrame, with a narrow view switch at `@lg:` and a link to the record's canonical detail address |
-| Page Layouts | DashboardLayout | `litespec-dashboard-layout` | Home page inside PageFrame: attention chips first, then banner, metric strip, work queues, and a chart and breakdown row of equal height |
+| Page Layouts | HomePage | `litespec-home-page` | Home page template: one command zone in the header, attention chips and the queues that need the person first, a banner, summary figures in one metric strip, and content as cards of equal height; states ready, loading, empty, error, and forbidden; no width option |
 | Page Layouts | WizardPageLayout | `litespec-wizard-page-layout` | Wizard page inside PageFrame with one step list, an optional readiness checklist, and footer actions; title required |
-| Page Layouts | DetailPageLayout | `litespec-detail-page-layout` | Detail page inside PageFrame with one status, header command zone, facts, document body, and activity |
+| Page Layouts | DetailPage | `litespec-detail-page` | Record page template: the header with the record title, one status and one command zone; the facts from the read query; the document beside the facts on wide containers; the activity; a master pane beside the record for list-detail with a narrow switch at `@lg:`; states ready, loading, not-found, forbidden, error, and refused; no width option |
 | Page Layouts | SettingsPageLayout | `litespec-settings-page-layout` | Settings page inside PageFrame with one section navigation, a save and discard bar while changes are unsaved, and a leave guard |
 | Page Layouts | UnderlineTabs | `litespec-underline-tabs` | Underline tab row in tabs mode (stock Tabs with panels) or navigation mode (links with `aria-current`) |
 | Layout Primitives | Stack | `litespec-stack` | Vertical rhythm with one gap from a spacing role and no margin on any child |
@@ -58,17 +58,19 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Workflow and Feedback | WizardStepper | `litespec-wizard-stepper` | Step list with complete, current, upcoming, error, skipped, and disabled states, one list at every width, and a progress bar counted over the same steps |
 | Workflow and Feedback | ReadinessChecklist | `litespec-readiness-checklist` | Task list with a visible state word per step, a progress bar over the step counts, and an optional dismiss action |
 | Workflow and Feedback | AttentionChips | `litespec-attention-chips` | Count chips that link to the lists they count or call a handler, and an optional View all action |
+| Workflow and Feedback | ErrorSummary | `litespec-error-summary` | Form error summary: a labelled region with one link to each field that has a message, focused when it appears; a message that names no field is plain text |
 | Workflow and Feedback | ActionBannerStrip | `litespec-action-banner-strip` | Tonal banner, as an inline alert or a call-to-action bar, with a title, description, attention-chip pills, and actions |
 | Headless Library | Layout Helpers | `litespec-layout-helpers` | Pure maps from gap, justify, item width, and aside width tokens to static class strings, and the heading level of a nesting depth |
 | Headless Library | Value Format | `litespec-value-format` | Exact money from decimal text in the record pattern, and instants in the record moment pattern, with the zone stated once when a table shares one offset |
 | Headless Library | Template Helpers | `litespec-template-helpers` | State tokens, the forced-state address read, the command shape, and the filter control and column priority rules that the page templates read |
+| Headless Library | Home Page Helpers | `litespec-home-page-helpers` | Text of one summary figure: money by the money pattern, and dates by the day and moment formats |
 | Headless Library | Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers that read column kinds and sum money exactly, plus the client table query for bounded in-memory data |
 
 The table above names each UI Registry item with the behavior that earns its place, grouped by the job a route reaches for first. Date entry is one UI Registry item, DateInput, because typed entry and the calendar are two ways to set one value and share one validation. Combobox chooses one grouped value, MultiSelectCombobox chooses many values shown as removable badges, and DateRangePicker chooses a start and end with presets.
 
-Twelve helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-toolbar-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, `layout-flow-helpers`, `layout-roles`, `template-helpers`, and `value-format` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
+Fourteen helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-helpers`, `table-toolbar-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, `layout-flow-helpers`, `home-page-helpers`, `layout-roles`, `template-helpers`, and `value-format` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
 
-The page template ListPage draws a list page from the screen contract. The five remaining generic page layouts (MasterDetailLayout, DashboardLayout, WizardPageLayout, DetailPageLayout, and SettingsPageLayout) compose PageFrame with named slots, so a route fills slots instead of hand-drawing the page frame again. A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
+The page template ListPage draws a list page from the screen contract, DetailPage draws a record page from it, and HomePage draws a home page from the attention items, summary figures and queues a route passes. The two remaining generic page layouts (WizardPageLayout and SettingsPageLayout) compose PageFrame with named slots, so a route fills slots instead of hand-drawing the page frame again. A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
 
 ### How the Token Block Sets Spacing, Type, and Touch Size
 
@@ -88,7 +90,7 @@ Each item in `registry/registry.json` carries a usage contract in `meta` beside 
 
 | Field | Meaning | Values |
 |:---|:---|:---|
-| `regions` | The template regions the item may occupy | One or more of `attention`, `summary`, `content`, `header`, `toolbar`, `results`, `bulk-bar`, `pager`, `facts`, `document`, `activity`, `error-summary`, `field-groups`, `review`, `actions`, `modes`, `panes`, `decision`, `steps`, `current-step`, `parameters`, `sections`, `section-rail`, `exports`, `form`, `recovery`, `result`, `next`, `lead`, `shell`, or `any` |
+| `regions` | The template regions the item may occupy | One or more of `attention`, `summary`, `content`, `header`, `toolbar`, `results`, `bulk-bar`, `pager`, `facts`, `document`, `activity`, `refusal`, `error-summary`, `field-groups`, `review`, `actions`, `modes`, `panes`, `decision`, `steps`, `current-step`, `parameters`, `sections`, `section-rail`, `exports`, `form`, `recovery`, `result`, `next`, `lead`, `shell`, or `any` |
 | `minContainerWidth` | The narrowest container the item stays usable in | A width token or `none` |
 | `ownsChrome` | True when the item draws its own frame because it owns a scroll container or an overlay | `true` or `false` |
 | `headingPolicy` | Whether the item draws a heading | `none`, `section`, or `page` |
@@ -147,7 +149,9 @@ The table above names each of the thirteen rules with what it fails on and the f
 
 ### How a Page Template Draws a Page
 
-A list, detail, form, or other page is drawn by one page template, and a route fills the template's inputs instead of drawing its regions. The list template, `ListPage`, draws its regions in order: the header with the page's one command zone, the toolbar with the filters and the count, the results, the bulk bar when one is given, and the pager. A route passes the screen contract, the labels, the rows, and the state. The template reads the column kind to choose the cell: money is exact text in the pattern the entry point names, a moment is written in the entry point's moment pattern, and a status is a status badge toned by the route's labels.
+A list, detail, form, or other page is drawn by one page template, and a route fills the template's inputs instead of drawing its regions. The page templates are `HomePage`, `ListPage`, `DetailPage`, and `FormPage`.
+
+The list template, `ListPage`, draws its regions in order: the header with the page's one command zone, the toolbar with the filters and the count, the results, the bulk bar when one is given, and the pager. A route passes the screen contract, the labels, the rows, and the state. The template reads the column kind to choose the cell: money is exact text in the pattern the entry point names, a moment is written in the entry point's moment pattern, and a status is a status badge toned by the route's labels.
 
 A table states its moment zone once above the rows when every row shares one offset, and the Claimwick expense list shows `Times in UTC+01:00` over its submission column.
 
@@ -779,6 +783,38 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Reviewed for:** Does each money or moment value reach the screen through `value-format` with the entry point's pattern, with no number conversion of an amount?
 
+### Move Focus to an Error Summary That Links Each Field Error
+
+**ID:** `litespec/packs/svelte/ui-package#move-focus-to-an-error-summary-that-links-each-field-error`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A form template MUST show the errors of a refused submit in one summary that takes focus when it appears and links each error to the field it names.
+
+**Rationale:** A person who submits with the keyboard or a screen reader cannot see which field failed unless the page tells them where to look. One summary that takes focus announces the problem once, and a link per error moves focus to the field to fix.
+
+**Example:** In Claimwick's new expense form, submitting an amount above the receipt threshold with no receipt moves focus to the summary "There is a problem with this expense", and its link focuses the Receipt field.
+
+**Reviewed for:** Does the form show one error summary that takes focus after a refused submit, with one link per error that focuses its field? Open the template's error state and press the link.
+
+### Ask Before a Changed Form Is Left
+
+**ID:** `litespec/packs/svelte/ui-package#ask-before-a-changed-form-is-left`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A form template MUST ask the person to stay or leave before it discards a changed draft, and asks nothing when the draft is unchanged.
+
+**Rationale:** A draft lost to a mistaken click costs the person the whole entry, and a question on an untouched form is noise. The question names what is lost and keeps Stay as the default.
+
+**Example:** In Claimwick's new expense form, typing a description and following the Back link opens a question that says the changes are lost, with Stay as the default. Following Back before typing leaves at once.
+
+**Reviewed for:** Does the form open a stay-or-leave question only after a field changed, and does a saved draft stop asking? Change a field, then leave through the back link and the browser's own navigation.
+
 ### Verify Every Registry Block and Its Configurable Options
 
 **ID:** `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options`
@@ -830,6 +866,24 @@ The template draws the state token it is given, and marks its root `data-state` 
 **Example:** The Claimwick expense table shows Edit and Delete as two inline icon buttons, because its rows have two actions.
 
 **Reviewed for:** Does a DataTable choose its row action control from the union of its rows' actions? Check `rowActionMode` in the table helpers and the DataTable callers.
+
+### Derive Each Form Control from the Field Type
+
+**ID:** `litespec/packs/svelte/ui-package#derive-each-form-control-from-the-field-type`
+
+**Strength:** default
+
+**Applies to:** artifact: component, route
+
+**Default:** A form draws each field with the control that its record type and option count select: a single choice of two to five options as a radio group, six to fifteen as a select, and more as a combobox; several values up to seven options as a checkbox group, and more as a multi-select combobox; a decimal or integer as a numeric input; a boolean as a checkbox; a reference to another record as a combobox.
+
+**Replacement:** A consumer can replace this default with an explicit local convention that states other option counts.
+
+**Rationale:** The record already states the type, so a route that picks its own control lets two forms in one product ask for the same value in two ways. The option counts are defaults that match no published source, so a product with long option labels can move them.
+
+**Example:** Claimwick's submit expense form draws the description as a text input, the amount as a numeric input, and the receipt, a reference to a receipt record, as a combobox.
+
+**Reviewed for:** Does each form field use the control that `controlOf` returns for its type and option count, with no route choice? Compare the form's controls with its command inputs.
 
 ### Show Each Fact Once with One Command Zone
 

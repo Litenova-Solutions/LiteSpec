@@ -324,4 +324,201 @@ public sealed class ScreenContractsRendererTests
         Assert.Contains("export type ScreenId = keyof typeof screens;", text);
         Assert.DoesNotContain("id: ", text);
     }
+
+    /// <summary>A detail screen renders its read query, the route parameter that names the record, and its facts with their kinds in order.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DetailScreenRendersItsReadQueryIdentityAndFacts()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.expense-record",
+                "/expenses/{expenseId}",
+                "detail",
+                ["use-case/spending.read-expense"],
+                ["permission/read-expense"],
+                [],
+                ["loading", "not-found", "refused"],
+                Detail: new ScreenContractsRenderer.ScreenDetail(
+                    "use-case/spending.read-expense",
+                    "expenseId",
+                    [
+                        new ScreenContractsRenderer.ScreenFact("expenseId", "id"),
+                        new ScreenContractsRenderer.ScreenFact("description", "text"),
+                        new ScreenContractsRenderer.ScreenFact("state", "status"),
+                    ])),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains("    detail: {\n      read: \"use-case/spending.read-expense\",\n      identity: \"expenseId\",\n", text);
+        Assert.Contains("        { name: \"expenseId\", kind: \"id\" },\n        { name: \"description\", kind: \"text\" },\n        { name: \"state\", kind: \"status\" },\n", text);
+    }
+
+    /// <summary>A detail whose read query has no scalar facts renders an empty facts tuple, and a screen with no detail renders no detail block.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DetailWithoutFactsRendersAnEmptyTupleAndOtherScreensRenderNoDetail()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/library-app.loan",
+                "/loans/{loan}",
+                "detail",
+                ["use-case/lending.read-loan"],
+                [],
+                [],
+                ["loading"],
+                Detail: new ScreenContractsRenderer.ScreenDetail("use-case/lending.read-loan", "loan", [])),
+            new(
+                "screen/library-app.loans",
+                "/loans",
+                "list",
+                [],
+                [],
+                [],
+                []),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains("      facts: [] as const,\n", text);
+        Assert.Equal(1, CountOf(text, "detail: {"));
+    }
+
+    /// <summary>A form renders its command and its fields in record order, with the control facts each record type states.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FormScreenRendersItsCommandAndFieldsInRecordOrder()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.new-expense",
+                "/expenses/new",
+                "form",
+                ["use-case/spending.list-expenses", "use-case/spending.submit-expense"],
+                [],
+                [],
+                ["submitting", "refused", "error"],
+                Form: new ScreenContractsRenderer.ScreenForm(
+                    "use-case/spending.submit-expense",
+                    [
+                        new ScreenContractsRenderer.ScreenFormField("amount", "decimal", true),
+                        new ScreenContractsRenderer.ScreenFormField(
+                            "category",
+                            "choice",
+                            true,
+                            Choices: ["Travel", "Meals"]),
+                        new ScreenContractsRenderer.ScreenFormField(
+                            "receipt",
+                            "id",
+                            false,
+                            Identifies: "aggregate/spending.receipt"),
+                    ])),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains("    form: {\n      command: \"use-case/spending.submit-expense\",\n      fields: [\n", text);
+        Assert.Contains("        { name: \"amount\", kind: \"decimal\", required: true },\n", text);
+        Assert.Contains("        { name: \"category\", kind: \"choice\", required: true, choices: [\"Travel\", \"Meals\"] },\n", text);
+        Assert.Contains("        { name: \"receipt\", kind: \"id\", required: false, identifies: \"aggregate/spending.receipt\" },\n", text);
+        Assert.True(
+            text.IndexOf("\"amount\"", StringComparison.Ordinal) < text.IndexOf("\"category\"", StringComparison.Ordinal)
+            && text.IndexOf("\"category\"", StringComparison.Ordinal) < text.IndexOf("\"receipt\"", StringComparison.Ordinal),
+            "Fields render in record order.");
+    }
+
+    /// <summary>A form whose command takes no caller input renders an empty fields tuple, and a non-form screen renders no form block.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FormWithoutInputsRendersAnEmptyTupleAndOtherScreensRenderNoForm()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.settle",
+                "/settle",
+                "form",
+                ["use-case/spending.settle"],
+                [],
+                [],
+                [],
+                Form: new ScreenContractsRenderer.ScreenForm("use-case/spending.settle", [])),
+            new(
+                "screen/claimwick-app.expense-list",
+                "/expenses",
+                "list",
+                [],
+                [],
+                [],
+                []),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains("      fields: [] as const,\n", text);
+        Assert.Equal(1, CountOf(text, "form: {"));
+    }
+
+    /// <summary>A nested object field renders its fields, and a list field renders its item shape under the list's name.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FormFieldsNestObjectsAndListItems()
+    {
+        var item = new ScreenContractsRenderer.ScreenFormField(
+            "lines",
+            "object",
+            false,
+            Fields:
+            [
+                new ScreenContractsRenderer.ScreenFormField("sku", "text", true),
+                new ScreenContractsRenderer.ScreenFormField("quantity", "integer", true),
+            ]);
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/library-app.order",
+                "/orders/new",
+                "form",
+                ["use-case/shop.place-order"],
+                [],
+                [],
+                [],
+                Form: new ScreenContractsRenderer.ScreenForm(
+                    "use-case/shop.place-order",
+                    [
+                        new ScreenContractsRenderer.ScreenFormField("lines", "list", true, Item: item),
+                    ])),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains(
+            "        { name: \"lines\", kind: \"list\", required: true, item: { name: \"lines\", kind: \"object\", required: false, fields: [{ name: \"sku\", kind: \"text\", required: true }, { name: \"quantity\", kind: \"integer\", required: true }] } },\n",
+            text);
+    }
+
+    /// <summary>A file size limit reads its number and unit as bytes; a unit outside the record's four or a missing limit reads as none.</summary>
+    /// <param name="text">The record limit text, or null when absent.</param>
+    /// <param name="expected">The limit in bytes, or null when none reads.</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory]
+    [InlineData("0 B", 0L)]
+    [InlineData("1.5 KB", 1536L)]
+    [InlineData("5 MB", 5242880L)]
+    [InlineData("2 GB", 2147483648L)]
+    [InlineData("5 TB", null)]
+    [InlineData("5MB", null)]
+    [InlineData(null, null)]
+    public void FileSizeLimitsReadTheirRecordUnitsAsBytes(string? text, long? expected)
+    {
+        Assert.Equal(expected, ScreenContractsRenderer.MaxSizeBytesOf(text));
+    }
+
+    private static int CountOf(string text, string value) =>
+        (text.Length - text.Replace(value, "", StringComparison.Ordinal).Length) / value.Length;
 }

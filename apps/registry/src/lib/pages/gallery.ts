@@ -3,16 +3,31 @@
 // from the address, so a golden is one URL per state and theme. Each entry
 // declares the states it draws; a state it does not declare reads as ready.
 
-export const GALLERY_STATES = ['ready', 'empty', 'first-use', 'error'] as const;
+// The display state tokens of the screen record, plus ready for the page drawing its data.
+export const GALLERY_STATES = [
+	'ready',
+	'loading',
+	'empty',
+	'first-use',
+	'no-results',
+	'not-found',
+	'forbidden',
+	'error',
+	'submitting',
+	'refused'
+] as const;
 export type GalleryState = (typeof GALLERY_STATES)[number];
 
 export const GALLERY_THEMES = ['light', 'dark'] as const;
 export type GalleryTheme = (typeof GALLERY_THEMES)[number];
 
+// The archetypes that have a gallery page. A page template adds its archetype here with its page.
+export type GalleryArchetype = 'custom' | 'detail' | 'form' | 'home' | 'list';
+
 export interface GalleryEntry {
 	slug: string;
 	title: string;
-	archetype: 'custom' | 'list';
+	archetype: GalleryArchetype;
 	states: readonly GalleryState[];
 }
 
@@ -28,6 +43,24 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
 		title: 'Expense list',
 		archetype: 'list',
 		states: ['ready', 'first-use', 'error']
+	},
+	{
+		slug: 'home-expenses',
+		title: 'Home',
+		archetype: 'home',
+		states: ['ready', 'empty', 'error']
+	},
+	{
+		slug: 'detail-expense',
+		title: 'Expense record',
+		archetype: 'detail',
+		states: ['ready', 'not-found', 'error']
+	},
+	{
+		slug: 'new-expense',
+		title: 'New expense',
+		archetype: 'form',
+		states: ['ready', 'refused', 'error']
 	}
 ];
 

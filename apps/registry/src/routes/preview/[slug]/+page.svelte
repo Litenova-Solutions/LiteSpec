@@ -148,10 +148,9 @@
 		'litespec-shell-auth',
 		'litespec-page-frame',
 		'litespec-list-page',
-		'litespec-master-detail-layout',
-		'litespec-dashboard-layout',
+		'litespec-home-page',
 		'litespec-wizard-page-layout',
-		'litespec-detail-page-layout',
+		'litespec-detail-page',
 		'litespec-settings-page-layout'
 	]);
 	const isFullBleed = $derived(fullBleedSlugs.has(data.slug));

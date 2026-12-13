@@ -46,6 +46,16 @@ export const screens = {
     offers: ["use-case/lending.read-loan"] as const,
     permissions: ["permission/read-loans"] as const,
     states: ["loading", "not-found", "error"] as const,
+    detail: {
+      read: "use-case/lending.read-loan",
+      identity: "loan",
+      facts: [
+        { name: "loan", kind: "id" },
+        { name: "copy", kind: "id" },
+        { name: "reader", kind: "text" },
+        { name: "dueDate", kind: "date" },
+      ] as const,
+    } as const,
     leadsTo: {} as const,
   },
   "screen/library-app.shelf-check": {

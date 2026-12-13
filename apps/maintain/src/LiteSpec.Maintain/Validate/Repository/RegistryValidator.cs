@@ -62,7 +62,7 @@ internal sealed class RegistryValidator
     private static readonly string[] RegionTokens =
     [
         "attention", "summary", "content", "header", "toolbar", "results", "bulk-bar", "pager", "facts", "document",
-        "activity", "error-summary", "field-groups", "review", "actions", "modes", "panes", "decision", "steps",
+        "activity", "refusal", "error-summary", "field-groups", "review", "actions", "modes", "panes", "decision", "steps",
         "current-step", "parameters", "sections", "section-rail", "exports", "form", "recovery", "result", "next",
         "lead", "shell", "any",
     ];

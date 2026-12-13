@@ -42,6 +42,7 @@ export const demoLoaders: Record<string, DemoLoader> = {
 	'litespec-layout-helpers': () => import('./HelperModuleDemo.svelte'),
 	'litespec-value-format': () => import('./HelperModuleDemo.svelte'),
 	'litespec-template-helpers': () => import('./HelperModuleDemo.svelte'),
+	'litespec-home-page-helpers': () => import('./HelperModuleDemo.svelte'),
 	'litespec-table-toolbar': () => import('./TableToolbarDemo.svelte'),
 	'litespec-metric-strip': () => import('./MetricStripDemo.svelte'),
 	'litespec-wizard-stepper': () => import('./WizardStepperDemo.svelte'),
@@ -59,10 +60,11 @@ export const demoLoaders: Record<string, DemoLoader> = {
 	'litespec-underline-tabs': () => import('./UnderlineTabsDemo.svelte'),
 	'litespec-detail-drawer': () => import('./DetailDrawerDemo.svelte'),
 	'litespec-list-page': () => import('./ListPageDemo.svelte'),
-	'litespec-master-detail-layout': () => import('./MasterDetailLayoutDemo.svelte'),
-	'litespec-dashboard-layout': () => import('./DashboardLayoutDemo.svelte'),
+	'litespec-form-page': () => import('./FormPageDemo.svelte'),
+	'litespec-error-summary': () => import('./ErrorSummaryDemo.svelte'),
+	'litespec-home-page': () => import('./HomePageDemo.svelte'),
 	'litespec-wizard-page-layout': () => import('./WizardPageLayoutDemo.svelte'),
-	'litespec-detail-page-layout': () => import('./DetailPageLayoutDemo.svelte'),
+	'litespec-detail-page': () => import('./DetailPageDemo.svelte'),
 	'litespec-settings-page-layout': () => import('./SettingsPageLayoutDemo.svelte')
 };
 

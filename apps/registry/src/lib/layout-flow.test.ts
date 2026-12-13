@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	attentionChipsWithoutLink,
-	dashboardHasAttention,
+	homeHasAttention,
 	navigationNeedsGuard,
 	settingsActiveId,
 	unloadNeedsWarning,
@@ -117,17 +117,17 @@ describe('unloadNeedsWarning', () => {
 	});
 });
 
-describe('dashboardHasAttention', () => {
+describe('homeHasAttention', () => {
 	it('positive: one chip is enough for the attention row', () => {
-		expect(dashboardHasAttention(1, false)).toBe(true);
+		expect(homeHasAttention(1, false)).toBe(true);
 	});
 
 	it('negative: no chips and no action hide the attention row', () => {
-		expect(dashboardHasAttention(0, false)).toBe(false);
+		expect(homeHasAttention(0, false)).toBe(false);
 	});
 
 	it('boundary: an action alone shows the attention row', () => {
-		expect(dashboardHasAttention(0, true)).toBe(true);
+		expect(homeHasAttention(0, true)).toBe(true);
 	});
 });
 

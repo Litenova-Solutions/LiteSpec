@@ -32,3 +32,17 @@ export function masterDetailPaneState(
 	if (!hasDetail) return 'hidden';
 	return hasSelection ? 'selected' : 'empty';
 }
+
+/**
+ * A detail page's fact list leaves out the facts its header already shows, so
+ * each fact is stated once. The header shows the record title and its status.
+ * @param facts the facts of the detail screen, in record order.
+ * @param shownInHeader the names of the facts the header shows.
+ * @returns the facts the list shows, in the same order.
+ */
+export function factsToShow<T extends { name: string }>(
+	facts: readonly T[],
+	shownInHeader: readonly string[]
+): T[] {
+	return facts.filter((fact) => !shownInHeader.includes(fact.name));
+}

@@ -198,6 +198,61 @@ public sealed class SyncRendererTests
         Assert.Equal("consumed", values["domain-event/expense.personal-data-erased"]);
     }
 
+    /// <summary>
+    ///     The Claimwick screen contracts carry the facts their records state: the detail of the expense record reads
+    ///     the read query's scalar fields and no object field, and each form takes the caller inputs of its command
+    ///     without the identity the app mints.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RenderedClaimwickScreenFactsAndFormsFollowTheRecords()
+    {
+        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        var model = ModelBuilder.Build(ConsumerConfig.Load(root));
+        var plan = SyncPlan.Build(model);
+        var file = Assert.Single(
+            plan.Files,
+            candidate => candidate.AbsolutePath.EndsWith("screen-contracts.generated.ts", StringComparison.Ordinal));
+        var text = file.Content;
+
+        var record = ScreenBlock(text, "screen/claimwick-app.expense-record");
+        Assert.Contains("      read: \"use-case/spending.read-expense\",\n      identity: \"expenseId\",\n", record);
+        Assert.Contains(
+            "        { name: \"expenseId\", kind: \"id\" },\n        { name: \"description\", kind: \"text\" },\n        { name: \"state\", kind: \"text\" },\n",
+            record);
+        Assert.DoesNotContain("approval", record);
+
+        var submit = ScreenBlock(text, "screen/claimwick-app.new-expense");
+        Assert.Contains("      command: \"use-case/spending.submit-expense\",\n", submit);
+        Assert.Contains(
+            "        { name: \"amount\", kind: \"decimal\", required: true },\n"
+            + "        { name: \"currency\", kind: \"text\", required: true },\n"
+            + "        { name: \"description\", kind: \"text\", required: true },\n"
+            + "        { name: \"receipt\", kind: \"id\", required: false, identifies: \"aggregate/spending.receipt\" },\n",
+            submit);
+        Assert.DoesNotContain("name: \"expenseId\"", submit);
+        Assert.DoesNotContain("name: \"employee\"", submit);
+
+        var erase = ScreenBlock(text, "screen/claimwick-app.expense-erasure");
+        Assert.Contains(
+            "      fields: [\n        { name: \"expense\", kind: \"id\", required: true, identifies: \"aggregate/spending.expense\" },\n      ] as const,\n",
+            erase);
+
+        Assert.DoesNotContain("form: {", ScreenBlock(text, "screen/claimwick-app.expense-list"));
+    }
+
+    /// <summary>The text of one screen's object in the generated contracts, from its key to its closing line.</summary>
+    /// <param name="text">The generated contracts file.</param>
+    /// <param name="screenId">The screen record id.</param>
+    /// <returns>The screen's block.</returns>
+    private static string ScreenBlock(string text, string screenId)
+    {
+        var start = text.IndexOf($"  \"{screenId}\": {{", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"The contracts hold no screen '{screenId}'.");
+        var end = text.IndexOf("\n  },\n", start, StringComparison.Ordinal);
+        return text[start..end];
+    }
+
     /// <summary>Closed sets render as nested C# classes with sanitized constant names.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

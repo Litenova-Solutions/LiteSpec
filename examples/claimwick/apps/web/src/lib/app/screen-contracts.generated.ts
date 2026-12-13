@@ -57,6 +57,15 @@ export const screens = {
     offers: ["use-case/spending.list-expenses", "use-case/spending.submit-expense"] as const,
     permissions: ["permission/list-expenses", "permission/request-expense"] as const,
     states: ["submitting", "refused", "error"] as const,
+    form: {
+      command: "use-case/spending.submit-expense",
+      fields: [
+        { name: "amount", kind: "decimal", required: true },
+        { name: "currency", kind: "text", required: true },
+        { name: "description", kind: "text", required: true },
+        { name: "receipt", kind: "id", required: false, identifies: "aggregate/spending.receipt" },
+      ] as const,
+    } as const,
     leadsTo: {
       "screen/claimwick-app.expense-list": (): string => "/expenses",
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
@@ -71,6 +80,15 @@ export const screens = {
     offers: ["use-case/spending.approve-expense", "use-case/spending.attach-receipt", "use-case/spending.list-expenses", "use-case/spending.read-expense", "use-case/spending.refuse-expense", "use-case/spending.reimburse-expense"] as const,
     permissions: ["permission/approve-expense", "permission/list-expenses", "permission/post-reimbursement", "permission/read-expense", "permission/request-expense"] as const,
     states: ["loading", "not-found", "refused"] as const,
+    detail: {
+      read: "use-case/spending.read-expense",
+      identity: "expenseId",
+      facts: [
+        { name: "expenseId", kind: "id" },
+        { name: "description", kind: "text" },
+        { name: "state", kind: "text" },
+      ] as const,
+    } as const,
     leadsTo: {
       "screen/claimwick-app.expense-decision": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}/decision`,
       "screen/claimwick-app.expense-erasure": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}/erasure`,
@@ -97,6 +115,12 @@ export const screens = {
     offers: ["use-case/spending.erase-personal-data"] as const,
     permissions: ["permission/remove-personal-data"] as const,
     states: ["submitting", "refused", "error"] as const,
+    form: {
+      command: "use-case/spending.erase-personal-data",
+      fields: [
+        { name: "expense", kind: "id", required: true, identifies: "aggregate/spending.expense" },
+      ] as const,
+    } as const,
     leadsTo: {
       "screen/claimwick-app.expense-list": (): string => "/expenses",
       "screen/claimwick-app.expense-record": (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,

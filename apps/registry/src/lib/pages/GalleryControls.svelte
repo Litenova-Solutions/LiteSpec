@@ -7,11 +7,9 @@
 	// hides them with ?controls=0.
 	let { state, states, theme }: { state: GalleryState; states: readonly GalleryState[]; theme: GalleryTheme } = $props();
 
-	const stateLabels: Record<GalleryState, string> = {
-		ready: 'Ready',
-		empty: 'Empty',
-		'first-use': 'First use',
-		error: 'Error'
+	const stateLabel = (value: GalleryState): string => {
+		const words = value.replace('-', ' ');
+		return words.charAt(0).toUpperCase() + words.slice(1);
 	};
 	const themeLabels: Record<GalleryTheme, string> = { light: 'Light', dark: 'Dark' };
 </script>
@@ -25,7 +23,7 @@
 			href={`?state=${value}&theme=${theme}`}
 			aria-current={value === state ? 'true' : undefined}
 		>
-			{stateLabels[value]}
+			{stateLabel(value)}
 		</a>
 	{/each}
 	<span class="text-sm font-medium">Theme</span>

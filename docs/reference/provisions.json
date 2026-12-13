@@ -14946,6 +14946,24 @@
       "example": ""
     },
     {
+      "id": "litespec/packs/svelte/ui-package#ask-before-a-changed-form-is-left",
+      "heading": "Ask Before a Changed Form Is Left",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "ask-before-a-changed-form-is-left",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does the form open a stay-or-leave question only after a field changed, and does a saved draft stop asking? Change a field, then leave through the back link and the browser\u0027s own navigation.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A form template MUST ask the person to stay or leave before it discards a changed draft, and asks nothing when the draft is unchanged.",
+      "rationale": "A draft lost to a mistaken click costs the person the whole entry, and a question on an untouched form is noise. The question names what is lost and keeps Stay as the default.",
+      "example": "In Claimwick\u0027s new expense form, typing a description and following the Back link opens a question that says the changes are lost, with Stay as the default. Following Back before typing leaves at once."
+    },
+    {
       "id": "litespec/packs/svelte/ui-package#carry-the-token-block-in-the-application-stylesheet",
       "heading": "Carry the Token Block in the Application Stylesheet",
       "page": "docs/packs/svelte/ui-package.md",
@@ -15070,6 +15088,24 @@
       "statement": "A Svelte frontend MUST define its light and dark OKLCH palette, its inline theme mapping, and its \u0060--input\u0060 border token once in its application stylesheet beside mode-watcher, with the input border at 3:1 or more contrast against its background in both modes.",
       "rationale": "One stylesheet gives the brand one home while primitives read its variables, so a second source cannot split the look and review finds every color in one file. WCAG 1.4.11 asks for 3:1 contrast on the visual boundary of a control, so an input without that border is hard to find.",
       "example": "The Claimwick console defines its light and dark OKLCH values with one inline theme mapping in its application stylesheet, and every route reads the same values through the primitives, including the input border."
+    },
+    {
+      "id": "litespec/packs/svelte/ui-package#derive-each-form-control-from-the-field-type",
+      "heading": "Derive Each Form Control from the Field Type",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "derive-each-form-control-from-the-field-type",
+      "kind": "convention",
+      "mark": "guidance",
+      "evidence": "Does each form field use the control that \u0060controlOf\u0060 returns for its type and option count, with no route choice? Compare the form\u0027s controls with its command inputs.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component, route",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "default",
+      "statement": "A form draws each field with the control that its record type and option count select: a single choice of two to five options as a radio group, six to fifteen as a select, and more as a combobox; several values up to seven options as a checkbox group, and more as a multi-select combobox; a decimal or integer as a numeric input; a boolean as a checkbox; a reference to another record as a combobox.",
+      "rationale": "The record already states the type, so a route that picks its own control lets two forms in one product ask for the same value in two ways. The option counts are defaults that match no published source, so a product with long option labels can move them.",
+      "example": "Claimwick\u0027s submit expense form draws the description as a text input, the amount as a numeric input, and the receipt, a reference to a receipt record, as a combobox."
     },
     {
       "id": "litespec/packs/svelte/ui-package#draw-the-state-a-template-is-given-and-mark-it",
@@ -15358,6 +15394,24 @@
       "statement": "Each template region and each layout primitive MUST carry a \u0060data-region\u0060 attribute that names it.",
       "rationale": "The route health checks measure the rendered page by region, such as the left edge of the first region and the gaps between regions, and an unmarked region is invisible to them. A name on the element lets a check tell a page region from a stock part inside an item.",
       "example": "Stack renders \u0060data-region=\u0022stack\u0022\u0060, Section renders \u0060data-region=\u0022section\u0022\u0060, and the Claimwick list template marks its toolbar and results regions."
+    },
+    {
+      "id": "litespec/packs/svelte/ui-package#move-focus-to-an-error-summary-that-links-each-field-error",
+      "heading": "Move Focus to an Error Summary That Links Each Field Error",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "move-focus-to-an-error-summary-that-links-each-field-error",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does the form show one error summary that takes focus after a refused submit, with one link per error that focuses its field? Open the template\u0027s error state and press the link.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A form template MUST show the errors of a refused submit in one summary that takes focus when it appears and links each error to the field it names.",
+      "rationale": "A person who submits with the keyboard or a screen reader cannot see which field failed unless the page tells them where to look. One summary that takes focus announces the problem once, and a link per error moves focus to the field to fix.",
+      "example": "In Claimwick\u0027s new expense form, submitting an amount above the receipt threshold with no receipt moves focus to the summary \u0022There is a problem with this expense\u0022, and its link focuses the Receipt field."
     },
     {
       "id": "litespec/packs/svelte/ui-package#name-rows-from-readable-text",
