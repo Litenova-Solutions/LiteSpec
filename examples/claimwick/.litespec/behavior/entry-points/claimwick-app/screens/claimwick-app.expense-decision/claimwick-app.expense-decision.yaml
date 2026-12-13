@@ -15,9 +15,9 @@ leadsTo:
 job: The manager clears one submitted expense by choosing one decision branch.
 archetype: workbench
 states:
-- name: Loading
+- name: loading
   shows: The expense facts show as placeholders while the expense loads.
-- name: Missing
+- name: not-found
   shows: The page says the expense does not exist and links back to the expense record.
-- name: Refused
+- name: refused
   shows: The refusal sentence appears beside the branch the manager chose.

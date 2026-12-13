@@ -79,7 +79,7 @@ The schema allows 4 navigation groups in total: 3 groups at the default level an
 ### The Decomposition Table
 
 Each job shape names an advisory `archetype` or a shared surface.
-The agent assigns use cases to screens by this table; `archetype` states intent, not a generated wrapper or a fixed layout.
+The agent assigns use cases to screens by this table; `archetype` states intent, and each stack pack maps it to its own default page template.
 The advisory `archetype` values are `home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, and `custom`.
 A shape the table misses is a gap in this page, with no free choice behind it.
 
@@ -134,9 +134,9 @@ The agent reads the record type first and assigns the surface from this table.
 
 ### Screen Archetypes
 
-Each route is handcrafted for its job, with `archetype` recording advisory intent rather than choosing a generated wrapper or layout.
+Each route fills the page template its stack pack maps its `archetype` to, and the record states no template, component, or layout.
 The [Screen Archetypes page](ui-page-types.md) states the intent taxonomy.
-Generated `screen-contracts.generated.ts` contracts bind screen identifiers, routes, archetypes, route-parameter href builders, offered use-case identifiers, and required permissions while routes render through the shared frame with one `h1` per state from upstream primitives, registry blocks, and domain pieces.
+Generated `screen-contracts.generated.ts` contracts bind screen identifiers, routes, archetypes, route-parameter href builders, offered use-case identifiers, required permissions, the display states each screen declares, and for a list screen its columns and list facts while routes render through the shared frame with one `h1` per state from upstream primitives, registry blocks, and domain pieces.
 
 ### Breadcrumb Configuration
 
@@ -245,9 +245,25 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Rationale:** A screen without a stated job and archetype is reviewed by feel. One sentence forces the one-job decision up front, `archetype` names intended screen kind without selecting a generated wrapper or layout, `states` state what the page shows while busy or empty, `offers` name available commands, and `leadsTo` name where each path continues.
 
-**Example:** Claimwick's expense list declares `route: /expenses`, `archetype: list`, a `job` naming the scan for one expense, `offers` with the list-expenses and submit-expense use cases, `leadsTo` with the expense record screen, and `states` for empty, loading and failed.
+**Example:** Claimwick's expense list declares `route: /expenses`, `archetype: list`, a `job` naming the scan for one expense, `offers` with the list-expenses and submit-expense use cases, `leadsTo` with the expense record screen, and `states` for first-use, no-results, loading and error.
 
 **Checked by:** `litespec model check` reports `record-invalid` for a screen without `job`, `archetype`, or `states`, and for an `archetype` outside the advisory archetypes.
+
+### Name Each Display State with One of the Nine Tokens
+
+**ID:** `litespec/core/ui-ia#name-each-display-state-with-one-of-the-nine-tokens`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** Each entry of a screen's `states` MUST name one of the nine lowercase tokens `loading`, `empty`, `first-use`, `no-results`, `not-found`, `forbidden`, `error`, `submitting`, or `refused`, where a list screen names `first-use` for a list with no data and adds `no-results` when its list query takes a filter input, and every other screen names `empty`.
+
+**Rationale:** A closed vocabulary lets the screen contract type each state, lets every route mark the state it draws with the same token, and lets the state sweep reach each declared state by its name. `first-use` and `no-results` differ in what the page offers: a first-use list has no toolbar, while a no-results list keeps its filters so the person can change them. The ready state is not a declared state, so a screen that draws only its data declares an empty `states` list.
+
+**Example:** Claimwick's expense list declares `first-use` for an employee with no expenses, `no-results` for a state filter that matches none, `loading` while rows load, and `error` when the list fails. Its filter input is the `state` choice of the list-expenses query.
+
+**Checked by:** The record schema holds the nine tokens as an enum on each state name, so `litespec model check` reports `record-invalid` for any other name.
 
 ### Limit Each Non-Hub Screen to Four Offered Commands
 

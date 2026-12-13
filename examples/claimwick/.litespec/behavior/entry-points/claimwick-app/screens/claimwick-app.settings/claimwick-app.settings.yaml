@@ -20,9 +20,9 @@ leadsTo:
 job: A manager sets the receipt threshold and whether they get approval reminders.
 archetype: settings
 states:
-- name: Working
+- name: submitting
   shows: The save action shows it is working and takes no second press.
-- name: Refused
+- name: refused
   shows: The refusal sentence appears beside the section it concerns.
-- name: Failed
+- name: error
   shows: The section offers to try again and keeps every value entered.

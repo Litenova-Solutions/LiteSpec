@@ -63,7 +63,7 @@ const categoryByItem: Record<string, RegistryCategoryId> = {
 	'litespec-split': 'layouts',
 	'litespec-section': 'layouts',
 	'litespec-underline-tabs': 'layouts',
-	'litespec-rich-list-layout': 'layouts',
+	'litespec-list-page': 'layouts',
 	'litespec-master-detail-layout': 'layouts',
 	'litespec-dashboard-layout': 'layouts',
 	'litespec-wizard-page-layout': 'layouts',
@@ -99,7 +99,9 @@ const categoryByItem: Record<string, RegistryCategoryId> = {
 	'litespec-date-input-helpers': 'library',
 	'litespec-layout-list-detail-helpers': 'library',
 	'litespec-layout-flow-helpers': 'library',
-	'litespec-layout-helpers': 'library'
+	'litespec-layout-helpers': 'library',
+	'litespec-value-format': 'library',
+	'litespec-template-helpers': 'library'
 };
 
 export function categoryOf(item: RegistryItem): RegistryCategoryId {
@@ -744,19 +746,39 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('onValueChange', '(id) => void', false, 'Called when the selected tab changes.'),
 		classProp
 	],
-	'litespec-rich-list-layout': [
-		...layoutHeadingProps,
-		...pageFrameStateProps,
-		prop('actions', 'Snippet', false, 'Header actions beside the title.'),
-		prop('badge', 'Snippet', false, 'Badge rendered beside the title.'),
-		prop('metricsItems', 'MetricStripItem[]', false, 'Metrics row shown above the list. Off unless given.'),
-		prop('tabs', 'Snippet', false, 'Tab strip rendered between the metrics and the toolbar.'),
-		prop('toolbar', 'Snippet', false, 'Search and filter controls above the results.'),
-		prop('results', 'Snippet', false, 'The list itself.'),
-		prop('bulkBar', 'Snippet', false, 'Bar shown below the results, for actions on selected rows.'),
-		prop('pagination', 'RichListPaginationProps', false, 'Pager data and callbacks: pageIndex, pageSize, totalCount, pageSizeOptions, onPageChange and onPageSizeChange. The pager shows only past one page.'),
-		prop('detailDrawer', 'Snippet', false, 'Drawer rendered outside the page frame.'),
+	'litespec-list-page': [
+		prop('contract', 'ListContract', true, 'The list screen contract: columns with their kinds, list filters, the identity field and the default page size.'),
+		prop('entryFormats', 'ListEntryFormats', true, 'The money and moment patterns of the entry point, which format the cells.'),
+		prop('labels', 'ListPageLabels', true, 'Title, description, column header text, filter and choice text, status tones, the count, the zone line and the copy of each state.'),
+		prop('rows', 'ListRow[]', true, 'The rows of the page. Money is { amount, currency } with decimal text; moments are ISO 8601 text.'),
+		prop('total', 'number', true, 'The number of matching rows. The count and the pager read it.'),
+		prop('pageIndex', 'number', false, 'The zero-based page shown. Defaults to 0.'),
+		prop('appliedFilters', 'Record<string, string | null>', false, 'The value applied to each filter, by filter name. Defaults to none.'),
+		prop('state', 'TemplateState', false, 'The state drawn: ready, loading, first-use, no-results, error or forbidden. Defaults to ready. A forced state from the address takes its place.'),
+		prop('commands', 'TemplateCommand[]', false, 'The commands of the one command zone in the header. The primary command is filled.'),
+		prop('onFilter', '(name, value) => void', false, 'Called with the filter name and the chosen value, or null to clear it.'),
+		prop('onPage', '(pageIndex) => void', false, 'Called with the page the pager chose.'),
+		prop('rowHref', '(row) => string | null', false, 'The address each row opens. The first text column carries the link, and the link covers the row.'),
+		prop('summary', 'Snippet', false, 'Figures drawn above the table in the results region, such as a metric strip.'),
+		prop('bulkBar', 'Snippet', false, 'Bar drawn below the results. Drawn only when given.'),
+		prop('detailDrawer', 'Snippet', false, 'Drawer rendered after the page, outside its regions.'),
 		classProp
+	],
+	'litespec-value-format': [
+		prop('formatMoney', '(amount, currency, pattern) => string', false, 'Exact decimal amount to the code and the currency own decimals. Refuses text that is not decimal text.'),
+		prop('formatMoment', '(iso, pattern, locale?) => string', false, 'Instant to the wall-clock date and time in its own offset. The zone is stated on every value only by the last pattern.'),
+		prop('formatDay', '(date, locale?) => string', false, 'Calendar date to the day, with no time.'),
+		prop('momentZone', '(isos) => string | null', false, 'The zone a table states once, when every instant shares one offset; null otherwise.'),
+		prop('MoneyPattern', 'type', true, 'The three money patterns of the Writing an Amount record.'),
+		prop('MomentPattern', 'type', true, 'The three moment patterns of the Writing a Moment record.')
+	],
+	'litespec-template-helpers': [
+		prop('TemplateState', 'type', true, 'The ten state tokens: ready and the nine tokens of a screen record.'),
+		prop('TemplateCommand', 'interface', true, 'One command of a page: its use case id, label, href or click handler, and whether it is primary.'),
+		prop('readForcedState', '(allowed) => TemplateState | null', false, 'The state the address forces through litespec-state, when the template can draw it.'),
+		prop('forcedStateOf', '(search, allowed) => TemplateState | null', false, 'The forced state of a query string.'),
+		prop('filterControlOf', '(choiceCount) => FilterControl', false, 'none for no choices, tabs for one to five, facet above five.'),
+		prop('listColumnPriorityOf', '(kind, firstText) => DataTableColumnPriority', false, 'Container-size priority of a list column from its kind.')
 	],
 	'litespec-master-detail-layout': [
 		...layoutHeadingProps,

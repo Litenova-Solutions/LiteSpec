@@ -17,9 +17,9 @@ leadsTo:
 job: Ava scans the recorded check-ins to find one and opens it.
 archetype: list
 states:
-- name: Loading
+- name: loading
   shows: The rows show as placeholders while the check-ins load.
-- name: Empty
+- name: first-use
   shows: The list says no check-in is recorded yet.
-- name: Failed
+- name: error
   shows: The list says the check-ins are unavailable and offers to try again.

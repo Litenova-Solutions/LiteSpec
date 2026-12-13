@@ -11,6 +11,4 @@ leadsTo:
 - screen/library-app.sign-in
 job: The anonymous reader signs in to reach their loans.
 archetype: landing
-states:
-- name: Ready
-  shows: The screen names the library app and offers one button to sign in.
+states: []

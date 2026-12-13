@@ -27,7 +27,7 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Application Shells | ShellTopbar | `litespec-shell-topbar` | Topbar shell with horizontal navigation, skip link, and theme toggle |
 | Application Shells | ShellAuth | `litespec-shell-auth` | Centered single-card sign-in layout with one heading, an error association, and a recovery link, built on Card and Field |
 | Page Layouts | PageFrame | `litespec-page-frame` | Page header with one heading, description, back link, badge, actions, and tabs, plus a state surface for ready, loading, empty, error, signed out, no business, and forbidden; no width option |
-| Page Layouts | RichListLayout | `litespec-rich-list-layout` | List page with tabs, toolbar, results, bulk bar, and a pager shown past one page, with optional metrics (off by default), inside PageFrame |
+| Page Layouts | ListPage | `litespec-list-page` | List page template: one command zone in the header, a toolbar with the filters and the count, the rows as a table drawn from the column kinds, a summary above the table, a bulk bar, and a pager shown past one page; states ready, loading, first-use, no-results, error, and forbidden; no width option |
 | Page Layouts | MasterDetailLayout | `litespec-master-detail-layout` | List and detail panes inside PageFrame, with a narrow view switch at `@lg:` and a link to the record's canonical detail address |
 | Page Layouts | DashboardLayout | `litespec-dashboard-layout` | Home page inside PageFrame: attention chips first, then banner, metric strip, work queues, and a chart and breakdown row of equal height |
 | Page Layouts | WizardPageLayout | `litespec-wizard-page-layout` | Wizard page inside PageFrame with one step list, an optional readiness checklist, and footer actions; title required |
@@ -60,13 +60,15 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Workflow and Feedback | AttentionChips | `litespec-attention-chips` | Count chips that link to the lists they count or call a handler, and an optional View all action |
 | Workflow and Feedback | ActionBannerStrip | `litespec-action-banner-strip` | Tonal banner, as an inline alert or a call-to-action bar, with a title, description, attention-chip pills, and actions |
 | Headless Library | Layout Helpers | `litespec-layout-helpers` | Pure maps from gap, justify, item width, and aside width tokens to static class strings, and the heading level of a nesting depth |
+| Headless Library | Value Format | `litespec-value-format` | Exact money from decimal text in the record pattern, and instants in the record moment pattern, with the zone stated once when a table shares one offset |
+| Headless Library | Template Helpers | `litespec-template-helpers` | State tokens, the forced-state address read, the command shape, and the filter control and column priority rules that the page templates read |
 | Headless Library | Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers that read column kinds and sum money exactly, plus the client table query for bounded in-memory data |
 
 The table above names each UI Registry item with the behavior that earns its place, grouped by the job a route reaches for first. Date entry is one UI Registry item, DateInput, because typed entry and the calendar are two ways to set one value and share one validation. Combobox chooses one grouped value, MultiSelectCombobox chooses many values shown as removable badges, and DateRangePicker chooses a start and end with presets.
 
-Ten helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-toolbar-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, `layout-flow-helpers`, and `layout-roles` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
+Twelve helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-toolbar-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, `layout-flow-helpers`, `layout-roles`, `template-helpers`, and `value-format` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
 
-The six generic page layouts (RichListLayout, MasterDetailLayout, DashboardLayout, WizardPageLayout, DetailPageLayout, and SettingsPageLayout) compose PageFrame with named slots, so a route fills slots instead of hand-drawing the page frame again. A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
+The page template ListPage draws a list page from the screen contract. The five remaining generic page layouts (MasterDetailLayout, DashboardLayout, WizardPageLayout, DetailPageLayout, and SettingsPageLayout) compose PageFrame with named slots, so a route fills slots instead of hand-drawing the page frame again. A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
 
 ### How the Token Block Sets Spacing, Type, and Touch Size
 
@@ -142,6 +144,14 @@ export default [...litespec.configs.recommended];
 | `@litespec/route-template` | A route that does not render the template its screen's archetype maps to; a project enables it with its archetype-to-template mapping as options | `src/routes/**/+page.svelte` |
 
 The table above names each of the thirteen rules with what it fails on and the files it covers. The recommended config applies the first twelve with strict file scoping so installed primitives under `ui/**` and generated files never false-positive, and `route-template` stays out of it until a project supplies the mapping. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
+
+### How a Page Template Draws a Page
+
+A list, detail, form, or other page is drawn by one page template, and a route fills the template's inputs instead of drawing its regions. The list template, `ListPage`, draws its regions in order: the header with the page's one command zone, the toolbar with the filters and the count, the results, the bulk bar when one is given, and the pager. A route passes the screen contract, the labels, the rows, and the state. The template reads the column kind to choose the cell: money is exact text in the pattern the entry point names, a moment is written in the entry point's moment pattern, and a status is a status badge toned by the route's labels.
+
+A table states its moment zone once above the rows when every row shares one offset, and the Claimwick expense list shows `Times in UTC+01:00` over its submission column.
+
+The template draws the state token it is given, and marks its root `data-state` with that token, so a reader and the route health sweep see the same state. A forced state in the address, `litespec-state=<token>`, takes the place of the given state in the browser, so the sweep reaches a state the data does not produce. A template honors only the states it draws: a forced state it does not draw is ignored. Each command in the header carries `data-command` with its use case id, and the one primary command is the filled button.
 
 ## Standards
 
@@ -720,6 +730,54 @@ The table above names each of the thirteen rules with what it fails on and the f
 **Example:** Stack renders `data-region="stack"`, Section renders `data-region="section"`, and the Claimwick list template marks its toolbar and results regions.
 
 **Reviewed for:** Does each template region and each primitive carry a `data-region` value that names it? Check the root element of each primitive in `registry/blocks` and each region of each template.
+
+### Draw the State a Template Is Given and Mark It
+
+**ID:** `litespec/packs/svelte/ui-package#draw-the-state-a-template-is-given-and-mark-it`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A page template MUST draw the display state token it is given, mark its root with `data-state` holding that token (`ready` when it draws data) on an element with no `data-slot`, and draw the state named by `litespec-state` in the address when it is one of the states the template draws.
+
+**Rationale:** The route health sweep reaches a declared state by visiting the route with `litespec-state=<token>`, and it reads `data-state` to see which state the page drew. A template that ignores the address makes `state-missing` fail for every screen that uses it, and a template that marks a different value than it draws makes the marker lie.
+
+**Example:** The Claimwick expense list declares `first-use`, `no-results`, `loading`, and `error`. `ListPage` marks its root `data-state="first-use"` and draws no toolbar when the address carries `litespec-state=first-use`.
+
+**Checked by:** `litespec ui audit` reports `state-missing` for each state a screen record declares that the page does not draw when visited with `litespec-state`, and a note when the page marks no state.
+
+### Render Each Offered Command with Its Use Case Marker
+
+**ID:** `litespec/packs/svelte/ui-package#render-each-offered-command-with-its-use-case-marker`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A page template MUST render each command it is given as one control in the one command zone of the template, carrying `data-command` with the use case identifier.
+
+**Rationale:** The route health sweep checks that every command a screen record offers has a visible control, and an identifier on the control is what ties the control to the record. One zone keeps the page from offering the same job in two places, and the single-primary rule has its own standard.
+
+**Example:** `ListPage` draws "New expense" in its header with `data-command="use-case/spending.submit-expense"`, and draws no other control for that use case.
+
+**Checked by:** `litespec ui audit` reports `command-missing` for an offered command with no visible control marked with its use case, and `command-zone` for commands in more than one region.
+
+### Write Money and Moments Through the Value Format Helper
+
+**ID:** `litespec/packs/svelte/ui-package#write-money-and-moments-through-the-value-format-helper`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A cell or text that shows money or a moment MUST be written by `formatMoney` or `formatMoment` of `value-format` with the pattern option the entry point names in `entryPointFormats`, which keeps money as exact decimal text from the record to the cell.
+
+**Rationale:** The entry point chooses one writing of an amount and one of a moment so that every screen reads the same, and a float or a hand-built string drifts from it. Exact decimal text keeps a sum of amounts equal to the amounts that make it.
+
+**Example:** Claimwick's expense list writes `84.20` in USD as `USD 84.20` and a Tokyo-zone submission once in the table header, and its amount never passes through a JavaScript number.
+
+**Reviewed for:** Does each money or moment value reach the screen through `value-format` with the entry point's pattern, with no number conversion of an amount?
 
 ### Verify Every Registry Block and Its Configurable Options
 

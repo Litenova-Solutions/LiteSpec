@@ -8,9 +8,9 @@ The employee reads the two queues, opens one expense from either queue, or start
 
 ## States
 
-- Loading: The queue rows show as placeholders while the expenses load.
-- Empty: Each queue says it is empty, and the page points to the new expense form.
-- Failed: The page says the expenses are unavailable and offers to try again.
+- loading: The queue rows show as placeholders while the expenses load.
+- empty: Each queue says it is empty, and the page points to the new expense form.
+- error: The page says the expenses are unavailable and offers to try again.
 
 ## Example
 

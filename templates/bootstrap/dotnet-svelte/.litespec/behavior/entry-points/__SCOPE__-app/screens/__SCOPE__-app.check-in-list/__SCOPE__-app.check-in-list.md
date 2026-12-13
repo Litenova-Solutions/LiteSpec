@@ -8,8 +8,8 @@ Ava scans the recorded check-ins to find one and opens it.
 
 ## States
 
-- Loading: the rows show as placeholders while the check-ins load.
-- Empty: the list says no check-in is recorded yet.
-- Failed: the list says the check-ins are unavailable and offers to try again.
+- loading: the rows show as placeholders while the check-ins load.
+- first-use: the list says no check-in is recorded yet.
+- error: the list says the check-ins are unavailable and offers to try again.
 
 The list offers the list use case. It leads to the check-in record and back home.

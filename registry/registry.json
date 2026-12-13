@@ -1676,27 +1676,45 @@
       }
     },
     {
-      "name": "litespec-rich-list-layout",
+      "name": "litespec-list-page",
       "type": "registry:block",
-      "title": "LiteSpec Rich List Layout",
-      "description": "Rich list page layout composing PageFrame with metric, toolbar, content, and pagination slots.",
+      "title": "LiteSpec List Page",
+      "description": "List page template: the header with its one command zone, a toolbar with the filters and the count, the results as a table, a bulk bar, and a pager past one page.",
       "registryDependencies": [
+        "button",
         "litespec-page-frame",
-        "litespec-metric-strip",
         "litespec-table-toolbar",
-        "litespec-layout-list-detail-helpers"
+        "litespec-data-table",
+        "litespec-empty-state",
+        "litespec-stack",
+        "litespec-status-badge",
+        "litespec-table-helpers",
+        "litespec-layout-list-detail-helpers",
+        "litespec-template-helpers",
+        "litespec-value-format"
       ],
       "files": [
         {
-          "path": "registry/blocks/RichListLayout.svelte",
+          "path": "registry/blocks/ListPage.svelte",
           "type": "registry:block",
-          "target": "src/lib/components/blocks/RichListLayout.svelte"
+          "target": "src/lib/components/blocks/ListPage.svelte"
         }
       ],
       "meta": {
-        "pattern": "list page (one toolbar and results group, an optional metric strip, a bulk bar and a pager shown only past one page)",
+        "pattern": "list page: header with one command zone, toolbar with filters and count, results, bulk bar, and a pager shown only past one page",
         "source": "docs/core/ui-page-types.md, List, read 2026-12-12",
-        "departures": [],
+        "departures": [
+          {
+            "what": "The template draws every cell from its column kind: money and moments from the entry point patterns, status as a StatusBadge, and the row name as the link.",
+            "why": "A route cannot choose a different alignment, numeral, zone or status tone than the record states, so one list reads the same in every product.",
+            "evidence": "registry/blocks/ListPage.svelte (columns, cellText, statusCell)"
+          },
+          {
+            "what": "The row link covers the whole row, not only its text.",
+            "why": "A row is one target at phone width, so the stretched link is the whole row. The link sits on the first text column, which names the row.",
+            "evidence": "registry/blocks/DataTable.svelte (linkColumnId, after:absolute after:inset-0, relative on the row)"
+          }
+        ],
         "regions": [
           "header",
           "toolbar",
@@ -1710,15 +1728,16 @@
         "states": [
           "ready",
           "loading",
-          "empty",
+          "first-use",
+          "no-results",
           "error",
           "forbidden"
         ],
         "archetypes": [
           "list"
         ],
-        "whenToUse": "A list page with a header, a toolbar, results, a bulk bar and a pager.",
-        "whenNotToUse": "A page with no list of records."
+        "whenToUse": "A list screen: a header with one command zone, a toolbar with the filters and the count, the rows as a table, a bulk bar, and a pager past one page.",
+        "whenNotToUse": "A page with no list of records, or a list of records drawn as cards (this template draws a table only)."
       }
     },
     {
@@ -2311,6 +2330,55 @@
         ],
         "whenToUse": "Code that needs the class and heading level of a layout primitive from one place.",
         "whenNotToUse": "Code that draws a layout; use Stack, Cluster, Grid, Split or Section."
+      }
+    },
+    {
+      "name": "litespec-value-format",
+      "type": "registry:lib",
+      "title": "LiteSpec Value Format",
+      "description": "Formats for a money amount and an instant from the record patterns: exact decimal money with the currency own decimals, and moments with the zone stated once or on every value.",
+      "files": [
+        {
+          "path": "registry/blocks/value-format.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/value-format.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "format each typed value from the pattern option the entry point names, with money kept as decimal text",
+        "source": "schemas/record.schema.yaml, the Writing an Amount and Writing a Moment options, read 2026-12-13; currency decimals from Intl.NumberFormat resolved options (ISO 4217)",
+        "departures": [
+          {
+            "what": "Money is decimal text and is checked and padded as text, never parsed into a number.",
+            "why": "A float rounds cents away in a display or a sum. The record stores money exact, so the display must not change it.",
+            "evidence": "registry/blocks/value-format.ts (formatMoney, decimalText)"
+          }
+        ],
+        "whenToUse": "A table or a page shows a money amount or an instant from a typed record field.",
+        "whenNotToUse": "Arithmetic on money: sum decimal text with exact decimal math, then format the result."
+      }
+    },
+    {
+      "name": "litespec-template-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Template Helpers",
+      "description": "Shared helpers of the page templates: the state tokens, the forced state from the address, the command shape, the filter control and the column priority by kind.",
+      "registryDependencies": [
+        "litespec-table-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/template-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/template-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure rules every page template reads: state tokens, one command shape, filter control by choice count, column priority by kind",
+        "source": "docs/core/ui-page-types.md, List, read 2026-12-12; composition plan sections 5.4 and 8.1 (.agents/audits/ui-registry/composition-system-plan-and-brief-2026-12-12.md), read 2026-12-13",
+        "departures": [],
+        "whenToUse": "A page template or a route reads the state token, the command shape, or the filter and column rules.",
+        "whenNotToUse": "A route that draws its own layout; use the page templates instead."
       }
     }
   ]

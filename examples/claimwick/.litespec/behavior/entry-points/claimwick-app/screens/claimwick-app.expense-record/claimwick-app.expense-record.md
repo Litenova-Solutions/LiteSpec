@@ -8,9 +8,9 @@ The reader checks the expense against its receipt, then acts depending on who th
 
 ## States
 
-- Loading: The expense facts show as placeholders while the expense loads.
-- Missing: The page says the expense does not exist and links back to the list.
-- Refused: The refusal sentence appears beside the action.
+- loading: The expense facts show as placeholders while the expense loads.
+- not-found: The page says the expense does not exist and links back to the list.
+- refused: The refusal sentence appears beside the action.
 
 ## Example
 

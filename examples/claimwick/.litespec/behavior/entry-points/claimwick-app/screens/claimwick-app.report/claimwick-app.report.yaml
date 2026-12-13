@@ -19,11 +19,11 @@ leadsTo:
 job: Finance reviews the reimbursed expenses and exports the approved expenses for the payout batch.
 archetype: report
 states:
-- name: Loading
+- name: loading
   shows: The rows show as placeholders while the report loads.
-- name: Empty
+- name: empty
   shows: The report says no expense is reimbursed yet.
-- name: Failed
+- name: error
   shows: The report says it is unavailable and offers to try again.
-- name: Refused
+- name: refused
   shows: The refusal sentence appears beside the export action.

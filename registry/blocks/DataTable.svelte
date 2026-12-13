@@ -258,6 +258,10 @@
   const visibleColumns = $derived(
     columns.filter((column) => !hiddenColumnSet.has(column.id)),
   );
+  // The row link sits on the first text column, the row name. A table with no visible text column links its first column.
+  const linkColumnId = $derived(
+    (visibleColumns.find((column) => column.kind === 'text') ?? visibleColumns[0])?.id,
+  );
   const selectedSet = $derived(new Set(selectedIds));
   const hasError = $derived(error !== null && error !== undefined && error !== '');
 
@@ -390,7 +394,7 @@
   {#if column.wrap === true}
     <span class="break-words [overflow-wrap:anywhere]">{text}</span>
   {:else if columnTruncates(column)}
-    <span class="inline-block max-w-full @md:max-w-[18rem] truncate align-bottom" title={text}>{text}</span>
+    <span class="block max-w-full @md:max-w-[18rem] truncate" title={text}>{text}</span>
   {:else}
     {text}
   {/if}
@@ -400,6 +404,7 @@
   {@const rowId = resolveRowId(entry.row, entry.index)}
   {@const actions = rowActions === undefined ? [] : rowActions(entry.row)}
   {@const linkHref = rowHref === undefined ? undefined : rowHref(entry.row)}
+  {@const rowLinked = linkHref !== null && linkHref !== undefined}
   {@const expanded = expandedIds.includes(rowId)}
   {@const firstVisibleColumn = visibleColumns[0]}
   {@const firstColumnText =
@@ -417,13 +422,14 @@
       rowHeightClass,
       'border-border/60 hover:bg-muted/35 data-[state=selected]:bg-muted/55',
       onRowClick !== undefined && 'cursor-pointer',
+      rowLinked && 'relative',
     )}
     onclick={onRowClick === undefined
       ? undefined
       : (event: MouseEvent) => handleRowClick(event, entry.row)}
   >
     {#if expandableRow !== undefined}
-      <Table.Cell class={cn('w-14 px-1 @md:w-11', cellPadClass)}>
+      <Table.Cell class={cn('w-14 px-1 @md:w-11', cellPadClass, rowLinked && 'relative z-10')}>
         <button
           type="button"
           class="text-muted-foreground hover:text-foreground focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2 inline-flex min-h-10 min-w-10 items-center justify-center rounded-sm transition-colors motion-reduce:transition-none @md:min-h-7 @md:min-w-7"
@@ -440,7 +446,7 @@
       </Table.Cell>
     {/if}
     {#if selectable}
-      <Table.Cell class={cellPadClass}>
+      <Table.Cell class={cn(cellPadClass, rowLinked && 'relative z-10')}>
         <label class="flex min-h-11 min-w-11 cursor-pointer items-center justify-center @md:min-h-6 @md:min-w-6">
           <Checkbox.Root
             class="min-h-6 min-w-6"
@@ -451,7 +457,7 @@
         </label>
       </Table.Cell>
     {/if}
-    {#each visibleColumns as column, columnIndex (column.id)}
+    {#each visibleColumns as column (column.id)}
       {@const kindClass = columnKindCellClass(column.kind)}
       <Table.Cell
         class={cn(
@@ -461,35 +467,37 @@
           kindClass !== '' ? 'text-foreground' : undefined,
           column.wrap === true ? 'whitespace-normal' : undefined,
           column.cellClass,
+          // The row name takes the width the other columns leave, and shrinks to fit a narrow container.
+          column.id === linkColumnId && columnTruncates(column) ? 'w-full max-w-0' : undefined,
         )}
       >
-        {#if columnIndex === 0 && linkHref !== null && linkHref !== undefined}
+        {#if column.id === linkColumnId && rowLinked}
           {#if column.cell !== undefined}
             <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
             <a
               href={linkHref}
-              class="block hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="block hover:underline after:absolute after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {@render column.cell(entry.row)}
+              {@render column.cell(entry.row, column.id)}
             </a>
           {:else}
             <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
             <a
               href={linkHref}
-              class="font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="block min-w-0 font-medium hover:underline after:absolute after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {@render cellText(column, entry.row)}
             </a>
           {/if}
         {:else if column.cell !== undefined}
-          {@render column.cell(entry.row)}
+          {@render column.cell(entry.row, column.id)}
         {:else}
           {@render cellText(column, entry.row)}
         {/if}
       </Table.Cell>
     {/each}
     {#if rowActions !== undefined}
-      <Table.Cell class={cn('w-auto text-end', cellPadClass)}>
+      <Table.Cell class={cn('w-auto text-end', cellPadClass, rowLinked && 'relative z-10')}>
         {#if actionControl === 'inline'}
           <div class="flex items-center justify-end gap-1">
             {#each actions as action, actionIndex (actionIndex)}

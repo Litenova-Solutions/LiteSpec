@@ -52,7 +52,7 @@ export type ProofTargetId =
   | "litespec/core/ui-ia#show-a-carried-document-beside-its-record"
   | "litespec/core/ui-ia#store-the-detail-level-with-the-person"
   | "litespec/core/ui-ia#use-plain-labels-on-default-level-screens"
-  | "litespec/core/ui-page-types#keep-screen-archetype-non-rendering"
+  | "litespec/core/ui-page-types#keep-screen-archetype-stack-neutral"
   | "litespec/core/ui-page-types#match-archetype-to-behavioral-job"
   | "litespec/core/ui-page-types#select-one-screen-archetype"
   | "litespec/core/ui-patterns#document-defaults-and-alternatives-for-multi-option-patterns"

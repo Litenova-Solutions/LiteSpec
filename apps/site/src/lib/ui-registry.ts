@@ -129,7 +129,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
     label: "Page Layouts",
     slugs: [
       "litespec-page-frame",
-      "litespec-rich-list-layout",
+      "litespec-list-page",
       "litespec-master-detail-layout",
       "litespec-dashboard-layout",
       "litespec-wizard-page-layout",
@@ -170,6 +170,8 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
     slugs: [
       "litespec-table-helpers",
       "litespec-chart-helpers",
+      "litespec-template-helpers",
+      "litespec-value-format",
       "litespec-combobox-helpers",
       "litespec-date-input-helpers",
       "litespec-layout-flow-helpers",

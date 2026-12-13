@@ -26,9 +26,9 @@ leadsTo:
 job: The reader checks the expense, then acts depending on who they are and what the state permits.
 archetype: detail
 states:
-- name: Loading
+- name: loading
   shows: The expense facts show as placeholders while the expense loads.
-- name: Missing
+- name: not-found
   shows: The page says the expense does not exist and links back to the list.
-- name: Refused
+- name: refused
   shows: The refusal sentence appears beside the action.

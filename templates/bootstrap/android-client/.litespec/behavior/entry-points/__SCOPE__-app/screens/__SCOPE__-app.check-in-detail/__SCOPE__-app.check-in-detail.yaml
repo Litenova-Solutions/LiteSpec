@@ -13,9 +13,9 @@ leadsTo:
 job: Ava reads the recorded state of the check-in she opened from the list.
 archetype: detail
 states:
-- name: Loading
+- name: loading
   shows: The rows show as placeholders while the check-in loads.
-- name: Empty
+- name: empty
   shows: The detail never shows empty; without an identifier it shows failed.
-- name: Failed
+- name: error
   shows: The detail says the check-in is unavailable.

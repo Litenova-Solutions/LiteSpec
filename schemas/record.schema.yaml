@@ -330,7 +330,7 @@ $defs:
       - $ref: '#/$defs/aggregateId'
       - $ref: '#/$defs/ruleTableId'
   screenState:
-    description: One state a screen can show, and what the screen shows in it.
+    description: One state a screen can show besides its ready state, and what the screen shows in it. The name is one of the nine display state tokens.
     type: object
     additionalProperties: false
     required:
@@ -338,7 +338,18 @@ $defs:
     - shows
     properties:
       name:
-        $ref: '#/$defs/nonEmptyString'
+        description: 'The display state: loading, empty (no data), first-use (a list with no data yet), no-results (a filtered list with no match), not-found, forbidden, error, submitting, or refused.'
+        type: string
+        enum:
+        - loading
+        - empty
+        - first-use
+        - no-results
+        - not-found
+        - forbidden
+        - error
+        - submitting
+        - refused
       shows:
         $ref: '#/$defs/nonEmptyString'
       detailLevel:
@@ -5274,8 +5285,8 @@ $defs:
               x-reads-as: offers in mode
               x-read-back-as: is offered in mode by
       states:
+        description: The display states the screen declares besides its ready state; a screen that draws only its ready state declares none.
         type: array
-        minItems: 1
         items:
           $ref: '#/$defs/screenState'
       ruleTable:

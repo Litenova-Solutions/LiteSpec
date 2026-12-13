@@ -8,9 +8,9 @@ Ava reads the recorded state of the check-in she opened from the list. The detai
 
 ## States
 
-- Loading: The rows show as placeholders while the check-in loads.
-- Empty: The detail never shows empty; without an identifier it shows failed.
-- Failed: The detail says the check-in is unavailable.
+- loading: The rows show as placeholders while the check-in loads.
+- empty: The detail never shows empty; without an identifier it shows failed.
+- error: The detail says the check-in is unavailable.
 
 ## Example
 

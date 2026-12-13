@@ -16,9 +16,9 @@ leadsTo:
 job: The employee confirms the expense was submitted and chooses to view it or return to the expenses.
 archetype: outcome
 states:
-- name: Loading
+- name: loading
   shows: The confirmation shows as placeholders while the expense loads.
-- name: Missing
+- name: not-found
   shows: The page says the expense does not exist and links back to the list.
-- name: Failed
+- name: error
   shows: The page says the expense could not be loaded and offers to try again.

@@ -147,7 +147,7 @@
 		'litespec-shell-topbar',
 		'litespec-shell-auth',
 		'litespec-page-frame',
-		'litespec-rich-list-layout',
+		'litespec-list-page',
 		'litespec-master-detail-layout',
 		'litespec-dashboard-layout',
 		'litespec-wizard-page-layout',

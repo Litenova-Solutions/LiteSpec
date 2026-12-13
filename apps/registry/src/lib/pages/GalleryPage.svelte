@@ -6,18 +6,19 @@
 	import { mode, setMode } from 'mode-watcher';
 	import { untrack } from 'svelte';
 	import CustomExpenseOverview from './CustomExpenseOverview.svelte';
+	import ListExpenses from './ListExpenses.svelte';
 	import GalleryControls from './GalleryControls.svelte';
 	import { galleryEntryOf, galleryStateOf, galleryThemeOf } from './gallery.js';
 
 	const entry = $derived(galleryEntryOf(page.params.slug ?? ''));
 	// Prerendering forbids reading the query, so the page draws its defaults on the server
 	// and takes state, theme and controls from the address once it runs in the browser.
-	let query = $state(new URLSearchParams());
+	let query = $state<URLSearchParams>(new URLSearchParams());
 	$effect(() => {
-		query = new URLSearchParams(page.url.searchParams);
+		query = new URLSearchParams(page.url.search);
 	});
 
-	const state = $derived(galleryStateOf(query.get('state')));
+	const pageState = $derived(entry === undefined ? 'ready' : galleryStateOf(query.get('state'), entry));
 	const theme = $derived(galleryThemeOf(query.get('theme')));
 	const showControls = $derived(query.get('controls') !== '0');
 
@@ -57,7 +58,7 @@
 </svelte:head>
 
 {#if showControls}
-	<GalleryControls {state} {theme} />
+	<GalleryControls state={pageState} states={entry?.states ?? []} {theme} />
 {/if}
 
 {#if entry !== undefined}
@@ -68,6 +69,10 @@
 		brandHref="#home"
 		currentPath="#expenses"
 	>
-		<CustomExpenseOverview {state} />
+		{#if entry?.archetype === 'list'}
+			<ListExpenses state={pageState} />
+		{:else}
+			<CustomExpenseOverview state={pageState} />
+		{/if}
 	</AppShell>
 {/if}

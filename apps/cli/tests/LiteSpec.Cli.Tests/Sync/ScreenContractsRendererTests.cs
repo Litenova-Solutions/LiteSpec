@@ -18,14 +18,16 @@ public sealed class ScreenContractsRendererTests
                 "detail",
                 ["use-case/lending.list-loans"],
                 ["permission/read-loans"],
-                [new ScreenContractsRenderer.LeadsToTarget("screen/library-app.loan-review", "/loans/{loanId}/review")]),
+                [new ScreenContractsRenderer.LeadsToTarget("screen/library-app.loan-review", "/loans/{loanId}/review")],
+                ["loading", "error"]),
             new(
                 "screen/library-app.loan-list",
                 "/loans",
                 "list",
                 ["use-case/lending.borrow-copy", "use-case/lending.list-loans"],
                 ["permission/borrow-copy"],
-                []),
+                [],
+                ["first-use", "no-results"]),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -67,7 +69,8 @@ public sealed class ScreenContractsRendererTests
                 [
                     new ScreenContractsRenderer.LeadsToTarget("screen/library-app.hosted", null),
                     new ScreenContractsRenderer.LeadsToTarget("screen/library-app.returns", "/returns"),
-                ]),
+                ],
+                ["empty"]),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -95,6 +98,7 @@ public sealed class ScreenContractsRendererTests
                 "custom",
                 [],
                 [],
+                [],
                 []),
         };
 
@@ -116,7 +120,7 @@ public sealed class ScreenContractsRendererTests
     [InlineData("id", "id")]
     [InlineData("text", "text")]
     [InlineData("email", "text")]
-    [InlineData("boolean", "text")]
+    [InlineData("boolean", "status")]
     [InlineData("duration", "text")]
     [InlineData("object", "text")]
     [InlineData("list", "text")]
@@ -125,6 +129,97 @@ public sealed class ScreenContractsRendererTests
     public void EachRecordTypeMapsToItsColumnKind(string recordType, string expected)
     {
         Assert.Equal(expected, ScreenContractsRenderer.ColumnKindOf(recordType, isLifecycleState: false));
+    }
+
+    /// <summary>Each screen renders its declared display states in record order, and a screen with none renders an empty tuple.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ScreensRenderTheirDisplayStatesInRecordOrder()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new("screen/library-app.loan-list", "/loans", "list", [], [], [], ["first-use", "no-results", "error"]),
+            new("screen/library-app.start", "/", "landing", [], [], [], []),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains("    states: [\"first-use\", \"no-results\", \"error\"] as const,", text);
+        Assert.Contains("    states: [] as const,", text);
+    }
+
+    /// <summary>A list screen renders its filters, row identity, row target and page size; a null row target renders null.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ListScreenRendersItsFiltersIdentityRowTargetAndPageSize()
+    {
+        var list = new ScreenContractsRenderer.ScreenList(
+            [new ScreenContractsRenderer.ScreenFilter("state", ["Submitted", "Approved"])],
+            "expenseId",
+            "screen/claimwick-app.expense-record",
+            25);
+        var withoutTarget = new ScreenContractsRenderer.ScreenList([], "expenseId", null, 10);
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new("screen/claimwick-app.expense-list", "/expenses", "list", [], [], [], ["first-use"], [], list),
+            new("screen/library-app.loan-list", "/loans", "list", [], [], [], ["first-use"], [], withoutTarget),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains(
+            "    list: {\n"
+            + "      filters: [\n"
+            + "        { name: \"state\", choices: [\"Submitted\", \"Approved\"] as const },\n"
+            + "      ] as const,\n"
+            + "      identity: \"expenseId\",\n"
+            + "      rowOpens: \"screen/claimwick-app.expense-record\",\n"
+            + "      defaultLimit: 25,\n"
+            + "    } as const,",
+            text);
+        Assert.Contains(
+            "      filters: [] as const,\n"
+            + "      identity: \"expenseId\",\n"
+            + "      rowOpens: null,\n"
+            + "      defaultLimit: 10,\n",
+            text);
+        Assert.Equal(2, text.Split("    list: {").Length - 1);
+    }
+
+    /// <summary>A list over an unpaged query renders its list block with a null default limit, and a paged list renders its page size.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void AnUnpagedListRendersANullDefaultLimitAndAPagedListItsPageSize()
+    {
+        var unpaged = new ScreenContractsRenderer.ScreenList([], "checkInId", null, null);
+        var paged = new ScreenContractsRenderer.ScreenList([], "expenseId", null, 25);
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new("screen/library-app.check-in-list", "/check-ins", "list", [], [], [], ["first-use"], [], unpaged),
+            new("screen/claimwick-app.expense-list", "/expenses", "list", [], [], [], ["first-use"], [], paged),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains("      defaultLimit: null,\n", text);
+        Assert.Contains("      defaultLimit: 25,\n", text);
+        Assert.Equal(2, text.Split("    list: {").Length - 1);
+    }
+
+    /// <summary>A screen that is not a list renders neither columns nor a list block.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ANonListScreenRendersNoListBlock()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new("screen/claimwick-app.home", "/", "home", [], [], [], ["empty"]),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.DoesNotContain("list: {", text);
+        Assert.DoesNotContain("columns:", text);
     }
 
     /// <summary>A choice that is the lifecycle state of the aggregate the query reads maps to status; no other type does.</summary>
@@ -161,8 +256,8 @@ public sealed class ScreenContractsRendererTests
         };
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/claimwick-app.expense-list", "/expenses", "list", [], [], [], columns),
-            new("screen/claimwick-app.home", "/", "home", [], [], []),
+            new("screen/claimwick-app.expense-list", "/expenses", "list", [], [], [], ["first-use"], columns),
+            new("screen/claimwick-app.home", "/", "home", [], [], [], ["loading"]),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -185,7 +280,7 @@ public sealed class ScreenContractsRendererTests
     {
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/library-app.loan-list", "/loans", "list", [], [], [], []),
+            new("screen/library-app.loan-list", "/loans", "list", [], [], [], ["first-use"], []),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);

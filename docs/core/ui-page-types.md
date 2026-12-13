@@ -66,7 +66,13 @@ Claimwick reviews the computed period figures and locks the period from that sin
 
 ### Screen Contracts, Not Rendering
 
-`litespec sync` can emit typed screen-contract data and contract glue, including `screen-contracts.generated.ts`. A screen contract carries `id`, `route`, `archetype`, typed route-parameter href builders for `route` and `leadsTo`, offered use-case identifiers, and permissions attached to the screen. It does not emit generated page components, rendering templates, layout maps, styles, or widths; frontend routes are written by hand from actual screen behavior and idiomatic components.
+`litespec sync` can emit typed screen-contract data and contract glue, including `screen-contracts.generated.ts`. A screen contract carries `id`, `route`, `archetype`, typed route-parameter href builders for `route` and `leadsTo`, offered use-case identifiers, permissions attached to the screen, and the `states` the screen declares, in record order, from the nine display state tokens of the [UI Information Architecture page](ui-ia.md).
+
+A list screen also carries `columns`, one per field of its list query, with the table column kind its record type gives: `money`, `quantity`, `date`, `date-time`, `status`, `id` or `text`. Its `list` holds the `filters` (each caller choice input with its choices), the row `identity` (the id field the rows list as unique), `rowOpens` (the detail screen whose route takes that identity, or null) and the query's `defaultLimit`. The `defaultLimit` is the query's page size, or `null` when the query is not paged (paging mode `none`), so the list shows every row it returns.
+
+The contract is read by the route that binds it and by the list template, which draws the states, columns and filters from it.
+
+It does not emit generated page components, rendering templates, layout maps, styles, or widths; frontend routes are written by hand from actual screen behavior and idiomatic components.
 
 ## Standards
 
@@ -104,21 +110,21 @@ Claimwick reviews the computed period figures and locks the period from that sin
 
 **Reviewed for:** Compare `job`, `offers`, `states`, `leadsTo`, and `archetype`, checking that `custom` appears only when no listed archetype fits better.
 
-### Keep Screen Archetype Non-Rendering
+### Keep Screen Archetype Stack-Neutral
 
-**ID:** `litespec/core/ui-page-types#keep-screen-archetype-non-rendering`
+**ID:** `litespec/core/ui-page-types#keep-screen-archetype-stack-neutral`
 
 **Strength:** required
 
 **Applies to:** artifact: record:screen
 
-**Statement:** The `archetype` field MUST NOT select a generated component, page region, layout, width, style, token, or rendering contract.
+**Statement:** The `archetype` field MUST NOT state a component, page region, layout, width, style, token, or rendering contract of any stack; each stack pack maps every archetype to its own default page template.
 
-**Rationale:** Keeping rendering decisions outside this field preserves portable behavioral intent and lets each frontend choose components that serve the actual screen job.
+**Rationale:** A record that states no rendering keeps the same intent for a browser, a phone and a terminal. The mapping from archetype to template belongs to the stack, where it can change without touching a record.
 
-**Example:** Claimwick's `list` expense screen and `workbench` flagged-expense review can render differently because their `job`, `offers`, `states`, and content differ, and neither archetype creates or needs a matching component.
+**Example:** Claimwick's `list` expense screen states no component. The Svelte pack maps `list` to `ListPage` and an Android pack can map it to its own list screen, and the screen record is the same in both.
 
-**Reviewed for:** Inspect screen records and route code, checking that no archetype name is read as a generated component, region map, layout, width, style, token, or rendering contract.
+**Reviewed for:** Inspect screen records, checking that no archetype value or field beside it states a component, region map, layout, width, style, token, or rendering contract, and that each stack pack maps every archetype to one default page template.
 
 ## Conventions
 

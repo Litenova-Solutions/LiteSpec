@@ -20,7 +20,7 @@ public sealed class ClaimwickExampleTests
         AssertPasses(result);
         // The covered findings sit under their waivers (including the erasure example
         // waiver added alongside the process/erasure records).
-        Assert.Contains("0 findings, 0 blocking, 27 covered.", result.Output);
+        Assert.Contains("0 findings, 0 blocking, 20 covered.", result.Output);
     }
 
     static void AssertPasses(CliResult result) => Assert.True(result.Status == 0, result.Output);

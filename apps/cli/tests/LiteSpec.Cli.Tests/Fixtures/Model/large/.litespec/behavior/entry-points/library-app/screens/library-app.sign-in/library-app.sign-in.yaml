@@ -12,9 +12,5 @@ leadsTo:
 job: The reader signs in to start a session, or recovers access to their account.
 archetype: auth
 states:
-- name: Ready
-  shows: The screen asks for the reader's email and password and offers to send a reset link.
-- name: Refused
+- name: refused
   shows: The screen says the email and password do not match and keeps the email filled in.
-- name: Reset Sent
-  shows: The screen says a reset link was sent to the reader's email.

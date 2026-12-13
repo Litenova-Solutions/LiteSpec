@@ -8,9 +8,9 @@ The manager enters the threshold with its currency and saves it, which sets the 
 
 ## States
 
-- Working: The save action shows it is working and takes no second press.
-- Refused: The refusal sentence appears beside the section it concerns.
-- Failed: The section offers to try again and keeps every value entered.
+- submitting: The save action shows it is working and takes no second press.
+- refused: The refusal sentence appears beside the section it concerns.
+- error: The section offers to try again and keeps every value entered.
 
 ## Example
 

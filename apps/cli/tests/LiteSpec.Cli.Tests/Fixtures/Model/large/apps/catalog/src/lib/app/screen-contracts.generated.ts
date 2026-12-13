@@ -7,6 +7,7 @@ export const screens = {
     href: (): string => "/",
     offers: [] as const,
     permissions: [] as const,
+    states: [] as const,
     leadsTo: {
       "screen/library-app.sign-in": (): string => "/sign-in",
     } as const,
@@ -18,6 +19,7 @@ export const screens = {
     href: (): string => "/holds/new",
     offers: ["use-case/lending.place-hold"] as const,
     permissions: ["permission/place-hold"] as const,
+    states: ["refused"] as const,
     leadsTo: {
       "screen/library-app.loans": (): string => "/loans",
     } as const,
@@ -29,12 +31,7 @@ export const screens = {
     href: (): string => "/loans",
     offers: ["use-case/lending.borrow-copy", "use-case/lending.cancel-hold", "use-case/lending.extend-loan", "use-case/lending.list-loans", "use-case/lending.place-hold", "use-case/lending.register-copy", "use-case/lending.retire-copy", "use-case/lending.return-copy"] as const,
     permissions: ["permission/borrow-copy", "permission/manage-copies", "permission/place-hold", "permission/read-loans"] as const,
-    columns: [
-      { name: "loan", kind: "id" },
-      { name: "copy", kind: "id" },
-      { name: "reader", kind: "text" },
-      { name: "dueDate", kind: "date" },
-    ] as const,
+    states: ["empty", "loading", "error"] as const,
     leadsTo: {
       "screen/library-app.loan": (params: { loan: string | number }): string => `/loans/${params.loan}`,
       "screen/library-app.place-hold": (): string => "/holds/new",
@@ -48,6 +45,7 @@ export const screens = {
     href: (params: { loan: string | number }): string => `/loans/${params.loan}`,
     offers: ["use-case/lending.read-loan"] as const,
     permissions: ["permission/read-loans"] as const,
+    states: ["loading", "not-found", "error"] as const,
     leadsTo: {} as const,
   },
   "screen/library-app.shelf-check": {
@@ -57,6 +55,7 @@ export const screens = {
     href: (): string => "/shelf-check",
     offers: ["use-case/lending.register-copy", "use-case/lending.retire-copy"] as const,
     permissions: ["permission/manage-copies"] as const,
+    states: [] as const,
     leadsTo: {} as const,
   },
   "screen/library-app.sign-in": {
@@ -66,6 +65,7 @@ export const screens = {
     href: (): string => "/sign-in",
     offers: [] as const,
     permissions: [] as const,
+    states: ["refused"] as const,
     leadsTo: {
       "screen/library-app.loans": (): string => "/loans",
     } as const,

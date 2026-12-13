@@ -74,7 +74,7 @@ internal sealed class RegistryValidator
     private static readonly string[] HeadingPolicyTokens = ["none", "section", "page"];
 
     /// <summary>The states a UI Registry item may draw itself (plan 5.5 rule 7).</summary>
-    private static readonly string[] StateTokens = ["ready", "empty", "loading", "error", "forbidden", "first-use", "no-results"];
+    private static readonly string[] StateTokens = ["ready", "empty", "loading", "error", "forbidden", "first-use", "no-results", "not-found", "submitting", "refused"];
 
     /// <summary>The archetypes a UI Registry item may serve (plan 5.4).</summary>
     private static readonly string[] ArchetypeTokens =

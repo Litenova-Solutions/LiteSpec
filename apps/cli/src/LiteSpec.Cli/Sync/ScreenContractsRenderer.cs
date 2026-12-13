@@ -19,6 +19,18 @@ static class ScreenContractsRenderer
     /// <param name="Kind">The column kind, one of the kinds the table helper accepts.</param>
     public sealed record ScreenColumn(string Name, string Kind);
 
+    /// <summary>One filter of a list screen: a choice input of its list query and the choices it offers.</summary>
+    /// <param name="Name">The input name.</param>
+    /// <param name="Choices">The choices in record order.</param>
+    public sealed record ScreenFilter(string Name, IReadOnlyList<string> Choices);
+
+    /// <summary>The list facts of a list screen, read from its list query and its paging.</summary>
+    /// <param name="Filters">The choice inputs of the query the caller sets, in record order.</param>
+    /// <param name="Identity">The output field that names a row, such as the expense identifier.</param>
+    /// <param name="RowOpens">The detail screen a row opens, or null when no detail screen takes the identity as its route parameter.</param>
+    /// <param name="DefaultLimit">The default page size of the query, or null when the query is not paged and the list shows every row it returns.</param>
+    public sealed record ScreenList(IReadOnlyList<ScreenFilter> Filters, string Identity, string? RowOpens, int? DefaultLimit);
+
     /// <summary>The entry point formats a frontend renders its tables with.</summary>
     /// <param name="Money">The money pattern name the entry point declares.</param>
     /// <param name="Moment">The moment pattern name the entry point declares.</param>
@@ -31,7 +43,9 @@ static class ScreenContractsRenderer
     /// <param name="Offers">The offered use-case ids in identifier order.</param>
     /// <param name="Permissions">The required permission ids in identifier order.</param>
     /// <param name="LeadsTo">The screens reached in one step with their routes, in identifier order.</param>
-    /// <param name="Columns">The columns of the screen's list query in output order, or null when the screen offers no list query.</param>
+    /// <param name="States">The display states the screen declares besides its ready state, in record order.</param>
+    /// <param name="Columns">The columns of the screen's list query in output order; null for a screen that is not a list.</param>
+    /// <param name="List">The list facts of a list screen; null when the screen is not a list or its query names no row identity.</param>
     public sealed record ScreenContract(
         string Id,
         string Route,
@@ -39,13 +53,15 @@ static class ScreenContractsRenderer
         IReadOnlyList<string> Offers,
         IReadOnlyList<string> Permissions,
         IReadOnlyList<LeadsToTarget> LeadsTo,
-        IReadOnlyList<ScreenColumn>? Columns = null);
+        IReadOnlyList<string> States,
+        IReadOnlyList<ScreenColumn>? Columns = null,
+        ScreenList? List = null);
 
     /// <summary>
     ///     Maps the type of one record field to the table column kind a list shows it with. This is the only
     ///     place the mapping lives: money to money; decimal and integer to quantity; date, date-time and id to
-    ///     themselves; a choice that is the lifecycle state of the aggregate a query reads to status; every other
-    ///     type, including boolean and duration, to text.
+    ///     themselves; a boolean and a choice that is the lifecycle state of the aggregate a query reads to
+    ///     status; every other type, including duration, to text.
     /// </summary>
     /// <param name="recordType">The record field type, such as money or date-time.</param>
     /// <param name="isLifecycleState">Whether a choice field holds the lifecycle state of the aggregate the query reads.</param>
@@ -58,6 +74,7 @@ static class ScreenContractsRenderer
             "date" => "date",
             "date-time" => "date-time",
             "id" => "id",
+            "boolean" => "status",
             "choice" when isLifecycleState => "status",
             _ => "text",
         };
@@ -98,9 +115,16 @@ static class ScreenContractsRenderer
             lines.Add($"    offers: [{OffersList(screen.Offers)}] as const,");
             lines.Add($"    permissions: [{OffersList(screen.Permissions)}] as const,");
 
+            lines.Add($"    states: [{OffersList(screen.States)}] as const,");
+
             if (screen.Columns is not null)
             {
                 lines.AddRange(ColumnsLines(screen.Columns));
+            }
+
+            if (screen.List is not null)
+            {
+                lines.AddRange(ListLines(screen.List));
             }
 
             if (screen.LeadsTo.Count == 0)
@@ -227,6 +251,38 @@ static class ScreenContractsRenderer
         }
 
         lines.Add("    ] as const,");
+        return lines;
+    }
+
+    /// <summary>The list block of one list screen: its filters, row identity, row target and default page size.</summary>
+    /// <param name="list">The list facts of the screen.</param>
+    /// <returns>The lines of the list property.</returns>
+    private static List<string> ListLines(ScreenList list)
+    {
+        var lines = new List<string> { "    list: {" };
+
+        if (list.Filters.Count == 0)
+        {
+            lines.Add("      filters: [] as const,");
+        }
+        else
+        {
+            lines.Add("      filters: [");
+
+            foreach (var filter in list.Filters)
+            {
+                lines.Add($"        {{ name: \"{SyncNaming.EscapeLiteral(filter.Name)}\", choices: [{OffersList(filter.Choices)}] as const }},");
+            }
+
+            lines.Add("      ] as const,");
+        }
+
+        lines.Add($"      identity: \"{SyncNaming.EscapeLiteral(list.Identity)}\",");
+        lines.Add(list.RowOpens is null
+            ? "      rowOpens: null,"
+            : $"      rowOpens: \"{SyncNaming.EscapeLiteral(list.RowOpens)}\",");
+        lines.Add($"      defaultLimit: {(list.DefaultLimit is { } limit ? limit.ToString(System.Globalization.CultureInfo.InvariantCulture) : "null")},");
+        lines.Add("    } as const,");
         return lines;
     }
 

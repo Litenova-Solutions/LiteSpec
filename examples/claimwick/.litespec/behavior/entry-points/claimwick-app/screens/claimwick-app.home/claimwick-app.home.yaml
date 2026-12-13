@@ -22,9 +22,9 @@ leadsTo:
 job: The employee sees what waits for a decision and opens one expense or starts a new one.
 archetype: home
 states:
-- name: Loading
+- name: loading
   shows: The queue rows show as placeholders while the expenses load.
-- name: Empty
+- name: empty
   shows: Each queue says it is empty and the page points to the new expense form.
-- name: Failed
+- name: error
   shows: The page says the expenses are unavailable and offers to try again.

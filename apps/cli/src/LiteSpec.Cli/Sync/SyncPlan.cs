@@ -263,27 +263,61 @@ static class SyncPlan
                 leadsTo.Add(new ScreenContractsRenderer.LeadsToTarget(target, targetRoute));
             }
 
+            var states = ObjectsIn(screen.Raw, RecordFields.States)
+                .Select(state => JsonString(state, RecordFields.Name) ?? "")
+                .Where(name => name.Length > 0)
+                .ToList();
+            var archetype = screen.Field(ArchetypeField) ?? "";
+            var listFacts = archetype == ListArchetype ? ListFactsOf(model, offers) : null;
+            ScreenContractsRenderer.ScreenList? list = null;
+
+            if (listFacts is { Identity: { } identity })
+            {
+                list = new ScreenContractsRenderer.ScreenList(
+                    listFacts.Filters,
+                    identity,
+                    RowOpensOf(model, leadsTo, identity),
+                    listFacts.DefaultLimit);
+            }
+
             contracts.Add(new ScreenContractsRenderer.ScreenContract(
                 screen.Id,
                 route,
-                screen.Field(ArchetypeField) ?? "",
+                archetype,
                 offers,
                 [.. permissions],
                 leadsTo,
-                ListColumnsOf(model, offers)));
+                states,
+                listFacts?.Columns,
+                list));
         }
 
         return contracts;
     }
 
+    /// <summary>The archetype whose screens carry columns and list facts.</summary>
+    private const string ListArchetype = "list";
+
+    /// <summary>The list facts a list screen reads from its first offered list query.</summary>
+    /// <param name="Columns">The columns in output order, each with the kind its record type gives.</param>
+    /// <param name="Filters">The choice inputs the caller sets, in record order.</param>
+    /// <param name="Identity">The row identity field, or null when the rows name none.</param>
+    /// <param name="DefaultLimit">The default page size, or null when the query is not paged.</param>
+    private sealed record ListFacts(
+        IReadOnlyList<ScreenContractsRenderer.ScreenColumn> Columns,
+        IReadOnlyList<ScreenContractsRenderer.ScreenFilter> Filters,
+        string? Identity,
+        int? DefaultLimit);
+
     /// <summary>
-    ///     The columns of the list query a screen offers: the fields of the first list output of the first
-    ///     offered query that has one, in output order, each with the kind its record type gives.
+    ///     The list facts of the list query a screen offers: the fields of the first list output of the first
+    ///     offered query that has one, in output order, each with the kind its record type gives; the caller
+    ///     choice inputs; the row identity; and the page size.
     /// </summary>
     /// <param name="model">The built project model holding the use case and aggregate records.</param>
     /// <param name="offers">The offered use-case ids in identifier order.</param>
-    /// <returns>The columns, or null when no offered query returns a list.</returns>
-    private static List<ScreenContractsRenderer.ScreenColumn>? ListColumnsOf(ProjectModel model, IReadOnlyList<string> offers)
+    /// <returns>The list facts, or null when no offered query returns a list.</returns>
+    private static ListFacts? ListFactsOf(ProjectModel model, IReadOnlyList<string> offers)
     {
         foreach (var offered in offers)
         {
@@ -310,19 +344,98 @@ static class SyncPlan
                         continue;
                     }
 
-                    return ObjectsIn(items, RecordFields.Fields)
+                    var fields = ObjectsIn(items, RecordFields.Fields).ToList();
+                    var columns = fields
                         .Select(field => new ScreenContractsRenderer.ScreenColumn(
                             JsonString(field, RecordFields.Name) ?? "",
                             ScreenContractsRenderer.ColumnKindOf(
                                 JsonString(field, RecordFields.Type),
                                 IsLifecycleChoice(field, readStates))))
                         .ToList();
+
+                    return new ListFacts(columns, FiltersOf(query), IdentityOf(items, fields), PageSizeOf(query));
                 }
             }
         }
 
         return null;
     }
+
+    /// <summary>The choice inputs a query takes from its caller, with their choices in record order.</summary>
+    /// <param name="query">The query use-case record.</param>
+    /// <returns>One filter per caller choice input.</returns>
+    private static List<ScreenContractsRenderer.ScreenFilter> FiltersOf(Record query) =>
+        ObjectsIn(query.Raw, RecordFields.Inputs)
+            .Where(input => JsonString(input, RecordFields.Origin) == "caller"
+                && JsonString(input, RecordFields.Type) == RecordFields.Choice)
+            .Select(input => new ScreenContractsRenderer.ScreenFilter(
+                JsonString(input, RecordFields.Name) ?? "",
+                JsonStrings(input, RecordFields.Choices)))
+            .ToList();
+
+    /// <summary>
+    ///     The row identity: the id field the rows list as unique, else the first id field that names the aggregate
+    ///     it identifies. Null when the rows carry no such field.
+    /// </summary>
+    /// <param name="items">The row item node of the list output.</param>
+    /// <param name="fields">The row fields in output order.</param>
+    /// <returns>The identity field name, or null.</returns>
+    private static string? IdentityOf(JsonElement items, IReadOnlyList<JsonElement> fields)
+    {
+        var unique = JsonStrings(items, RecordFields.Unique);
+        var ids = fields.Where(field => JsonString(field, RecordFields.Type) == RecordFields.Id).ToList();
+
+        return ids.Select(field => JsonString(field, RecordFields.Name))
+                .FirstOrDefault(name => name is not null && unique.Contains(name))
+            ?? ids.Where(field => field.TryGetProperty(RecordFields.Identifies, out _))
+                .Select(field => JsonString(field, RecordFields.Name))
+                .FirstOrDefault(name => name is { Length: > 0 });
+    }
+
+    /// <summary>The default page size of a query that pages its result, or null when it declares none.</summary>
+    /// <param name="query">The query use-case record.</param>
+    /// <returns>The default limit, or null.</returns>
+    private static int? PageSizeOf(Record query)
+    {
+        if (query.Raw.TryGetProperty(RecordFields.Paging, out var paging)
+            && paging.ValueKind == JsonValueKind.Object
+            && JsonString(paging, RecordFields.Mode) == "pages"
+            && paging.TryGetProperty(RecordFields.DefaultLimit, out var limit)
+            && limit.TryGetInt32(out var value))
+        {
+            return value;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     The detail screen a row opens: the first leadsTo target of archetype detail whose route takes the row
+    ///     identity as its parameter. Null when no target does.
+    /// </summary>
+    /// <param name="model">The built project model holding the target screens.</param>
+    /// <param name="leadsTo">The screens the list leads to, in identifier order.</param>
+    /// <param name="identity">The row identity field name.</param>
+    /// <returns>The target screen id, or null.</returns>
+    private static string? RowOpensOf(ProjectModel model, IReadOnlyList<ScreenContractsRenderer.LeadsToTarget> leadsTo, string identity) =>
+        leadsTo.FirstOrDefault(target => model.ById.TryGetValue(target.Id, out var reached)
+            && reached.Field(ArchetypeField) == "detail"
+            && target.Route is { } route
+            && route.Contains("{" + identity + "}", StringComparison.Ordinal))?.Id;
+
+    /// <summary>The string entries of one array property, in order.</summary>
+    /// <param name="node">The object holding the array.</param>
+    /// <param name="key">The array property name.</param>
+    /// <returns>The string entries, or none when the property is absent or not an array.</returns>
+    private static List<string> JsonStrings(JsonElement node, string key) =>
+        node.ValueKind == JsonValueKind.Object
+        && node.TryGetProperty(key, out var array)
+        && array.ValueKind == JsonValueKind.Array
+            ? array.EnumerateArray()
+                .Where(entry => entry.ValueKind == JsonValueKind.String)
+                .Select(entry => entry.GetString()!)
+                .ToList()
+            : [];
 
     /// <summary>Whether a choice field holds only lifecycle states of the aggregates its query reads.</summary>
     /// <param name="field">The output field record node.</param>

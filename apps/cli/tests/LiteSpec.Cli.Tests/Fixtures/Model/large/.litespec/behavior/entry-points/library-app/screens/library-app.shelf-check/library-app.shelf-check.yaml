@@ -12,10 +12,4 @@ serves:
 leadsTo: []
 job: The librarian walks a shelf and registers or retires each scanned copy.
 archetype: custom
-states:
-- name: Ready
-  shows: The screen asks for the next scanned copy and offers to register it or retire it.
-- name: Registered
-  shows: The screen says the copy is registered on its home shelf.
-- name: Retired
-  shows: The screen says the copy is retired from the shelf.
+states: []

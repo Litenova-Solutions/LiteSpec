@@ -68,7 +68,8 @@ export interface DataTableColumn<T> {
   accessor?: (row: T) => string | number | null | undefined;
   sortable?: boolean;
   sortValue?: (row: T) => string | number;
-  cell?: Snippet<[T]>;
+  /** Draws the cell. Receives the row and the column id, so one snippet can draw several columns. */
+  cell?: Snippet<[T, string]>;
   headerClass?: string;
   cellClass?: string;
   /** Container-size visibility tier. Defaults to primary. */

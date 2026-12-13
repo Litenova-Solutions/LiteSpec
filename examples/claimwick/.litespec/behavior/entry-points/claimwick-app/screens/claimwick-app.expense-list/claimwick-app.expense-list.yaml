@@ -21,9 +21,11 @@ leadsTo:
 job: The employee scans the list for one expense, opens it to read or act on it, or starts a new one.
 archetype: list
 states:
-- name: Empty
+- name: first-use
   shows: The list says it is empty and points to the new expense form.
-- name: Loading
+- name: no-results
+  shows: The toolbar stays, and the list says no expense matches the state filter and offers to clear it.
+- name: loading
   shows: The rows show as placeholders while the list loads.
-- name: Failed
+- name: error
   shows: The page says the list is unavailable and offers to try again.

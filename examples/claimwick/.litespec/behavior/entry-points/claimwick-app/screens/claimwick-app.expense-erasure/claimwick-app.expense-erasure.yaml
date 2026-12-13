@@ -16,9 +16,9 @@ leadsTo:
 job: Finance confirms the expense, then erases its personal data.
 archetype: form
 states:
-- name: Working
+- name: submitting
   shows: The erase action shows it is working and takes no second press.
-- name: Refused
+- name: refused
   shows: The refusal sentence appears beside the erase action.
-- name: Failed
+- name: error
   shows: The page offers to try again.

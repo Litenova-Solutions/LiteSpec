@@ -26,7 +26,9 @@ For each frontend whose project file entry names a `client`, the command also wr
 - `permissions.ts` holds every declared permission id as a const object with its `PermissionId` type.
 - `capabilities.ts` maps each screen route to the permissions the use cases the screen offers need, typed against `PermissionId`.
 
-For each frontend whose project file entry names a `client`, the command also writes `screen-contracts.generated.ts` beside the client at `<client package>/src/litespec/`: one typed contract object per screen binding its `id`, `route`, and `archetype`, with typed route-parameter href builders for `route` and `leadsTo`, the identifiers of the use cases the screen offers, and the permissions those use cases need. When a use case, a permission, a refusal code, a route parameter, or an i18n key changes, `svelte-check` fails at once on the stale reference while the route files stay handcrafted `shadcn-svelte`.
+For each frontend whose project file entry names a `client`, the command also writes `screen-contracts.generated.ts` beside the client at `<client package>/src/litespec/`: one typed contract object per screen binding its `id`, `route`, and `archetype`, with typed route-parameter href builders for `route` and `leadsTo`, the identifiers of the use cases the screen offers, the permissions those use cases need, and the display states the screen declares.
+
+A list screen also gets its `columns`, the table column kind of each field of its list query, and its `list`: the choice filters the caller sets, the row identity, the detail screen a row opens, and the default page size, which is `null` when the query is not paged. When a use case, a permission, a refusal code, a route parameter, or an i18n key changes, `svelte-check` fails at once on the stale reference while the route files stay handcrafted `shadcn-svelte`.
 
 The command also writes `src/lib/app/navigation.generated.ts` from the browser entry point's `navigation`: a plain TypeScript nav tree of groups, routes, labels, and detail-level visibility, with no style or density data.
 

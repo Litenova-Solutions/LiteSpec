@@ -126,7 +126,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 ### Part L: Four-Layer Svelte UI, UI Registry, Page Layouts, and Lint Plugin
 
 - The Svelte UI stack moves to four layers: upstream shadcn-svelte v1 primitives installed inline into `src/lib/components/ui/`, copy-in UI Registry items in `src/lib/components/blocks/`, product domain components in `src/lib/domain/`, and thin routes in `src/routes/`. The `@litespec/ui-svelte` wrapper package and generated Svelte route output are removed; `litespec sync` writes typed `screen-contracts.generated.ts`, navigation, permissions, refusals, capabilities, closed sets, event decisions, and cast data instead.
-- `registry/registry.json` ships 47 items: 36 UI Registry items and 11 helper modules (`registry:lib`). The UI Registry items are 3 application shells (`AppShell`, `ShellTopbar`, `ShellAuth`), `PageFrame`, 6 generic page layouts (`RichListLayout`, `MasterDetailLayout`, `DashboardLayout`, `WizardPageLayout`, `DetailPageLayout`, `SettingsPageLayout`), `UnderlineTabs`, 5 layout primitives (`Stack`, `Cluster`, `Grid`, `Split`, `Section`), data display and workflow items (`DataTable`, `ChartCard`, `MetricStrip`, `BreakdownList`, `QueueList`, `EmptyState`, `StatusBadge`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `ActionBannerStrip`), input items (`TableToolbar`, `Combobox`, `MultiSelectCombobox`, `DateInput`, `DateRangePicker`), and overlays (`ConfirmDialog`, `CompanionSheet`, `CommandPalette`, `DetailDrawer`). The helper modules hold the pure logic of the items that share it: shell, overlay, combobox, chart, table, table toolbar, workflow, date input, list and detail layout, flow layout, and layout primitive helpers.
+- `registry/registry.json` ships 49 items: 36 UI Registry items and 13 helper modules (`registry:lib`). The UI Registry items are 3 application shells (`AppShell`, `ShellTopbar`, `ShellAuth`), `PageFrame`, the page template `ListPage` and 5 generic page layouts (`MasterDetailLayout`, `DashboardLayout`, `WizardPageLayout`, `DetailPageLayout`, `SettingsPageLayout`), `UnderlineTabs`, 5 layout primitives (`Stack`, `Cluster`, `Grid`, `Split`, `Section`), data display and workflow items (`DataTable`, `ChartCard`, `MetricStrip`, `BreakdownList`, `QueueList`, `EmptyState`, `StatusBadge`, `WizardStepper`, `ReadinessChecklist`, `AttentionChips`, `ActionBannerStrip`), input items (`TableToolbar`, `Combobox`, `MultiSelectCombobox`, `DateInput`, `DateRangePicker`), and overlays (`ConfirmDialog`, `CompanionSheet`, `CommandPalette`, `DetailDrawer`). The helper modules hold the pure logic of the items that share it: shell, overlay, combobox, chart, table, table toolbar, workflow, date input, list and detail layout, flow layout, layout primitive, page template, and value format helpers.
 - `DateInput` carries the calendar picker, so `DatePicker` is removed, and `TableToolbar` carries the filter tabs, facets and range presets, so `FilterBar` is removed. Each keeps every capability of both former items.
 - Every UI Registry item records its pattern, its source and its departures in `meta`, and the pattern source was opened and read on the date it is recorded.
 - `DataTable` and `table-helpers` give every column a required `kind` (`money`, `quantity`, `date`, `date-time`, `status`, `id` or `text`) that decides alignment, number rendering and truncation; money and quantity cells hold decimal text and the summary row sums them exactly. Row actions render inline up to two distinct actions and in a menu from three, and an action takes an optional icon.
@@ -141,13 +141,18 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - Each item in `registry/registry.json` states its usage contract in `meta`: `regions`, `minContainerWidth`, `ownsChrome`, `headingPolicy`, `states`, `archetypes`, `whenToUse`, and `whenNotToUse` (a helper module states the last two). `litespec-maintain validate` refuses a missing field or a value outside its vocabulary, `litespec ui registry list` prints the contracts, `litespec ui registry show <name>` prints one, and the task packet of a screen lists the items that serve its archetype.
 - `litespec sync` writes the column kinds of a list query (`columns`, one kind for each output field) and the entry point's money and moment patterns (`entryPointFormats`) into `screen-contracts.generated.ts`, so a template reads them as typed data.
 - `litespec ui audit` adds the route health codes `frame-left-edge-drift`, `text-too-small`, `target-too-small`, `command-missing`, and `state-missing`, which block, and `spacing-off-scale`, `chrome-doubled`, `fact-repeated`, `primary-action-count`, `command-zone`, and `card-row-height`, which warn. `command-missing` reads a `data-command` marker and `state-missing` a `data-state` marker on the page, and a route with none of either gets a note in the check result.
+- A screen record's `states` take their names from nine display state tokens (`loading`, `empty`, `first-use`, `no-results`, `not-found`, `forbidden`, `error`, `submitting`, `refused`), and a screen may declare none. `litespec sync` writes each screen's `states`, and for a list screen its `columns` and a `list` block of `filters`, `identity`, `rowOpens`, and `defaultLimit` (`null` when the query is not paged), into `screen-contracts.generated.ts`.
+- `ListPage` replaces `RichListLayout`. It draws the header with the page's one command zone, the toolbar with filters and the count, the results as a table, the bulk bar when one is given, and the pager, from the list screen's contract. It chooses each cell by column kind, links the whole row through its name column, and draws the state it is given.
+- A page template marks its root `data-state` with the state it draws and draws the state named by `litespec-state` in the address when the template draws that state, so `litespec ui audit` reaches each declared state. Each offered command is a control marked `data-command` with its use case identifier.
+- `value-format` writes money and moments from the entry point's pattern options, and money stays exact decimal text from the record to the cell. `template-helpers` holds the state tokens, the forced state read, and the command shape that the page templates share.
+- The `archetype` field stays stack-neutral: `litespec/core/ui-page-types#keep-screen-archetype-stack-neutral` replaces the non-rendering rule, and each stack pack maps every archetype to its default page template.
 - `EmptyState` draws no border of its own, because the region it sits in supplies the frame.
 - `litespec init --bootstrap` stamps the running LiteSpec package version (including release candidate suffixes) into `apps/api/Directory.Packages.props` and `apps/web/package.json` via `__LITESPEC_VERSION__` alongside `.config/dotnet-tools.json` and `.litespec/project.yaml`, preventing `toolchain-drift` on prerelease starters.
 
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (581):
+Added (624):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -452,14 +457,23 @@ Added (581):
 - `litespec/core/ui-ia#follow-overview-section-list-detail-navigation`
 - `litespec/core/ui-ia#give-each-record-kind-one-detail-page`
 - `litespec/core/ui-ia#keep-required-steps-on-the-default-level`
+- `litespec/core/ui-ia#name-each-display-state-with-one-of-the-nine-tokens`
 - `litespec/core/ui-ia#offer-detail-in-place`
 - `litespec/core/ui-ia#read-dashboard-summaries-from-module-owned-queries`
 - `litespec/core/ui-ia#show-a-carried-document-beside-its-record`
 - `litespec/core/ui-ia#store-the-detail-level-with-the-person`
 - `litespec/core/ui-ia#use-plain-labels-on-default-level-screens`
-- `litespec/core/ui-page-types#keep-screen-archetype-non-rendering`
+- `litespec/core/ui-page-types#keep-screen-archetype-stack-neutral`
 - `litespec/core/ui-page-types#match-archetype-to-behavioral-job`
 - `litespec/core/ui-page-types#select-one-screen-archetype`
+- `litespec/core/ui-patterns#decide-row-actions-per-table`
+- `litespec/core/ui-patterns#document-defaults-and-alternatives-for-multi-option-patterns`
+- `litespec/core/ui-patterns#keep-contracts-and-verification-independent-of-the-ui-registry`
+- `litespec/core/ui-patterns#map-stack-ui-registry-items-to-core-patterns`
+- `litespec/core/ui-patterns#place-each-feedback-message-beside-its-cause`
+- `litespec/core/ui-patterns#record-the-pattern-source-of-each-ui-registry-item`
+- `litespec/core/ui-patterns#undo-reversible-removals-and-confirm-irreversible-commands`
+- `litespec/core/ui-patterns#verify-every-ui-registry-option`
 - `litespec/core/ui-verification#audit-each-route-in-its-application-states`
 - `litespec/core/ui-verification#match-the-default-locale-on-a-fresh-anonymous-load`
 - `litespec/core/ui-verification#read-ui-settings-from-the-project-file`
@@ -654,10 +668,17 @@ Added (581):
 - `litespec/packs/svelte/components#keep-unused-variable-checks-enabled`
 - `litespec/packs/svelte/components#move-decision-logic-from-components-into-pure-modules`
 - `litespec/packs/svelte/components#never-double-wrap-self-labeled-domain-inputs`
+- `litespec/packs/svelte/components#never-place-a-button-link-inside-alert-description`
+- `litespec/packs/svelte/components#place-each-feedback-message-beside-its-cause`
 - `litespec/packs/svelte/components#refuse-non-const-assertions-in-page-code`
 - `litespec/packs/svelte/components#render-closed-set-enums-as-localized-selects`
 - `litespec/packs/svelte/components#render-raw-html-through-the-stack-sink`
+- `litespec/packs/svelte/components#require-a-typed-name-for-permanent-deletion`
 - `litespec/packs/svelte/components#reserve-tabs-for-panels-and-use-toggle-buttons-for-filters`
+- `litespec/packs/svelte/components#type-a-known-past-date-without-a-calendar`
+- `litespec/packs/svelte/components#undo-reversible-removals-and-confirm-irreversible-commands`
+- `litespec/packs/svelte/components#use-links-with-aria-current-for-navigation-rows`
+- `litespec/packs/svelte/components#wrap-registry-input-items-in-field`
 - `litespec/packs/svelte/data#add-the-stack-query-plugin-to-the-client-generator`
 - `litespec/packs/svelte/data#build-a-web-form-on-the-shared-form-entry-point`
 - `litespec/packs/svelte/data#derive-synced-values-from-source-state`
@@ -699,22 +720,49 @@ Added (581):
 - `litespec/packs/svelte/structure#use-the-stack-file-extension`
 - `litespec/packs/svelte/testing#keep-web-test-mocks-to-the-stack-libraries`
 - `litespec/packs/svelte/testing#refuse-a-test-without-an-assertion`
+- `litespec/packs/svelte/ui-package#carry-the-token-block-in-the-application-stylesheet`
 - `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`
+- `litespec/packs/svelte/ui-package#compose-regions-from-the-layout-primitives`
+- `litespec/packs/svelte/ui-package#compute-money-totals-exactly`
+- `litespec/packs/svelte/ui-package#decide-row-actions-per-table`
+- `litespec/packs/svelte/ui-package#declare-the-usage-contract-of-each-ui-registry-item`
 - `litespec/packs/svelte/ui-package#define-the-theme-once-in-the-application-stylesheet`
+- `litespec/packs/svelte/ui-package#draw-the-state-a-template-is-given-and-mark-it`
+- `litespec/packs/svelte/ui-package#fill-the-container-without-margin-or-fixed-width`
+- `litespec/packs/svelte/ui-package#give-every-column-one-kind`
+- `litespec/packs/svelte/ui-package#hide-mode-controls-when-no-row-can-act`
 - `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source`
 - `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry`
 - `litespec/packs/svelte/ui-package#keep-contextual-help-out-of-critical-work-paths`
+- `litespec/packs/svelte/ui-package#keep-layout-choices-out-of-item-options`
 - `litespec/packs/svelte/ui-package#keep-one-stable-shell-frame-width`
 - `litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary`
+- `litespec/packs/svelte/ui-package#keep-route-markup-to-the-layout-vocabulary`
+- `litespec/packs/svelte/ui-package#keep-row-links-active-on-custom-first-cells`
+- `litespec/packs/svelte/ui-package#keep-visible-text-at-12-pixels-or-larger`
+- `litespec/packs/svelte/ui-package#leave-the-frame-to-the-template-region`
+- `litespec/packs/svelte/ui-package#mark-destructive-single-row-actions`
+- `litespec/packs/svelte/ui-package#mark-each-region-and-primitive-with-its-data-region`
+- `litespec/packs/svelte/ui-package#name-rows-from-readable-text`
 - `litespec/packs/svelte/ui-package#one-primary-cta-per-screen-view`
 - `litespec/packs/svelte/ui-package#pair-horizontal-overflow-with-hidden-vertical-overflow`
+- `litespec/packs/svelte/ui-package#place-pagination-outside-the-scroll-container`
 - `litespec/packs/svelte/ui-package#prioritize-table-columns-and-outer-pagination`
+- `litespec/packs/svelte/ui-package#reach-44-pixels-at-phone-width-through-the-touch-rule`
+- `litespec/packs/svelte/ui-package#record-the-pattern-source-and-departures-of-each-ui-registry-item`
+- `litespec/packs/svelte/ui-package#refuse-a-control-that-ignores-its-query`
 - `litespec/packs/svelte/ui-package#refuse-raw-colors-outside-the-stylesheet`
 - `litespec/packs/svelte/ui-package#refuse-thin-wrappers-around-upstream-primitives`
+- `litespec/packs/svelte/ui-package#render-each-offered-command-with-its-use-case-marker`
+- `litespec/packs/svelte/ui-package#set-row-height-by-density`
+- `litespec/packs/svelte/ui-package#show-each-fact-once-with-one-command-zone`
 - `litespec/packs/svelte/ui-package#show-progress-through-the-progress-primitive`
 - `litespec/packs/svelte/ui-package#smart-default-workbench-mode-and-honest-controls`
 - `litespec/packs/svelte/ui-package#solve-layout-with-stock-primitives-before-customizing`
 - `litespec/packs/svelte/ui-package#switch-block-layout-at-container-breakpoints`
+- `litespec/packs/svelte/ui-package#use-logical-direction-classes`
+- `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options`
+- `litespec/packs/svelte/ui-package#write-money-and-moments-through-the-value-format-helper`
 - `litespec/quality/development#add-a-missing-example-fact-to-the-cast-not-to-the-seed`
 - `litespec/quality/development#check-seeded-figures-against-the-cast`
 - `litespec/quality/development#keep-development-shortcuts-out-of-release-builds`

@@ -8,9 +8,9 @@ The employee enters the amount and currency, attaches the receipt, and submits. 
 
 ## States
 
-- Working: The submit action shows it is working and takes no second press.
-- Refused: The refusal sentence appears beside the receipt field.
-- Failed: Every entered value stays in place and the page offers to try again.
+- submitting: The submit action shows it is working and takes no second press.
+- refused: The refusal sentence appears beside the receipt field.
+- error: Every entered value stays in place and the page offers to try again.
 
 ## Example
 

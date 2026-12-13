@@ -270,7 +270,7 @@ test.describe("registry manifest", () => {
       "litespec-empty-state",
       "litespec-underline-tabs",
       "litespec-detail-drawer",
-      "litespec-rich-list-layout",
+      "litespec-list-page",
       "litespec-master-detail-layout",
       "litespec-dashboard-layout",
       "litespec-wizard-page-layout",
@@ -1275,6 +1275,40 @@ test.describe("configurable option interaction contracts", () => {
       "datatable-row-checkbox-not-named-by-row",
     ).toBeVisible();
     expectNoCollectedErrors(collected, "litespec-data-table status and select");
+  });
+
+  test("litespec-list-page draws each state token the address forces, and marks the root with it", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await page.setViewportSize(VIEWPORTS[1]);
+    for (const token of ["first-use", "no-results", "loading", "error", "forbidden"] as const) {
+      await page.goto(`${previewPath("litespec-list-page", "light", NORMAL_MODE)}&litespec-state=${token}`);
+      await expect(
+        page.locator("div[data-state]:not([data-slot])"),
+        `list-page-state-not-drawn ${token}`,
+      ).toHaveAttribute("data-state", token);
+    }
+    expectNoCollectedErrors(collected, "litespec-list-page forced states");
+  });
+
+  test("litespec-list-page links the whole row and keeps the table inside 390 px", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-list-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[0],
+    });
+    await expectNoHorizontalOverflow(page, "litespec-list-page at 390 px");
+    const name = page.getByRole("link", { name: "Client lunch", exact: true });
+    await expect(name, "list-page-row-name-not-a-link").toBeVisible();
+    const row = page.locator("tbody tr").first();
+    const box = await row.boundingBox();
+    expect(box, "list-page-row-has-no-box").not.toBeNull();
+    if (box === null) return;
+    await page.mouse.click(box.x + box.width - 12, box.y + box.height / 2);
+    await expect(page, "list-page-row-click-did-not-open-the-row").toHaveURL(/#EXP-1000$/);
+    expectNoCollectedErrors(collected, "litespec-list-page row link");
   });
 
   test("litespec-data-table announces its error state through role alert", async ({ page }) => {

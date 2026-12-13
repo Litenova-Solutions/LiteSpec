@@ -15,9 +15,9 @@ Each branch renders on its own and holds one command. The screen offers the expe
 
 ## States
 
-- Loading: The expense facts show as placeholders while the expense loads.
-- Missing: The page says the expense does not exist and links back to the expense record.
-- Refused: The refusal sentence appears beside the branch the manager chose.
+- loading: The expense facts show as placeholders while the expense loads.
+- not-found: The page says the expense does not exist and links back to the expense record.
+- refused: The refusal sentence appears beside the branch the manager chose.
 
 ## Example
 

@@ -8,9 +8,9 @@ Finance confirms the expense, then erases its personal data. The page frames one
 
 ## States
 
-- Working: The erase action shows it is working and takes no second press.
-- Refused: The refusal sentence appears beside the erase action.
-- Failed: The page offers to try again.
+- submitting: The erase action shows it is working and takes no second press.
+- refused: The refusal sentence appears beside the erase action.
+- error: The page offers to try again.
 
 ## Example
 

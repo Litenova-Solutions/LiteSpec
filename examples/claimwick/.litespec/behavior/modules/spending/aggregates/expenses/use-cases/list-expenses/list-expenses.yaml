@@ -62,8 +62,14 @@ outputs:
             type: money
             required: true
           - name: state
-            meaning: The latest lifecycle state of the expense.
-            type: text
+            meaning: Spending returns the latest lifecycle state of each listed expense.
+            type: choice
+            choices:
+            - Submitted
+            - Approved
+            - Refused
+            - Reimbursed
+            - Erased
             required: true
           - name: submittedAt
             meaning: The time the expense was submitted.

@@ -58,7 +58,7 @@ public sealed class ScreenPacketTests
         Assert.Contains($"Screen: {ScreenId} - Loans", text, StringComparison.Ordinal);
         Assert.Contains("archetype: list", text, StringComparison.Ordinal);
         Assert.Contains("offers: use-case/lending.list-loans", text, StringComparison.Ordinal);
-        Assert.Contains("states: Loading", text, StringComparison.Ordinal);
+        Assert.Contains("states: loading", text, StringComparison.Ordinal);
         Assert.Contains("Judgment provisions", text, StringComparison.Ordinal);
         Assert.True(text.Length <= ServeTools.PacketCap);
     }
@@ -140,7 +140,7 @@ public sealed class ScreenPacketTests
         offers:
         - use-case/lending.list-loans
         states:
-        - name: Loading
+        - name: loading
           shows: The form shows as placeholders while the session loads.
         """;
 
@@ -154,7 +154,7 @@ public sealed class ScreenPacketTests
         offers:
         - use-case/lending.list-loans
         states:
-        - name: Loading
+        - name: loading
           shows: The rows show as placeholders while the list loads.
         """;
 
@@ -168,7 +168,7 @@ public sealed class ScreenPacketTests
         offers:
         - use-case/lending.list-loans
         states:
-        - name: Loading
+        - name: loading
           shows: The seat map shows as placeholders while the seats load.
         """;
 }

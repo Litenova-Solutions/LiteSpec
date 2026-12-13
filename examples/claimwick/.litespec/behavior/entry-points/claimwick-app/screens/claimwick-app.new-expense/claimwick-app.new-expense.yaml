@@ -21,11 +21,11 @@ leadsTo:
 job: The employee enters the description, amount and currency, attaches the receipt, and submits. An expense above EUR 25.00 needs its receipt attached before it can be submitted.
 archetype: form
 states:
-- name: Working
+- name: submitting
   shows: The submit action shows it is working and takes no second press.
-- name: Refused
+- name: refused
   shows: The refusal sentence appears beside the receipt field.
-- name: Failed
+- name: error
   shows: Every entered value stays in place and the page offers to try again.
 ruleTable:
 - rule-table/travel.per-diem-rates

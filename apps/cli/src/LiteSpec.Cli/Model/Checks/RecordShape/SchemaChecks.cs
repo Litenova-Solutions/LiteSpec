@@ -436,7 +436,8 @@ internal static class SchemaChecks
                 RequireString(record, RecordFields.Job, findings);
 
                 // The archetype vocabulary lives in the record schema, which the schema pass enforces.
-                RequireArray(record, RecordFields.States, 1, findings);
+                // A screen may declare no states: its ready state is implicit.
+                RequireArray(record, RecordFields.States, 0, findings);
                 if (record.Has(RecordFields.Route) && record.Has(RecordFields.Host))
                 {
                     findings.Add(new Finding("record-invalid", $"Screen '{record.Id}' carries route and host.", record.File, record.Line, SubjectOf(record)));

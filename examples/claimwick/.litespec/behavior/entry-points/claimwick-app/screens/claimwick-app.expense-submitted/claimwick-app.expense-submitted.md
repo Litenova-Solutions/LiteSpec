@@ -8,9 +8,9 @@ The page frames one heading that says the expense was submitted, then the descri
 
 ## States
 
-- Loading: The confirmation shows as placeholders while the expense loads.
-- Missing: The page says the expense does not exist and links back to the list.
-- Failed: The page says the expense could not be loaded and offers to try again.
+- loading: The confirmation shows as placeholders while the expense loads.
+- not-found: The page says the expense does not exist and links back to the list.
+- error: The page says the expense could not be loaded and offers to try again.
 
 ## Example
 

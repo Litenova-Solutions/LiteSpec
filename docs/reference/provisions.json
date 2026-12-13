@@ -9583,7 +9583,7 @@
       "strength": "required",
       "statement": "Each screen MUST declare its \u0060job\u0060 as one plain sentence naming the single user job, its \u0060archetype\u0060 from the advisory archetypes, and its \u0060states\u0060; a screen reached by address also declares its \u0060route\u0060.",
       "rationale": "A screen without a stated job and archetype is reviewed by feel. One sentence forces the one-job decision up front, \u0060archetype\u0060 names intended screen kind without selecting a generated wrapper or layout, \u0060states\u0060 state what the page shows while busy or empty, \u0060offers\u0060 name available commands, and \u0060leadsTo\u0060 name where each path continues.",
-      "example": "Claimwick\u0027s expense list declares \u0060route: /expenses\u0060, \u0060archetype: list\u0060, a \u0060job\u0060 naming the scan for one expense, \u0060offers\u0060 with the list-expenses and submit-expense use cases, \u0060leadsTo\u0060 with the expense record screen, and \u0060states\u0060 for empty, loading and failed."
+      "example": "Claimwick\u0027s expense list declares \u0060route: /expenses\u0060, \u0060archetype: list\u0060, a \u0060job\u0060 naming the scan for one expense, \u0060offers\u0060 with the list-expenses and submit-expense use cases, \u0060leadsTo\u0060 with the expense record screen, and \u0060states\u0060 for first-use, no-results, loading and error."
     },
     {
       "id": "litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point",
@@ -9676,6 +9676,24 @@
       "example": "Claimwick\u0027s employee watches each expense in the expense list at the everyday level, and the manager clears each flagged expense from the expense record the list leads to. A patron finds a held book from the catalogue at the patron default, while the librarian\u0027s circulation review stays at the librarian level."
     },
     {
+      "id": "litespec/core/ui-ia#name-each-display-state-with-one-of-the-nine-tokens",
+      "heading": "Name Each Display State with One of the Nine Tokens",
+      "page": "docs/core/ui-ia.md",
+      "anchor": "name-each-display-state-with-one-of-the-nine-tokens",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "The record schema holds the nine tokens as an enum on each state name, so \u0060litespec model check\u0060 reports \u0060record-invalid\u0060 for any other name.",
+      "stack": "any",
+      "concern": "frontend-ui",
+      "artifact": "record:screen",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "Each entry of a screen\u0027s \u0060states\u0060 MUST name one of the nine lowercase tokens \u0060loading\u0060, \u0060empty\u0060, \u0060first-use\u0060, \u0060no-results\u0060, \u0060not-found\u0060, \u0060forbidden\u0060, \u0060error\u0060, \u0060submitting\u0060, or \u0060refused\u0060, where a list screen names \u0060first-use\u0060 for a list with no data and adds \u0060no-results\u0060 when its list query takes a filter input, and every other screen names \u0060empty\u0060.",
+      "rationale": "A closed vocabulary lets the screen contract type each state, lets every route mark the state it draws with the same token, and lets the state sweep reach each declared state by its name. \u0060first-use\u0060 and \u0060no-results\u0060 differ in what the page offers: a first-use list has no toolbar, while a no-results list keeps its filters so the person can change them. The ready state is not a declared state, so a screen that draws only its data declares an empty \u0060states\u0060 list.",
+      "example": "Claimwick\u0027s expense list declares \u0060first-use\u0060 for an employee with no expenses, \u0060no-results\u0060 for a state filter that matches none, \u0060loading\u0060 while rows load, and \u0060error\u0060 when the list fails. Its filter input is the \u0060state\u0060 choice of the list-expenses query."
+    },
+    {
       "id": "litespec/core/ui-ia#offer-detail-in-place",
       "heading": "Offer Detail in Place",
       "page": "docs/core/ui-ia.md",
@@ -9766,22 +9784,22 @@
       "example": "Claimwick shows \u0060Travel claim\u0060 on the employee screen while the record keeps the canonical term; the finance audit screen above the default keeps the specialist wording. The library shows \u0060Borrowed books\u0060 to patrons while its records keep the catalogue term."
     },
     {
-      "id": "litespec/core/ui-page-types#keep-screen-archetype-non-rendering",
-      "heading": "Keep Screen Archetype Non-Rendering",
+      "id": "litespec/core/ui-page-types#keep-screen-archetype-stack-neutral",
+      "heading": "Keep Screen Archetype Stack-Neutral",
       "page": "docs/core/ui-page-types.md",
-      "anchor": "keep-screen-archetype-non-rendering",
+      "anchor": "keep-screen-archetype-stack-neutral",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Inspect screen records and route code, checking that no archetype name is read as a generated component, region map, layout, width, style, token, or rendering contract.",
+      "evidence": "Inspect screen records, checking that no archetype value or field beside it states a component, region map, layout, width, style, token, or rendering contract, and that each stack pack maps every archetype to one default page template.",
       "stack": "any",
       "concern": "frontend-ui",
       "artifact": "record:screen",
       "layer": "any",
       "trace": false,
       "strength": "required",
-      "statement": "The \u0060archetype\u0060 field MUST NOT select a generated component, page region, layout, width, style, token, or rendering contract.",
-      "rationale": "Keeping rendering decisions outside this field preserves portable behavioral intent and lets each frontend choose components that serve the actual screen job.",
-      "example": "Claimwick\u0027s \u0060list\u0060 expense screen and \u0060workbench\u0060 flagged-expense review can render differently because their \u0060job\u0060, \u0060offers\u0060, \u0060states\u0060, and content differ, and neither archetype creates or needs a matching component."
+      "statement": "The \u0060archetype\u0060 field MUST NOT state a component, page region, layout, width, style, token, or rendering contract of any stack; each stack pack maps every archetype to its own default page template.",
+      "rationale": "A record that states no rendering keeps the same intent for a browser, a phone and a terminal. The mapping from archetype to template belongs to the stack, where it can change without touching a record.",
+      "example": "Claimwick\u0027s \u0060list\u0060 expense screen states no component. The Svelte pack maps \u0060list\u0060 to \u0060ListPage\u0060 and an Android pack can map it to its own list screen, and the screen record is the same in both."
     },
     {
       "id": "litespec/core/ui-page-types#match-archetype-to-behavioral-job",
@@ -15054,6 +15072,24 @@
       "example": "The Claimwick console defines its light and dark OKLCH values with one inline theme mapping in its application stylesheet, and every route reads the same values through the primitives, including the input border."
     },
     {
+      "id": "litespec/packs/svelte/ui-package#draw-the-state-a-template-is-given-and-mark-it",
+      "heading": "Draw the State a Template Is Given and Mark It",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "draw-the-state-a-template-is-given-and-mark-it",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec ui audit\u0060 reports \u0060state-missing\u0060 for each state a screen record declares that the page does not draw when visited with \u0060litespec-state\u0060, and a note when the page marks no state.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A page template MUST draw the display state token it is given, mark its root with \u0060data-state\u0060 holding that token (\u0060ready\u0060 when it draws data) on an element with no \u0060data-slot\u0060, and draw the state named by \u0060litespec-state\u0060 in the address when it is one of the states the template draws.",
+      "rationale": "The route health sweep reaches a declared state by visiting the route with \u0060litespec-state=\u003Ctoken\u003E\u0060, and it reads \u0060data-state\u0060 to see which state the page drew. A template that ignores the address makes \u0060state-missing\u0060 fail for every screen that uses it, and a template that marks a different value than it draws makes the marker lie.",
+      "example": "The Claimwick expense list declares \u0060first-use\u0060, \u0060no-results\u0060, \u0060loading\u0060, and \u0060error\u0060. \u0060ListPage\u0060 marks its root \u0060data-state=\u0022first-use\u0022\u0060 and draws no toolbar when the address carries \u0060litespec-state=first-use\u0060."
+    },
+    {
       "id": "litespec/packs/svelte/ui-package#fill-the-container-without-margin-or-fixed-width",
       "heading": "Fill the Container Without Margin or Fixed Width",
       "page": "docs/packs/svelte/ui-package.md",
@@ -15504,6 +15540,24 @@
       "example": "The Claimwick console composes Alert, Card, and Sheet directly from installed primitives instead of adding aliases such as Callout or StatCard, and it reserves UI Registry items for stateful pieces such as ConfirmDialog and DataTable."
     },
     {
+      "id": "litespec/packs/svelte/ui-package#render-each-offered-command-with-its-use-case-marker",
+      "heading": "Render Each Offered Command with Its Use Case Marker",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "render-each-offered-command-with-its-use-case-marker",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec ui audit\u0060 reports \u0060command-missing\u0060 for an offered command with no visible control marked with its use case, and \u0060command-zone\u0060 for commands in more than one region.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A page template MUST render each command it is given as one control in the one command zone of the template, carrying \u0060data-command\u0060 with the use case identifier.",
+      "rationale": "The route health sweep checks that every command a screen record offers has a visible control, and an identifier on the control is what ties the control to the record. One zone keeps the page from offering the same job in two places, and the single-primary rule has its own standard.",
+      "example": "\u0060ListPage\u0060 draws \u0022New expense\u0022 in its header with \u0060data-command=\u0022use-case/spending.submit-expense\u0022\u0060, and draws no other control for that use case."
+    },
+    {
       "id": "litespec/packs/svelte/ui-package#set-row-height-by-density",
       "heading": "Set Row Height by Density",
       "page": "docs/packs/svelte/ui-package.md",
@@ -15646,6 +15700,24 @@
       "statement": "Every addition or change to a UI Registry item in the UI Registry MUST ship complete with minimal stock-first consumer configuration, UI Registry Preview demos exercising every supported variant, density, slot, and edge state, unit tests for pure logic, automated browser stress and accessibility checks across narrow and desktop viewports in light and dark themes, and visual review of the rendered output.",
       "rationale": "Consumers copy UI Registry items into their own apps and adapt them through their exposed variants, densities, slots, controlled state, and localized labels. Those consumer adjustment points are where layout overflow, clipping, contrast drift, and broken keyboard flows appear. Requiring every configurable option to be demonstrated, stress-tested, accessibility-checked, and visually inspected before shipping keeps the UI Registry reliable across unrelated products without untested props.",
       "example": "Adding a density switcher and column visibility menu to \u0060DataTable\u0060 ships with updated UI Registry Preview controls in \u0060apps/registry\u0060, boundary unit tests for the table helpers, Playwright stress and accessibility checks across narrow and desktop viewports in light and dark themes, synced starter copies, and visual review of screenshots before merging."
+    },
+    {
+      "id": "litespec/packs/svelte/ui-package#write-money-and-moments-through-the-value-format-helper",
+      "heading": "Write Money and Moments Through the Value Format Helper",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "write-money-and-moments-through-the-value-format-helper",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does each money or moment value reach the screen through \u0060value-format\u0060 with the entry point\u0027s pattern, with no number conversion of an amount?",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component, route",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A cell or text that shows money or a moment MUST be written by \u0060formatMoney\u0060 or \u0060formatMoment\u0060 of \u0060value-format\u0060 with the pattern option the entry point names in \u0060entryPointFormats\u0060, which keeps money as exact decimal text from the record to the cell.",
+      "rationale": "The entry point chooses one writing of an amount and one of a moment so that every screen reads the same, and a float or a hand-built string drifts from it. Exact decimal text keeps a sum of amounts equal to the amounts that make it.",
+      "example": "Claimwick\u0027s expense list writes \u006084.20\u0060 in USD as \u0060USD 84.20\u0060 and a Tokyo-zone submission once in the table header, and its amount never passes through a JavaScript number."
     },
     {
       "id": "litespec/quality/ci#check-documentation-on-every-pull-request",

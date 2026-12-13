@@ -36,4 +36,4 @@ Each line names its provision; run `litespec rules <path>` for the rationale and
 - litespec/packs/svelte/data#read-route-words-in-the-readers-language: A scaffolded route reads its screen through `readerWords()` from `#lib/app/i18n/reader-words.svelte.ts` with `const words = readerWords();` once during initialization and `const screen = $derived(words.current.screens["<screen-name>"]);`, where `readerWords()` returns an object whose `current` getter yields the whole dictionary of the reader's current language in the shape of the first language's `words` and reads the language reactively so a deriving route follows a language change.
 - litespec/packs/svelte/data#read-server-state-through-app-state-getters: Components MUST read navigation and server state through Svelte 5 `$app/state` and runes getters, with no `$app/stores` or `toStore` reads.
 - litespec/packs/svelte/data#resolve-copy-through-the-stack-dictionary-library: The dictionary library MUST meet the locale-dictionary contract that the frontend data page states.
-- ... and 80 more; run `litespec rules <path>` for the full list.
+- ... and 81 more; run `litespec rules <path>` for the full list.

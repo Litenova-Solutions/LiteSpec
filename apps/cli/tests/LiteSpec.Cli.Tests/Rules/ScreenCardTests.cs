@@ -43,7 +43,7 @@ public sealed class ScreenCardTests
         Assert.Contains($"Screen: {ScreenId} - Loans", result.Output, StringComparison.Ordinal);
         Assert.Contains("archetype: list", result.Output, StringComparison.Ordinal);
         Assert.Contains("offers: use-case/lending.list-loans", result.Output, StringComparison.Ordinal);
-        Assert.Contains("states: Loading", result.Output, StringComparison.Ordinal);
+        Assert.Contains("states: loading", result.Output, StringComparison.Ordinal);
     }
 
     /// <summary>Rules for a custom archetype screen prints its archetype and job.</summary>
@@ -79,7 +79,7 @@ public sealed class ScreenCardTests
         offers:
         - use-case/lending.list-loans
         states:
-        - name: Loading
+        - name: loading
           shows: The rows show as placeholders while the list loads.
         """;
 
@@ -93,7 +93,7 @@ public sealed class ScreenCardTests
         offers:
         - use-case/lending.list-loans
         states:
-        - name: Loading
+        - name: loading
           shows: The seat map shows as placeholders while the seats load.
         """;
 }

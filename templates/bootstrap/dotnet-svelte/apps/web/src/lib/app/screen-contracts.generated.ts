@@ -1,49 +1,52 @@
 // Written by litespec sync from the records. Edit the records, then run litespec sync.
 export const screens = {
-  "screen/__SCOPE__-app.home": {
-    id: "screen/__SCOPE__-app.home",
+  "screen/team-expenses-app.home": {
+    id: "screen/team-expenses-app.home",
     route: "/",
     archetype: "home",
     href: (): string => "/",
     offers: ["use-case/health.list-check-ins"] as const,
     permissions: [] as const,
-    columns: [
-      { name: "checkInId", kind: "id" },
-      { name: "recordedAt", kind: "date-time" },
-      { name: "note", kind: "text" },
-      { name: "state", kind: "text" },
-    ] as const,
+    states: [] as const,
     leadsTo: {
-      "screen/__SCOPE__-app.check-in-list": (): string => "/check-ins",
+      "screen/team-expenses-app.check-in-list": (): string => "/check-ins",
     } as const,
   },
-  "screen/__SCOPE__-app.check-in-list": {
-    id: "screen/__SCOPE__-app.check-in-list",
+  "screen/team-expenses-app.check-in-list": {
+    id: "screen/team-expenses-app.check-in-list",
     route: "/check-ins",
     archetype: "list",
     href: (): string => "/check-ins",
     offers: ["use-case/health.list-check-ins"] as const,
     permissions: [] as const,
+    states: ["loading", "first-use", "error"] as const,
     columns: [
       { name: "checkInId", kind: "id" },
       { name: "recordedAt", kind: "date-time" },
       { name: "note", kind: "text" },
       { name: "state", kind: "text" },
     ] as const,
+    list: {
+      filters: [] as const,
+      identity: "checkInId",
+      rowOpens: "screen/team-expenses-app.check-in-record",
+      defaultLimit: null,
+    } as const,
     leadsTo: {
-      "screen/__SCOPE__-app.check-in-record": (params: { checkInId: string | number }): string => `/check-ins/${params.checkInId}`,
-      "screen/__SCOPE__-app.home": (): string => "/",
+      "screen/team-expenses-app.check-in-record": (params: { checkInId: string | number }): string => `/check-ins/${params.checkInId}`,
+      "screen/team-expenses-app.home": (): string => "/",
     } as const,
   },
-  "screen/__SCOPE__-app.check-in-record": {
-    id: "screen/__SCOPE__-app.check-in-record",
+  "screen/team-expenses-app.check-in-record": {
+    id: "screen/team-expenses-app.check-in-record",
     route: "/check-ins/{checkInId}",
     archetype: "detail",
     href: (params: { checkInId: string | number }): string => `/check-ins/${params.checkInId}`,
     offers: ["use-case/health.read-check-in"] as const,
     permissions: [] as const,
+    states: ["loading", "empty", "error"] as const,
     leadsTo: {
-      "screen/__SCOPE__-app.check-in-list": (): string => "/check-ins",
+      "screen/team-expenses-app.check-in-list": (): string => "/check-ins",
     } as const,
   },
 } as const;

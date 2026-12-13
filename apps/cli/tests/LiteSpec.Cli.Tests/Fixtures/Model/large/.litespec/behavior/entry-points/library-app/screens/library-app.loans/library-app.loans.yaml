@@ -28,9 +28,9 @@ leadsTo:
 job: The reader borrows, extends, lists and returns copies and places holds, and the librarian registers and retires copies.
 archetype: home
 states:
-- name: Empty
+- name: empty
   shows: The screen says no loan is active and points to borrowing.
-- name: Loading
+- name: loading
   shows: The rows show as placeholders while the loans load.
-- name: Failed
+- name: error
   shows: The screen says the loans are unavailable and offers to try again.

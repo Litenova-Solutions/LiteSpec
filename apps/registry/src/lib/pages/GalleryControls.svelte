@@ -1,20 +1,25 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { buttonVariants } from '#lib/components/ui/button/index.js';
-	import { GALLERY_STATES, GALLERY_THEMES, type GalleryState, type GalleryTheme } from './gallery.js';
+	import { GALLERY_THEMES, type GalleryState, type GalleryTheme } from './gallery.js';
 
 	// The controls sit outside the shell and the composition. A golden run
 	// hides them with ?controls=0.
-	let { state, theme }: { state: GalleryState; theme: GalleryTheme } = $props();
+	let { state, states, theme }: { state: GalleryState; states: readonly GalleryState[]; theme: GalleryTheme } = $props();
 
-	const stateLabels: Record<GalleryState, string> = { ready: 'Ready', empty: 'Empty', error: 'Error' };
+	const stateLabels: Record<GalleryState, string> = {
+		ready: 'Ready',
+		empty: 'Empty',
+		'first-use': 'First use',
+		error: 'Error'
+	};
 	const themeLabels: Record<GalleryTheme, string> = { light: 'Light', dark: 'Dark' };
 </script>
 
 <nav aria-label="Gallery controls" class="flex flex-wrap items-center gap-tight border-b p-tight">
 	<a class={buttonVariants({ variant: 'ghost', size: 'sm' })} href={resolve('/pages')}>All pages</a>
 	<span class="text-sm font-medium">State</span>
-	{#each GALLERY_STATES as value (value)}
+	{#each states as value (value)}
 		<a
 			class={buttonVariants({ variant: value === state ? 'default' : 'outline', size: 'sm' })}
 			href={`?state=${value}&theme=${theme}`}

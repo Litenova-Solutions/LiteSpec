@@ -135,7 +135,7 @@ slots:
   rowOpens: screen/claimwick-app.expense-record
   empty: The list is empty. Start a new expense to submit your first receipt.
 states:
-- name: Loading
+- name: loading
   shows: The rows show as placeholders while the list loads.
 leadsTo:
 - screen/claimwick-app.expense-record

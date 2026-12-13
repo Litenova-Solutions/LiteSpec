@@ -8,10 +8,10 @@ Finance reads the rows, one per reimbursed expense, newest first, with the emplo
 
 ## States
 
-- Loading: The rows show as placeholders while the report loads.
-- Empty: The report says no expense is reimbursed yet.
-- Failed: The report says it is unavailable and offers to try again.
-- Refused: The refusal sentence appears beside the export action.
+- loading: The rows show as placeholders while the report loads.
+- empty: The report says no expense is reimbursed yet.
+- error: The report says it is unavailable and offers to try again.
+- refused: The refusal sentence appears beside the export action.
 
 ## Example
 

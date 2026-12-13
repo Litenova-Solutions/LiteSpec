@@ -196,9 +196,9 @@ public sealed class ScaffoldScreenTests
             job: The librarian reviews one active loan and chooses whether to extend it.
             archetype: workbench
             states:
-            - name: Loading
+            - name: loading
               shows: The loan facts show as placeholders while the loan loads.
-            - name: Failed
+            - name: error
               shows: The page says the loan is unavailable and offers to try again.
             """);
     }
@@ -221,7 +221,7 @@ public sealed class ScaffoldScreenTests
             - use-case/lending.list-loans
             job: The reader reads a part of the loan list.
             states:
-            - name: Loading
+            - name: loading
               shows: The part shows as a placeholder while it loads.
             """);
     }
