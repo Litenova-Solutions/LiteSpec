@@ -92,7 +92,7 @@ Each multi-option pattern states one default and the conditions for each support
 
 Layer 2, the stack UI Registry, sits between Layer 1 and Layer 4. Layer 1 holds the typed screen contracts and the generated navigation from `litespec sync`, as the [information architecture page](ui-ia.md) states. Layer 4 holds the runtime route-health sweep, the `axe-core` accessibility checks, and the journey runs, as the [verification page](ui-verification.md) states. A registry item renders inside a route; it holds no screen contract and it runs no verification tier.
 
-A consumer that uses the stack UI Registry copies editable source into the product with `litespec ui registry add <name>` and keeps local edits in the copied source. The Svelte pack page lists each item, the pattern category it maps to, and the checks that item ships with.
+A consumer that uses the stack UI Registry copies editable source into the product with `litespec ui registry add <name>` and keeps local edits in the copied source. The command copies the item's whole closure, every UI Registry item it depends on, in one pass. It writes nothing when a target file already holds local edits, and it lists the upstream primitives and npm packages the product still has to add. The Svelte pack page lists each item, the pattern category it maps to, and the checks that item ships with.
 
 A consumer that uses another UI library or design system records a project waiver on the stack UI Registry provision for its stack. The waiver replaces Layer 2 only. Layer 1 screen contracts, navigation generation, and Layer 4 route-health, accessibility, and journey verification stay intact, so the same model checks and browser runs judge the product with either library.
 

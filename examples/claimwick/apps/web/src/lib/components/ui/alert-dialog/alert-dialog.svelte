@@ -1,17 +1,7 @@
 <script lang="ts">
-  import { setAlertDialogState } from "./context.js";
-  import type { Snippet } from "svelte";
+	import { AlertDialog as AlertDialogPrimitive } from "bits-ui";
 
-  let { open = $bindable(false), children }: { open?: boolean; children?: Snippet } = $props();
-
-  setAlertDialogState({
-    get open() {
-      return open;
-    },
-    requestClose: () => {
-      open = false;
-    },
-  });
+	let { open = $bindable(false), ...restProps }: AlertDialogPrimitive.RootProps = $props();
 </script>
 
-{@render children?.()}
+<AlertDialogPrimitive.Root bind:open {...restProps} />

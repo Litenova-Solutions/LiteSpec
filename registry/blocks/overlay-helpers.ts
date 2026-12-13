@@ -84,10 +84,10 @@ export function isBrowserReservedShortcut(tokens: readonly string[]): boolean {
 		.map((token) => token.trim().toLowerCase())
 		.filter((token) => token !== '');
 	const keys = normalized.filter((token) => !modifierKeys.has(token));
-	if (keys.length !== 1) {
+	const [key] = keys;
+	if (keys.length !== 1 || key === undefined) {
 		return true;
 	}
-	const key = keys[0];
 	if (/^f\d{1,2}$/.test(key)) {
 		return true;
 	}

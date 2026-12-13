@@ -14,44 +14,77 @@ export const words: ReaderWords = {
   },
   common: {
     retry: "Probeer opnieuw",
-    backHome: "Terug naar home",
+    checkInStates: {
+      recorded: "Vastgelegd",
+    },
   },
   screens: {
     "check-in-list": {
       title: "Check-ins",
-      description: "Opgenomen check-ins, nieuwste eerst.",
+      description: "Vastgelegde check-ins, nieuwste eerst.",
       columns: {
+        checkInId: "Check-in",
         recordedAt: "Opgenomen",
         note: "Notitie",
         state: "Status",
       },
-      emptyTitle: "Nog geen check-ins",
-      empty: "Er zijn nog geen check-ins opgenomen.",
-      errorTitle: "Check-ins niet beschikbaar",
-      failed: "De check-ins konden niet worden geladen. Probeer het zo opnieuw.",
-      signedOutTitle: "Aanmelden vereist",
-      signedOutDescription: "Meld je aan om check-ins te lezen.",
+      filters: {},
+      choices: {},
+      all: "Alle",
+      result: "resultaat",
+      results: "resultaten",
+      zone: "Tijden in",
+      states: {
+        "first-use": {
+          title: "Nog geen check-ins",
+          description: "Er zijn nog geen check-ins vastgelegd.",
+        },
+        error: {
+          title: "Check-ins niet beschikbaar",
+          description: "De check-ins konden niet worden geladen. Probeer het zo opnieuw.",
+        },
+        forbidden: {
+          title: "Aanmelden vereist",
+          description: "Meld je aan om check-ins te lezen.",
+        },
+      },
     },
     "check-in-record": {
       title: "Check-in",
-      missingTitle: "Check-in niet gevonden",
-      missing: "Deze check-in bestaat niet.",
-      errorTitle: "Check-in niet beschikbaar",
-      failed: "De check-in kon niet worden geladen. Probeer het zo opnieuw.",
-      signedOutTitle: "Aanmelden vereist",
-      signedOutDescription: "Meld je aan om deze check-in te lezen.",
-      backToList: "Terug naar check-ins",
-      sections: {
-        title: "Details",
+      factsLabel: "Details",
+      activityLabel: "Activiteit",
+      listLabel: "Check-ins",
+      back: "Terug naar check-ins",
+      openFullPage: "Volledige pagina openen",
+      backToList: "Terug naar de lijst",
+      emptyDetail: "Kies een check-in om de details te zien.",
+      titleFact: "checkInId",
+      statusFact: "state",
+      facts: {
         recordedAt: "Opgenomen",
         note: "Notitie",
-        state: "Status",
+      },
+      states: {
+        "not-found": {
+          title: "Check-in niet gevonden",
+          description: "Deze check-in bestaat niet.",
+        },
+        error: {
+          title: "Check-in niet beschikbaar",
+          description: "De check-in kon niet worden geladen. Probeer het zo opnieuw.",
+        },
+        forbidden: {
+          title: "Aanmelden vereist",
+          description: "Meld je aan om deze check-in te lezen.",
+        },
       },
     },
     home: {
       title: "Gezondheid check-ins",
       description: "Het __PROJECT__-voorbeeld volgt gezondheid check-ins via drie schermen.",
       openCheckIns: "Check-ins openen",
+      attention: "Aandacht",
+      queues: "Wachtrijen",
     },
   },
 };

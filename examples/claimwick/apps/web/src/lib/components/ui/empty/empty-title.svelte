@@ -1,10 +1,20 @@
 <script lang="ts">
-  import { cn } from "#lib/utils.js";
-  import type { Snippet } from "svelte";
+	import { cn, type WithElementRef } from "#lib/utils.js";
+	import type { HTMLAttributes } from "svelte/elements";
 
-  let { class: className = "", children, ...rest }: { class?: string; children?: Snippet } = $props();
+	let {
+		ref = $bindable(null),
+		class: className,
+		children,
+		...restProps
+	}: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props();
 </script>
 
-<p data-slot="empty-title" class={cn("text-sm font-medium", className)} {...rest}>
-  {@render children?.()}
-</p>
+<div
+	bind:this={ref}
+	data-slot="empty-title"
+	class={cn("text-sm font-medium tracking-tight", className)}
+	{...restProps}
+>
+	{@render children?.()}
+</div>

@@ -1,73 +1,32 @@
 <script lang="ts">
-  import { cn } from "#lib/utils.js";
-  import { getAlertDialogState } from "./context.js";
-  import type { Snippet } from "svelte";
+	import { AlertDialog as AlertDialogPrimitive } from "bits-ui";
+	import { cn, type WithoutChild, type WithoutChildrenOrChild } from "#lib/utils.js";
+	import AlertDialogOverlay from "./alert-dialog-overlay.svelte";
+	import AlertDialogPortal from "./alert-dialog-portal.svelte";
+	import type { ComponentProps } from "svelte";
 
-  let {
-    class: className = "",
-    children,
-    escapeKeydownBehavior = "close",
-    interactOutsideBehavior = "close",
-    onEscapeKeydown,
-  }: {
-    class?: string;
-    children?: Snippet;
-    escapeKeydownBehavior?: "close" | "ignore";
-    interactOutsideBehavior?: "close" | "ignore";
-    onEscapeKeydown?: (event: KeyboardEvent) => void;
-  } = $props();
-
-  const dialog = getAlertDialogState();
-  let panel: HTMLDivElement | null = $state(null);
-  let previousFocus: Element | null = null;
-  let previousOverflow = "";
-
-  $effect(() => {
-    if (!dialog.open) return;
-    previousFocus = document.activeElement;
-    previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    panel?.focus();
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onEscapeKeydown?.(event);
-        if (escapeKeydownBehavior !== "ignore" && !event.defaultPrevented) {
-          dialog.requestClose();
-        }
-      }
-    };
-    const onPointerDown = (event: PointerEvent): void => {
-      const target = event.target;
-      if (target instanceof Node && panel?.contains(target) === true) return;
-      if (interactOutsideBehavior !== "ignore") {
-        dialog.requestClose();
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    document.addEventListener("pointerdown", onPointerDown, true);
-    return () => {
-      document.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.body.style.overflow = previousOverflow;
-      if (previousFocus instanceof HTMLElement) previousFocus.focus();
-    };
-  });
+	let {
+		ref = $bindable(null),
+		class: className,
+		size = "default",
+		portalProps,
+		...restProps
+	}: WithoutChild<AlertDialogPrimitive.ContentProps> & {
+		size?: "default" | "sm";
+		portalProps?: WithoutChildrenOrChild<ComponentProps<typeof AlertDialogPortal>>;
+	} = $props();
 </script>
 
-{#if dialog.open}
-  <div data-slot="alert-dialog-overlay" class="fixed inset-0 z-50 bg-black/50"></div>
-  <div
-    bind:this={panel}
-    role="alertdialog"
-    aria-modal="true"
-    tabindex="-1"
-    data-slot="alert-dialog-content"
-    class={cn(
-      "bg-background fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg outline-none sm:max-w-lg",
-      className,
-    )}
-  >
-    {@render children?.()}
-  </div>
-{/if}
+<AlertDialogPortal {...portalProps}>
+	<AlertDialogOverlay />
+	<AlertDialogPrimitive.Content
+		bind:ref
+		data-slot="alert-dialog-content"
+		data-size={size}
+		class={cn(
+			"data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 bg-popover text-popover-foreground ring-foreground/10 gap-4 rounded-xl p-4 ring-1 duration-100 data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-sm group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid w-full -translate-x-1/2 -translate-y-1/2 outline-none",
+			className
+		)}
+		{...restProps}
+	/>
+</AlertDialogPortal>

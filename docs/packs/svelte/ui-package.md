@@ -174,13 +174,13 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Applies to:** artifact: component
 
-**Statement:** A Svelte frontend MUST install upstream shadcn-svelte primitives verbatim under its own component tree with the registry command, at the version the manifest pins in `uiBaseline`, except for one named local edit: the `card-header` action grid track `minmax(0,1fr)`.
+**Statement:** A Svelte frontend MUST install upstream shadcn-svelte primitives verbatim under its own component tree with the registry command, at the version the manifest pins in `uiBaseline`, except for two named local edits: the `card-header` action grid track `minmax(0,1fr)` and the `chart-tooltip` return that stops before it reads a first series that does not exist.
 
-**Rationale:** Verbatim output merges cleanly on each upstream release, while a wrapper multiplies upgrade cost and hides intent, so review tells drift from design only when local changes stay small. The `minmax(0,1fr)` track lets a long card action shrink inside the header grid instead of widening it. The registry command's own substitutions (path aliases, icon imports and style classes) are not edits. The manifest records the named edit beside `uiBaseline`, and no tool reads that record.
+**Rationale:** Verbatim output merges cleanly on each upstream release, while a wrapper multiplies upgrade cost and hides intent, so review tells drift from design only when local changes stay small. The `minmax(0,1fr)` track lets a long card action shrink inside the header grid instead of widening it, and the `chart-tooltip` return lets the primitive compile under `noUncheckedIndexedAccess`. The registry command's own substitutions (path aliases, icon imports and style classes) are not edits. The manifest records the named edit beside `uiBaseline`, and no tool reads that record.
 
-**Example:** The Claimwick console installs sidebar, card, button, table, dialog, and sonner from the registry and composes them in hand-written routes, so an upstream release lands without reconciling a fork beyond the one named edit.
+**Example:** The Claimwick console installs sidebar, card, button, table, dialog, and sonner from the registry and composes them in hand-written routes, so an upstream release lands without reconciling a fork beyond the two named edits.
 
-**Reviewed for:** Does each installed primitive match its registry source except for the named edit, and does the tree hold no wrapper package between routes and the registry output? Check the component tree beside the manifest `uiBaseline`.
+**Reviewed for:** Does each installed primitive match its registry source except for the two named edits, and does the tree hold no wrapper package between routes and the registry output? Check the component tree beside the manifest `uiBaseline`.
 
 ### Define the Theme Once in the Application Stylesheet
 

@@ -568,7 +568,7 @@ export function serializeCsv<T>(
 export function downloadCsv(filename: string, csvContent: string): boolean {
   if (typeof document === 'undefined' || document.body === null) return false;
   if (typeof URL === 'undefined' || typeof Blob === 'undefined') return false;
-  const content = csvContent.charCodeAt(0) === 0xfeff ? csvContent : `﻿${csvContent}`;
+  const content = csvContent.charCodeAt(0) === 0xfeff ? csvContent : `\uFEFF${csvContent}`;
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

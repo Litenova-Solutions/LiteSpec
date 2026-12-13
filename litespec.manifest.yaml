@@ -213,8 +213,9 @@ packages:
     yaml: 2.x
     zod: 4.x
 # The baseline values name the upstream Svelte baseline this release builds on. A project keeps them or sets its own values.
-# The upstream shadcn-svelte primitives match 1.8.2 except this named exception:
+# The upstream shadcn-svelte primitives match 1.8.2 except these two named exceptions:
 #   card-header: the action grid track is a local minmax(0,1fr) (Preview and starter, card/card-header.svelte).
+#   chart-tooltip: a return when the first visible series is undefined, so the file compiles under noUncheckedIndexedAccess (Preview and starter, chart/chart-tooltip.svelte).
 uiBaseline:
   platform: svelte
   system: shadcn-svelte

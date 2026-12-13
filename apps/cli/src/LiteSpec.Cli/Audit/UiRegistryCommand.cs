@@ -18,12 +18,16 @@ static class UiRegistryCommand
 
         Reads the UI Registry this LiteSpec release carries, with no network access:
         list names every UI Registry item with its regions and archetypes, show prints one item's usage contract
-        and provenance, add copies one UI Registry item into a consumer folder, and diff compares the copied files
-        with the copies this release carries.
+        and provenance, add copies a UI Registry item with every UI Registry item it depends on, and diff compares
+        the copied files with the copies this release carries.
+
+        add writes the closure in dependency order: the named item and each UI Registry item it names, transitively.
+        It writes nothing when a target file already holds different content, and names each such file. It installs
+        nothing: it lists the upstream primitives and the npm packages the closure needs that the consumer lacks.
 
           <name>            A UI Registry item name, such as litespec-data-table. show requires it; diff without a name checks every UI Registry item.
           --root            The consumer folder add writes to and diff reads from. Defaults to the working directory.
-          --format          text (the default) or json.
+          --format          text (the default) or json. add in json lists added, unchanged, needsPrimitives and needsPackages.
           --help            Print this text and exit.
 
         Exit codes: 0 the operation succeeded, 1 a file differs or is absent, a UI Registry item file is missing from this
@@ -40,9 +44,19 @@ static class UiRegistryCommand
     /// <param name="Type">The registry item type.</param>
     /// <param name="Title">The display title of the UI Registry item.</param>
     /// <param name="Description">What the UI Registry item is.</param>
+    /// <param name="RegistryDependencies">The names the UI Registry item depends on: UI Registry items of this release, or upstream primitives.</param>
+    /// <param name="PackageDependencies">The npm packages the UI Registry item imports.</param>
     /// <param name="Files">The files the UI Registry item copies.</param>
     /// <param name="Meta">The meta object: pattern provenance and the usage contract, or null when the item carries none.</param>
-    internal sealed record RegistryItem(string Name, string Type, string Title, string Description, IReadOnlyList<RegistryFile> Files, JsonObject? Meta);
+    internal sealed record RegistryItem(
+        string Name,
+        string Type,
+        string Title,
+        string Description,
+        IReadOnlyList<string> RegistryDependencies,
+        IReadOnlyList<string> PackageDependencies,
+        IReadOnlyList<RegistryFile> Files,
+        JsonObject? Meta);
 
     /// <summary>Runs the registry subcommand its first argument names.</summary>
     /// <param name="args">The command arguments after registry, the operation first.</param>
@@ -235,9 +249,9 @@ static class UiRegistryCommand
     /// <returns>The value, or "-".</returns>
     internal static string Or(string? value) => string.IsNullOrEmpty(value) ? "-" : value;
 
-    /// <summary>Copies one UI Registry item of this release into the consumer folder.</summary>
+    /// <summary>Copies one UI Registry item and every UI Registry item it depends on into the consumer folder.</summary>
     /// <param name="args">The arguments after add: the UI Registry item name, then the options.</param>
-    /// <returns>Exit code 0 when every file is in place, 1 when a target would lose different content, or 2 for a usage error.</returns>
+    /// <returns>Exit code 0 when the closure is in place, 1 when a target would lose different content, or 2 for a usage error.</returns>
     static int Add(string[] args)
     {
         var parsed = CliArgs.Parse(args, [], ["--root", "--format"], maxPositionals: 1);
@@ -276,58 +290,197 @@ static class UiRegistryCommand
         }
 
         var root = RootOf(parsed);
+        var primitives = new List<string>();
+        var packages = new List<string>();
+        var closure = Closure(items, item, primitives, packages);
+
         var planned = new List<(RegistryFile File, string Source, string Target, bool Same)>();
-        foreach (var file in item.Files)
+        var differing = new List<string>();
+        foreach (var member in closure)
         {
-            var source = ReleasePath(file.Path);
-            var target = ConsumerPath(root, file.Target);
-            if (target is null)
+            foreach (var file in member.Files)
             {
-                return CommandFailure.Fail($"UI Registry item '{name}' names target '{file.Target}', which leaves the consumer folder.", parsed.Json, 1);
-            }
+                var source = ReleasePath(file.Path);
+                var target = ConsumerPath(root, file.Target);
+                if (target is null)
+                {
+                    return CommandFailure.Fail($"UI Registry item '{member.Name}' names target '{file.Target}', which leaves the consumer folder.", parsed.Json, 1);
+                }
 
-            if (!File.Exists(source))
-            {
-                return CommandFailure.Fail($"This release does not carry '{file.Path}' for UI Registry item '{name}'.", parsed.Json, 1);
-            }
+                if (!File.Exists(source))
+                {
+                    return CommandFailure.Fail($"This release does not carry '{file.Path}' for UI Registry item '{member.Name}'.", parsed.Json, 1);
+                }
 
-            var same = File.Exists(target) && File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(source));
-            if (File.Exists(target) && !same)
-            {
-                return CommandFailure.Fail(
-                    $"UI Registry item '{name}' file '{file.Target}' already exists with different content; run 'litespec ui registry diff {name}' first.",
-                    parsed.Json,
-                    1);
-            }
+                var same = File.Exists(target) && File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(source));
+                if (File.Exists(target) && !same)
+                {
+                    differing.Add(file.Target);
+                }
 
-            planned.Add((file, source, target, same));
+                planned.Add((file, source, target, same));
+            }
         }
 
-        var written = new JsonArray();
+        if (differing.Count > 0)
+        {
+            return CommandFailure.Fail(
+                $"UI Registry item '{name}' was not added, and nothing was written. Each file below already exists with different content; "
+                + $"run 'litespec ui registry diff' first:{string.Concat(differing.Select(path => $"\n  {path}"))}",
+                parsed.Json,
+                1);
+        }
+
+        var listed = ListedPackages(root, out var packageError);
+        if (packageError is not null)
+        {
+            return CommandFailure.Fail(packageError, parsed.Json, 1);
+        }
+
+        var added = new JsonArray();
+        var unchanged = new JsonArray();
         foreach (var entry in planned)
         {
             if (!entry.Same)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(entry.Target)!);
                 File.Copy(entry.Source, entry.Target, overwrite: true);
-            }
-
-            if (parsed.Json)
-            {
-                written.Add((JsonNode)new JsonObject { ["file"] = entry.File.Target, ["status"] = entry.Same ? "unchanged" : "added" });
+                added.Add((JsonNode)entry.File.Target);
             }
             else
+            {
+                unchanged.Add((JsonNode)entry.File.Target);
+            }
+
+            if (!parsed.Json)
             {
                 CliHost.Out.WriteLine($"{(entry.Same ? "unchanged" : "added")}\t{entry.File.Target}");
             }
         }
 
+        var needsPrimitives = primitives.Where(primitive => !Directory.Exists(Path.Combine(root, "src", "lib", "components", "ui", primitive))).ToList();
+        var needsPackages = packages.Where(package => !listed.Contains(package)).ToList();
         if (parsed.Json)
         {
-            CliHost.Out.WriteLine(CliJson.Serialize(new JsonObject { ["name"] = item.Name, ["files"] = written }));
+            CliHost.Out.WriteLine(CliJson.Serialize(new JsonObject
+            {
+                ["name"] = item.Name,
+                ["added"] = added,
+                ["unchanged"] = unchanged,
+                ["needsPrimitives"] = ToJsonArray(needsPrimitives),
+                ["needsPackages"] = ToJsonArray(needsPackages),
+            }));
+        }
+        else
+        {
+            foreach (var primitive in needsPrimitives)
+            {
+                CliHost.Out.WriteLine($"needs primitive {primitive}");
+            }
+
+            foreach (var package in needsPackages)
+            {
+                CliHost.Out.WriteLine($"needs package {package}");
+            }
         }
 
         return 0;
+    }
+
+    /// <summary>
+    ///     Resolves one UI Registry item and, transitively, every UI Registry item it names as a dependency. Each
+    ///     item comes after the items it depends on. Names that are not UI Registry items are upstream primitives.
+    /// </summary>
+    /// <param name="items">Every UI Registry item this release carries.</param>
+    /// <param name="root">The item to resolve.</param>
+    /// <param name="primitives">Receives the upstream primitive names the closure names, in discovery order.</param>
+    /// <param name="packages">Receives the npm packages the closure imports, in discovery order.</param>
+    /// <returns>The closure, dependencies first and the item last within its branch.</returns>
+    static List<RegistryItem> Closure(IReadOnlyList<RegistryItem> items, RegistryItem root, List<string> primitives, List<string> packages)
+    {
+        var closure = new List<RegistryItem>();
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+
+        void Visit(RegistryItem item)
+        {
+            if (!visited.Add(item.Name))
+            {
+                return;
+            }
+
+            foreach (var dependency in item.RegistryDependencies)
+            {
+                if (Find(items, dependency) is { } child)
+                {
+                    Visit(child);
+                }
+                else if (!primitives.Contains(dependency, StringComparer.Ordinal))
+                {
+                    primitives.Add(dependency);
+                }
+            }
+
+            closure.Add(item);
+            foreach (var package in item.PackageDependencies.Where(package => !packages.Contains(package, StringComparer.Ordinal)))
+            {
+                packages.Add(package);
+            }
+        }
+
+        Visit(root);
+        return closure;
+    }
+
+    /// <summary>The npm packages the consumer's package.json lists in dependencies or devDependencies.</summary>
+    /// <param name="root">The full consumer root.</param>
+    /// <param name="error">The reason package.json cannot be read, or null. A missing package.json lists no packages.</param>
+    /// <returns>The listed package names.</returns>
+    static HashSet<string> ListedPackages(string root, out string? error)
+    {
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        error = null;
+        var file = Path.Combine(root, "package.json");
+        if (!File.Exists(file))
+        {
+            return listed;
+        }
+
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(file)) is JsonObject manifest)
+            {
+                foreach (var section in new[] { "dependencies", "devDependencies" })
+                {
+                    if (manifest[section] is JsonObject packages)
+                    {
+                        foreach (var package in packages)
+                        {
+                            listed.Add(package.Key);
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            error = $"The consumer package.json '{file}' cannot be read: {exception.Message}";
+        }
+
+        return listed;
+    }
+
+    /// <summary>A JSON array of strings.</summary>
+    /// <param name="values">The strings.</param>
+    /// <returns>The array.</returns>
+    static JsonArray ToJsonArray(IEnumerable<string> values)
+    {
+        var array = new JsonArray();
+        foreach (var value in values)
+        {
+            array.Add((JsonNode)value);
+        }
+
+        return array;
     }
 
     /// <summary>Compares the copied UI Registry item files with the copies this release carries.</summary>
@@ -519,6 +672,8 @@ static class UiRegistryCommand
                     Text(item, "type") ?? "",
                     Text(item, "title") ?? "",
                     Text(item, "description") ?? "",
+                    Names(item, "registryDependencies"),
+                    Names(item, "dependencies"),
                     files,
                     item["meta"] as JsonObject));
             }
@@ -534,4 +689,13 @@ static class UiRegistryCommand
     /// <returns>The string value, or null.</returns>
     internal static string? Text(JsonObject? entry, string key) =>
         entry?[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    /// <summary>Reads one list of strings from a UI Registry entry, skipping entries that are not strings.</summary>
+    /// <param name="entry">The UI Registry entry.</param>
+    /// <param name="key">The list property name.</param>
+    /// <returns>The string entries in file order; empty when the property is absent.</returns>
+    static List<string> Names(JsonObject entry, string key) =>
+        entry[key] is JsonArray values
+            ? values.Select(value => value is JsonValue text && text.TryGetValue<string>(out var name) ? name : null).OfType<string>().ToList()
+            : [];
 }

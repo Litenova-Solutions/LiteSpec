@@ -79,19 +79,26 @@
 	];
 	const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+	// The rows cycle through short lists, so an index past the end wraps to the start.
+	function cycle<T>(list: readonly T[], index: number): T {
+		const value = list[index % list.length];
+		if (value === undefined) throw new Error('A cycled list must not be empty.');
+		return value;
+	}
+
 	const allRows: ExpenseRow[] = $derived.by(() => {
 		const count = stress ? 1100 : 24;
 		return Array.from({ length: count }, (_, i) => {
-			const status = statuses[i % statuses.length];
+			const status = cycle(statuses, i);
 			const whole = ((i * 53) % 1800) + 12;
 			const cents = String((i * 7) % 100).padStart(2, '0');
 			return {
 				id: `expense-${i + 1}`,
 				item:
 					stress && i % 3 === 0
-						? `${items[i % items.length]} with supporting documentation attached`
-						: items[i % items.length],
-				category: categories[i % categories.length],
+						? `${cycle(items, i)} with supporting documentation attached`
+						: cycle(items, i),
+				category: cycle(categories, i),
 				amount: `${whole}.${cents}`,
 				status: status.label,
 				stage: status.stage,

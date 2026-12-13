@@ -6,16 +6,14 @@
 
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import PageFrame, { type PageFrameState } from "#lib/components/blocks/PageFrame.svelte";
-  import DataTable from "#lib/components/blocks/DataTable.svelte";
-  import StatusBadge from "#lib/components/blocks/StatusBadge.svelte";
+  import ListPage, { type ListPageLabels, type ListRow } from "#lib/components/blocks/ListPage.svelte";
+  import type { TemplateState } from "#lib/components/blocks/template-helpers.js";
   import {
     listCheckInsQueryOptions,
     SignInRequiredError,
     toListCheckInsRows,
   } from "#lib/modules/health/index.ts";
-  import type { ListCheckInsRow } from "#lib/modules/health/index.ts";
-  import { screens } from "#lib/app/screen-contracts.generated.ts";
+  import { entryPointFormats, screens } from "#lib/app/screen-contracts.generated.ts";
   import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
 
   const words = readerWords();
@@ -24,58 +22,52 @@
   const contract = screens["screen/__SCOPE__-app.check-in-list"];
 
   const healthChecks = createQuery(() => listCheckInsQueryOptions());
-  const rows = $derived(toListCheckInsRows(healthChecks.data?.checkIns ?? []));
-  const error = $derived(healthChecks.error);
-  const state = $derived<PageFrameState>(
+  const stateLabels = $derived<Readonly<Record<string, string>>>(common.checkInStates);
+
+  // The list draws a state as text, so each row carries the state's words.
+  const rows = $derived<ListRow[]>(
+    toListCheckInsRows(healthChecks.data?.checkIns ?? []).map((row) => ({
+      ...row,
+      state: stateLabels[row.state] ?? row.state,
+    })),
+  );
+  const state = $derived<TemplateState>(
     healthChecks.isPending
       ? "loading"
-      : error instanceof SignInRequiredError
-        ? "signedOut"
+      : healthChecks.error instanceof SignInRequiredError
+        ? "forbidden"
         : healthChecks.isError
           ? "error"
           : rows.length === 0
-            ? "empty"
+            ? "first-use"
             : "ready",
   );
+  const labels = $derived<ListPageLabels>({
+    ...screen,
+    count: (count: number) => `${count} ${count === 1 ? screen.result : screen.results}`,
+    zone: (zone: string) => `${screen.zone} ${zone}`,
+  });
 
-  function rowHref(row: ListCheckInsRow): string {
+  function rowHref(row: ListRow): string {
+    const checkInId = String(row.checkInId);
     return (
-      contract.leadsTo["screen/__SCOPE__-app.check-in-record"]?.({ checkInId: row.checkInId }) ??
-      `/check-ins/${row.checkInId}`
+      contract.leadsTo["screen/__SCOPE__-app.check-in-record"]?.({ checkInId }) ??
+      `/check-ins/${checkInId}`
     );
   }
 </script>
-
-{#snippet stateCell(row: ListCheckInsRow)}
-  <StatusBadge label={row.state.label} tone={row.state.tone} />
-{/snippet}
 
 <svelte:head>
   <title>{screen.title}</title>
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<PageFrame
-  title={screen.title}
-  description={screen.description}
+<ListPage
+  {contract}
+  entryFormats={entryPointFormats}
+  {labels}
+  {rows}
+  total={rows.length}
   {state}
-  emptyTitle={screen.emptyTitle}
-  emptyDescription={screen.empty}
-  errorTitle={screen.errorTitle}
-  errorMessage={error instanceof Error ? error.message : null}
-  onRetry={() => void healthChecks.refetch()}
-  retryLabel={common.retry}
-  guardTitle={screen.signedOutTitle}
-  guardDescription={screen.signedOutDescription}
->
-  <DataTable
-    {rows}
-    columns={[
-      { id: "recordedAt", header: screen.columns.recordedAt, accessor: (row) => row.recordedAt },
-      { id: "note", header: screen.columns.note, accessor: (row) => row.note },
-      { id: "state", header: screen.columns.state, cell: stateCell },
-    ]}
-    getRowId={(row) => row.checkInId}
-    {rowHref}
-  />
-</PageFrame>
+  {rowHref}
+/>

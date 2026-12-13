@@ -45,7 +45,9 @@
 		})
 	);
 
-	const contract: ListContract = {
+	let unpaged = $state(false);
+
+	const contract = $derived<ListContract>({
 		columns: [
 			{ name: 'reference', kind: 'id' },
 			{ name: 'title', kind: 'text' },
@@ -56,9 +58,9 @@
 		list: {
 			filters: [{ name: 'status', choices: statuses }],
 			identity: 'reference',
-			defaultLimit: 5
+			defaultLimit: unpaged ? null : 5
 		}
-	};
+	});
 
 	const labels = $derived<ListPageLabels>({
 		title: stress ? 'Expenses awaiting review for the complete reporting period' : 'Expenses',
@@ -107,7 +109,7 @@
 	);
 	const emptyFor = $derived<TemplateState | null>(matching.length === 0 ? (applied.status ? 'no-results' : 'first-use') : null);
 	const drawn = $derived<TemplateState>(chosen === 'ready' && emptyFor !== null ? emptyFor : chosen);
-	const pageRows = $derived(matching.slice(pageIndex * 5, pageIndex * 5 + 5));
+	const pageRows = $derived(unpaged ? matching : matching.slice(pageIndex * 5, pageIndex * 5 + 5));
 	const shownRows = $derived(drawn === 'loading' || drawn === 'error' || drawn === 'forbidden' ? [] : pageRows);
 	const first = $derived(matching[0]);
 
@@ -128,6 +130,18 @@
 			onclick={() => (chosen = token)}>{token}</Button
 		>
 	{/each}
+</div>
+
+<div class="mt-2 flex flex-wrap items-center gap-2" aria-label="Demo paging">
+	<Button
+		size="sm"
+		variant={unpaged ? 'default' : 'outline'}
+		aria-pressed={unpaged}
+		onclick={() => {
+			unpaged = !unpaged;
+			pageIndex = 0;
+		}}>Every row on one page</Button
+	>
 </div>
 
 <div class="mt-3">

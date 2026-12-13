@@ -1,5 +1,8 @@
 <script lang="ts" module>
-	export type StatusTone = 'neutral' | 'positive' | 'caution' | 'destructive' | 'info';
+	import type { StatusTone } from './status-tone.js';
+
+	export type { StatusTone };
+	export type StatusLabelMode = 'truncate' | 'wrap';
 </script>
 
 <script lang="ts">
@@ -40,13 +43,13 @@
 	let {
 		label,
 		tone = 'neutral',
-		truncateLabel = true,
+		labelMode = 'truncate',
 		showIcon = true,
 		class: className
 	}: {
 		label: string;
 		tone?: StatusTone;
-		truncateLabel?: boolean;
+		labelMode?: StatusLabelMode;
 		showIcon?: boolean;
 		class?: string;
 	} = $props();
@@ -54,10 +57,9 @@
 
 <Badge
 	variant="outline"
-	title={truncateLabel ? label : undefined}
 	class={cn(
-		'shrink max-w-full min-w-0',
-		!truncateLabel && 'whitespace-normal',
+		'h-auto min-h-5 shrink max-w-full min-w-0',
+		labelMode === 'wrap' && 'overflow-visible whitespace-normal break-words',
 		toneConfig[tone].className,
 		className
 	)}
@@ -66,7 +68,7 @@
 	{#if showIcon}
 		<Icon class="size-3.5 shrink-0" aria-hidden="true" />
 	{/if}
-	{#if truncateLabel}
+	{#if labelMode === 'truncate'}
 		<span class="min-w-0 truncate">{label}</span>
 	{:else}
 		{label}

@@ -1,52 +1,27 @@
 <script lang="ts">
-  import { cn } from "#lib/utils.js";
-  import {
-    buttonVariants,
-    type ButtonSize,
-    type ButtonVariant,
-  } from "#lib/components/ui/button/variants.js";
-  import { getAlertDialogState } from "./context.js";
-  import type { Snippet } from "svelte";
+	import { AlertDialog as AlertDialogPrimitive } from "bits-ui";
+	import {
+		buttonVariants,
+		type ButtonVariant,
+		type ButtonSize,
+	} from "#lib/components/ui/button/index.js";
+	import { cn } from "#lib/utils.js";
 
-  let {
-    variant = "outline",
-    size = "default",
-    disabled = false,
-    class: className = "",
-    onclick,
-    child,
-    children,
-  }: {
-    variant?: ButtonVariant;
-    size?: ButtonSize;
-    disabled?: boolean;
-    class?: string;
-    onclick?: (event: MouseEvent) => void;
-    child?: Snippet<[{ props: { disabled: boolean; onclick: () => void } }]>;
-    children?: Snippet;
-  } = $props();
-
-  const dialog = getAlertDialogState();
-
-  function handleClick(event: MouseEvent): void {
-    if (onclick !== undefined) {
-      onclick(event);
-      return;
-    }
-    dialog.requestClose();
-  }
+	let {
+		ref = $bindable(null),
+		class: className,
+		variant = "outline",
+		size = "default",
+		...restProps
+	}: AlertDialogPrimitive.CancelProps & {
+		variant?: ButtonVariant;
+		size?: ButtonSize;
+	} = $props();
 </script>
 
-{#if child !== undefined}
-  {@render child({ props: { disabled, onclick: () => dialog.requestClose() } })}
-{:else}
-  <button
-    type="button"
-    data-slot="alert-dialog-cancel"
-    class={cn(buttonVariants({ variant, size }), className)}
-    {disabled}
-    onclick={handleClick}
-  >
-    {@render children?.()}
-  </button>
-{/if}
+<AlertDialogPrimitive.Cancel
+	bind:ref
+	data-slot="alert-dialog-cancel"
+	class={cn(buttonVariants({ variant, size }), "", className)}
+	{...restProps}
+/>

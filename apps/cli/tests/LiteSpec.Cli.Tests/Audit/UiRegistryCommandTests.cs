@@ -199,6 +199,140 @@ public sealed class UiRegistryCommandTests
         Assert.Equal("local edit\n", File.ReadAllText(target));
     }
 
+    /// <summary>The files of the attention chips closure: the item, every item it depends on, and their helper modules.</summary>
+    static readonly string[] AttentionChipsClosure =
+    [
+        "src/lib/components/blocks/AttentionChips.svelte",
+        "src/lib/components/blocks/StatusBadge.svelte",
+        "src/lib/components/blocks/status-tone.ts",
+        "src/lib/components/blocks/table-helpers.ts",
+        "src/lib/components/blocks/client-table-query.svelte.ts",
+        "src/lib/components/blocks/value-format.ts",
+        "src/lib/components/blocks/fact-list-helpers.ts",
+        "src/lib/components/blocks/template-helpers.ts",
+        "src/lib/components/blocks/workflow-helpers.ts",
+    ];
+
+    /// <summary>Joins a forward-slash target onto a consumer folder.</summary>
+    /// <param name="root">The consumer folder.</param>
+    /// <param name="target">The forward-slash target path.</param>
+    /// <returns>The native path.</returns>
+    static string At(string root, string target) => Path.Combine(root, target.Replace('/', Path.DirectorySeparatorChar));
+
+    /// <summary>Add copies the whole closure of an item: its library helpers and the items it depends on, in dependency order.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "add copies the whole closure of an item in dependency order")]
+    public void AddCopiesTheClosureInDependencyOrder()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-attention-chips", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        foreach (var target in AttentionChipsClosure)
+        {
+            Assert.True(File.Exists(At(consumer.Path, target)), $"missing {target}");
+            Assert.Contains($"added\t{target}", result.Stdout, StringComparison.Ordinal);
+        }
+
+        Assert.False(File.Exists(At(consumer.Path, "src/lib/components/blocks/ListPage.svelte")));
+        Assert.True(result.Stdout.IndexOf("StatusBadge.svelte", StringComparison.Ordinal) < result.Stdout.IndexOf("AttentionChips.svelte", StringComparison.Ordinal));
+        Assert.True(result.Stdout.IndexOf("table-helpers.ts", StringComparison.Ordinal) < result.Stdout.IndexOf("workflow-helpers.ts", StringComparison.Ordinal));
+    }
+
+    /// <summary>A second add of a closure reports every file unchanged and exits zero.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "a second add of a closure reports every file unchanged")]
+    public void SecondAddOfClosureReportsUnchanged()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        Assert.Equal(0, TestCli.Run("ui", "registry", "add", "litespec-attention-chips", "--root", consumer.Path).Status);
+
+        var again = TestCli.Run("ui", "registry", "add", "litespec-attention-chips", "--root", consumer.Path);
+
+        Assert.Equal(0, again.Status);
+        Assert.DoesNotContain("added\t", again.Stdout, StringComparison.Ordinal);
+        foreach (var target in AttentionChipsClosure)
+        {
+            Assert.Contains($"unchanged\t{target}", again.Stdout, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>One differing target in a closure exits one, names that file and writes none of the closure.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "one differing target in a closure exits one and writes no file")]
+    public void DifferingTargetRefusesWholeClosure()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        var differing = At(consumer.Path, "src/lib/components/blocks/StatusBadge.svelte");
+        Directory.CreateDirectory(Path.GetDirectoryName(differing)!);
+        File.WriteAllText(differing, "local edit\n");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-attention-chips", "--root", consumer.Path);
+
+        Assert.Equal(1, result.Status);
+        Assert.Contains("src/lib/components/blocks/StatusBadge.svelte", result.Stderr, StringComparison.Ordinal);
+        Assert.Equal("local edit\n", File.ReadAllText(differing));
+        foreach (var target in AttentionChipsClosure.Where(target => !target.EndsWith("StatusBadge.svelte", StringComparison.Ordinal)))
+        {
+            Assert.False(File.Exists(At(consumer.Path, target)), $"written despite a refusal: {target}");
+        }
+    }
+
+    /// <summary>A closure lists each upstream primitive and npm package the consumer lacks, and exits zero.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "add lists the primitives and packages the consumer still lacks")]
+    public void AddListsMissingPrimitivesAndPackages()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        Directory.CreateDirectory(At(consumer.Path, "src/lib/components/ui/button"));
+        File.WriteAllText(
+            Path.Combine(consumer.Path, "package.json"),
+            """{ "devDependencies": { "@lucide/svelte": "1.0.0" } }""");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-date-input", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("needs primitive popover", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("needs primitive calendar", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("needs primitive input", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("needs primitive field", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("needs primitive button", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("needs package @internationalized/date", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("needs package @lucide/svelte", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Without a package.json every package of the closure is reported as needed.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "add without a package.json reports every package as needed")]
+    public void AddWithoutPackageJsonNeedsEveryPackage()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-date-input", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("needs package @internationalized/date", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("needs package @lucide/svelte", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>JSON add carries the added, unchanged, needsPrimitives and needsPackages arrays.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "add in JSON carries the four arrays")]
+    public void AddJsonCarriesFourArrays()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-date-input", "--root", consumer.Path, "--format", "json");
+
+        Assert.Equal(0, result.Status);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(result.Stdout)!.AsObject();
+        Assert.Contains("src/lib/components/blocks/DateInput.svelte", json["added"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Empty(json["unchanged"]!.AsArray());
+        Assert.Contains("popover", json["needsPrimitives"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Equal(["@internationalized/date", "@lucide/svelte"], json["needsPackages"]!.AsArray().Select(node => node!.GetValue<string>()).Order());
+    }
+
     /// <summary>Diff reports same and exits zero after an add.</summary>
     /// <proves>litespec/core/release#report-verification-exactly</proves>
     [Fact(DisplayName = "diff reports same and exits zero after an add")]

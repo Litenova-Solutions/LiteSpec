@@ -5,9 +5,9 @@
 </script>
 
 <script lang="ts">
-  import PageFrame from "#lib/components/blocks/PageFrame.svelte";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import { screens } from "#lib/app/screen-contracts.generated.ts";
+  import HomePage, { type HomePageLabels } from "#lib/components/blocks/HomePage.svelte";
+  import type { TemplateCommand } from "#lib/components/blocks/template-helpers.js";
+    import { entryPointFormats, screens } from "#lib/app/screen-contracts.generated.ts";
   import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
 
   const words = readerWords();
@@ -16,6 +16,15 @@
   const listHref = $derived(
     contract.leadsTo["screen/__SCOPE__-app.check-in-list"]?.() ?? "/check-ins",
   );
+  const labels = $derived<HomePageLabels>({ ...screen, states: {} });
+  const commands = $derived<TemplateCommand[]>([
+    {
+      id: "screen/__SCOPE__-app.check-in-list",
+      label: screen.openCheckIns,
+      href: listHref,
+      primary: true,
+    },
+  ]);
 </script>
 
 <svelte:head>
@@ -23,8 +32,4 @@
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<PageFrame title={screen.title} description={screen.description} state="ready">
-  {#snippet actions()}
-    <Button href={listHref}>{screen.openCheckIns}</Button>
-  {/snippet}
-</PageFrame>
+<HomePage {contract} entryFormats={entryPointFormats} {labels} {commands} />

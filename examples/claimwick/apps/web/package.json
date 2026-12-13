@@ -18,10 +18,15 @@
   },
   "dependencies": {
     "@claimwick/api": "workspace:*",
+    "@internationalized/date": "3.x",
     "@lucide/svelte": "1.x",
     "@tanstack/svelte-query": "6.x",
+    "bits-ui": "2.x",
+    "clsx": "2.x",
     "mode-watcher": "1.x",
     "svelte": "5.x",
+    "tailwind-merge": "3.x",
+    "tailwind-variants": "4.x",
     "zod": "4.x"
   },
   "devDependencies": {

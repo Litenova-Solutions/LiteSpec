@@ -327,11 +327,11 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Applies to:** artifact: any
 
-**Statement:** A frontend `tsconfig.json` MUST set `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, and `verbatimModuleSyntax`.
+**Statement:** A frontend `tsconfig.json` MUST set `noUncheckedIndexedAccess`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, and `verbatimModuleSyntax`.
 
-**Rationale:** Strict flags turn silent guesses into build errors at the author's own file. An unchecked index read and a loose optional field pass review and fail in the reader's browser. The flags keep each such guess visible before the code ships.
+**Rationale:** Strict flags turn silent guesses into build errors at the author's own file. An unchecked index read and a loose optional field pass review and fail in the reader's browser. The flags keep each such guess visible before the code ships. `exactOptionalPropertyTypes` stays off: the upstream primitives and the prop types of their component library pass `T | undefined` to optional props and fail under it in nine primitive files, and a project does not edit those files.
 
-**Example:** The Claimwick web `tsconfig.json` sets each listed flag, so an unchecked index read fails the build beside the line that reads it.
+**Example:** The Claimwick web app, the starter, and the UI Registry Preview each set the four listed flags, so an unchecked index read fails the build beside the line that reads it.
 
 **Reviewed for:** Does the frontend `tsconfig.json` set each listed flag? Check the compiler options.
 

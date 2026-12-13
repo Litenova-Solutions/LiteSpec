@@ -14581,9 +14581,9 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A frontend \u0060tsconfig.json\u0060 MUST set \u0060noUncheckedIndexedAccess\u0060, \u0060exactOptionalPropertyTypes\u0060, \u0060noImplicitOverride\u0060, \u0060noFallthroughCasesInSwitch\u0060, and \u0060verbatimModuleSyntax\u0060.",
-      "rationale": "Strict flags turn silent guesses into build errors at the author\u0027s own file. An unchecked index read and a loose optional field pass review and fail in the reader\u0027s browser. The flags keep each such guess visible before the code ships.",
-      "example": "The Claimwick web \u0060tsconfig.json\u0060 sets each listed flag, so an unchecked index read fails the build beside the line that reads it."
+      "statement": "A frontend \u0060tsconfig.json\u0060 MUST set \u0060noUncheckedIndexedAccess\u0060, \u0060noImplicitOverride\u0060, \u0060noFallthroughCasesInSwitch\u0060, and \u0060verbatimModuleSyntax\u0060.",
+      "rationale": "Strict flags turn silent guesses into build errors at the author\u0027s own file. An unchecked index read and a loose optional field pass review and fail in the reader\u0027s browser. The flags keep each such guess visible before the code ships. \u0060exactOptionalPropertyTypes\u0060 stays off: the upstream primitives and the prop types of their component library pass \u0060T | undefined\u0060 to optional props and fail under it in nine primitive files, and a project does not edit those files.",
+      "example": "The Claimwick web app, the starter, and the UI Registry Preview each set the four listed flags, so an unchecked index read fails the build beside the line that reads it."
     },
     {
       "id": "litespec/packs/svelte/structure#check-locale-dictionaries-against-entry-points",
@@ -15240,16 +15240,16 @@
       "anchor": "install-upstream-primitives-inline-from-the-registry",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does each installed primitive match its registry source except for the named edit, and does the tree hold no wrapper package between routes and the registry output? Check the component tree beside the manifest \u0060uiBaseline\u0060.",
+      "evidence": "Does each installed primitive match its registry source except for the two named edits, and does the tree hold no wrapper package between routes and the registry output? Check the component tree beside the manifest \u0060uiBaseline\u0060.",
       "stack": "svelte",
       "concern": "frontend-ui",
       "artifact": "component",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A Svelte frontend MUST install upstream shadcn-svelte primitives verbatim under its own component tree with the registry command, at the version the manifest pins in \u0060uiBaseline\u0060, except for one named local edit: the \u0060card-header\u0060 action grid track \u0060minmax(0,1fr)\u0060.",
-      "rationale": "Verbatim output merges cleanly on each upstream release, while a wrapper multiplies upgrade cost and hides intent, so review tells drift from design only when local changes stay small. The \u0060minmax(0,1fr)\u0060 track lets a long card action shrink inside the header grid instead of widening it. The registry command\u0027s own substitutions (path aliases, icon imports and style classes) are not edits. The manifest records the named edit beside \u0060uiBaseline\u0060, and no tool reads that record.",
-      "example": "The Claimwick console installs sidebar, card, button, table, dialog, and sonner from the registry and composes them in hand-written routes, so an upstream release lands without reconciling a fork beyond the one named edit."
+      "statement": "A Svelte frontend MUST install upstream shadcn-svelte primitives verbatim under its own component tree with the registry command, at the version the manifest pins in \u0060uiBaseline\u0060, except for two named local edits: the \u0060card-header\u0060 action grid track \u0060minmax(0,1fr)\u0060 and the \u0060chart-tooltip\u0060 return that stops before it reads a first series that does not exist.",
+      "rationale": "Verbatim output merges cleanly on each upstream release, while a wrapper multiplies upgrade cost and hides intent, so review tells drift from design only when local changes stay small. The \u0060minmax(0,1fr)\u0060 track lets a long card action shrink inside the header grid instead of widening it, and the \u0060chart-tooltip\u0060 return lets the primitive compile under \u0060noUncheckedIndexedAccess\u0060. The registry command\u0027s own substitutions (path aliases, icon imports and style classes) are not edits. The manifest records the named edit beside \u0060uiBaseline\u0060, and no tool reads that record.",
+      "example": "The Claimwick console installs sidebar, card, button, table, dialog, and sonner from the registry and composes them in hand-written routes, so an upstream release lands without reconciling a fork beyond the two named edits."
     },
     {
       "id": "litespec/packs/svelte/ui-package#keep-a-draft-a-save-and-a-refusal-for-each-settings-section",

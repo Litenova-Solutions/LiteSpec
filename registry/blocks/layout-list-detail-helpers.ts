@@ -9,14 +9,18 @@ export type MasterDetailPaneState = 'hidden' | 'empty' | 'selected';
 
 /**
  * A list shows its pager only when its rows need more than one page. With one
- * page or none, the pager would repeat the count the toolbar already shows.
+ * page or none, the pager would repeat the count the toolbar already shows. A
+ * list with no page size (a query whose paging mode is none) has one page.
  */
-export function showsPager(totalCount: number, pageSize: number): boolean {
-	if (!Number.isInteger(pageSize) || pageSize < 1) {
-		throw new RangeError('pageSize must be a whole number of at least 1.');
-	}
+export function showsPager(totalCount: number, pageSize: number | null): boolean {
 	if (!Number.isInteger(totalCount) || totalCount < 0) {
 		throw new RangeError('totalCount must be a whole number of at least 0.');
+	}
+	if (pageSize === null) {
+		return false;
+	}
+	if (!Number.isInteger(pageSize) || pageSize < 1) {
+		throw new RangeError('pageSize must be a whole number of at least 1.');
 	}
 	return totalCount > pageSize;
 }

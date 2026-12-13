@@ -1,4 +1,8 @@
 // Written by litespec sync from the records. Edit the records, then run litespec sync.
+export const entryPointFormats = {
+  money: "code-and-the-currency-s-own-decimals",
+  moment: "one-form-per-table-with-the-zone-stated-once",
+} as const;
 export const screens = {
   "screen/team-expenses-app.home": {
     id: "screen/team-expenses-app.home",
@@ -21,7 +25,7 @@ export const screens = {
     href: (): string => "/check-ins",
     offers: ["use-case/health.list-check-ins"] as const,
     permissions: [] as const,
-    states: ["loading", "first-use", "error"] as const,
+    states: ["loading", "first-use", "error", "forbidden"] as const,
     columns: [
       { name: "checkInId", kind: "id" },
       { name: "recordedAt", kind: "date-time" },
@@ -47,7 +51,7 @@ export const screens = {
     href: (params: { checkInId: string | number }): string => `/check-ins/${params.checkInId}`,
     offers: ["use-case/health.read-check-in"] as const,
     permissions: [] as const,
-    states: ["loading", "empty", "error"] as const,
+    states: ["loading", "not-found", "error", "forbidden"] as const,
     detail: {
       read: "use-case/health.read-check-in",
       identity: "checkInId",

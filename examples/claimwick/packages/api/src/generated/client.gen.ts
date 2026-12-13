@@ -10,7 +10,8 @@ export type Client = {
   put<TData, TError, ThrowOnError extends boolean>(options: { url: string } & Record<string, unknown>): RequestResult<TData, TError, ThrowOnError>;
 };
 
-export type Options<TData, ThrowOnError extends boolean> = Partial<TData> & {
+// A use case with no input is typed Options<never>: it takes only the client and throwOnError.
+export type Options<TData, ThrowOnError extends boolean> = ([TData] extends [never] ? Record<never, never> : Partial<TData>) & {
   client?: Client;
   throwOnError?: ThrowOnError;
 };

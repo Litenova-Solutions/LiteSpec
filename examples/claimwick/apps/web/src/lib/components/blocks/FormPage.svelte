@@ -1,0 +1,241 @@
+<script lang="ts" module>
+	import type { ComboboxOption } from './Combobox.svelte';
+	import type { FormFieldsLabels, FormEntryFormats } from './FormFields.svelte';
+	import type { UnsavedChangesLabels } from './UnsavedChangesGuard.svelte';
+	import type { FormField, FormRefusal, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
+
+	// The part of a form screen contract the template reads. The generated contract
+	// carries more fields; a structural subset is enough.
+	export interface FormContract {
+		form: {
+			command: string;
+			fields: readonly FormField[];
+		};
+		states: readonly TemplateState[];
+	}
+
+	export interface FormPageLabels {
+		title: string;
+		description?: string;
+		back?: string;
+		// Keyed by field name. A nested field is keyed by its path, such as address.city.
+		fields: FormFieldsLabels;
+		// Text of the two parts of a money field.
+		moneyParts?: { amount: string; currency: string };
+		submit: string;
+		submitting: string;
+		required?: (label: string) => string;
+		invalid?: (label: string) => string;
+		errorSummaryTitle?: string;
+		leave: UnsavedChangesLabels;
+		states: Partial<Record<TemplateState, { title: string; description?: string }>>;
+	}
+</script>
+
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { cn } from '#lib/utils.js';
+	import type { Snippet } from 'svelte';
+	import ErrorSummary, { type ErrorSummaryItem } from './ErrorSummary.svelte';
+	import FormFields from './FormFields.svelte';
+	import PageFrame, { type PageFrameState } from './PageFrame.svelte';
+	import Stack from './Stack.svelte';
+	import UnsavedChangesGuard from './UnsavedChangesGuard.svelte';
+	import {
+		draftChanged,
+		fieldAnchorOf,
+		formErrorItemsOf,
+		labelFor,
+		readForcedState,
+		validationErrorsOf
+	} from './template-helpers.js';
+
+	let {
+		contract,
+		entryFormats,
+		labels,
+		values = $bindable({}),
+		errors = {},
+		refusal = undefined,
+		state: stateProp = 'ready',
+		commands = [],
+		options = {},
+		review = undefined,
+		onSubmit,
+		documentTitle = undefined,
+		backHref = undefined,
+		class: className = ''
+	}: {
+		contract: FormContract;
+		entryFormats: FormEntryFormats;
+		labels: FormPageLabels;
+		values?: FormValues;
+		errors?: Record<string, string>;
+		refusal?: FormRefusal | undefined;
+		state?: TemplateState | undefined;
+		commands?: readonly TemplateCommand[] | undefined;
+		// The options of each reference field, by field name.
+		options?: Record<string, readonly ComboboxOption[]> | undefined;
+		review?: Snippet | undefined;
+		onSubmit: (values: FormValues) => void | Promise<void>;
+		// Builds the document title from the page title. Without it the template sets no title.
+		documentTitle?: ((title: string) => string) | undefined;
+		backHref?: string | undefined;
+		class?: string | undefined;
+	} = $props();
+
+	// The draft as the form was first drawn. A save that keeps the page calls markSaved.
+	let initial = $state<FormValues>(untrack(() => $state.snapshot(values) as FormValues));
+	const dirty = $derived(draftChanged(initial, values));
+
+	// The states this template draws. A forced state from the address is honored only when the contract allows it.
+	const drawable = $derived<readonly TemplateState[]>(
+		(['ready', 'submitting', 'refused', 'error', 'forbidden'] as const).filter(
+			(token) => token === 'ready' || contract.states.includes(token)
+		)
+	);
+	let forced = $state<TemplateState | null>(null);
+	$effect(() => {
+		forced = readForcedState(drawable);
+	});
+	const shown = $derived<TemplateState>(forced ?? stateProp);
+	const frameState = $derived<PageFrameState>(shown === 'forbidden' ? 'forbidden' : 'ready');
+
+	// Submitting holds the form: a second submit does nothing until the first returns.
+	let busy = $state(false);
+	const locked = $derived(busy || shown === 'submitting');
+
+	// Problems found by the template on the last submit, and the attempt that found them.
+	let localErrors = $state<Record<string, string>>({});
+	let attempt = $state(0);
+
+	const fields = $derived(contract.form.fields);
+	const requiredText = $derived(labels.required ?? ((label: string) => `Enter ${label.toLowerCase()}`));
+	const invalidText = $derived(labels.invalid ?? ((label: string) => `${label} is not valid`));
+
+	function labelOf(name: string): string {
+		return labelFor(name, labels.fields[name]?.label);
+	}
+
+	const items = $derived(
+		formErrorItemsOf(fields, { ...errors, ...localErrors }, refusal)
+	);
+	const summaryItems = $derived<ErrorSummaryItem[]>(
+		items.map((item) => ({ target: item.field === null ? null : fieldAnchorOf(item.field), text: item.text }))
+	);
+	const messageByField = $derived<Record<string, string>>(
+		Object.fromEntries(items.flatMap((item) => (item.field === null ? [] : [[item.field, item.text]])))
+	);
+
+	async function submit(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		if (locked) return;
+		localErrors = validationErrorsOf(fields, values, labelOf, {
+			required: requiredText,
+			invalid: invalidText
+		});
+		attempt += 1;
+		if (Object.keys(localErrors).length > 0) return;
+		busy = true;
+		try {
+			await onSubmit($state.snapshot(values) as FormValues);
+		} finally {
+			busy = false;
+		}
+	}
+
+	// The unsaved-changes guard lives in UnsavedChangesGuard; this page asks it through guard(proceed).
+	let unsaved = $state<{ guard: (proceed: () => void) => void } | undefined>(undefined);
+
+	/**
+	 * Runs proceed when the draft is unchanged. Otherwise asks the user to stay or leave, and runs proceed only on leave.
+	 * @param proceed the navigation the route wants to make.
+	 */
+	export function guard(proceed: () => void): void {
+		unsaved?.guard(proceed);
+	}
+
+	/** Takes the draft as saved, so the guard and the unload warning stop until it changes again. */
+	export function markSaved(): void {
+		initial = $state.snapshot(values) as FormValues;
+	}
+
+	$effect(() => {
+		if (documentTitle !== undefined) document.title = documentTitle(labels.title);
+	});
+
+	const errorCopy = $derived(labels.states.error);
+</script>
+
+<div data-state={shown} class={cn('@container w-full min-w-0', className)}>
+	<PageFrame
+		title={labels.title}
+		description={labels.description}
+		backHref={backHref}
+		backLabel={labels.back ?? 'Back'}
+		state={frameState}
+		guardTitle={labels.states.forbidden?.title}
+		guardDescription={labels.states.forbidden?.description}
+	>
+		{#if shown === 'error' && errorCopy !== undefined}
+			<div class="mb-6 w-full max-w-form-body min-w-0">
+				<Alert.Root variant="destructive">
+					<Alert.Title>{errorCopy.title}</Alert.Title>
+					{#if errorCopy.description !== undefined}
+						<Alert.Description>{errorCopy.description}</Alert.Description>
+					{/if}
+				</Alert.Root>
+			</div>
+		{/if}
+
+		<form class="flex w-full max-w-form-body min-w-0 flex-col gap-section" onsubmit={submit} novalidate>
+			<Stack gap="section">
+				{#if summaryItems.length > 0}
+					<div data-region="error-summary">
+						{#key attempt}
+							<ErrorSummary title={labels.errorSummaryTitle} items={summaryItems} />
+						{/key}
+					</div>
+				{/if}
+
+				<div data-region="field-groups">
+					<FormFields
+						{fields}
+						bind:values
+						errors={messageByField}
+						labels={labels.fields}
+						{options}
+						{entryFormats}
+						moneyParts={labels.moneyParts}
+						disabled={locked}
+					/>
+				</div>
+
+				{#if review !== undefined}
+					<div data-region="review">
+						{@render review()}
+					</div>
+				{/if}
+
+				<div data-region="actions" class="flex flex-wrap items-center gap-3">
+					<Button type="submit" disabled={locked} data-command={contract.form.command} aria-busy={locked}>
+						{locked ? labels.submitting : labels.submit}
+					</Button>
+					{#each commands as command (command.id)}
+						<Button
+							variant="outline"
+							href={command.href}
+							type={command.href === undefined ? 'button' : undefined}
+							onclick={command.onclick}
+							data-command={command.id}>{command.label}</Button
+						>
+					{/each}
+				</div>
+			</Stack>
+		</form>
+	</PageFrame>
+
+	<UnsavedChangesGuard bind:this={unsaved} {dirty} labels={labels.leave} />
+</div>

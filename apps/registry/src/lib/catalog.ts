@@ -1112,7 +1112,7 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 	],
 	'litespec-layout-list-detail-helpers': [
 		prop('MasterDetailPaneState', "'hidden' | 'empty' | 'selected'", true, 'State of the detail pane of a detail page.'),
-		prop('showsPager', '(totalCount, pageSize) => boolean', false, 'Whether a list shows its pager: only when its rows need more than one page.'),
+		prop('showsPager', '(totalCount, pageSize) => boolean', false, 'Whether a list shows its pager: only when its rows need more than one page. A page size of null (paging mode none) never shows one.'),
 		prop('masterDetailPaneState', '(hasDetail, hasSelection) => MasterDetailPaneState', false, 'State of the detail pane of a detail page from whether it has a master pane and whether a record is selected.'),
 		prop('factsToShow', '(facts, shownInHeader) => facts', false, 'The facts a detail page lists: the facts its header does not show.')
 	],

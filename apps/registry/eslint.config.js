@@ -14,7 +14,7 @@ const recommended = litespec.configs.recommended.map((entry) => ({
 	...(entry.ignores && { ignores: anchor(entry.ignores) })
 }));
 
-const [svelteFiles, typescriptFiles] = recommended;
+const [svelteFiles = {}, typescriptFiles = {}] = recommended;
 
 export default [
 	{

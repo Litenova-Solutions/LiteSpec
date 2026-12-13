@@ -223,6 +223,7 @@ async function expectTargetSizes(
     const failures: string[] = [];
     targets.forEach((element, index) => {
       const box = boxes[index];
+      if (box === undefined) return;
       if (box.width >= minPx && box.height >= minPx) return;
       // A checkbox, radio or switch counts the hit area of its label (a click on the label toggles it).
       const isToggle =
@@ -1291,6 +1292,27 @@ test.describe("configurable option interaction contracts", () => {
       ).toHaveAttribute("data-state", token);
     }
     expectNoCollectedErrors(collected, "litespec-list-page forced states");
+  });
+
+  test("litespec-list-page draws every row and no pager for a list with no page size", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-list-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const rows = page.locator("tbody tr");
+    const pager = page.locator('[data-region="pager"]');
+    const toggle = page.getByRole("button", { name: "Every row on one page", exact: true });
+    await expect(rows, "list-page-paged-draws-one-page").toHaveCount(5);
+    await expect(pager, "list-page-paged-draws-a-pager").toHaveCount(1);
+    await toggle.click();
+    await expect(rows, "list-page-unpaged-draws-every-row").toHaveCount(8);
+    await expect(pager, "list-page-unpaged-draws-a-pager").toHaveCount(0);
+    await toggle.click();
+    await expect(rows, "list-page-paged-again-draws-one-page").toHaveCount(5);
+    await expect(pager, "list-page-paged-again-draws-a-pager").toHaveCount(1);
+    expectNoCollectedErrors(collected, "litespec-list-page unpaged");
   });
 
   test("litespec-list-page links the whole row and keeps the table inside 390 px", async ({ page }) => {

@@ -27,8 +27,8 @@
 		description,
 		backHref,
 		backLabel = 'Back',
-		state = 'ready',
-		width = 'default',
+		state: frameState = 'ready',
+		hideHeader = false,
 		actions,
 		badge,
 		tabs,
@@ -44,6 +44,7 @@
 		guardDescription = 'This page is not available right now.',
 		guardActionHref,
 		guardActionLabel = 'Back to home',
+		class: className,
 		children
 	}: {
 		title: string;
@@ -51,7 +52,7 @@
 		backHref?: string;
 		backLabel?: string;
 		state?: PageFrameState;
-		width?: 'default' | 'narrow' | 'wide';
+		hideHeader?: boolean;
 		actions?: Snippet;
 		badge?: Snippet;
 		tabs?: Snippet;
@@ -67,13 +68,29 @@
 		guardDescription?: string;
 		guardActionHref?: string;
 		guardActionLabel?: string;
+		class?: string;
 		children?: Snippet;
 	} = $props();
 
-	const frameWidthClass = $derived(width === 'wide' ? 'max-w-none' : 'max-w-7xl');
-	const bodyWidthClass = $derived(width === 'narrow' ? 'max-w-3xl' : 'w-full');
+	if (title.trim() === '') {
+		throw new Error('PageFrame needs a non-empty title: the title is the page h1.');
+	}
+
+	const commandCap = 4;
+	let actionsRegion: HTMLElement | undefined = $state();
+
+	// The frame holds at most commandCap header commands. The count runs when
+	// the actions region mounts and when the state changes.
+	$effect(() => {
+		if (frameState !== 'ready' || actionsRegion === undefined) return;
+		const commands = actionsRegion.querySelectorAll('button, a[href]').length;
+		if (commands > commandCap) {
+			throw new Error(`PageFrame offers ${commands} header commands; the cap is ${commandCap}.`);
+		}
+	});
+
 	const isGuard = $derived(
-		state === 'signedOut' || state === 'noBusiness' || state === 'forbidden'
+		frameState === 'signedOut' || frameState === 'noBusiness' || frameState === 'forbidden'
 	);
 	const hasErrorDetails = $derived(
 		(errorMessage != null && errorMessage !== '') ||
@@ -81,42 +98,49 @@
 	);
 </script>
 
-<div class={cn('@container w-full min-w-0', frameWidthClass)}>
-	<div
-		class="mb-4 flex flex-col gap-3 @md:flex-row @md:flex-wrap @md:items-start @md:justify-between @md:gap-4"
-	>
-		<div class="min-w-0 flex-1">
-			{#if backHref}
-				<Button variant="ghost" size="sm" href={backHref} class="mb-1 -ml-2">
-					<ArrowLeftIcon class="size-4" aria-hidden="true" />
-					{backLabel}
-				</Button>
-			{/if}
-			<div class="flex flex-wrap items-center gap-2.5">
-				<h1 class="min-w-0 break-words text-xl font-semibold tracking-tight">{title}</h1>
-				{@render badge?.()}
+<div class={cn('@container w-full min-w-0', className)}>
+	{#if hideHeader}
+		<h1 class="sr-only">{title}</h1>
+	{:else}
+		<div
+			data-region="header"
+			class="mb-6 flex flex-col gap-3 @md:flex-row @md:flex-wrap @md:items-start @md:justify-between"
+		>
+			<div class="min-w-0 flex-1">
+				{#if backHref}
+					<Button variant="ghost" size="sm" href={backHref} class="mb-1 -ms-2 min-h-11 @md:min-h-8">
+						<ArrowLeftIcon class="size-4" aria-hidden="true" />
+						{backLabel}
+					</Button>
+				{/if}
+				<div class="flex flex-wrap items-center gap-2.5">
+					<h1 class="min-w-0 break-words text-xl font-semibold tracking-tight">{title}</h1>
+					{@render badge?.()}
+				</div>
+				{#if description}
+					<p class="text-muted-foreground mt-1 max-w-2xl text-sm">{description}</p>
+				{/if}
 			</div>
-			{#if description}
-				<p class="text-muted-foreground mt-1 max-w-prose text-sm">{description}</p>
+			{#if frameState === 'ready' && actions}
+				<div
+					bind:this={actionsRegion}
+					data-region="actions"
+					class="flex max-w-full min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-11 [&_a]:min-h-11 @md:[&_button]:min-h-8 @md:[&_a]:min-h-8"
+				>
+					{@render actions()}
+				</div>
 			{/if}
 		</div>
-		{#if state === 'ready' && actions}
-			<div
-				class="flex max-w-full min-w-0 flex-wrap items-center gap-2 [&>button]:min-h-10 [&>a]:min-h-10 @md:[&>button]:min-h-8 @md:[&>a]:min-h-8"
-			>
-				{@render actions()}
-			</div>
-		{/if}
-	</div>
+	{/if}
 
-	<div class={cn('min-w-0', bodyWidthClass)}>
-		{#if state === 'loading'}
+	<div data-region="body" class="w-full min-w-0">
+		{#if frameState === 'loading'}
 			<div class="grid gap-3" role="status" aria-busy="true">
 				<Skeleton class="h-24 w-full" />
 				<Skeleton class="h-24 w-full" />
 				<Skeleton class="h-12 w-2/3" />
 			</div>
-		{:else if state === 'empty'}
+		{:else if frameState === 'empty'}
 			<Empty.Root>
 				<Empty.Header>
 					<Empty.Media variant="icon">
@@ -133,7 +157,7 @@
 					</Empty.Content>
 				{/if}
 			</Empty.Root>
-		{:else if state === 'error'}
+		{:else if frameState === 'error'}
 			<div class="grid gap-3">
 				<Alert.Root variant="destructive">
 					<TriangleAlertIcon class="size-4" aria-hidden="true" />
@@ -149,7 +173,7 @@
 				</Alert.Root>
 				{#if onRetry}
 					<div>
-						<Button variant="outline" size="sm" onclick={() => onRetry?.()}>
+						<Button variant="outline" size="sm" class="min-h-11 @md:min-h-8" onclick={() => onRetry?.()}>
 							<RefreshCwIcon class="size-4" aria-hidden="true" />
 							{retryLabel}
 						</Button>
@@ -169,7 +193,7 @@
 				</Empty.Header>
 				{#if guardActionHref}
 					<Empty.Content>
-						<Button variant="outline" size="sm" href={guardActionHref}>
+						<Button variant="outline" size="sm" href={guardActionHref} class="min-h-11 @md:min-h-8">
 							{guardActionLabel}
 						</Button>
 					</Empty.Content>

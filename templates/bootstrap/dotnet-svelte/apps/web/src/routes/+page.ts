@@ -1,6 +1,6 @@
-// The load behind the screen/__SCOPE__-app.home route: warms the query cache the page reads back,
-// so the first paint already has its rows. A failed prefetch is ignored here;
-// the page shows its own problem state and retries.
+// The load behind the screen/__SCOPE__-app.home route: warms the check-in list the
+// home screen offers, so opening the list from home shows its rows at once.
+// A failed prefetch is ignored here; the list page shows its own problem state and retries.
 import { noop } from "@tanstack/svelte-query";
 import { listCheckInsQueryOptions } from "#lib/modules/health/index.ts";
 import type { PageLoad } from "./$types";

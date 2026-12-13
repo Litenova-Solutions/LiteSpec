@@ -13,7 +13,7 @@
 		list: {
 			filters: readonly { name: string; choices: readonly string[] }[];
 			identity: string;
-			defaultLimit: number;
+			defaultLimit: number | null;
 		};
 	}
 
@@ -269,7 +269,7 @@
 				{#if bulkBar !== undefined}
 					<div data-region="bulk-bar">{@render bulkBar()}</div>
 				{/if}
-				{#if showsPager(total, pageSize)}
+				{#if pageSize !== null && showsPager(total, pageSize)}
 					<div data-region="pager">
 						<PaginationBar
 							{pageIndex}

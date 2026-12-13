@@ -178,6 +178,88 @@
   --radius-sm: calc(var(--radius) - 4px);
 }
 
+/* litespec-tokens:start
+   L0 tokens: spacing roles, type roles, content widths and the touch rule.
+   Color, radius and font belong to the brand theme above. This block is the
+   same in the UI Registry Preview and in the starter, and
+   `litespec-maintain validate` reports any difference between the two. */
+:root {
+  --page-gutter: calc(var(--spacing) * 4);
+  --type-page-title: 1.25rem;
+  --type-page-title-line: 1.75rem;
+}
+
+@media (min-width: 40rem) {
+  :root {
+    --page-gutter: calc(var(--spacing) * 6);
+    --type-page-title: 1.5rem;
+    --type-page-title-line: 2rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  :root {
+    --page-gutter: calc(var(--spacing) * 8);
+  }
+}
+
+/* static emits every role as a custom property, so a check or a route can read var(--spacing-group) even when no class uses it. */
+@theme static inline {
+  --spacing-tight: calc(var(--spacing) * 2);
+  --spacing-group: calc(var(--spacing) * 3);
+  --spacing-section: calc(var(--spacing) * 6);
+  --spacing-page: var(--page-gutter);
+
+  --text-page-title: var(--type-page-title);
+  --text-page-title--line-height: var(--type-page-title-line);
+  --text-page-title--font-weight: 600;
+  --text-section-title: 1rem;
+  --text-section-title--line-height: 1.5rem;
+  --text-section-title--font-weight: 600;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.125rem;
+  --text-badge: 0.75rem;
+  --text-badge--line-height: 1rem;
+
+  --container-frame: 80rem;
+  --container-form-body: 40rem;
+}
+
+/* Touch: at phone width every control reaches 44 px and text entry uses 16 px.
+   The rule is unlayered so that no item or route class lowers it. A checkbox,
+   radio or switch keeps its drawn size and takes its 44 px hit area from its
+   label. */
+@media (max-width: 39.999rem) {
+  button:not([role="checkbox"], [role="radio"], [role="switch"]),
+  [role="button"],
+  [role="tab"],
+  [role="combobox"],
+  [role="menuitem"],
+  [role="option"],
+  a[data-slot="button"],
+  [data-slot="toggle-group-item"],
+  select,
+  textarea,
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"]) {
+    min-height: 2.75rem;
+  }
+  button:not([role="checkbox"], [role="radio"], [role="switch"]),
+  [role="button"],
+  [role="tab"],
+  a[data-slot="button"],
+  [data-slot="toggle-group-item"] {
+    min-width: 2.75rem;
+  }
+  select,
+  textarea,
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"]) {
+    font-size: 1rem;
+  }
+}
+/* litespec-tokens:end */
+
 @layer base {
   * {
     border-color: var(--border);

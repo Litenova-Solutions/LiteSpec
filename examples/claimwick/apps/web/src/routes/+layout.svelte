@@ -23,12 +23,17 @@
     generated.groups
       .filter((group) => group.detailLevel == null)
       .flatMap((group) => group.items)
-      .filter((item) => !item.href.includes("{"))
-      .map((item) => ({
-        href: item.href,
-        label: item.label,
-        active: routeKey === item.href || routeKey.startsWith(`${item.href}/`),
-      })),
+      .flatMap((item) => {
+        const href = item.href;
+        if (href == null || href.includes("{")) return [];
+        return [
+          {
+            href,
+            label: item.label,
+            active: routeKey === href || routeKey.startsWith(`${href}/`),
+          },
+        ];
+      }),
   );
 </script>
 

@@ -17,7 +17,9 @@ archetype: detail
 states:
 - name: loading
   shows: The record shows as placeholders while the check-in loads.
-- name: empty
-  shows: The record says the check-in does not exist.
+- name: not-found
+  shows: The record says the check-in does not exist and links back to the list.
 - name: error
   shows: The record says the check-in is unavailable and offers to try again.
+- name: forbidden
+  shows: The record says the visitor must sign in to read the check-in and links to the sign-in.

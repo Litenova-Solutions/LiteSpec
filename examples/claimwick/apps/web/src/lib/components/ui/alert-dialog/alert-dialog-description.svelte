@@ -1,25 +1,17 @@
 <script lang="ts">
-  import { cn } from "#lib/utils.js";
-  import type { HTMLAttributes } from "svelte/elements";
-  import type { Snippet } from "svelte";
+	import { AlertDialog as AlertDialogPrimitive } from "bits-ui";
+	import { cn } from "#lib/utils.js";
 
-  let {
-    ref = $bindable(null),
-    class: className = "",
-    children,
-    ...restProps
-  }: HTMLAttributes<HTMLParagraphElement> & {
-    ref?: HTMLParagraphElement | null;
-    children?: Snippet;
-    class?: string;
-  } = $props();
+	let {
+		ref = $bindable(null),
+		class: className,
+		...restProps
+	}: AlertDialogPrimitive.DescriptionProps = $props();
 </script>
 
-<p
-  bind:this={ref}
-  data-slot="alert-dialog-description"
-  class={cn("text-muted-foreground text-sm", className)}
-  {...restProps}
->
-  {@render children?.()}
-</p>
+<AlertDialogPrimitive.Description
+	bind:ref
+	data-slot="alert-dialog-description"
+	class={cn("text-muted-foreground *:[a]:hover:text-foreground text-sm text-balance md:text-pretty *:[a]:underline *:[a]:underline-offset-3", className)}
+	{...restProps}
+/>

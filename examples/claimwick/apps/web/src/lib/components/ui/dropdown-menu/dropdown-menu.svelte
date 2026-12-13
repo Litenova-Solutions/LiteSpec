@@ -1,10 +1,7 @@
 <script lang="ts">
-  import { cn } from "#lib/utils.js";
-  import type { Snippet } from "svelte";
+	import { DropdownMenu as DropdownMenuPrimitive } from "bits-ui";
 
-  let { class: className = "", children, ...rest }: { class?: string; children?: Snippet } = $props();
+	let { open = $bindable(false), ...restProps }: DropdownMenuPrimitive.RootProps = $props();
 </script>
 
-<details data-slot="dropdown-menu" class={cn("relative inline-block", className)} {...rest}>
-  {@render children?.()}
-</details>
+<DropdownMenuPrimitive.Root bind:open {...restProps} />

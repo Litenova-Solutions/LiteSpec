@@ -11,6 +11,9 @@ voice: The __PROJECT__ sample addresses the visitor plainly and names the next s
 languages:
 - en
 - nl
+formats:
+  money: code-and-the-currency-s-own-decimals
+  moment: one-form-per-table-with-the-zone-stated-once
 navigation:
 - name: Health
   items:

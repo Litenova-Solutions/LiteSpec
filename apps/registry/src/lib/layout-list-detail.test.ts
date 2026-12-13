@@ -29,6 +29,14 @@ describe('showsPager', () => {
 	it('refuses a negative row count', () => {
 		expect(() => showsPager(-1, 5)).toThrow(RangeError);
 	});
+
+	it('shows no pager for a list with no page size, however many rows it holds', () => {
+		expect(showsPager(1000, null)).toBe(false);
+	});
+
+	it('still refuses a negative row count for a list with no page size', () => {
+		expect(() => showsPager(-1, null)).toThrow(RangeError);
+	});
 });
 
 describe('masterDetailPaneState', () => {
