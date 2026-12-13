@@ -186,7 +186,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (662):
+Added (663):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -761,6 +761,7 @@ Added (662):
 - `litespec/packs/svelte/structure#locate-the-frame-in-the-app-folder`
 - `litespec/packs/svelte/structure#mark-each-use-case-module-with-its-use-case`
 - `litespec/packs/svelte/structure#mark-each-web-route-entry-with-its-screen`
+- `litespec/packs/svelte/structure#name-route-variables-apart-from-rune-names`
 - `litespec/packs/svelte/structure#reach-other-modules-only-through-entry-points`
 - `litespec/packs/svelte/structure#refuse-generic-utility-folder-names`
 - `litespec/packs/svelte/structure#refuse-stack-specific-folder-names`

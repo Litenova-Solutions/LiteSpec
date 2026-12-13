@@ -31,7 +31,7 @@
       state: stateLabels[row.state] ?? row.state,
     })),
   );
-  const state = $derived<TemplateState>(
+  const pageState = $derived<TemplateState>(
     healthChecks.isPending
       ? "loading"
       : healthChecks.error instanceof SignInRequiredError
@@ -67,6 +67,6 @@
   {labels}
   {rows}
   total={rows.length}
-  {state}
+  state={pageState}
   {rowHref}
 />

@@ -4,7 +4,7 @@ Each provision ID resolves here to its heading, owning page, scope, record layer
 
 Run `litespec-maintain provisions` after any provision change. The repository validator fails when this page and the active standards disagree.
 
-The active release states 947 provisions in 4 groups across 5 areas.
+The active release states 948 provisions in 4 groups across 5 areas.
 
 ## Checked Share by Page
 
@@ -78,7 +78,7 @@ The active release states 947 provisions in 4 groups across 5 areas.
 | [packs/svelte/ext/public-surfaces](../packs/svelte/ext/public-surfaces.md) | 7 | 0 | 0% |
 | [packs/svelte/rendering](../packs/svelte/rendering.md) | 2 | 0 | 0% |
 | [packs/svelte/stack](../packs/svelte/stack.md) | 4 | 1 | 25% |
-| [packs/svelte/structure](../packs/svelte/structure.md) | 18 | 5 | 28% |
+| [packs/svelte/structure](../packs/svelte/structure.md) | 19 | 6 | 32% |
 | [packs/svelte/testing](../packs/svelte/testing.md) | 2 | 1 | 50% |
 | [packs/svelte/ui-package](../packs/svelte/ui-package.md) | 55 | 18 | 33% |
 | [quality/ci](../quality/ci.md) | 3 | 2 | 67% |
@@ -940,6 +940,7 @@ The active release states 947 provisions in 4 groups across 5 areas.
 | litespec/packs/svelte/structure#locate-the-frame-in-the-app-folder | [Locate the Frame in the App Folder](../packs/svelte/structure.md#locate-the-frame-in-the-app-folder) | rule | svelte | frontend-ui | any | implementation | no | required | guidance | Do all cross-route values and browser uses sit in the frame folder their stack page names? Check the frame folder and the route and module sources. |
 | litespec/packs/svelte/structure#mark-each-use-case-module-with-its-use-case | [Mark Each Use-Case Module with Its Use Case](../packs/svelte/structure.md#mark-each-use-case-module-with-its-use-case) | rule | svelte | frontend-ui | any | implementation | no | required | checkable | `litespec model check` reports `mark-missing` (level S) for a use-case folder exporting no `litespec` constant, `mark-unknown` (level S) for one naming no written use case, and `code-placement-drift` (level S) for a folder whose path does not mirror its marked use case. |
 | litespec/packs/svelte/structure#mark-each-web-route-entry-with-its-screen | [Mark Each Web Route Entry with Its Screen](../packs/svelte/structure.md#mark-each-web-route-entry-with-its-screen) | rule | svelte | frontend-ui | route | implementation | no | required | guidance | Does every route entry export its screen mark from the stated place? Check each route entry. |
+| litespec/packs/svelte/structure#name-route-variables-apart-from-rune-names | [Name Route Variables Apart from Rune Names](../packs/svelte/structure.md#name-route-variables-apart-from-rune-names) | rule | svelte | frontend-ui | route | implementation | no | required | checkable | `svelte-check` reports the error "Block-scoped variable '$state' used before its declaration" for each use of a rune in a route file that declares a variable of the same name. |
 | litespec/packs/svelte/structure#reach-other-modules-only-through-entry-points | [Reach Other Modules Only Through Entry Points](../packs/svelte/structure.md#reach-other-modules-only-through-entry-points) | rule | svelte | frontend-ui | any | implementation | no | required | guidance | Does any import reach inside another module past its entry point? Check the lint output the consumer's configuration produces in CI. |
 | litespec/packs/svelte/structure#refuse-generic-utility-folder-names | [Refuse Generic Utility Folder Names](../packs/svelte/structure.md#refuse-generic-utility-folder-names) | rule | svelte | frontend-ui | any | implementation | no | required | guidance | Does any shared package hold a folder named `utils`? Check the shared package tree. |
 | litespec/packs/svelte/structure#refuse-stack-specific-folder-names | [Refuse Stack-Specific Folder Names](../packs/svelte/structure.md#refuse-stack-specific-folder-names) | rule | svelte | frontend-ui | any | implementation | no | required | guidance | Does any Svelte folder under `src/lib` take the name `stores`? Check the frontend tree. |

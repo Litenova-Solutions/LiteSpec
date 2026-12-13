@@ -335,6 +335,22 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Reviewed for:** Does the frontend `tsconfig.json` set each listed flag? Check the compiler options.
 
+### Name Route Variables Apart from Rune Names
+
+**ID:** `litespec/packs/svelte/structure#name-route-variables-apart-from-rune-names`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** A route MUST NOT declare a variable named `state`, `derived`, `effect`, `props`, `bindable`, `inspect`, or `host`.
+
+**Rationale:** When a route declares `state` and also calls `$state(...)`, `svelte-check` reads `$state` as a store subscription of the variable and reports the rune call as used before its declaration, although the compiler accepts the file. A name for what the variable holds, such as `pageState`, keeps the check quiet and states the intent.
+
+**Example:** The starter check-in list names its template state `pageState` and passes `state={pageState}` to `ListPage`, so a route of the same shape can also hold form values with `$state`.
+
+**Checked by:** `svelte-check` reports the error "Block-scoped variable '$state' used before its declaration" for each use of a rune in a route file that declares a variable of the same name.
+
 ### Report Dead Exports with Knip
 
 **ID:** `litespec/packs/svelte/structure#report-dead-exports-with-knip`

@@ -31,7 +31,7 @@
   const record = $derived<DetailRecord | null>(
     healthCheck.data == null ? null : toReadCheckInRecord(healthCheck.data),
   );
-  const state = $derived<TemplateState>(
+  const pageState = $derived<TemplateState>(
     healthCheck.isPending
       ? "loading"
       : healthCheck.error instanceof SignInRequiredError
@@ -60,6 +60,6 @@
   entryFormats={entryPointFormats}
   {labels}
   {record}
-  {state}
+  state={pageState}
   backHref={listHref}
 />

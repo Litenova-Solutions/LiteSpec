@@ -15072,6 +15072,24 @@
       "example": "The Claimwick expense list exports its mark from the \u0060\u003Cscript module\u003E\u0060 of its \u0060\u002Bpage.svelte\u0060. The constant matches the shape a use-case module exports."
     },
     {
+      "id": "litespec/packs/svelte/structure#name-route-variables-apart-from-rune-names",
+      "heading": "Name Route Variables Apart from Rune Names",
+      "page": "docs/packs/svelte/structure.md",
+      "anchor": "name-route-variables-apart-from-rune-names",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060svelte-check\u0060 reports the error \u0022Block-scoped variable \u0027$state\u0027 used before its declaration\u0022 for each use of a rune in a route file that declares a variable of the same name.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "route",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A route MUST NOT declare a variable named \u0060state\u0060, \u0060derived\u0060, \u0060effect\u0060, \u0060props\u0060, \u0060bindable\u0060, \u0060inspect\u0060, or \u0060host\u0060.",
+      "rationale": "When a route declares \u0060state\u0060 and also calls \u0060$state(...)\u0060, \u0060svelte-check\u0060 reads \u0060$state\u0060 as a store subscription of the variable and reports the rune call as used before its declaration, although the compiler accepts the file. A name for what the variable holds, such as \u0060pageState\u0060, keeps the check quiet and states the intent.",
+      "example": "The starter check-in list names its template state \u0060pageState\u0060 and passes \u0060state={pageState}\u0060 to \u0060ListPage\u0060, so a route of the same shape can also hold form values with \u0060$state\u0060."
+    },
+    {
       "id": "litespec/packs/svelte/structure#reach-other-modules-only-through-entry-points",
       "heading": "Reach Other Modules Only Through Entry Points",
       "page": "docs/packs/svelte/structure.md",
