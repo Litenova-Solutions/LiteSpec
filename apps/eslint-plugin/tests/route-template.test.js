@@ -79,6 +79,44 @@ export const screens = {
 } as const;
 `;
 
+// The same entries at other indentation and line layouts. The bare entry
+// closes at column zero and the templated entry after it closes with two
+// spaces, so a reading that stops only at the two-space closing line would
+// give the bare screen the ListPage template of the screen after it.
+const contractAtColumnZeroClose = `export const screens = {
+"screen/claimwick-app.bare": {
+    id: "screen/claimwick-app.bare",
+    route: "/bare",
+    archetype: "custom",
+},
+"screen/claimwick-app.expense-list": {
+    id: "screen/claimwick-app.expense-list",
+    route: "/expenses",
+    archetype: "list",
+\ttemplate: "ListPage",
+    href: (): string => "/expenses",
+  },
+} as const;
+`;
+
+// The same entries reformatted again: tab indentation, the opening brace on
+// the line after the key, spaces around the template colon, a tab closing
+// line, and the settings entry written on one line with no closing comma.
+const contractReformatted = `export const screens = {
+\t"screen/claimwick-app.expense-list"
+\t\t: {
+\t\tid: "screen/claimwick-app.expense-list",
+\t\troute: "/expenses",
+\t\ttemplate :    "ListPage",
+\t\thref: (): string => "/expenses",
+\t\tleadsTo: {
+\t\t\t"screen/claimwick-app.settings": (): string => "/settings",
+\t\t} as const,
+\t},
+\t"screen/claimwick-app.settings": { id: "screen/claimwick-app.settings", route: "/settings", archetype: "custom", template: "PageFrame", href: (): string => "/settings" }
+} as const;
+`;
+
 /**
  * A temp project root. It holds the screen contract when the text is given.
  * @param {string | null} text the contract text, or null for no contract.
@@ -95,6 +133,8 @@ function projectRoot(text) {
 }
 
 const withContract = projectRoot(contract);
+const withColumnZeroClose = projectRoot(contractAtColumnZeroClose);
+const withReformatted = projectRoot(contractReformatted);
 const withoutContract = projectRoot(null);
 
 /**
@@ -140,6 +180,51 @@ describe("route-template", () => {
         },
         {
           code: `${markOf(expenseList)}{#snippet body()}<ListPage title="Expenses" />{/snippet}`,
+          filename: expenses,
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}{#if ready}<ListPage title="Expenses" />{/if}`,
+          filename: expenses,
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}{#if 1}<ListPage title="Expenses" />{/if}`,
+          filename: expenses,
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}{#if "ready"}<ListPage title="Expenses" />{/if}`,
+          filename: expenses,
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}{#if !false}<ListPage title="Expenses" />{/if}`,
+          filename: expenses,
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}{#if 1 === 1}<ListPage title="Expenses" />{/if}`,
+          filename: expenses,
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}{#if null ?? "ready"}<ListPage title="Expenses" />{/if}`,
+          filename: expenses,
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}{#if false}<p>Hidden</p>{:else}<ListPage title="Expenses" />{/if}`,
+          filename: expenses,
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}{#if 0}<p>Hidden</p>{:else if true}<ListPage title="Expenses" />{/if}`,
+          filename: expenses,
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}{#if null}<ListPage title="Expenses" />{/if}<ListPage title="Expenses" />`,
           filename: expenses,
           languageOptions: svelte,
         },
@@ -210,6 +295,105 @@ describe("route-template", () => {
         {
           code: `${markOf("screen/claimwick-app.settings")}<p>Settings</p>`,
           filename: pageOf(withContract, "settings"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingTemplate",
+              data: { route: "settings", screen: "screen/claimwick-app.settings", template: "PageFrame" },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("reports a route whose only template render sits in a branch that can never render", () => {
+    const page = `<ListPage title="Expenses" />`;
+    const unreachable = [
+      `{#if false}${page}{/if}`,
+      `{#if 0}${page}{/if}`,
+      `{#if null}${page}{/if}`,
+      `{#if ""}${page}{/if}`,
+      `{#if undefined}${page}{/if}`,
+      `{#if !true}${page}{/if}`,
+      `{#if false && ready}${page}{/if}`,
+      `{#if 0 || ""}${page}{/if}`,
+      `{#if undefined ?? false}${page}{/if}`,
+      `{#if true ? false : true}${page}{/if}`,
+      `{#if 1 === 2}${page}{/if}`,
+      `{#if void ready}${page}{/if}`,
+      `{#if false}<div>${page}</div>{/if}`,
+      `{#if true}{#if false}${page}{/if}{/if}`,
+      `{#if false}${page}{:else}<p>Shown</p>{/if}`,
+      `{#if true}<p>Shown</p>{:else}${page}{/if}`,
+      `{#if false}<p>Shown</p>{:else if 0}${page}{/if}`,
+    ];
+    ruleTester.run("route-template", routeTemplate, {
+      valid: [],
+      invalid: unreachable.map((markup) => ({
+        code: `${markOf(expenseList)}${markup}`,
+        filename: expenses,
+        languageOptions: svelte,
+        errors: [
+          {
+            messageId: "missingTemplate",
+            data: { route: "expenses", screen: expenseList, template: "ListPage" },
+          },
+        ],
+      })),
+    });
+  });
+
+  it("reads the template from a contract written at other indentation and line layouts", () => {
+    ruleTester.run("route-template", routeTemplate, {
+      valid: [
+        {
+          code: `${markOf("screen/claimwick-app.bare")}<p>Bare</p>`,
+          filename: pageOf(withColumnZeroClose, "bare"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<ListPage title="Expenses" />`,
+          filename: pageOf(withColumnZeroClose, "expenses"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<ListPage title="Expenses" />`,
+          filename: pageOf(withReformatted, "expenses"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf("screen/claimwick-app.settings")}<PageFrame title="Settings" />`,
+          filename: pageOf(withReformatted, "settings"),
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `${markOf(expenseList)}<p>Expenses</p>`,
+          filename: pageOf(withColumnZeroClose, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingTemplate",
+              data: { route: "expenses", screen: expenseList, template: "ListPage" },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<p>Expenses</p>`,
+          filename: pageOf(withReformatted, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingTemplate",
+              data: { route: "expenses", screen: expenseList, template: "ListPage" },
+            },
+          ],
+        },
+        {
+          code: `${markOf("screen/claimwick-app.settings")}<ListPage title="Settings" />`,
+          filename: pageOf(withReformatted, "settings"),
           languageOptions: svelte,
           errors: [
             {

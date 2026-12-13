@@ -4,7 +4,7 @@ using LiteSpec.Standards;
 
 namespace LiteSpec.Maintain.Tests.Validate;
 
-/// <summary>Cases that bind the documentation to the tools, the templates, the example, and the index.</summary>
+/// <summary>Cases that bind the documentation to the tools, the templates, and the index.</summary>
 public sealed partial class StandardsValidatorTests
 {
     /// <summary>A page cites a finding code the table lacks.</summary>
@@ -127,25 +127,6 @@ public sealed partial class StandardsValidatorTests
     public void CitedTemplateUnknown() => Check(
         root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "## Standards", "Start from `templates/consumer/missing.yaml`.\n\n## Standards")),
         [MaintainerDiagnostics.Codes.TemplateCitedUnknown]);
-
-    /// <summary>An example page cites a record ID the example lacks.</summary>
-    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
-    [Fact(DisplayName = "an example page cites a record ID the example lacks")]
-    public void CitedExampleRecordUnknown() => Check(
-        root => StandardsFixture.Write(root, "docs/example/sample.md", "# Sample Example\n\nThe example submits `use-case/spending.submit-expense`.\n"),
-        [MaintainerDiagnostics.Codes.ExampleRecordUnknown]);
-
-    /// <summary>An example page cites a record ID the example holds, and a placeholder names no record.</summary>
-    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
-    [Fact(DisplayName = "an example page cites a record ID the example holds")]
-    public void CitedExampleRecordKnown() => Check(
-        root =>
-        {
-            StandardsFixture.Write(root, "examples/claimwick/.litespec/use-case.yaml", "id: use-case/spending.submit-expense\n");
-            StandardsFixture.Write(root, "docs/example/sample.md", "# Sample Example\n\nThe example submits `use-case/spending.submit-expense` and names `use-case/<module>.<name>`.\n");
-            StandardsFixture.Write(root, "docs/README.md", StandardsFixture.Readme(extra: "- [Example](example/sample.md)\n"));
-        },
-        []);
 
     /// <summary>A page that no index page reaches.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>

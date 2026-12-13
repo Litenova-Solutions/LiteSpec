@@ -10,14 +10,14 @@ You maintain the Roslyn analyzers when you add a rule, change what a rule report
 
 `LiteSpec.Analyzers` is a Roslyn analyzer package that checks a .NET application against the LiteSpec standard while it compiles. It covers layer boundaries, Domain modeling, naming, and the traceability from code to records.
 
-The package reports 73 diagnostics in five categories:
+The package reports 100 diagnostics in five categories (two more, `LS2062` and `LS2063`, ship in the next release):
 
-- `LiteSpec.Domain` (`LS1001` to `LS1019`) covers Domain only, except `LS1014`, which covers every production layer.
-- `LiteSpec.Layers` (`LS2001` and `LS2003` to `LS2042`) covers Application, Ports, Infrastructure, WebApi, and Worker as each rule states.
-- `LiteSpec.Style` (`LS3001` to `LS3005`) covers production files, and `LiteSpec.Tests` (`LS4001`) covers test files only.
+- `LiteSpec.Domain` (`LS1001` to `LS1024`) covers Domain only, except `LS1014`, which covers every layer, `LS1020`, which covers Domain and Application, and `LS1023`, which covers every production layer.
+- `LiteSpec.Layers` (`LS2001` and `LS2003` to `LS2061`) covers Application, Ports, Infrastructure, WebApi, and Worker as each rule states.
+- `LiteSpec.Style` (`LS3001` to `LS3008`) covers production files, and `LiteSpec.Tests` (`LS4001`) covers test files only.
 - `LiteSpec.Traceability` (`LS5003` to `LS5006`, `LS5009`, and `LS5011` to `LS5014`) covers every layer as each rule states.
 
-Each diagnostic is an error by default, except `LS3005` at info, names the provision it enforces, and links to that provision on `litespec.dev` through its help link.
+Each diagnostic is an error by default, except `LS3005` at info and `LS3006` to `LS3008` at warning, names the provision it enforces, and links to that provision on `litespec.dev` through its help link.
 
 The package ships the analyzer assembly beside the assemblies it loads at analysis time. The project sets `DevelopmentDependency` to `true` and `IncludeBuildOutput` to `false`, then packs `LiteSpec.Analyzers.dll`, `LiteSpec.Model.dll`, `LiteSpec.Model.Roslyn.dll`, and `LiteSpec.Analyzers.CodeFixes.dll` under `analyzers/dotnet/cs` plus `build/LiteSpec.Analyzers.props` under `build`. Consumers reference the package with `PrivateAssets="all"`, so it never turns into a runtime dependency.
 
@@ -59,20 +59,20 @@ Add the package to a consumer project, or once in `Directory.Build.props`, follo
 |:---|:---|
 | `src/LiteSpec.Analyzers/LiteSpec.Analyzers.csproj` | Target framework, Roslyn version, analyzer packaging, release-tracking files, and warning suppressions. |
 | `src/LiteSpec.Analyzers/README.md` | Package README that ships on NuGet. Its Rules table is the user-facing rule list. |
-| `src/LiteSpec.Analyzers/AnalyzerReleases.Unshipped.md` | The rules the release being prepared adds or removes: `LS5014` is added, and `LS2017`, `LS5001`, `LS5002`, `LS5007`, and `LS5008` are removed. Every other rule the package reports ships in a release. |
-| `src/LiteSpec.Analyzers/AnalyzerReleases.Shipped.md` | Shipped rules: the 45 rules of Release 4.0.0 and the 33 rules of Release 7.0.0. |
+| `src/LiteSpec.Analyzers/AnalyzerReleases.Unshipped.md` | The rules the release being prepared adds or removes: `LS2062` and `LS2063` are added, and no rule is removed. Every other rule the package reports ships in a release. |
+| `src/LiteSpec.Analyzers/AnalyzerReleases.Shipped.md` | Shipped rules: the 45 rules of Release 4.0.0 and the 60 rules of Release 7.0.0, less the 5 removed rules at the foot of the file, for 100 active diagnostics. |
 | `src/LiteSpec.Analyzers/build/LiteSpec.Analyzers.props` | Passes the project file's `layers` as `LiteSpecImplementation` and `LiteSpecProof` (`litespec`, `own`, or empty when the layer is not claimed) through `CompilerVisibleProperty`; a file with no `layers` reads as `litespec` for both. A project sets either property itself to override the file. |
 | `src/LiteSpec.Analyzers/LayerMap/FileScope.cs` | Decides whether a rule applies to one file, from the rule's layer predicate over the file's layer. |
 | `src/LiteSpec.Analyzers/LayerMap/CodeMap.cs` | Maps every source file of one compilation to its layer, module, aggregate, and use case. |
 | `src/LiteSpec.Analyzers/LayerMap/References.cs` | Resolves the type one written name refers to, skipping names an enclosing construct covers. |
 | `../model/src/LiteSpec.Model/Layers/` | The shared layer surface the analyzers, the CLI, and the checks read: the `ArchitectureLayer` enum and `ArchitectureLayerResolver`, which reads a file's layer from the nearest layer folder, the file's role suffix, or the assembly name. |
 | `src/LiteSpec.Analyzers/Rules/LayerAnalyzer.cs` | Base class of the layer-gated rules: skips compilations whose claims exclude the rule, and registers the rule for per-file gating. |
-| `src/LiteSpec.Analyzers/Rules/Descriptors.cs` | All 70 analyzer descriptors with IDs, categories, messages, provisions, and help links. The other 3 of the 73 diagnostics, `LS5009`, `LS5012`, and `LS5013`, live in `Generation/GeneratorDiagnostics.cs`. |
+| `src/LiteSpec.Analyzers/Rules/Descriptors.cs` | All 99 analyzer descriptors with IDs, categories, messages, provisions, and help links (`LS2062` and `LS2063` ship in the next release). The other 3 of the 102 diagnostic IDs, `LS5009`, `LS5012`, and `LS5013`, live in `Generation/GeneratorDiagnostics.cs`. |
 | `src/LiteSpec.Analyzers/Generation/GeneratorDiagnostics.cs` | The generator diagnostics for `LS5009`, `LS5012`, and `LS5013` (four descriptors: the permission and role forms of `LS5009`, `LS5012`, and the non-virtual base `Code` of `LS5013`) with IDs, messages, provisions, and help links. |
 | `src/LiteSpec.Analyzers/Rules/Provision.cs` | Provision IDs and help links, pinned to release `7.0.0`. |
-| `src/LiteSpec.Analyzers/Rules/Domain/` | 17 analyzers for `LS1001` to `LS1019`. |
-| `src/LiteSpec.Analyzers/Rules/Layers/` | 33 analyzers for `LS2001` and `LS2003` to `LS2037`, plus 5 analyzers for `LS2038` to `LS2042`, by the page each cites: `Application/` (handlers, the command pipeline, repositories, the message and event mediators, message definitions, clock reads, typed-identifier queries, closed-set literals, infrastructure work), `Architecture/` (layer direction, module and use case boundaries, controllers, visibility, platform ownership, adapters, duplicate models, Contracts data), `Rulebooks/` (variant set references, set logic, key literals), and `Naming/` (the naming rules). |
-| `src/LiteSpec.Analyzers/Rules/Style/` | 4 analyzers for `LS3001` to `LS3005`. |
+| `src/LiteSpec.Analyzers/Rules/Domain/` | 22 analyzers for `LS1001` to `LS1024`. |
+| `src/LiteSpec.Analyzers/Rules/Layers/` | 57 analyzers for `LS2001` and `LS2003` to `LS2061`, by the page each cites: `Application/` (handlers, the command pipeline, repositories, the message and event mediators, message definitions, clock reads, typed-identifier queries, closed-set literals, infrastructure work), `Architecture/` (layer direction, module and use case boundaries, controllers, visibility, platform ownership, adapters, duplicate models, Contracts data), `Infrastructure/` (repository scope and query shape), `Rulebooks/` (variant set references, set logic, key literals), and `Naming/` (the naming rules). |
+| `src/LiteSpec.Analyzers/Rules/Style/` | 7 analyzers for `LS3001` to `LS3008`. |
 | `src/LiteSpec.Analyzers/Rules/Tests/` | 1 analyzer for `LS4001`. |
 | `src/LiteSpec.Analyzers/Rules/Traceability/` | 5 analyzers for `LS5003` to `LS5006` and `LS5014`. |
 | `src/LiteSpec.Analyzers/Generation/` | The source generator, which emits `LS5009`, `LS5011`, `LS5012`, and `LS5013` beside the code it writes. |
@@ -113,13 +113,18 @@ The resolver reads each file: the nearest layer folder (`Domain/`, `Application/
 | `LS1017` | `ValueTypeParseAnalyzer` | Domain |
 | `LS1018` | `DomainStaticClassAnalyzer` | Domain |
 | `LS1019` | `DomainAsyncMethodAnalyzer` | Domain |
+| `LS1020` | `StatelessHelperInstantiationAnalyzer` | Domain, Application |
+| `LS1021` | `AggregateStaticFacadeAnalyzer` | Domain |
+| `LS1022` | `AggregateRootPrefixAnalyzer` | Domain |
+| `LS1023` | `DomainServiceAnalyzer` | Every production layer |
+| `LS1024` | `DomainExceptionSuffixAnalyzer` | Domain |
 | `LS2001` | `ImplementationVisibilityAnalyzer` | Application, Infrastructure, WebApi, Worker |
 | `LS2004` | `CommandPipelineAnalyzer` | Application, Infrastructure, Worker |
 | `LS2003` | `ControllerAnalyzer` | WebApi |
 | `LS2005` | `HandlerNamingAnalyzer` | Application, Infrastructure, Worker |
 | `LS2006` | `EndpointNamingAnalyzer` | WebApi |
 | `LS2007` | `AutomationNamingAnalyzer` | Application, Infrastructure, Worker |
-| `LS2009` | `ResultPartNamingAnalyzer` | Application, Infrastructure, Worker |
+| `LS2009` | `ResultPartNamingAnalyzer` | Application, Infrastructure, Worker, Domain, ReadModels, WebApi |
 | `LS2010` | `RepositoryVariableNamingAnalyzer` | Application, Infrastructure, Worker |
 | `LS2011` | `QueryRepositoryAnalyzer` | Application, Infrastructure, Worker |
 | `LS2012` | `HandlerAuthorizationAnalyzer` | Application, Infrastructure, Worker |
@@ -127,7 +132,7 @@ The resolver reads each file: the nearest layer folder (`Domain/`, `Application/
 | `LS2014` | `FindOrCreateAnalyzer` | Application, Infrastructure, Worker |
 | `LS2015` | `HandlerLoopWriteAnalyzer` | Application, Infrastructure, Worker |
 | `LS2016` | `PipelineOwnedDependencyAnalyzer` | Application, Infrastructure, Worker |
-| `LS2018` | `LayerDirectionAnalyzer` | Application, Ports, WebApi |
+| `LS2018` | `LayerDirectionAnalyzer` | Domain, Application, Ports, ReadModels, WebApi |
 | `LS2019` | `UseCaseIsolationAnalyzer` | Every layer |
 | `LS2020` | `ModuleBoundaryAnalyzer` | Every layer |
 | `LS2021` | `MessageSentOutsideEntryPointAnalyzer` | Domain, Application, Infrastructure |
@@ -151,10 +156,32 @@ The resolver reads each file: the nearest layer folder (`Domain/`, `Application/
 | `LS2040` | `RulebookKeyLiteralAnalyzer` | Every layer |
 | `LS2041` | `ClosedSetCodeLiteralAnalyzer` | Every layer |
 | `LS2042` | `ResultNamingAnalyzer` | Application, Infrastructure, Worker |
+| `LS2043` | `HandlerDependencyBudgetAnalyzer` | Application, Infrastructure, Worker |
+| `LS2044` | `AmbientExecutionContextAnalyzer` | Application, WebApi |
+| `LS2045` | `StaticApplicationLogicAnalyzer` | Application |
+| `LS2046` | `HandlerLoopReadAnalyzer` | Application, Infrastructure, Worker |
+| `LS2047` | `CommandBatchSweepAnalyzer` | Application, Infrastructure, Worker |
+| `LS2048` | `DomainServiceInstantiationAnalyzer` | Application |
+| `LS2049` | `PureApplicationMapperAnalyzer` | Application |
+| `LS2050` | `PureMessageParserAnalyzer` | Application |
+| `LS2051` | `PureProjectionHandlerAnalyzer` | ReadModels |
+| `LS2052` | `SingleAggregateRepositoryAnalyzer` | Infrastructure |
+| `LS2053` | `UnfilteredFullTableLoadAnalyzer` | Application, Infrastructure, Worker |
+| `LS2054` | `ReadModelHandWriteAnalyzer` | Application |
+| `LS2055` | `PlatformModuleReferenceAnalyzer` | Platform |
+| `LS2056` | `McpToolPlacementAnalyzer` | WebApi |
+| `LS2057` | `EndpointGuidParameterAnalyzer` | WebApi |
+| `LS2058` | `EndpointSessionReadAnalyzer` | WebApi |
+| `LS2059` | `EndpointUntypedResultAnalyzer` | WebApi |
+| `LS2060` | `WebApiBindingAnalyzer` | WebApi |
+| `LS2061` | `ArchitecturalSuffixAnalyzer` | Every production layer |
 | `LS3001`, `LS3002` | `AsyncMethodAnalyzer` | Every production layer |
 | `LS3003` | `FileTypeNameAnalyzer` | Every production layer |
 | `LS3004` | `SealedClassAnalyzer` | Every production layer |
 | `LS3005` | `PrimaryConstructorAnalyzer` | Every production layer |
+| `LS3006` | `ParameterBudgetAnalyzer` | Every production layer |
+| `LS3007` | `NullableParameterBudgetAnalyzer` | Every production layer |
+| `LS3008` | `BooleanTrapParameterAnalyzer` | Every production layer |
 | `LS4001` | `TestAssertionAnalyzer` | Test |
 | `LS5003` | `MarkCountAnalyzer` | Every layer |
 | `LS5004` | `MarkStyleAnalyzer` | Every layer |
@@ -170,9 +197,9 @@ Each analyzer registers the narrowest action its rule can use. Declarations such
 
 Rules that need the whole compilation wait until compilation end: `LS1003` and `LS1004` locate aggregates and their state bases across all types, `LS2026` compares records across use case folders, and `LS3004` gathers every base type before flagging a leaf class with no derived type. Those four descriptors carry the `CompilationEnd` tag, while all other rules report as the compiler reads each declaration.
 
-`Descriptors.Create` builds every descriptor identically: severity `Error` (`LS3005` passes `Info`), enabled by default, the provision ID in the description as `Provision: litespec/<page>#<slug>` and in the custom tags, and the help link as `https://litespec.dev/7.0.0/<page>/#<slug>` from `Provision.HelpLink`. When you cite a rule, quote its descriptor line together with its `Provision.Of` line, since the pair names the category, the message, and the provision.
+`Descriptors.Create` builds every descriptor identically: severity `Error` (`LS3005` passes `Info` and `LS3006` to `LS3008` pass `Warning`), enabled by default, the provision ID in the description as `Provision: litespec/<page>#<slug>` and in the custom tags, and the help link as `https://litespec.dev/7.0.0/<page>/#<slug>` from `Provision.HelpLink`. When you cite a rule, quote its descriptor line together with its `Provision.Of` line, since the pair names the category, the message, and the provision.
 
-Release tracking follows the Roslyn convention. `AnalyzerReleases.Shipped.md` lists the 45 rules of Release 4.0.0 and the 33 rules of Release 7.0.0, each with its category (`LiteSpec.Domain`, `LiteSpec.Layers`, `LiteSpec.Style`, `LiteSpec.Tests`, or `LiteSpec.Traceability`) and severity `Error`, except `LS3005` at `Info`. `AnalyzerReleases.Unshipped.md` collects the rules the release being prepared adds or removes, up to the moment that release is tagged, and currently holds the one added rule and the five removed rules. To ship a rule, move its row from the unshipped file to the shipped file under a release heading, as the release-tracking help at the top of each file describes.
+Release tracking follows the Roslyn convention. `AnalyzerReleases.Shipped.md` lists the 45 rules of Release 4.0.0 and the 60 rules of Release 7.0.0, less the 5 removed rules in its Removed Rules section, for 100 active diagnostics, each with its category (`LiteSpec.Domain`, `LiteSpec.Layers`, `LiteSpec.Style`, `LiteSpec.Tests`, or `LiteSpec.Traceability`) and severity `Error`, except `LS3005` at `Info` and `LS3006` to `LS3008` at `Warning`. `AnalyzerReleases.Unshipped.md` collects the rules the release being prepared adds or removes, up to the moment that release is tagged, and currently holds the two added rules (`LS2062` and `LS2063`) and no removed rules. To ship a rule, move its row from the unshipped file to the shipped file under a release heading, as the release-tracking help at the top of each file describes.
 
 The project turns `EnforceExtendedAnalyzerRules` on, so the Roslyn meta-analyzers check the rules themselves. It suppresses `RS1012` and `RS1013` in `NoWarn` because `LayerAnalyzer` registers each rule from its compilation-start action and passes that context into `Register`, a path the meta-analyzer cannot see. It also suppresses `NU5128`, since the package ships an analyzer with no `lib` folder. `TreatWarningsAsErrors` and `GenerateDocumentationFile` remain on, so analyzer code carries XML documentation and any warning fails the build.
 

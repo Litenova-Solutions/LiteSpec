@@ -1,3 +1,4 @@
+using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Rules;
@@ -10,7 +11,8 @@ public sealed class RulesLookupTests
     [Fact]
     public void RulesProvisionIdPrintsProvisionInFull()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = ModelFixture.Prepare("small");
+        var root = fixture.Path;
         var result = TestCli.Run(
             "rules",
             "--root", root,
@@ -31,7 +33,8 @@ public sealed class RulesLookupTests
     [Fact]
     public void RulesUnknownProvisionIdExits1()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = ModelFixture.Prepare("small");
+        var root = fixture.Path;
         var result = TestCli.Run("rules", "--root", root, "litespec/core/backend-application#no-such-provision");
 
         Assert.Equal(1, result.Status);
@@ -43,7 +46,8 @@ public sealed class RulesLookupTests
     [Fact]
     public void RulesPageIdPrintsProvisionList()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = ModelFixture.Prepare("small");
+        var root = fixture.Path;
         var result = TestCli.Run("rules", "--root", root, "litespec/core/backend-application");
 
         Assert.Equal(0, result.Status);
@@ -56,7 +60,8 @@ public sealed class RulesLookupTests
     [Fact]
     public void RulesUnknownPageIdExits1()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = ModelFixture.Prepare("small");
+        var root = fixture.Path;
         var result = TestCli.Run("rules", "--root", root, "litespec/no-such-page");
 
         Assert.Equal(1, result.Status);

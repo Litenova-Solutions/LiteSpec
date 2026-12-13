@@ -382,9 +382,11 @@ static class ScaffoldRender
         var repository = "I" + names.Aggregate + "Repository";
         var field = "_" + variable + "Repository";
         var loader = LoadInput(plan);
-        var load = loader is null
-            ? $"var {variable} = new {names.Aggregate}();"
-            : $"var {variable} = await {field}.GetByIdAsync(command.{ScaffoldNaming.PropertyName(loader.Name)}, cancellationToken);";
+        var creation = loader is null;
+        var factory = creation ? FactoryCall(plan, names, variable) : null;
+        var load = creation
+            ? factory ?? "throw new NotImplementedException(\"Wire aggregate factory arguments from command.\");"
+            : $"var {variable} = await {field}.GetByIdAsync(command.{ScaffoldNaming.PropertyName(loader!.Name)}, cancellationToken);";
 
         lines.Add($"internal sealed class {names.Message}Handler : ICommandHandler<{names.Message}, {names.Result}>");
         lines.Add("{");
@@ -405,9 +407,18 @@ static class ScaffoldRender
         lines.Add($"    public async Task<{names.Result}> HandleAsync({names.Message} command, CancellationToken cancellationToken)");
         lines.Add("    {");
         lines.Add($"        {load}");
-        lines.Add($"        {variable}.{plan.Act}();");
-        lines.Add($"        {field}.Store({variable});");
-        lines.Add($"        return {ResultValue(plan, names, variable)};");
+
+        if (!creation || factory is not null)
+        {
+            if (!creation)
+            {
+                lines.Add($"        {variable}.{plan.Act}();");
+            }
+
+            lines.Add($"        {field}.Store({variable});");
+            lines.Add($"        return {ResultValue(plan, names, variable)};");
+        }
+
         lines.Add("    }");
         lines.Add("}");
 
@@ -437,6 +448,31 @@ static class ScaffoldRender
 
         return null;
     }
+
+    /// <summary>The static factory call that creates the aggregate for a creation command, or null when a complex input cannot be mapped from the command.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <param name="names">The computed namespaces and type names.</param>
+    /// <param name="variable">The aggregate variable name.</param>
+    /// <returns>The factory call assignment, or null.</returns>
+    private static string? FactoryCall(ScaffoldedUseCase plan, ScaffoldNames names, string variable)
+    {
+        if (plan.Inputs.Any(input => input.RowFields is not null))
+        {
+            return null;
+        }
+
+        var arguments = string.Join(", ", plan.Inputs.Select(input => "command." + ScaffoldNaming.PropertyName(input.Name)));
+
+        return $"var {variable} = {names.Aggregate}.{plan.Act}({arguments});";
+    }
+
+    /// <summary>Whether the use case creates its aggregate: a command that loads no aggregate by an identity input and answers on POST.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>True for a creation command; otherwise false.</returns>
+    private static bool IsCreation(ScaffoldedUseCase plan) =>
+        plan.Kind == "command"
+        && LoadInput(plan) is null
+        && string.Equals(plan.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The result value the command handler returns.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
@@ -491,30 +527,11 @@ static class ScaffoldRender
         lines.Add("    /// <returns>The query result.</returns>");
         lines.Add($"    public Task<{names.Result}> HandleAsync({names.Message} query, CancellationToken cancellationToken)");
         lines.Add("    {");
-        lines.Add($"        return Task.FromResult({EmptyResult(plan, names)});");
+        lines.Add("        throw new NotImplementedException(\"Implement query projection.\");");
         lines.Add("    }");
         lines.Add("}");
 
         return lines;
-    }
-
-    /// <summary>The empty query result the handler returns before the reader fills the projection.</summary>
-    /// <param name="plan">The resolved use case scaffold.</param>
-    /// <param name="names">The computed namespaces and type names.</param>
-    /// <returns>The empty result expression.</returns>
-    private static string EmptyResult(ScaffoldedUseCase plan, ScaffoldNames names)
-    {
-        var values = new List<string>();
-
-        foreach (var group in plan.QueryGroups ?? [])
-        {
-            foreach (var field in group.Fields)
-            {
-                values.Add(field.Type == "list" ? "[]" : "default");
-            }
-        }
-
-        return $"new {names.Result}({string.Join(", ", values)})";
     }
 
     /// <summary>Renders the validator finding of a command with inputs: the finding record the validator reports.</summary>
@@ -941,20 +958,56 @@ static class ScaffoldRender
                 ? input.Name
                 : input.Origin == VerifiedClaim
                     ? "session." + ScaffoldNaming.PropertyName(input.Name)
-                    : "request." + ScaffoldNaming.PropertyName(input.Name)));
+                    : input.Origin == Derived
+                        ? DerivedValue(input)
+                        : "request." + ScaffoldNaming.PropertyName(input.Name)));
     }
 
     /// <summary>The origin of an input a provider verifies: it comes from the verified session, never from the request.</summary>
     private const string VerifiedClaim = "verified-claim";
 
-    /// <summary>The inputs the request body carries: the caller's inputs that are not route identities. A verified claim never travels in the body.</summary>
+    /// <summary>The origin of an input the server derives: the endpoint mints it, never the request.</summary>
+    private const string Derived = "derived";
+
+    /// <summary>The value the endpoint mints for a derived input instead of reading it from the request.</summary>
+    /// <param name="input">The derived input to mint.</param>
+    /// <returns>The minting expression.</returns>
+    private static string DerivedValue(ScaffoldInput input)
+    {
+        if (input.Type == "id")
+        {
+            var id = ScaffoldNaming.IdType(input.Identifies);
+
+            return id == "Guid" ? "Guid.NewGuid()" : id + ".New()";
+        }
+
+        if (input.Type == "date-time")
+        {
+            return "timeProvider.GetUtcNow()";
+        }
+
+        if (input.Type == "date")
+        {
+            return "DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)";
+        }
+
+        return "default";
+    }
+
+    /// <summary>Whether any derived input mints its value from the clock the endpoint receives.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>True when a derived timestamp input exists; otherwise false.</returns>
+    private static bool NeedsTimeProvider(ScaffoldedUseCase plan) =>
+        plan.Inputs.Any(input => input.Origin == Derived && input.Type is "date-time" or "date");
+
+    /// <summary>The inputs the request body carries: the caller's inputs that are not route identities. A verified claim or a derived value never travels in the body.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
     /// <returns>The body inputs, in record order.</returns>
     private static List<ScaffoldInput> BodyInputs(ScaffoldedUseCase plan)
     {
         var routeIds = RouteIds(plan);
         return plan.Inputs
-            .Where(input => input.Origin != VerifiedClaim && !routeIds.Any(routeId => ReferenceEquals(routeId, input)))
+            .Where(input => input.Origin != VerifiedClaim && input.Origin != Derived && !routeIds.Any(routeId => ReferenceEquals(routeId, input)))
             .ToList();
     }
 
@@ -978,6 +1031,8 @@ static class ScaffoldRender
         var routeIds = RouteIds(plan);
         var body = BodyInputs(plan);
         var claimed = plan.Inputs.Any(input => input.Origin == VerifiedClaim);
+        var clock = NeedsTimeProvider(plan);
+        var creation = IsCreation(plan);
         var route = RouteTemplate(plan);
         var parameters = routeIds
             .Select(routeId => $"{ScaffoldNaming.IdType(routeId.Identifies)} {routeId.Name}")
@@ -993,6 +1048,11 @@ static class ScaffoldRender
             parameters.Add("VerifiedSession session");
         }
 
+        if (clock)
+        {
+            parameters.Add("TimeProvider timeProvider");
+        }
+
         parameters.Add($"{mediator} commands");
         parameters.Add("CancellationToken cancellationToken");
         var arguments = EndpointArguments(plan);
@@ -1002,6 +1062,7 @@ static class ScaffoldRender
             $"using {names.Requests};",
             $"using {names.Responses};",
             "using Microsoft.AspNetCore.Http.HttpResults;",
+            "using Microsoft.AspNetCore.Routing;",
             "",
             $"namespace {names.Web};",
             "",
@@ -1010,10 +1071,10 @@ static class ScaffoldRender
             $"internal static class {plan.Stem}Endpoint",
             "{",
             "    /// <summary>Maps the route the use case answers on.</summary>",
-            "    /// <param name=\"app\">The route builder the endpoint maps on.</param>",
-            "    public static void Map(WebApplication app)",
+            "    /// <param name=\"group\">The route builder the endpoint maps on.</param>",
+            "    public static void Map(IEndpointRouteBuilder group)",
             "    {",
-            $"        app.{map}(\"{route}\", HandleAsync).WithName(\"{plan.Stem}\");",
+            $"        group.{map}(\"{route}\", HandleAsync).WithName(\"{plan.Stem}\");",
             "    }",
             "",
             "    /// <summary>Handles the HTTP call: converts the request, sends the message, and maps the result back.</summary>",
@@ -1034,13 +1095,20 @@ static class ScaffoldRender
             lines.Add("    /// <param name=\"session\">The verified session the shared binder supplies.</param>");
         }
 
+        if (clock)
+        {
+            lines.Add("    /// <param name=\"timeProvider\">The clock the endpoint mints derived timestamps through.</param>");
+        }
+
         lines.Add($"    /// <param name=\"commands\">The mediator the endpoint sends through.</param>");
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add("    /// <returns>The HTTP response.</returns>");
-        lines.Add($"    private static async Task<Ok<{response}>> HandleAsync({string.Join(", ", parameters)})");
+        lines.Add($"    private static async Task<{(creation ? $"Created<{response}>" : $"Ok<{response}>")}> HandleAsync({string.Join(", ", parameters)})");
         lines.Add("    {");
         lines.Add($"        var result = await commands.SendAsync(new {names.Message}({arguments}), cancellationToken);");
-        lines.Add($"        return TypedResults.Ok({ResponseValue(plan, names)});");
+        lines.Add(creation
+            ? $"        return TypedResults.Created(\"{route}\", {ResponseValue(plan, names)});"
+            : $"        return TypedResults.Ok({ResponseValue(plan, names)});");
         lines.Add("    }");
         lines.Add("}");
 

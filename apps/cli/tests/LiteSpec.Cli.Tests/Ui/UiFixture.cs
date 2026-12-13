@@ -73,7 +73,7 @@ sealed class UiFixture : IDisposable
     /// <summary>The finding codes the controlled UI pass reports.</summary>
     static readonly HashSet<string> UiCodes = new(StringComparer.Ordinal)
     {
-        "waiver-expired", "ui-package-invalid", "ui-frontend-invalid",
+        "waiver-expired", "ui-frontend-invalid",
         "ui-import-invalid", "ui-dependency-invalid", "ui-route-suite-missing",
     };
 

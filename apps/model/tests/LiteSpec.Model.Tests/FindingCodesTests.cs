@@ -313,6 +313,7 @@ public sealed class FindingCodesTests
         "foreign", "uncarried", "unexercised", "unhandled", "vague", "wide", "written",
         "unreachable", "alias", "failed", "dead-end", "unselected", "unbacked", "ungrouped", "unreserved",
         "shown", "limit", "unmounted", "unresolved",
+        "small", "scale", "doubled", "repeated", "count", "zone", "height",
     };
 
     /// <summary>Every quoted kebab-case literal in the CLI, model and analyzer sources, outside the code table itself, including the browser scripts the CLI embeds, which emit the rendered-page codes.</summary>

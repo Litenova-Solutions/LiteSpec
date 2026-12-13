@@ -3,36 +3,29 @@ using LiteSpec.Maintain.Validate;
 
 namespace LiteSpec.Maintain.Tests.Validate;
 
-/// <summary>Template source cases: each record template is checked against the record schema, never against an example record.</summary>
+/// <summary>Template source cases: each record template is checked against the record schema.</summary>
 public sealed partial class StandardsValidatorTests
 {
-    /// <summary>A record template whose text differs from the example record it names.</summary>
+    /// <summary>A record template carrying its own summary.</summary>
     /// <proves>litespec/core/authoring#validate-each-template-against-the-record-schema</proves>
-    [Fact(DisplayName = "record template that differs from its example record passes")]
-    public void TemplateDifferingFromItsExampleRecordPasses() => Check(
-        root => WriteGoal(root, "A", "B"),
+    [Fact(DisplayName = "record template carrying its own summary passes")]
+    public void TemplateCarryingOwnSummaryPasses() => Check(
+        root => WriteTemplate(root, "goal/x", "B"),
         []);
 
-    /// <summary>A record template whose identifier names no example record.</summary>
+    /// <summary>A record template with its own identifier.</summary>
     /// <proves>litespec/core/authoring#validate-each-template-against-the-record-schema</proves>
-    [Fact(DisplayName = "record template naming no example record passes")]
-    public void TemplateNamingNoExampleRecordPasses() => Check(
-        root =>
-        {
-            StandardsFixture.Write(root, "examples/claimwick/.litespec/intent/goals/x/x.yaml", GoalRecord("goal/x", "A"));
-            StandardsFixture.Write(root, "templates/consumer/goal.yaml", GoalRecord("goal/y", "A"));
-        },
+    [Fact(DisplayName = "record template with its own identifier passes")]
+    public void TemplateWithOwnIdentifierPasses() => Check(
+        root => WriteTemplate(root, "goal/y", "A"),
         []);
 
-    /// <summary>Writes an example goal and a template goal with the given summaries.</summary>
+    /// <summary>Writes a template goal with the given identifier and summary.</summary>
     /// <param name="root">The fixture root.</param>
-    /// <param name="example">The summary the example record carries.</param>
-    /// <param name="template">The summary the template carries.</param>
-    private static void WriteGoal(string root, string example, string template)
-    {
-        StandardsFixture.Write(root, "examples/claimwick/.litespec/intent/goals/x/x.yaml", GoalRecord("goal/x", example));
-        StandardsFixture.Write(root, "templates/consumer/goal.yaml", GoalRecord("goal/x", template));
-    }
+    /// <param name="id">The record identifier.</param>
+    /// <param name="summary">The summary text.</param>
+    private static void WriteTemplate(string root, string id, string summary) =>
+        StandardsFixture.Write(root, "templates/consumer/goal.yaml", GoalRecord(id, summary));
 
     /// <summary>The text of a small goal record.</summary>
     /// <param name="id">The record identifier.</param>

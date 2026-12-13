@@ -156,7 +156,7 @@ A root grows with every business action it owns. A root past 500 lines becomes a
 
 **Example:** In Claimwick, the expense aggregate compiles against money, typed identifiers, and its own parts, with the Marten serializer and its converters registered in Infrastructure.
 
-**Checked by:** `dotnet build` reports `LS1001` for Domain code naming an outer-layer type.
+**Checked by:** `dotnet build` reports `LS1001` for Domain code naming a type outside the allowed set: an allowed base class library namespace, a same-module Domain or Kernel type, a generated LiteSpec mark, a Contracts value type or refusal, or a rulebook model type. Naming an outer-layer type or another external namespace, such as `System.IO`, reports `LS1001` as well.
 
 ### Construct Aggregate Parts Only Inside the Root
 
@@ -244,7 +244,7 @@ public sealed class OrderLine : Entity<OrderLineId>
 
 `Order.AddLine` creates the line, and `Order.ChangeLineQuantity` checks its invariant before calling `ChangeQuantity`.
 
-**Checked by:** `dotnet build` reports `LS1015` for a public setter, constructor, or mutable public collection on a non-root type of an aggregate.
+**Checked by:** `dotnet build` reports `LS1015` for a public setter, a public constructor, or a mutable public collection on a non-root type of an aggregate, and for a public or internal setter, a public constructor, or a mutable public or internal collection on the aggregate root.
 
 ### Implement Domain Services as Stateless Classes
 
@@ -325,7 +325,7 @@ public abstract record ProfileState;
 public sealed record ProfileActiveState : ProfileState;
 ```
 
-**Checked by:** `dotnet build` reports `LS1003` for an aggregate with no `State` property, `LS1004` for a state case left unsealed, and `LS1013` for a switch that leaves a sealed state case to its discard arm.
+**Checked by:** `dotnet build` reports `LS1003` for an aggregate with no `State` property, `LS1004` for a state case left unsealed, and `LS1013` for a switch that leaves a sealed state case to its discard arm, and `litespec model check` reports `aggregate-state-drift` (level S) for a declared aggregate state with no matching sealed state record, or a sealed state record no declared state names.
 
 ### Model Every Closed Set of Domain Values Without Enums
 

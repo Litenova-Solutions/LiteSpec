@@ -1,5 +1,6 @@
 import type { PlaywrightTestConfig } from '@playwright/test';
 import fs from 'node:fs';
+import os from 'node:os';
 
 const systemChrome = '/usr/bin/google-chrome';
 
@@ -20,7 +21,9 @@ const config: PlaywrightTestConfig = {
 		}
 	},
 	snapshotPathTemplate: '{testDir}/goldens/{arg}-{platform}{ext}',
-	workers: 2,
+	workers: process.env.PLAYWRIGHT_WORKERS
+		? Number(process.env.PLAYWRIGHT_WORKERS)
+		: Math.max(2, Math.min(os.cpus().length - 2, process.env.CI ? 4 : 16)),
 	use: {
 		baseURL: process.env.REGISTRY_BASE_URL ?? 'http://127.0.0.1:4181',
 		launchOptions: fs.existsSync(systemChrome) ? { executablePath: systemChrome } : undefined
@@ -30,7 +33,7 @@ const config: PlaywrightTestConfig = {
 		: {
 				command: 'pnpm preview',
 				url: 'http://127.0.0.1:4181',
-				reuseExistingServer: true,
+				reuseExistingServer: Boolean(process.env.PLAYWRIGHT_REUSE_SERVER),
 				timeout: 30_000
 			}
 };

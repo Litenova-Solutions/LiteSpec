@@ -70,6 +70,8 @@ The audit also writes the route-suite check result beside the report: `route-sui
 
 `passed` is true when the audit reports no findings across every route it visited; `--fail-on none` keeps the exit code zero but still records `passed` false when findings exist. The model check reads the file like any other check result, so a passing audit run measures every requirement naming `route-suite`.
 
+The audit is the measured sweep. For human visual review, the starter also ships `filmstrip.mjs` at `apps/web/tests/routes/filmstrip.mjs`, which renders key or changed routes of the running application in light and dark at the 320, 390, 768, 1280 and 1440 pixel frame widths from the Cast seed and the frozen `today:` date, and writes one self-contained HTML page (`.agents/ui-preview/index.html` by default) with the screenshots embedded. Run it as `node tests/routes/filmstrip.mjs [route ...] [--base-url=<address>] [--out=<path>] [--states=<a,b>] [--today=<YYYY-MM-DD>]`: it exits 2 on an unknown or malformed option and 1 after writing the page when a capture fails. It is a review packet, not a pixel-diff baseline; [Cast-Seeded HTML Filmstrip](../core/ui-verification.md#cast-seeded-html-filmstrip) states the requirement.
+
 ## Arguments
 
 None.

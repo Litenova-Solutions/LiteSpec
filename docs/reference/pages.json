@@ -233,7 +233,7 @@
       "path": "analyzers/rules/ls1015",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS1015: Non-Root Type Exposes Public Mutation",
+      "title": "LS1015: Aggregate Type Exposes Mutable State",
       "intent": "",
       "sections": [
         "Reference",
@@ -1038,6 +1038,30 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS2061: Architectural Suffix Placed in the Wrong Folder",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2062.md",
+      "path": "analyzers/rules/ls2062",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2062: Handler or Repository Commits Directly",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2063.md",
+      "path": "analyzers/rules/ls2063",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2063: Tenant-Scoped Query Omits Tenant Filter",
       "intent": "",
       "sections": [
         "Reference",
@@ -1859,105 +1883,6 @@
         "Standards",
         "Conventions",
         "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/example/README.md",
-      "path": "example/README",
-      "style": "index",
-      "area": "example",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "How to Read the Example",
-        "Reading Order"
-      ]
-    },
-    {
-      "file": "docs/example/the-product.md",
-      "path": "example/the-product",
-      "style": "explanation",
-      "area": "example",
-      "title": "The Claimwick Product",
-      "intent": "",
-      "sections": [
-        "The Product Brief",
-        "The Spending Module",
-        "The Goal",
-        "The Problem",
-        "The Features and Their Requirements",
-        "The Research",
-        "The Decision",
-        "The Constraint",
-        "The Flow"
-      ]
-    },
-    {
-      "file": "docs/example/modules-and-records.md",
-      "path": "example/modules-and-records",
-      "style": "explanation",
-      "area": "example",
-      "title": "Modules and Records",
-      "intent": "",
-      "sections": [
-        "The Aggregates",
-        "The Rules",
-        "The Use Cases",
-        "The Entry Point and the Screen",
-        "The Reaction, Job, Notification and Settings",
-        "The Permissions and the Access Chain",
-        "The Reporting Module",
-        "The External Systems",
-        "Counting the Records"
-      ]
-    },
-    {
-      "file": "docs/example/a-use-case-in-code.md",
-      "path": "example/a-use-case-in-code",
-      "style": "explanation",
-      "area": "example",
-      "title": "A Use Case in Code",
-      "intent": "",
-      "sections": [
-        "The Record",
-        "The Rule Behind the Refusal",
-        "The Endpoint",
-        "The Handler",
-        "The Acceptance Tests",
-        "What the Model Sees"
-      ]
-    },
-    {
-      "file": "docs/example/the-screen.md",
-      "path": "example/the-screen",
-      "style": "explanation",
-      "area": "example",
-      "title": "The Claimwick Screen",
-      "intent": "",
-      "sections": [
-        "The Route",
-        "The Typed Screen Contract",
-        "The Use Case Code",
-        "The Generated Client",
-        "Inline Components, Registry Blocks, and Domain Pieces",
-        "Synced Svelte Skills",
-        "The Browser Proof",
-        "What the Model Checks"
-      ]
-    },
-    {
-      "file": "docs/example/model-and-checks.md",
-      "path": "example/model-and-checks",
-      "style": "explanation",
-      "area": "example",
-      "title": "The Model and Its Checks",
-      "intent": "",
-      "sections": [
-        "The Full Check",
-        "A Waiver That Covers a Finding",
-        "Proof for the Use Cases",
-        "Querying One Record",
-        "The Continuous Integration Jobs"
       ]
     },
     {

@@ -52,11 +52,9 @@ const folderTree = (dir: string, name?: string): string => {
   return `<details${isOpen}><summary>${escape(label)}${tag}${iconSvg("chevron", "icon chev")}</summary><div class="kids">${folderLinks(dir)}</div></details>`;
 };
 
-/** One group's tree: the Learn group shows its pages, then the worked example as a folder. */
+/** One group's tree: a group of one area lists that area's pages; a group of several areas
+    holds each area as a collapsible node, like any folder below it. */
 const groupTree = (group: Group): string => {
-  if (group.key === "learn") return folderLinks("docs/learn") + folderTree("docs/example");
-  // A group of one area lists that area's pages; a group of several areas
-  // holds each area as a collapsible node, like any folder below it.
   if (group.areas.length === 1) return folderLinks(`docs/${group.areas[0]}`);
   return group.areas.map((area) => folderTree(`docs/${area}`, areaLabel(area))).join("");
 };

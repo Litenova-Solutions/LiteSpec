@@ -18,9 +18,8 @@ static class RecordFile
     public const string ExplanationExtension = ".md";
 
     /// <summary>
-    ///     The record types whose explanation carries the record's reasoning. The
-    ///     explanation file stays optional; only a layer the project lists in
-    ///     explanations.layers requires one.
+    ///     The record types whose explanation file is created by default to carry prose reasoning.
+    ///     YAML records hold the full specification; explanation files on other record types remain optional human notes.
     /// </summary>
     public static readonly IReadOnlySet<string> ArticleTypes =
         new HashSet<string>(StringComparer.Ordinal) { RecordTypes.Research, RecordTypes.Decision };

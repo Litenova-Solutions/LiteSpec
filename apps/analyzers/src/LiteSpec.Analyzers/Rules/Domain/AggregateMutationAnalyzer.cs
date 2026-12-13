@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1015: a non-root type of an aggregate exposes no public setter, no public constructor and no public mutable collection.</summary>
+/// <summary>LS1015: a type of an aggregate exposes no public setter, no public constructor and no public mutable collection; a root also exposes no internal setter and no internal mutable collection.</summary>
 /// <follows>litespec/packs/dotnet/domain#model-child-entities-as-sealed-classes</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AggregateMutationAnalyzer : LayerAnalyzer
@@ -66,16 +66,16 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
         }
 
         if (type.Name.EndsWith("Id", StringComparison.Ordinal)
-            || Aggregates.IsRoot(type)
             || Aggregates.IsDomainEvent(type)
             || Aggregates.IsException(type))
         {
             return;
         }
 
+        var isRoot = Aggregates.IsRoot(type);
         foreach (var member in type.GetMembers())
         {
-            AnalyzeMember(context, type, member, aggregate);
+            AnalyzeMember(context, type, member, aggregate, isRoot);
         }
     }
 
@@ -84,7 +84,8 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
     /// <param name="type">The type under inspection.</param>
     /// <param name="member">The member under inspection.</param>
     /// <param name="aggregate">The aggregate folder holding the type.</param>
-    private static void AnalyzeMember(SymbolAnalysisContext context, INamedTypeSymbol type, ISymbol member, string aggregate)
+    /// <param name="isRoot">Whether the type is the aggregate root.</param>
+    private static void AnalyzeMember(SymbolAnalysisContext context, INamedTypeSymbol type, ISymbol member, string aggregate, bool isRoot)
     {
         if (member.IsStatic || member.IsImplicitlyDeclared)
         {
@@ -95,15 +96,15 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
 
         if (member is IPropertySymbol property)
         {
-            AnalyzeProperty(context, type, property, aggregateName);
+            AnalyzeProperty(context, type, property, aggregateName, isRoot);
             return;
         }
 
         if (member is IFieldSymbol field)
         {
-            if (IsPublic(field.DeclaredAccessibility)
-                && field.Type is INamedTypeSymbol fieldType
-                && IsMutableCollection(fieldType))
+            if ((IsPublic(field.DeclaredAccessibility)
+                    || (isRoot && IsPublicOrInternal(field.DeclaredAccessibility)))
+                && IsMutableCollection(field.Type))
             {
                 Report(context, type, field, aggregateName, "it must not expose the mutable collection '" + field.Name + "'");
             }
@@ -127,19 +128,27 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
     /// <param name="type">The type under inspection.</param>
     /// <param name="property">The property under inspection.</param>
     /// <param name="aggregateName">The aggregate name the diagnostic reports.</param>
-    private static void AnalyzeProperty(SymbolAnalysisContext context, INamedTypeSymbol type, IPropertySymbol property, string aggregateName)
+    /// <param name="isRoot">Whether the type is the aggregate root.</param>
+    private static void AnalyzeProperty(SymbolAnalysisContext context, INamedTypeSymbol type, IPropertySymbol property, string aggregateName, bool isRoot)
     {
-        if (property.SetMethod is not null
-            && !property.SetMethod.IsInitOnly
-            && IsPublic(property.DeclaredAccessibility)
-            && IsPublic(property.SetMethod.DeclaredAccessibility))
+        if (property.SetMethod is not null && !property.SetMethod.IsInitOnly)
         {
-            Report(context, type, property.SetMethod, aggregateName, "it must not declare the public setter '" + property.Name + "'");
+            if (isRoot && IsPublicOrInternal(property.SetMethod.DeclaredAccessibility))
+            {
+                Report(context, type, property.SetMethod, aggregateName,
+                    "it must not declare the " + AccessibilityWord(property.SetMethod.DeclaredAccessibility) + " setter '" + property.Name + "'");
+            }
+            else if (!isRoot
+                && IsPublic(property.DeclaredAccessibility)
+                && IsPublic(property.SetMethod.DeclaredAccessibility))
+            {
+                Report(context, type, property.SetMethod, aggregateName, "it must not declare the public setter '" + property.Name + "'");
+            }
         }
 
-        if (IsPublic(property.DeclaredAccessibility)
-            && property.Type is INamedTypeSymbol propertyType
-            && IsMutableCollection(propertyType))
+        if ((IsPublic(property.DeclaredAccessibility)
+                || (isRoot && IsPublicOrInternal(property.DeclaredAccessibility)))
+            && IsMutableCollection(property.Type))
         {
             Report(context, type, property, aggregateName, "it must not expose the mutable collection '" + property.Name + "'");
         }
@@ -209,12 +218,22 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is a mutable collection; otherwise false.</summary>
+    /// <summary>Returns true when the type is a mutable collection: an array, or a named type whose original definition names a mutable collection; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the original definition names a mutable collection.</returns>
-    private static bool IsMutableCollection(INamedTypeSymbol type)
+    /// <returns>True when the type is an array or its original definition names a mutable collection.</returns>
+    private static bool IsMutableCollection(ITypeSymbol type)
     {
-        var name = type.OriginalDefinition.Name;
+        if (type is IArrayTypeSymbol)
+        {
+            return true;
+        }
+
+        if (type is not INamedTypeSymbol named)
+        {
+            return false;
+        }
+
+        var name = named.OriginalDefinition.Name;
         foreach (var mutable in MutableCollections)
         {
             if (name.Equals(mutable, StringComparison.Ordinal))
@@ -230,6 +249,22 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
     /// <param name="accessibility">The declared accessibility.</param>
     /// <returns>True when the accessibility is public.</returns>
     private static bool IsPublic(Accessibility accessibility) => accessibility == Accessibility.Public;
+
+    /// <summary>Returns true when the accessibility reaches every type in the assembly: public, internal, or protected internal; otherwise false.</summary>
+    /// <param name="accessibility">The declared accessibility.</param>
+    /// <returns>True when the accessibility is public, internal, or protected internal.</returns>
+    private static bool IsPublicOrInternal(Accessibility accessibility) =>
+        accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
+
+    /// <summary>Returns the accessibility word a setter diagnostic names.</summary>
+    /// <param name="accessibility">The declared accessibility of the setter.</param>
+    /// <returns>The word for the accessibility: public, internal, or protected internal.</returns>
+    private static string AccessibilityWord(Accessibility accessibility) => accessibility switch
+    {
+        Accessibility.Internal => "internal",
+        Accessibility.ProtectedOrInternal => "protected internal",
+        _ => "public",
+    };
 
     /// <summary>Returns the first source file declaring the type, or null for metadata.</summary>
     /// <param name="type">The type under inspection.</param>

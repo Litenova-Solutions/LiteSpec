@@ -18,6 +18,7 @@ namespace LiteSpec.Cli.Audit;
 /// <param name="DefaultLanguage">The default BCP 47 language tag declared on the entry point, or null.</param>
 /// <param name="LanguagesByRoute">Declared default entry-point language tags keyed by route path, or null.</param>
 /// <param name="Policy">The resolved UI policy the browser passes to the audit script, or null for the script defaults.</param>
+/// <param name="Concurrency">How many pages the audit runs at once, or 0 for the default bound.</param>
 sealed record AuditOptions(
     string BaseUrl,
     string? RoutesFile,
@@ -31,10 +32,14 @@ sealed record AuditOptions(
     IReadOnlyList<string>? States = null,
     string? DefaultLanguage = null,
     IReadOnlyDictionary<string, string>? LanguagesByRoute = null,
-    JsonObject? Policy = null)
+    JsonObject? Policy = null,
+    int Concurrency = 0)
 {
-    /// <summary>The viewport widths the audit uses when --widths is absent: phone, laptop and wide.</summary>
-    internal const string DefaultWidths = "390,1440,2560";
+    /// <summary>The viewport widths the audit uses when --widths is absent: phone and laptop.</summary>
+    internal const string DefaultWidths = "390,1440";
+
+    /// <summary>The most pages the audit runs at once, whatever --concurrency asks for.</summary>
+    internal const int MaxConcurrency = 32;
 
     /// <summary>The color schemes the audit uses when --schemes is absent.</summary>
     internal const string DefaultSchemes = "light,dark";
@@ -112,6 +117,13 @@ sealed record AuditOptions(
             return (null, "Option --browser needs a value.");
         }
 
+        var (concurrency, concurrencyError) = ParseConcurrency(parsed.Value("--concurrency"));
+
+        if (concurrencyError is not null)
+        {
+            return (null, concurrencyError);
+        }
+
         return (new AuditOptions(
             baseUrl.TrimEnd('/'),
             routesFile,
@@ -122,7 +134,11 @@ sealed record AuditOptions(
             failOn,
             browser,
             parsed.Value("--root"),
-            states), null);
+            states,
+            DefaultLanguage: null,
+            LanguagesByRoute: null,
+            Policy: null,
+            Concurrency: concurrency), null);
     }
 
     /// <summary>Parses the --widths comma list into viewport widths.</summary>
@@ -211,5 +227,47 @@ sealed record AuditOptions(
         }
 
         return (states, null);
+    }
+
+    /// <summary>Parses the --concurrency value into the requested number of pages run at once.</summary>
+    /// <param name="raw">The option value, or null when --concurrency was omitted.</param>
+    /// <returns>The requested concurrency (0 when omitted, for the default bound), or the usage error when it is not a positive number.</returns>
+    internal static (int Concurrency, string? Error) ParseConcurrency(string? raw)
+    {
+        if (raw is null)
+        {
+            return (0, null);
+        }
+
+        var text = raw.Trim();
+
+        if (text.Length == 0)
+        {
+            return (0, "Option --concurrency needs a value.");
+        }
+
+        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var concurrency) || concurrency <= 0)
+        {
+            return (0, $"Invalid concurrency '{text}': use a positive number.");
+        }
+
+        return (concurrency, null);
+    }
+
+    /// <summary>The number of pages the audit runs at once when --concurrency is absent: at most eight, one per processor.</summary>
+    /// <returns>The default concurrency bound.</returns>
+    internal static int DefaultConcurrency() =>
+        Math.Max(1, Math.Min(Environment.ProcessorCount, 8));
+
+    /// <summary>Bounds the requested concurrency for one run: the default when unset, never past the page count or the maximum.</summary>
+    /// <param name="requested">The requested concurrency, or 0 or less when --concurrency was omitted.</param>
+    /// <param name="jobCount">The number of pages to audit.</param>
+    /// <returns>The number of pages to run at once, between 1 and the job count.</returns>
+    internal static int ResolveConcurrency(int requested, int jobCount)
+    {
+        var wanted = requested > 0 ? requested : DefaultConcurrency();
+        var cap = jobCount > 0 ? Math.Min(MaxConcurrency, jobCount) : 1;
+
+        return Math.Clamp(wanted, 1, cap);
     }
 }

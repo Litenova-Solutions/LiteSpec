@@ -18,7 +18,7 @@ namespace LiteSpec.Cli.Sync;
 ///     plan, so the check reports exactly what the command would write.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
-static class SyncPlan
+static partial class SyncPlan
 {
     /// <summary>One file the plan renders: its absolute path and its expected text.</summary>
     /// <param name="AbsolutePath">The absolute file path.</param>
@@ -75,9 +75,11 @@ static class SyncPlan
     {
         error = null;
 
-        if (target.Kind is not ("refusal-codes" or "permissions" or "event-decisions" or "closed-sets" or "module-wiring" or "cast"))
+        if (target.Kind is not (
+            "refusal-codes" or "permissions" or "event-decisions" or "closed-sets" or "module-wiring" or "cast"
+            or "typed-ids" or "aggregate-states" or "domain-events" or "domain-exceptions" or "marten-repositories" or "pipeline-definitions"))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring or cast.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories or pipeline-definitions.";
             return false;
         }
 
@@ -117,16 +119,103 @@ static class SyncPlan
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="target">The validated target.</param>
     /// <returns>The rendered files in module or target order.</returns>
-    private static List<SyncedFile> RenderTarget(ProjectModel model, SyncTarget target) =>
-        target.Kind switch
+    private static List<SyncedFile> RenderTarget(ProjectModel model, SyncTarget target)
+    {
+        switch (target.Kind)
         {
-            "refusal-codes" => RenderRefusalCodesDotnet(model, target),
-            "permissions" => RenderPermissionsDotnet(model, target),
-            "event-decisions" => RenderEventDecisions(model, target),
-            "module-wiring" => RenderModuleWiring(model, target),
-            "cast" => RenderCast(model, target),
-            _ => RenderClosedSets(model, target),
-        };
+            case "refusal-codes":
+                return RenderRefusalCodesDotnet(model, target);
+            case "permissions":
+                return RenderPermissionsDotnet(model, target);
+            case "event-decisions":
+                return RenderEventDecisions(model, target);
+            case "module-wiring":
+                return RenderModuleWiring(model, target);
+            case "cast":
+                return RenderCast(model, target);
+            case "typed-ids":
+            {
+                var files = new List<SyncedFile>();
+                CollectTypedIds(model, target, files);
+                return files;
+            }
+            case "aggregate-states":
+            {
+                var files = new List<SyncedFile>();
+                CollectAggregateStates(model, target, files);
+                return files;
+            }
+            case "domain-events":
+            {
+                var files = new List<SyncedFile>();
+                CollectDomainEvents(model, target, files);
+                return files;
+            }
+            case "domain-exceptions":
+            {
+                var files = new List<SyncedFile>();
+                CollectDomainExceptions(model, target, files);
+                return files;
+            }
+            case "marten-repositories":
+            {
+                var files = new List<SyncedFile>();
+                CollectMartenRepositories(model, target, files);
+                return files;
+            }
+            case "pipeline-definitions":
+            {
+                var files = new List<SyncedFile>();
+                CollectPipelineDefinitions(model, target, files);
+                return files;
+            }
+            default:
+                return RenderClosedSets(model, target);
+        }
+    }
+
+    /// <summary>Resolves the output folder of a .NET sync target for one module.</summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="module">The kebab-case module name.</param>
+    /// <returns>The resolved absolute output folder.</returns>
+    internal static string ResolveDotnetFolder(string root, SyncTarget target, string module) => DotnetFolder(root, target, module);
+
+    /// <summary>Collects generated typed aggregate identifier files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectTypedIds(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated aggregate state base files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectAggregateStates(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated domain event shell files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectDomainEvents(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated domain exception shell files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectDomainExceptions(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated Marten repository files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectMartenRepositories(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated use-case pipeline definition files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectPipelineDefinitions(ProjectModel model, SyncTarget target, List<SyncedFile> files);
 
     /// <summary>Renders the TypeScript files of every frontend that names a client.</summary>
     /// <param name="model">The built project model the files render from.</param>

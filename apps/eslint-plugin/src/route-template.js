@@ -83,21 +83,85 @@ function escapeRegExp(text) {
 }
 
 /**
+ * The index of the brace that closes the opening brace at `open`, or -1 when
+ * the text ends first. Braces inside strings and comments do not count, so
+ * the match follows the entry shape, not its indentation or line layout.
+ * @param {string} text the contract text.
+ * @param {number} open the index of the opening brace.
+ * @returns {number} the index of the closing brace, or -1.
+ */
+function closingBraceOf(text, open) {
+  let depth = 0;
+  let quote = null;
+  let inLineComment = false;
+  let inBlockComment = false;
+  for (let index = open; index < text.length; index += 1) {
+    const char = text[index];
+    const next = text[index + 1] ?? "";
+    if (inLineComment) {
+      if (char === "\n") {
+        inLineComment = false;
+      }
+      continue;
+    }
+    if (inBlockComment) {
+      if (char === "*" && next === "/") {
+        inBlockComment = false;
+        index += 1;
+      }
+      continue;
+    }
+    if (quote !== null) {
+      if (char === "\\") {
+        index += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === "/" && next === "/") {
+      inLineComment = true;
+      index += 1;
+    } else if (char === "/" && next === "*") {
+      inBlockComment = true;
+      index += 1;
+    } else if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+    } else if (char === "{") {
+      depth += 1;
+    } else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+  return -1;
+}
+
+/**
  * The template a screen names in the contract text. The contract is written
- * by `litespec sync`, in the shape the CLI's renderer tests pin: each screen
- * is `"<id>": {` and closes with a line of two spaces and `},`, and its
- * `template: "<Name>",` line sits inside that entry. The match stops at the
- * entry's closing line, so a screen with no template line is not given the
- * template of the screen after it.
+ * by `litespec sync` as one object per screen under its quoted id, and the
+ * entry's `template: "<Name>"` line sits inside that object. The entry runs
+ * from its opening brace to the brace that closes it, matched by counting
+ * braces outside strings and comments, so any indentation, spacing or line
+ * layout finds the same entry and a screen with no template line is not
+ * given the template of the screen after it.
  * @param {string} text the contract text.
  * @param {string} screen the screen id.
  * @returns {string | null} the template name, or null when the screen has none.
  */
 function templateOf(text, screen) {
-  const pattern = new RegExp(
-    `"${escapeRegExp(screen)}": \\{(?:(?!\\n  \\},)[\\s\\S])*?\\n\\s*template: "([^"]+)",`,
-  );
-  const match = pattern.exec(text);
+  const key = new RegExp(`"${escapeRegExp(screen)}"\\s*:\\s*\\{`).exec(text);
+  if (key === null) {
+    return null;
+  }
+  const open = key.index + key[0].length - 1;
+  const close = closingBraceOf(text, open);
+  if (close === -1) {
+    return null;
+  }
+  const match = /\btemplate\s*:\s*"([^"]+)"/.exec(text.slice(open + 1, close));
   return match === null ? null : match[1];
 }
 
@@ -117,6 +181,232 @@ function unwrapExpression(node) {
     current = current.expression;
   }
   return current;
+}
+
+/**
+ * The fixed primitive value of a literal operand, or not known. This covers
+ * the equality folds below; a name other than the two falsy globals and
+ * `undefined` has no fixed value here.
+ * @param {object | null | undefined} node the expression node.
+ * @returns {{ known: boolean, value: unknown }} the fixed value, when known.
+ */
+function literalConstant(node) {
+  const expression = unwrapExpression(node);
+  if (expression?.type === "Literal") {
+    return { known: true, value: expression.value };
+  }
+  if (expression?.type === "Identifier" && expression.name === "undefined") {
+    return { known: true, value: undefined };
+  }
+  if (expression?.type === "Identifier" && expression.name === "NaN") {
+    return { known: true, value: NaN };
+  }
+  if (expression?.type === "UnaryExpression" && expression.operator === "void") {
+    return { known: true, value: undefined };
+  }
+  return { known: false, value: undefined };
+}
+
+/**
+ * The truthiness of a unary expression, or null when it is not fixed.
+ * @param {object} node the unary expression node.
+ * @returns {boolean | null} the fixed truthiness, or null when unfixed.
+ */
+function unaryTruthiness(node) {
+  if (node.operator === "!") {
+    const argument = constantTruthiness(node.argument);
+    return argument === null ? null : !argument;
+  }
+  if (node.operator === "void") {
+    return false;
+  }
+  if (node.operator === "typeof") {
+    return true;
+  }
+  if (
+    (node.operator === "-" || node.operator === "+" || node.operator === "~") &&
+    node.argument?.type === "Literal"
+  ) {
+    try {
+      const value = node.argument.value;
+      const result =
+        node.operator === "-" ? -value : node.operator === "+" ? +value : ~value;
+      return Boolean(result);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a constant expression is null or undefined: true, false, or null
+ * when that is not fixed. The nullish coalescing fold needs this, because
+ * `0 ?? x` keeps the falsy `0` while `null ?? x` takes `x`.
+ * @param {object | null | undefined} node the expression node.
+ * @returns {boolean | null} the fixed nullish state, or null when unfixed.
+ */
+function constantNullish(node) {
+  const expression = unwrapExpression(node);
+  if (!expression || typeof expression !== "object") {
+    return null;
+  }
+  if (expression.type === "Literal") {
+    return expression.value === null;
+  }
+  if (expression.type === "Identifier" && expression.name === "undefined") {
+    return true;
+  }
+  if (expression.type === "UnaryExpression" && expression.operator === "void") {
+    return true;
+  }
+  if (expression.type === "LogicalExpression" && expression.operator === "??") {
+    const left = constantNullish(expression.left);
+    if (left === true) {
+      return constantNullish(expression.right);
+    }
+    return left === false ? false : null;
+  }
+  if (expression.type === "ConditionalExpression") {
+    const condition = constantTruthiness(expression.test);
+    if (condition !== null) {
+      return constantNullish(condition ? expression.consequent : expression.alternate);
+    }
+    const consequent = constantNullish(expression.consequent);
+    const alternate = constantNullish(expression.alternate);
+    return consequent !== null && consequent === alternate ? consequent : null;
+  }
+  return null;
+}
+
+/**
+ * The truthiness of a logical expression, or null when it is not fixed.
+ * @param {object} node the logical expression node.
+ * @returns {boolean | null} the fixed truthiness, or null when unfixed.
+ */
+function logicalTruthiness(node) {
+  const left = constantTruthiness(node.left);
+  if (node.operator === "&&") {
+    if (left === false) {
+      return false;
+    }
+    if (left === true) {
+      return constantTruthiness(node.right);
+    }
+    return constantTruthiness(node.right) === false ? false : null;
+  }
+  if (node.operator === "||") {
+    if (left === true) {
+      return true;
+    }
+    if (left === false) {
+      return constantTruthiness(node.right);
+    }
+    return constantTruthiness(node.right) === true ? true : null;
+  }
+  if (node.operator === "??") {
+    const nullish = constantNullish(node.left);
+    if (nullish === true) {
+      return constantTruthiness(node.right);
+    }
+    return nullish === false ? left : null;
+  }
+  return null;
+}
+
+/**
+ * The truthiness of a constant expression: true or false when the value is
+ * fixed, or null when it is not. Only literals and the operators built from
+ * them fold; a name, call or member access is never fixed, so a guard on
+ * component state still counts as a branch that can render.
+ * @param {object | null | undefined} node the expression node.
+ * @returns {boolean | null} the fixed truthiness, or null when unfixed.
+ */
+function constantTruthiness(node) {
+  const expression = unwrapExpression(node);
+  if (!expression || typeof expression !== "object") {
+    return null;
+  }
+  if (expression.type === "Literal") {
+    return Boolean(expression.value);
+  }
+  if (expression.type === "Identifier") {
+    return expression.name === "undefined" || expression.name === "NaN" ? false : null;
+  }
+  if (expression.type === "TemplateLiteral") {
+    return (expression.expressions?.length ?? 0) === 0
+      ? Boolean(expression.quasis?.[0]?.value?.cooked ?? "")
+      : null;
+  }
+  if (expression.type === "UnaryExpression") {
+    return unaryTruthiness(expression);
+  }
+  if (expression.type === "LogicalExpression") {
+    return logicalTruthiness(expression);
+  }
+  if (expression.type === "ConditionalExpression") {
+    const condition = constantTruthiness(expression.test);
+    if (condition !== null) {
+      return constantTruthiness(condition ? expression.consequent : expression.alternate);
+    }
+    const consequent = constantTruthiness(expression.consequent);
+    const alternate = constantTruthiness(expression.alternate);
+    return consequent !== null && consequent === alternate ? consequent : null;
+  }
+  if (expression.type === "BinaryExpression") {
+    const operators = ["==", "!=", "===", "!=="];
+    if (!operators.includes(expression.operator)) {
+      return null;
+    }
+    const left = literalConstant(expression.left);
+    const right = literalConstant(expression.right);
+    if (!left.known || !right.known) {
+      return null;
+    }
+    try {
+      // The loose operators fold by running the written operator on the literals.
+      if (expression.operator === "==") {
+        return Boolean(left.value == right.value);
+      }
+      if (expression.operator === "!=") {
+        return Boolean(left.value != right.value);
+      }
+      if (expression.operator === "===") {
+        return left.value === right.value;
+      }
+      return left.value !== right.value;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a node sits inside an `{#if}` branch that can never render: the
+ * main branch of a constant-falsy condition, or the else branch of a
+ * constant-truthy one. An unfixed condition renders either branch.
+ * @param {object} node a template node.
+ * @returns {boolean} true when no render of the node is reachable.
+ */
+function inUnreachableBranch(node) {
+  let child = node;
+  let ancestor = node.parent;
+  while (ancestor) {
+    if (ancestor.type === "SvelteIfBlock") {
+      const truthiness = constantTruthiness(ancestor.expression);
+      const inElse = ancestor.else !== null && child === ancestor.else;
+      if (!inElse && truthiness === false) {
+        return true;
+      }
+      if (inElse && truthiness === true) {
+        return true;
+      }
+    }
+    child = ancestor;
+    ancestor = ancestor.parent;
+  }
+  return false;
 }
 
 /**
@@ -193,7 +483,7 @@ const routeTemplate = {
        * @param {object} node the Svelte element node.
        */
       SvelteElement(node) {
-        if (node.kind === "component" && node.name?.name) {
+        if (node.kind === "component" && node.name?.name && !inUnreachableBranch(node)) {
           rendered.add(node.name.name);
         }
       },

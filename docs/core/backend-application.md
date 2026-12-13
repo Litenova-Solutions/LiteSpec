@@ -198,7 +198,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 ![An HTTP request reaches the endpoint, which maps it to a command and dispatches it through the command mediator. Validation checks structural input, then the authorization guard checks the permission and the target. The handler loads or creates one aggregate through its repository, calls one domain method, and stages it. The repository stages the aggregate, and exactly one commit post-handler commits the session once.](../assets/diagrams/backend-command-pipeline.svg)
 
-**Checked by:** `dotnet build` reports `LS2021` for a command or event mediator a handler, validator, step or domain type holds, and `LS2022` for an event published outside the platform.
+**Checked by:** `dotnet build` reports `LS2021` for a command or event mediator a handler, validator, step or domain type holds, `LS2022` for an event published outside the platform, and `LS2062` for a handler calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work.
 
 ### Write Only Aggregates the Record Names
 

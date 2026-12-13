@@ -1,3 +1,4 @@
+using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Rules;
@@ -10,16 +11,17 @@ public sealed class RulesDecidedTests
     [Fact]
     public void RulesRendererPrintsDecisionUnderDecided()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = PrepareRendererFixture();
+        var root = fixture.Path;
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Infrastructure/ReceiptPdf/ReceiptPdfAdapter.cs");
+            "apps/api/src/Modules/Library.Lending/Infrastructure/TextGateway/OverdueNoticeRenderer.cs");
 
         Assert.Equal(0, result.Status);
         Assert.Equal("Decided:", OutputLines(result.Output)[1]);
         Assert.Contains(
-            "- decision/0005-render-receipts-as-pdf: choice PDF library; reopened when Receipts stop needing a downloadable file, or the library stops fitting.",
+            "- decision/0002-notice-channel: choice Text gateway; reopened when Readers stop reading texts, or the gateway stops fitting.",
             result.Output);
         Assert.DoesNotContain("promote-through-a-recorded-decision", result.Output);
         Assert.DoesNotContain("record-the-audit-adoption-decision", result.Output);
@@ -156,8 +158,9 @@ public sealed class RulesDecidedTests
     [Fact]
     public void RulesRecordIdPrintsNoDecided()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
-        var result = TestCli.Run("rules", "--root", root, "use-case/spending.submit-expense");
+        using var fixture = ModelFixture.Prepare("large");
+        var root = fixture.Path;
+        var result = TestCli.Run("rules", "--root", root, "use-case/lending.borrow-copy");
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("Decided:", result.Output);
@@ -168,16 +171,54 @@ public sealed class RulesDecidedTests
     [Fact]
     public void RulesFullPrintsDecidedFirst()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = PrepareRendererFixture();
+        var root = fixture.Path;
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Infrastructure/ReceiptPdf/ReceiptPdfAdapter.cs",
+            "apps/api/src/Modules/Library.Lending/Infrastructure/TextGateway/OverdueNoticeRenderer.cs",
             "--full");
 
         Assert.Equal(0, result.Status);
         Assert.Equal("Decided:", OutputLines(result.Output)[1]);
-        Assert.Contains("- decision/0005-render-receipts-as-pdf: choice PDF library;", result.Output);
+        Assert.Contains("- decision/0002-notice-channel: choice Text gateway;", result.Output);
+    }
+
+
+    /// <summary>Prepares the large fixture with one notice-channel decision and one renderer marking it.</summary>
+    /// <returns>The temporary consumer root.</returns>
+    static TempFolder PrepareRendererFixture()
+    {
+        var fixture = ModelFixture.Prepare("large");
+        try
+        {
+            AddFile(
+                fixture,
+                ".litespec/implementation/decisions/0002-notice-channel.yaml",
+                """
+                type: decision
+                id: decision/0002-notice-channel
+                title: Notice Channel
+                choice: Text gateway
+                reopenedWhen: Readers stop reading texts, or the gateway stops fitting.
+                """);
+            AddFile(
+                fixture,
+                "apps/api/src/Modules/Library.Lending/Infrastructure/TextGateway/OverdueNoticeRenderer.cs",
+                """
+                namespace Library.Lending.Infrastructure.TextGateway;
+
+                /// <summary>Renders one overdue notice for the text gateway.</summary>
+                /// <follows>decision/0002-notice-channel</follows>
+                internal sealed class OverdueNoticeRenderer;
+                """);
+            return fixture;
+        }
+        catch
+        {
+            fixture.Dispose();
+            throw;
+        }
     }
 
     /// <summary>The non-empty output lines, trimmed.</summary>

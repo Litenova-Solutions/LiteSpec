@@ -642,9 +642,6 @@ public static class FindingCodes
         new("frontend-invalid", "G", RecordLayer.Any, trace: false,
             "A declared frontend path names no file that exists, or the controlled UI run fails.",
             "Point the frontend path at a folder that exists, or fix the controlled UI failure."),
-        new("ui-package-invalid", "G", RecordLayer.Implementation, trace: false,
-            "No shared UI package is declared for the controlled frontends, or the declaration is incomplete or points outside the package.",
-            "Declare one shared package with every key pointing inside it."),
         new("ui-frontend-invalid", "G", RecordLayer.Implementation, trace: false,
             "A controlled frontend lacks its `ui` block, names a density profile outside the three valid profiles, or points at a missing path or stylesheet.",
             "Give the frontend a `ui` block with a valid density profile and paths that exist."),
@@ -945,6 +942,9 @@ public static class FindingCodes
         new("helper-duplicate", "R", RecordLayer.Implementation, trace: false,
             "A private helper method with the same name and shape is repeated across 3 or more handlers in the same module.",
             "Extract the shared rule into a Domain policy or shared module abstraction."),
+        new("aggregate-state-drift", "S", RecordLayer.Implementation, trace: false,
+            "The states declared in an aggregate record do not match the sealed C# state record subclasses implemented for that aggregate.",
+            "Match every aggregate YAML state with a sealed C# state record subclass and remove undocumented extra state records."),
     ];
 
 

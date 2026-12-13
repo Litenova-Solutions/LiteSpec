@@ -798,16 +798,236 @@ internal static class ScreenChecks
     private static Regex PermissionReference() =>
         new(@"permission/[a-z0-9][a-z0-9-]*", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>The source with its line, block and markup comments removed, so a commented permission names nothing.</summary>
+    /// <summary>The source with its line, block and markup comments replaced by spaces, so a commented permission names nothing. A comment marker inside a string or template literal stays, so the <c>//</c> of a URL inside a literal names its permission. The length and the line breaks stay, so a match index still reads the original line.</summary>
     /// <param name="text">The source text.</param>
     /// <returns>The source text without comments.</returns>
-    private static string CommentStripped(string text) =>
-        CommentPattern().Replace(text, match => new string(' ', match.Length));
+    internal static string CommentStripped(string text)
+    {
+        var result = text.ToCharArray();
+        ScanCode(text, result, 0, interpolation: false);
 
-    /// <summary>The comment spans of the frontend sources: line comments, block comments and markup comments.</summary>
-    /// <returns>The comment pattern.</returns>
-    private static Regex CommentPattern() =>
-        new(@"//[^\n]*|/\*.*?\*/|<!--.*?-->", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.CultureInvariant);
+        return new string(result);
+    }
+
+    /// <summary>Scans normal code from the index, blanking each line, block and markup comment and skipping each string and template literal. Inside a template interpolation it stops past the closing brace.</summary>
+    /// <param name="text">The source text.</param>
+    /// <param name="result">The source copy that receives the blanks.</param>
+    /// <param name="at">The index to scan from.</param>
+    /// <param name="interpolation">Whether the scan ends at the brace that closes a template interpolation.</param>
+    /// <returns>The index past the last scanned character.</returns>
+    private static int ScanCode(string text, char[] result, int at, bool interpolation)
+    {
+        var depth = interpolation ? 1 : 0;
+
+        while (at < text.Length)
+        {
+            var current = text[at];
+
+            if (current == '\'' || current == '"')
+            {
+                at = SkipQuoted(text, at);
+                continue;
+            }
+
+            if (current == '`')
+            {
+                at = SkipTemplate(text, result, at);
+                continue;
+            }
+
+            if (At(text, at, "//"))
+            {
+                at = BlankLineComment(text, result, at);
+                continue;
+            }
+
+            if (At(text, at, "/*"))
+            {
+                at = BlankBlockComment(text, result, at);
+                continue;
+            }
+
+            if (At(text, at, "<!--"))
+            {
+                at = BlankHtmlComment(text, result, at);
+                continue;
+            }
+
+            if (interpolation && current == '{')
+            {
+                depth++;
+            }
+            else if (interpolation && current == '}')
+            {
+                depth--;
+
+                if (depth == 0)
+                {
+                    return at + 1;
+                }
+            }
+
+            at++;
+        }
+
+        return at;
+    }
+
+    /// <summary>Skips the quoted literal at the index: a backslash holds the next character in the literal, the matching quote ends it, and a line break ends an unterminated literal.</summary>
+    /// <param name="text">The source text.</param>
+    /// <param name="at">The index of the opening quote.</param>
+    /// <returns>The index past the literal.</returns>
+    private static int SkipQuoted(string text, int at)
+    {
+        var quote = text[at];
+        at++;
+
+        while (at < text.Length)
+        {
+            var current = text[at];
+
+            if (current == '\\')
+            {
+                at += 2;
+                continue;
+            }
+
+            if (current == quote)
+            {
+                return at + 1;
+            }
+
+            if (current == '\n')
+            {
+                return at;
+            }
+
+            at++;
+        }
+
+        return at;
+    }
+
+    /// <summary>Skips the template literal at the index: a backslash holds the next character in the literal, the closing backtick ends it, and an interpolation scans as normal code.</summary>
+    /// <param name="text">The source text.</param>
+    /// <param name="result">The source copy that receives the blanks.</param>
+    /// <param name="at">The index of the opening backtick.</param>
+    /// <returns>The index past the literal.</returns>
+    private static int SkipTemplate(string text, char[] result, int at)
+    {
+        at++;
+
+        while (at < text.Length)
+        {
+            var current = text[at];
+
+            if (current == '\\')
+            {
+                at += 2;
+                continue;
+            }
+
+            if (current == '`')
+            {
+                return at + 1;
+            }
+
+            if (current == '$' && At(text, at, "${"))
+            {
+                at = ScanCode(text, result, at + 2, interpolation: true);
+                continue;
+            }
+
+            at++;
+        }
+
+        return at;
+    }
+
+    /// <summary>Blanks the line comment at the index up to its line break.</summary>
+    /// <param name="text">The source text.</param>
+    /// <param name="result">The source copy that receives the blanks.</param>
+    /// <param name="at">The index of the comment marker.</param>
+    /// <returns>The index of the line break, or the end of the text.</returns>
+    private static int BlankLineComment(string text, char[] result, int at)
+    {
+        while (at < text.Length && text[at] != '\n')
+        {
+            result[at] = ' ';
+            at++;
+        }
+
+        return at;
+    }
+
+    /// <summary>Blanks the block comment at the index past its closing marker, keeping each line break.</summary>
+    /// <param name="text">The source text.</param>
+    /// <param name="result">The source copy that receives the blanks.</param>
+    /// <param name="at">The index of the comment marker.</param>
+    /// <returns>The index past the comment.</returns>
+    private static int BlankBlockComment(string text, char[] result, int at)
+    {
+        while (at < text.Length)
+        {
+            if (At(text, at, "*/"))
+            {
+                result[at] = ' ';
+                result[at + 1] = ' ';
+
+                return at + 2;
+            }
+
+            Blank(result, at);
+            at++;
+        }
+
+        return at;
+    }
+
+    /// <summary>Blanks the markup comment at the index past its closing marker, keeping each line break.</summary>
+    /// <param name="text">The source text.</param>
+    /// <param name="result">The source copy that receives the blanks.</param>
+    /// <param name="at">The index of the comment marker.</param>
+    /// <returns>The index past the comment.</returns>
+    private static int BlankHtmlComment(string text, char[] result, int at)
+    {
+        while (at < text.Length)
+        {
+            if (At(text, at, "-->"))
+            {
+                result[at] = ' ';
+                result[at + 1] = ' ';
+                result[at + 2] = ' ';
+
+                return at + 3;
+            }
+
+            Blank(result, at);
+            at++;
+        }
+
+        return at;
+    }
+
+    /// <summary>Replaces one character with a space, keeping a line break so line numbers stay.</summary>
+    /// <param name="result">The source copy that receives the blank.</param>
+    /// <param name="at">The index to blank.</param>
+    private static void Blank(char[] result, int at)
+    {
+        if (result[at] != '\n')
+        {
+            result[at] = ' ';
+        }
+    }
+
+    /// <summary>Whether the token stands at the index.</summary>
+    /// <param name="text">The source text.</param>
+    /// <param name="at">The index.</param>
+    /// <param name="token">The comment marker.</param>
+    /// <returns>True when the text at the index starts with the token; otherwise false.</returns>
+    private static bool At(string text, int at, string token) =>
+        at + token.Length <= text.Length
+        && string.CompareOrdinal(text, at, token, 0, token.Length) == 0;
 
     /// <summary>Whether the file is a web source the TypeScript reader owns: Svelte, TypeScript or JavaScript.</summary>
     /// <param name="file">The source file path.</param>

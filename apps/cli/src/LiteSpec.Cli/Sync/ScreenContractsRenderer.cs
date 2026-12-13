@@ -4,7 +4,9 @@ namespace LiteSpec.Cli.Sync;
 ///     Renders one typed contract per screen as TypeScript: the screen id, route, advisory
 ///     archetype and its default page template, the typed href builder of the route, the offered
 ///     use-case ids, the required permission ids, and the typed href builder of each screen
-///     the screen leads to, so a changed route parameter fails svelte-check.
+///     the screen leads to, so a changed route parameter fails svelte-check. The file also exports
+///     RowFor and FilterFor with one named row, filter, detail and form-field type per screen that carries
+///     them, so a misspelled column, filter, fact or field key fails svelte-check at the route.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenContractsRenderer
@@ -246,8 +248,90 @@ static class ScreenContractsRenderer
         lines.Add("} as const;");
         lines.Add("export type ScreenId = keyof typeof screens;");
         lines.Add("export type ScreenContract = (typeof screens)[ScreenId];");
+        lines.Add("export type TemplateValue = string | boolean | { amount: string; currency: string } | null;");
+        lines.Add("export type RowFor<C extends { columns: readonly { name: string }[] }> =");
+        lines.Add("  Record<C[\"columns\"][number][\"name\"], TemplateValue>;");
+        lines.Add("export type FilterFor<C extends { list: { filters: readonly { name: string }[] } }> =");
+        lines.Add("  C[\"list\"][\"filters\"][number][\"name\"];");
+        lines.AddRange(TypedScreenTypeLines(ordered));
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     The named row, filter, detail and form-field types of the screens: one alias per
+    ///     fact kind a screen carries, derived from its contract entry, so a misspelled column,
+    ///     filter, fact or field key fails svelte-check at the route that names it.
+    /// </summary>
+    /// <param name="screens">Every screen contract in route then identifier order.</param>
+    /// <returns>The alias lines, in screen order.</returns>
+    private static List<string> TypedScreenTypeLines(IReadOnlyList<ScreenContract> screens)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "TemplateValue",
+            "RowFor",
+            "FilterFor",
+            "ScreenId",
+            "ScreenContract",
+        };
+        var lines = new List<string>();
+
+        foreach (var screen in screens)
+        {
+            var contractOf = $"(typeof screens)[\"{SyncNaming.EscapeLiteral(screen.Id)}\"]";
+            var baseName = ScreenTypeBaseName(screen.Id);
+
+            if (screen.Columns is not null)
+            {
+                var rowName = SyncNaming.UniqueName(baseName + "Row", taken);
+                lines.Add($"export type {rowName} = RowFor<{contractOf}>;");
+            }
+
+            if (screen.Report is not null)
+            {
+                var rowName = SyncNaming.UniqueName(baseName + "Row", taken);
+                lines.Add($"export type {rowName} = RowFor<{contractOf}[\"report\"]>;");
+            }
+
+            if (screen.List is not null)
+            {
+                var filterName = SyncNaming.UniqueName(baseName + "Filter", taken);
+                lines.Add($"export type {filterName} = FilterFor<{contractOf}>;");
+            }
+
+            if (screen.Detail is not null)
+            {
+                var detailName = SyncNaming.UniqueName(baseName + "Detail", taken);
+                lines.Add($"export type {detailName} = Record<{contractOf}[\"detail\"][\"facts\"][number][\"name\"], TemplateValue>;");
+            }
+
+            if (screen.Workbench is not null)
+            {
+                var detailName = SyncNaming.UniqueName(baseName + "Detail", taken);
+                lines.Add($"export type {detailName} = Record<{contractOf}[\"workbench\"][\"facts\"][number][\"name\"], TemplateValue>;");
+            }
+
+            if (screen.Form is not null)
+            {
+                var fieldName = SyncNaming.UniqueName(baseName + "FormField", taken);
+                lines.Add($"export type {fieldName} = {contractOf}[\"form\"][\"fields\"][number][\"name\"];");
+            }
+        }
+
+        return lines;
+    }
+
+    /// <summary>The PascalCase base of one screen's named types: the record name after the last dot of its id, or Screen when no word survives.</summary>
+    /// <param name="screenId">The screen record id.</param>
+    /// <returns>The type base name.</returns>
+    private static string ScreenTypeBaseName(string screenId)
+    {
+        var dot = screenId.LastIndexOf('.');
+        var name = dot >= 0 ? screenId[(dot + 1)..] : screenId[(screenId.LastIndexOf('/') + 1)..];
+        var baseName = SyncNaming.SanitizeConstName(name);
+
+        return baseName == "Value" ? "Screen" : baseName;
     }
 
     /// <summary>The route parameters one route names: each {name} segment in first-use order.</summary>

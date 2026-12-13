@@ -9,7 +9,9 @@ namespace LiteSpec.Cli.Serve;
 ///     The <c>litespec serve</c> command: a stdio MCP server over the warm project model.
 ///     It reads one JSON-RPC 2.0 message per line, answers initialize, ping, tools/list
 ///     and tools/call, and rebuilds the model after a watched change settles for
-///     300 ms. Fuse owns C# compiler diagnostics; this server never reports them.
+///     300 ms. It also listens on the warm serve socket for the hook commands, and
+///     stops listening and deletes its socket files when the session ends. Fuse owns
+///     C# compiler diagnostics; this server never reports them.
 /// </summary>
 /// <follows>litespec/core/agent#select-task-context</follows>
 public static class ServeCommand
@@ -102,23 +104,26 @@ public static class ServeCommand
     /// <returns>Exit code 0: the session ended at end of input.</returns>
     internal static int RunSession(TextReader input, TextWriter output, ServeModel state)
     {
-        string? line;
-
-        while ((line = input.ReadLine()) is not null)
+        using (ServeIpcServer.Start(state))
         {
-            if (line.Trim().Length == 0)
+            string? line;
+
+            while ((line = input.ReadLine()) is not null)
             {
-                continue;
+                if (line.Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                if (HandleLine(line, state) is { } response)
+                {
+                    output.WriteLine(response);
+                }
             }
 
-            if (HandleLine(line, state) is { } response)
-            {
-                output.WriteLine(response);
-            }
+            output.Flush();
+            return 0;
         }
-
-        output.Flush();
-        return 0;
     }
 
     /// <summary>Handles one input line: parses the JSON-RPC message and projects the response line.</summary>

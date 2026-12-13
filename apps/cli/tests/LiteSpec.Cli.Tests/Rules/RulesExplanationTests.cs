@@ -1,3 +1,4 @@
+using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Rules;
@@ -10,16 +11,17 @@ public sealed class RulesExplanationTests
     [Fact]
     public void RulesExplanationListsWritingProvisions()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = ModelFixture.Prepare("small");
+        var root = fixture.Path;
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            ".litespec/intent/problems/expenses-wait-weeks/expenses-wait-weeks.md",
+            ".litespec/intent/problems/slow-desk-loans/slow-desk-loans.md",
             "--all");
 
         Assert.Equal(0, result.Status);
         Assert.Contains(
-            "Rules for .litespec/intent/problems/expenses-wait-weeks/expenses-wait-weeks.md (concern: records, artifact: problem)",
+            "Rules for .litespec/intent/problems/slow-desk-loans/slow-desk-loans.md (concern: records, artifact: problem)",
             result.Output);
         Assert.Contains("litespec/core/writing#write-human-docs-for-the-cold-reader", result.Output);
         Assert.Contains("litespec/core/writing#write-machine-read-fields-in-present-tense", result.Output);
@@ -30,16 +32,17 @@ public sealed class RulesExplanationTests
     [Fact]
     public void RulesDecisionExplanationListsDecisionWritingProvision()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = ModelFixture.Prepare("small");
+        var root = fixture.Path;
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            ".litespec/intent/decisions/0001-receipt-threshold/0001-receipt-threshold.md",
+            ".litespec/intent/decisions/0001-loan-period/0001-loan-period.md",
             "--all");
 
         Assert.Equal(0, result.Status);
         Assert.Contains(
-            "Rules for .litespec/intent/decisions/0001-receipt-threshold/0001-receipt-threshold.md (concern: records, artifact: decision)",
+            "Rules for .litespec/intent/decisions/0001-loan-period/0001-loan-period.md (concern: records, artifact: decision)",
             result.Output);
         Assert.Contains("litespec/core/intent#record-each-decision-option-with-pros-and-cons", result.Output);
     }

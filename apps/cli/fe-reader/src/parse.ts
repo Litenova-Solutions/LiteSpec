@@ -18,8 +18,41 @@ export interface MarkSite {
 }
 
 export interface CallSite {
+  // The last name of the chain: the callee identifier, or the property name
+  // of a property access.
   name: string;
   line: number;
+  // The root identifier of the chain and every property below it, so the
+  // caller can tell `listExpenses()` (root listExpenses, no properties) from
+  // `api.listExpenses()` (root api, property listExpenses).
+  root: string;
+  properties: string[];
+  // True when the chain is passed as a value inside a call argument, such as
+  // `queryFn: listExpenses`, instead of being invoked itself.
+  reference: boolean;
+}
+
+// One imported symbol: the module specifier it comes from and the name the
+// source module exports it as ("*" for a namespace import, "default" for a
+// default import).
+export interface ImportBinding {
+  specifier: string;
+  exportedName: string;
+}
+
+// One named re-export: the specifier it comes from and the name the source
+// module exports it as ("*" for a namespace re-export).
+export interface ReexportBinding {
+  specifier: string;
+  sourceName: string;
+}
+
+// A top-level local name assigned straight from another chain, such as
+// `const loadAll = listExpenses`: the root identifier and the properties
+// below it.
+export interface LocalAlias {
+  root: string;
+  properties: string[];
 }
 
 export interface NavigationSite {
@@ -40,6 +73,21 @@ export interface FileFacts {
   namedImports: Record<string, string[]>;
   // For an entry file that only re-exports: each exported name and the specifier it comes from. Empty otherwise.
   reexports: Record<string, string>;
+  // Every imported symbol by its local name, so a call site can be resolved
+  // to the file and exported name it binds to instead of matching by name.
+  bindings: Record<string, ImportBinding>;
+  // Every top-level local name assigned straight from an imported chain.
+  localAliases: Record<string, LocalAlias>;
+  // Every named re-export by its exported name, in any file, plus the
+  // specifiers of `export * from` declarations, so a binding through a
+  // barrel file can be followed to its source file.
+  reexportBindings: Record<string, ReexportBinding>;
+  reexportStars: string[];
+  // Each exported name carried by a local export list and the local name
+  // behind it, so `import { a } from "..."; export { a as b }` resolves too,
+  // plus each directly exported variable name mapped to itself, so
+  // `export const alias = a` resolves through its local alias too.
+  localExports: Record<string, string>;
   functions: string[];
   // The exported constants whose value runs no code: a query key, a fixed list. Importing only
   // these reaches no call of the file.
@@ -151,20 +199,124 @@ export function collectMarks(sourceFile: ts.SourceFile): MarkSite[] {
   return marks;
 }
 
-// Every call of a source in source order: the identifier of a direct call or
-// the property name of a method call.
+// The root identifier and property chain below it of an expression such as
+// `api.listExpenses` or `api["listExpenses"]`, or null when the expression
+// is not rooted at an identifier or a link of the chain is dynamic.
+function chainRoot(node: ts.Expression): { root: ts.Identifier; properties: string[] } | null {
+  const properties: string[] = [];
+  let current = unwrapExpression(node);
+  while (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
+    if (ts.isPropertyAccessExpression(current)) {
+      if (!ts.isIdentifier(current.name)) return null;
+      properties.unshift(current.name.text);
+      current = unwrapExpression(current.expression);
+    } else {
+      const text = plainText(unwrapExpression(current.argumentExpression));
+      if (text === null) return null;
+      properties.unshift(text);
+      current = unwrapExpression(current.expression);
+    }
+  }
+  return ts.isIdentifier(current) ? { root: current, properties } : null;
+}
+
+// Every name a binding name declares, following destructuring patterns.
+function bindingNamesOf(name: ts.BindingName, into: Set<string>): void {
+  if (ts.isIdentifier(name)) {
+    into.add(name.text);
+    return;
+  }
+  for (const element of name.elements) {
+    if (ts.isOmittedExpression(element)) continue;
+    bindingNamesOf(element.name, into);
+  }
+}
+
+// Every name declared in a function body without crossing into a nested
+// function: its parameters and its own declarations shadow an imported name
+// of the same spelling inside it.
+function declaredNamesIn(body: ts.Node): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isFunctionDeclaration(node) && node.name !== undefined) names.add(node.name.text);
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isVariableDeclaration(node)) bindingNamesOf(node.name, names);
+    if (ts.isClassDeclaration(node) && node.name !== undefined) names.add(node.name.text);
+    if (ts.isCatchClause(node) && node.variableDeclaration !== undefined) bindingNamesOf(node.variableDeclaration.name, names);
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(body, visit);
+  return names;
+}
+
+// Whether an identifier sits in a value position: not a declaration name, a
+// property name, a label, an import or export name, or a type name. A
+// shorthand property name is also its value, so it counts.
+function isValueIdentifier(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (parent === undefined || parent === null) return true;
+  const named = parent as { name?: unknown; typeName?: unknown; exprName?: unknown; label?: unknown; propertyName?: unknown };
+  if (named.propertyName === node) return false;
+  if (named.typeName === node || named.exprName === node) return false;
+  if (named.label === node) return false;
+  if (named.name === node) return ts.isShorthandPropertyAssignment(parent);
+  if (ts.isQualifiedName(parent)) return false;
+  return true;
+}
+
+interface CallVisit {
+  inArguments: boolean;
+  suppressChain: boolean;
+  shadowed: ReadonlySet<string>;
+}
+
+// Every call of a source in source order: a direct call by its root
+// identifier and property chain, and every identifier or chain passed as a
+// value inside a call argument as a reference site. A chain whose root a
+// parameter or local declaration shadows is left out, since it does not
+// reach the imported symbol of the same name.
 export function collectCalls(sourceFile: ts.SourceFile, lineOffset: number): CallSite[] {
   const calls: CallSite[] = [];
-  walk(sourceFile, node => {
-    if (!ts.isCallExpression(node)) return;
-    let target: ts.Expression = node.expression;
-    while (ts.isParenthesizedExpression(target)) target = target.expression;
-    if (ts.isIdentifier(target)) {
-      calls.push({ name: target.text, line: lineOf(sourceFile, node) + lineOffset });
-    } else if (ts.isPropertyAccessExpression(target) && ts.isIdentifier(target.name)) {
-      calls.push({ name: target.name.text, line: lineOf(sourceFile, node) + lineOffset });
+  const push = (node: ts.Node, root: string, properties: string[], reference: boolean): void => {
+    const last = properties.length > 0 ? properties[properties.length - 1] : root;
+    calls.push({ name: last ?? root, line: lineOf(sourceFile, node) + lineOffset, root, properties, reference });
+  };
+  const visit = (node: ts.Node, context: CallVisit): void => {
+    if (ts.isCallExpression(node)) {
+      const chain = chainRoot(node.expression);
+      if (chain !== null && !context.shadowed.has(chain.root.text)) {
+        push(node, chain.root.text, chain.properties, false);
+      }
+    } else if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && context.inArguments && !context.suppressChain) {
+      const chain = chainRoot(node);
+      if (chain !== null && !context.shadowed.has(chain.root.text)) {
+        push(node, chain.root.text, chain.properties, true);
+      }
+    } else if (ts.isIdentifier(node) && context.inArguments && !context.suppressChain && isValueIdentifier(node) && !context.shadowed.has(node.text)) {
+      push(node, node.text, [], true);
     }
-  });
+    let childContext = context;
+    if (ts.isFunctionLike(node)) {
+      const shadowed = new Set(context.shadowed);
+      for (const parameter of node.parameters) bindingNamesOf(parameter.name, shadowed);
+      if (node.name !== undefined && ts.isIdentifier(node.name)) shadowed.add(node.name.text);
+      const body = (node as { body?: ts.Node }).body;
+      if (body !== undefined) for (const name of declaredNamesIn(body)) shadowed.add(name);
+      childContext = { ...context, shadowed };
+    }
+    ts.forEachChild(node, child => {
+      let next = childContext;
+      if (ts.isCallExpression(node)) {
+        if (child === node.expression) next = { ...childContext, inArguments: false, suppressChain: true };
+        else next = { ...childContext, inArguments: true, suppressChain: false };
+      } else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+        if (child === node.expression) next = { ...childContext, suppressChain: true };
+      }
+      visit(child, next);
+    });
+  };
+  const rootContext: CallVisit = { inArguments: false, suppressChain: false, shadowed: new Set<string>() };
+  ts.forEachChild(sourceFile, child => visit(child, rootContext));
   return calls;
 }
 
@@ -203,7 +355,7 @@ export function collectImports(sourceFile: ts.SourceFile): string[] {
 // The names each value import specifier brings in: named and default imports by
 // their exported name, ["*"] for a namespace or side-effect import.
 export function collectNamedImports(sourceFile: ts.SourceFile): Record<string, string[]> {
-  const result: Record<string, string[]> = {};
+  const result: Record<string, string[]> = Object.create(null);
   for (const statement of sourceFile.statements) {
     if (!ts.isImportDeclaration(statement) || isTypeOnly(statement)) continue;
     const specifier = plainText(statement.moduleSpecifier);
@@ -229,7 +381,7 @@ export function collectNamedImports(sourceFile: ts.SourceFile): Record<string, s
 // (`export { a, b as c } from "./x"`), by exported name; empty for any other
 // file, so an ordinary module is followed whole.
 export function collectReexports(sourceFile: ts.SourceFile): Record<string, string> {
-  const result: Record<string, string> = {};
+  const result: Record<string, string> = Object.create(null);
   for (const statement of sourceFile.statements) {
     if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier === undefined || statement.exportClause === undefined || !ts.isNamedExports(statement.exportClause)) {
       return {};
@@ -238,6 +390,106 @@ export function collectReexports(sourceFile: ts.SourceFile): Record<string, stri
     if (specifier === null) return {};
     for (const element of statement.exportClause.elements) {
       if (!element.isTypeOnly && !statement.isTypeOnly) result[element.name.text] = specifier;
+    }
+  }
+  return result;
+}
+
+// Every imported symbol by its local name: named imports by the exported
+// name behind the local alias, a default import as "default", and a
+// namespace import as "*". Type-only imports bind no runtime symbol and are
+// left out.
+export function collectImportBindings(sourceFile: ts.SourceFile): Record<string, ImportBinding> {
+  const result: Record<string, ImportBinding> = Object.create(null);
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || isTypeOnly(statement)) continue;
+    const specifier = plainText(statement.moduleSpecifier);
+    if (specifier === null) continue;
+    const clause = statement.importClause;
+    if (clause === undefined) continue;
+    if (clause.name !== undefined) {
+      result[clause.name.text] = { specifier, exportedName: "default" };
+    }
+    const bindings = clause.namedBindings;
+    if (bindings === undefined) continue;
+    if (ts.isNamespaceImport(bindings)) {
+      result[bindings.name.text] = { specifier, exportedName: "*" };
+    } else if (ts.isNamedImports(bindings)) {
+      for (const element of bindings.elements) {
+        if (element.isTypeOnly) continue;
+        result[element.name.text] = { specifier, exportedName: (element.propertyName ?? element.name).text };
+      }
+    }
+  }
+  return result;
+}
+
+// Every named re-export of any file by its exported name, plus the
+// specifiers of `export * from` declarations. A barrel file may re-export
+// only some of its names beside its own code, and every one of them still
+// resolves to its source module.
+export function collectReexportBindings(sourceFile: ts.SourceFile): { named: Record<string, ReexportBinding>; stars: string[] } {
+  const named: Record<string, ReexportBinding> = Object.create(null);
+  const stars: string[] = [];
+  for (const statement of sourceFile.statements) {
+    if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier === undefined || statement.isTypeOnly) continue;
+    const specifier = plainText(statement.moduleSpecifier);
+    if (specifier === null) continue;
+    const clause = statement.exportClause;
+    if (clause === undefined) {
+      stars.push(specifier);
+    } else if (ts.isNamespaceExport(clause)) {
+      named[clause.name.text] = { specifier, sourceName: "*" };
+    } else if (ts.isNamedExports(clause)) {
+      for (const element of clause.elements) {
+        if (element.isTypeOnly) continue;
+        named[element.name.text] = { specifier, sourceName: (element.propertyName ?? element.name).text };
+      }
+    }
+  }
+  return { named, stars };
+}
+
+// Each exported name carried by a local export list and the local name
+// behind it: `export { listExpenses as loadAll }` maps loadAll to the local
+// listExpenses, which may itself be an imported binding. A directly
+// exported variable maps to itself: `export const loadAll = listExpenses`
+// maps loadAll to the local loadAll, whose local alias then leads to the
+// imported binding behind it.
+export function collectLocalExports(sourceFile: ts.SourceFile): Record<string, string> {
+  const result: Record<string, string> = Object.create(null);
+  for (const statement of sourceFile.statements) {
+    if (ts.isVariableStatement(statement) && hasExportModifier(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        if (ts.isIdentifier(declaration.name)) result[declaration.name.text] = declaration.name.text;
+      }
+      continue;
+    }
+    if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier !== undefined || statement.isTypeOnly) continue;
+    const clause = statement.exportClause;
+    if (clause === undefined || !ts.isNamedExports(clause)) continue;
+    for (const element of clause.elements) {
+      if (element.isTypeOnly) continue;
+      result[element.name.text] = (element.propertyName ?? element.name).text;
+    }
+  }
+  return result;
+}
+
+// Every top-level local name assigned straight from an identifier or
+// property chain, such as `const loadAll = listExpenses` or
+// `const loadAll = api.listExpenses`. Assignments inside functions are not
+// aliases of the module: only a top-level name can be forwarded to a
+// caller as the imported symbol itself.
+export function collectLocalAliases(sourceFile: ts.SourceFile): Record<string, LocalAlias> {
+  const result: Record<string, LocalAlias> = Object.create(null);
+  for (const statement of sourceFile.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(declaration.name) || declaration.initializer === undefined) continue;
+      const chain = chainRoot(declaration.initializer);
+      if (chain === null || chain.root.text === declaration.name.text) continue;
+      result[declaration.name.text] = { root: chain.root.text, properties: chain.properties };
     }
   }
   return result;
@@ -895,12 +1147,18 @@ function extractTypeScript(text: string, fileName: string): FileFacts | null {
   if (sourceFile === null) return null;
   const gotoNames = collectGotoNames(sourceFile);
   const resolveNames = collectResolveNames(sourceFile);
+  const reexportBindings = collectReexportBindings(sourceFile);
   return {
     marks: collectMarks(sourceFile),
     calls: collectCalls(sourceFile, 0),
     imports: collectImports(sourceFile),
     namedImports: collectNamedImports(sourceFile),
     reexports: collectReexports(sourceFile),
+    bindings: collectImportBindings(sourceFile),
+    localAliases: collectLocalAliases(sourceFile),
+    reexportBindings: reexportBindings.named,
+    reexportStars: reexportBindings.stars,
+    localExports: collectLocalExports(sourceFile),
     functions: collectExportedFunctions(sourceFile),
     callFreeConstants: collectCallFreeConstants(sourceFile),
     route: null,
@@ -917,7 +1175,7 @@ function extractSvelte(text: string): FileFacts | null {
   const navigations: NavigationSite[] = [];
   const links: LinkSite[] = [];
   const imports = new Set<string>();
-  const namedImports: Record<string, string[]> = {};
+  const namedImports: Record<string, string[]> = Object.create(null);
   const sources: { sourceFile: ts.SourceFile; script: SvelteScript }[] = [];
   for (const script of parsed.scripts) {
     const sourceFile = parseTypeScript("script.ts", script.content);
@@ -926,9 +1184,13 @@ function extractSvelte(text: string): FileFacts | null {
   }
   const gotoNames = new Set<string>();
   const resolveNames = new Set<string>();
+  const bindings: Record<string, ImportBinding> = Object.create(null);
+  const localAliases: Record<string, LocalAlias> = Object.create(null);
   for (const { sourceFile } of sources) {
     for (const name of collectGotoNames(sourceFile)) gotoNames.add(name);
     for (const name of collectResolveNames(sourceFile)) resolveNames.add(name);
+    for (const [local, binding] of Object.entries(collectImportBindings(sourceFile))) bindings[local] = binding;
+    for (const [local, alias] of Object.entries(collectLocalAliases(sourceFile))) localAliases[local] = alias;
   }
   for (const { sourceFile, script } of sources) {
     if (script.context === "module") {
@@ -949,7 +1211,7 @@ function extractSvelte(text: string): FileFacts | null {
   calls.sort((a, b) => a.line - b.line);
   navigations.sort((a, b) => a.line - b.line);
   links.sort((a, b) => a.line - b.line);
-  return { marks, calls, imports: [...imports].sort(), namedImports, reexports: {}, functions: [], callFreeConstants: [], route: null, navigations, links };
+  return { marks, calls, imports: [...imports].sort(), namedImports, reexports: {}, bindings, localAliases, reexportBindings: {}, reexportStars: [], localExports: {}, functions: [], callFreeConstants: [], route: null, navigations, links };
 }
 
 // The line of the first mark site of a file, or 1 when the file carries none.
@@ -971,7 +1233,9 @@ export function markValues(marks: MarkSite[]): string[] {
 export function readFacts(absPath: string, kind: FileKind, context: ReaderContext): FileFacts | null {
   const text = readText(absPath);
   if (text === null) return null;
-  const facts = withCache<FileFacts | null>(context.cacheDir, kind, text, () =>
+  // The namespace versions the fact shape, so entries written by a reader
+  // whose facts lack the binding fields are never served to this one.
+  const facts = withCache<FileFacts | null>(context.cacheDir, `${kind}-facts-v2`, text, () =>
     kind === "svelte" ? extractSvelte(text) : extractTypeScript(text, absPath),
   );
   if (facts === null) context.diagnose(absPath, kind === "svelte" ? "svelte" : "typescript");

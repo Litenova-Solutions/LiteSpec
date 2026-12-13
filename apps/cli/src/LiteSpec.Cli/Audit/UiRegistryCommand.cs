@@ -6,7 +6,7 @@ using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Audit;
 
-/// <summary>The <c>litespec ui registry</c> command: list, add and diff the UI Registry items of this release, offline.</summary>
+/// <summary>The <c>litespec ui registry</c> command: list, add, diff and upgrade the UI Registry items of this release, offline.</summary>
 /// <follows>litespec/core/release#report-verification-exactly</follows>
 static class UiRegistryCommand
 {
@@ -14,27 +14,38 @@ static class UiRegistryCommand
     public const string Usage = """
         Usage: litespec ui registry list [--format json|text] [--help]
                litespec ui registry show <name> [--help]
-               litespec ui registry add <name> [--root <folder>] [--format json|text] [--help]
+               litespec ui registry add <name> [--root <folder>] [--force] [--format json|text] [--help]
                litespec ui registry diff [<name>] [--root <folder>] [--format json|text] [--help]
+               litespec ui registry upgrade [<name>] [--root <folder>] [--format json|text] [--help]
                litespec ui registry --help
 
         Reads the UI Registry this LiteSpec release carries, with no network access:
         list names every UI Registry item with its regions and archetypes, show prints one item's usage contract
-        and provenance, add copies a UI Registry item with every UI Registry item it depends on, and diff compares
-        the copied files with the copies this release carries.
+        and provenance, add copies a UI Registry item with every UI Registry item it depends on, diff compares
+        the copied files with the copies this release carries, and upgrade fast-forwards copied files that carry
+        no local edits to the copies this release carries.
 
         add writes the closure in dependency order: the named item and each UI Registry item it names, transitively.
-        It writes nothing when a target file already holds different content, and names each such file. It installs
-        nothing: it lists the upstream primitives and the npm packages the closure needs that the consumer lacks.
+        It writes nothing when a file of the named item already holds different content, and names each such file.
+        A file of a dependency with local edits does not stop the install: add writes the remaining files, skips
+        that file, and lists every skipped file at the end; --force overwrites it instead. It installs nothing:
+        it lists the upstream primitives and the npm packages the closure needs that the consumer lacks.
         An item an extension owns installs only when the project's selectedExtensions names that extension.
 
-          <name>            A UI Registry item name, such as litespec-data-table. show requires it; diff without a name checks every UI Registry item.
-          --root            The consumer folder add writes to and diff reads from. Defaults to the working directory.
-          --format          text (the default) or json. add in json lists added, unchanged, needsPrimitives and needsPackages.
+        add and upgrade record the files they write in .litespec/ui-registry.lock.yaml with the SHA-256 hash of
+        this release's copy of each file. upgrade overwrites a file only when its on-disk hash equals the hash
+        the lock file recorded, so a file with local edits stays unchanged and upgrade prints how to compare
+        and merge it. upgrade without a name upgrades every item the lock file records.
+
+          <name>            A UI Registry item name, such as litespec-data-table. show and add require it; diff and upgrade without a name act on every recorded UI Registry item.
+          --root            The consumer folder add writes to and diff and upgrade read from. Defaults to the working directory.
+          --force           add only: overwrite a dependency file with local edits instead of skipping it.
+          --format          text (the default) or json. add in json lists added, unchanged, updated, skippedLocallyModified, needsPrimitives and needsPackages.
           --help            Print this text and exit.
 
         Exit codes: 0 the operation succeeded, 1 a file differs or is absent, a UI Registry item file is missing from this
-        release, or a target file already holds different content, 2 the options are invalid or the item is unknown.
+        release, a file of the named item already holds different content, or the lock file cannot be read or written,
+        2 the options are invalid or the item is unknown.
         """;
 
     /// <summary>One file of a UI Registry item: its bundled path and its consumer target.</summary>
@@ -70,7 +81,7 @@ static class UiRegistryCommand
     {
         if (args.Length == 0)
         {
-            return CommandFailure.UsageError("Name a registry operation: list, show, add or diff.", Usage, json: false);
+            return CommandFailure.UsageError("Name a registry operation: list, show, add, diff or upgrade.", Usage, json: false);
         }
 
         if (args is ["--help"] or ["-h"] or ["help"])
@@ -85,7 +96,8 @@ static class UiRegistryCommand
             "show" => Show(args[1..]),
             "add" => Add(args[1..]),
             "diff" => Diff(args[1..]),
-            var verb => CommandFailure.UsageError($"Unknown registry operation '{verb}'. Use list, show, add or diff.", Usage, json: false),
+            "upgrade" => Upgrade(args[1..]),
+            var verb => CommandFailure.UsageError($"Unknown registry operation '{verb}'. Use list, show, add, diff or upgrade.", Usage, json: false),
         };
     }
 
@@ -259,10 +271,10 @@ static class UiRegistryCommand
 
     /// <summary>Copies one UI Registry item and every UI Registry item it depends on into the consumer folder.</summary>
     /// <param name="args">The arguments after add: the UI Registry item name, then the options.</param>
-    /// <returns>Exit code 0 when the closure is in place, 1 when a target would lose different content, or 2 for a usage error.</returns>
+    /// <returns>Exit code 0 when the closure is in place, with locally edited dependency files skipped and named, 1 when a file of the named item would lose different content, or 2 for a usage error.</returns>
     static int Add(string[] args)
     {
-        var parsed = CliArgs.Parse(args, [], ["--root", "--format"], maxPositionals: 1);
+        var parsed = CliArgs.Parse(args, ["--force"], ["--root", "--format"], maxPositionals: 1);
         if (parsed.Help)
         {
             CliHost.Out.WriteLine(Usage);
@@ -298,6 +310,13 @@ static class UiRegistryCommand
         }
 
         var root = RootOf(parsed);
+        var force = parsed.Has("--force");
+        var lockData = ReadLock(root, out var lockError);
+        if (lockError is not null)
+        {
+            return CommandFailure.Fail(lockError, parsed.Json, 1);
+        }
+
         var primitives = new List<string>();
         var packages = new List<string>();
         var closure = Closure(items, item, primitives, packages);
@@ -307,8 +326,10 @@ static class UiRegistryCommand
             return CommandFailure.Fail(UnselectedMessage(unselected), parsed.Json, 1);
         }
 
-        var planned = new List<(RegistryFile File, string Source, string Target, bool Same)>();
+        var planned = new List<(RegistryItem Member, RegistryFile File, string Source, string Target, bool Exists, bool Same)>();
         var differing = new List<string>();
+        var skipped = new List<RegistryFile>();
+        var skippedIndexes = new HashSet<int>();
         foreach (var member in closure)
         {
             foreach (var file in member.Files)
@@ -325,13 +346,23 @@ static class UiRegistryCommand
                     return CommandFailure.Fail($"This release does not carry '{file.Path}' for UI Registry item '{member.Name}'.", parsed.Json, 1);
                 }
 
-                var same = File.Exists(target) && File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(source));
-                if (File.Exists(target) && !same)
+                var exists = File.Exists(target);
+                var same = exists && File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(source));
+                if (exists && !same && !force)
                 {
-                    differing.Add(file.Target);
+                    if (string.Equals(member.Name, item.Name, StringComparison.Ordinal))
+                    {
+                        differing.Add(file.Target);
+                    }
+                    else if (BaseHash(lockData, member.Name, file.Target) is not { } baseHash
+                        || !string.Equals(baseHash, HashOfFile(target), StringComparison.Ordinal))
+                    {
+                        skipped.Add(file);
+                        skippedIndexes.Add(planned.Count);
+                    }
                 }
 
-                planned.Add((file, source, target, same));
+                planned.Add((member, file, source, target, exists, same));
             }
         }
 
@@ -352,23 +383,37 @@ static class UiRegistryCommand
 
         var added = new JsonArray();
         var unchanged = new JsonArray();
-        foreach (var entry in planned)
+        var updated = new JsonArray();
+        for (var index = 0; index < planned.Count; index++)
         {
+            var entry = planned[index];
+            if (skippedIndexes.Contains(index))
+            {
+                continue;
+            }
+
             if (!entry.Same)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(entry.Target)!);
                 File.Copy(entry.Source, entry.Target, overwrite: true);
-                added.Add((JsonNode)entry.File.Target);
+                (entry.Exists ? updated : added).Add((JsonNode)entry.File.Target);
             }
             else
             {
                 unchanged.Add((JsonNode)entry.File.Target);
             }
 
+            RecordLock(lockData, entry.Member.Name, entry.File.Target, HashOfFile(entry.Source));
             if (!parsed.Json)
             {
-                CliHost.Out.WriteLine($"{(entry.Same ? "unchanged" : "added")}\t{entry.File.Target}");
+                CliHost.Out.WriteLine($"{(entry.Same ? "unchanged" : entry.Exists ? "updated" : "added")}\t{entry.File.Target}");
             }
+        }
+
+        var lockWriteError = WriteLock(root, lockData);
+        if (lockWriteError is not null)
+        {
+            return CommandFailure.Fail(lockWriteError, parsed.Json, 1);
         }
 
         var needsPrimitives = primitives.Where(primitive => !Directory.Exists(Path.Combine(root, "src", "lib", "components", "ui", primitive))).ToList();
@@ -380,6 +425,8 @@ static class UiRegistryCommand
                 ["name"] = item.Name,
                 ["added"] = added,
                 ["unchanged"] = unchanged,
+                ["updated"] = updated,
+                ["skippedLocallyModified"] = ToJsonArray(skipped.Select(file => file.Target)),
                 ["needsPrimitives"] = ToJsonArray(needsPrimitives),
                 ["needsPackages"] = ToJsonArray(needsPackages),
             }));
@@ -394,6 +441,17 @@ static class UiRegistryCommand
             foreach (var package in needsPackages)
             {
                 CliHost.Out.WriteLine($"needs package {package}");
+            }
+
+            if (skipped.Count > 0)
+            {
+                CliHost.Out.WriteLine("Skipped locally modified dependencies:");
+                foreach (var file in skipped)
+                {
+                    CliHost.Out.WriteLine($"  {file.Target}");
+                }
+
+                CliHost.Out.WriteLine($"Run 'litespec ui registry add {item.Name} --force' to overwrite them with this release's copies.");
             }
         }
 
@@ -586,6 +644,318 @@ static class UiRegistryCommand
 
         return drift ? 1 : 0;
     }
+
+    /// <summary>Fast-forwards copied UI Registry item files that carry no local edits to this release's copies.</summary>
+    /// <param name="args">The arguments after upgrade: an optional UI Registry item name, then the options.</param>
+    /// <returns>Exit code 0 when every unmodified file is current, with locally edited files preserved and named, 1 when this release lacks a file or the lock file cannot be read or written, or 2 for a usage error.</returns>
+    static int Upgrade(string[] args)
+    {
+        var parsed = CliArgs.Parse(args, [], ["--root", "--format"], maxPositionals: 1);
+        if (parsed.Help)
+        {
+            CliHost.Out.WriteLine(Usage);
+            return 0;
+        }
+
+        if (parsed.Error is { } error)
+        {
+            return CommandFailure.UsageError(error, Usage, json: false);
+        }
+
+        if (parsed.FormatError is { } formatError)
+        {
+            return CommandFailure.UsageError(formatError, Usage, json: false);
+        }
+
+        var load = Load(out var items);
+        if (load is { } failure)
+        {
+            return failure(parsed.Json);
+        }
+
+        var only = parsed.Positionals.Count > 0 ? parsed.Positionals[0] : null;
+        RegistryItem? named = null;
+        if (only is not null)
+        {
+            named = Find(items, only);
+            if (named is null)
+            {
+                return CommandFailure.UsageError($"Unknown UI Registry item '{only}'.", Usage, json: parsed.Json);
+            }
+        }
+
+        var root = RootOf(parsed);
+        var lockData = ReadLock(root, out var lockError);
+        if (lockError is not null)
+        {
+            return CommandFailure.Fail(lockError, parsed.Json, 1);
+        }
+
+        var selected = SelectedExtensions(root);
+
+        List<RegistryItem> scope;
+        if (named is not null)
+        {
+            scope = Closure(items, named, [], []);
+        }
+        else
+        {
+            scope = [];
+            foreach (var lockedName in lockData.Keys)
+            {
+                if (Find(items, lockedName) is { } locked && MayInstall(locked, selected) && !scope.Contains(locked))
+                {
+                    scope.Add(locked);
+                }
+            }
+        }
+
+        if (scope.FirstOrDefault(member => !MayInstall(member, selected)) is { } unselected)
+        {
+            return CommandFailure.Fail(UnselectedMessage(unselected), parsed.Json, 1);
+        }
+
+        var upgraded = new List<string>();
+        var unchanged = new List<string>();
+        var added = new List<string>();
+        var locallyModified = new List<(RegistryItem Member, RegistryFile File)>();
+        foreach (var member in scope)
+        {
+            foreach (var file in member.Files)
+            {
+                var source = ReleasePath(file.Path);
+                var target = ConsumerPath(root, file.Target);
+                if (target is null)
+                {
+                    return CommandFailure.Fail($"UI Registry item '{member.Name}' names target '{file.Target}', which leaves the consumer folder.", parsed.Json, 1);
+                }
+
+                if (!File.Exists(source))
+                {
+                    return CommandFailure.Fail($"This release does not carry '{file.Path}' for UI Registry item '{member.Name}'.", parsed.Json, 1);
+                }
+
+                var upstreamHash = HashOfFile(source);
+                if (!File.Exists(target))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.Copy(source, target, overwrite: true);
+                    added.Add(file.Target);
+                    RecordLock(lockData, member.Name, file.Target, upstreamHash);
+                    if (!parsed.Json)
+                    {
+                        CliHost.Out.WriteLine($"added\t{file.Target}");
+                    }
+
+                    continue;
+                }
+
+                var diskHash = HashOfFile(target);
+                var baseHash = BaseHash(lockData, member.Name, file.Target);
+                if (string.Equals(diskHash, upstreamHash, StringComparison.Ordinal))
+                {
+                    unchanged.Add(file.Target);
+                    RecordLock(lockData, member.Name, file.Target, upstreamHash);
+                    if (!parsed.Json)
+                    {
+                        CliHost.Out.WriteLine($"unchanged\t{file.Target}");
+                    }
+                }
+                else if (baseHash is not null && string.Equals(diskHash, baseHash, StringComparison.Ordinal))
+                {
+                    File.Copy(source, target, overwrite: true);
+                    upgraded.Add(file.Target);
+                    RecordLock(lockData, member.Name, file.Target, upstreamHash);
+                    if (!parsed.Json)
+                    {
+                        CliHost.Out.WriteLine($"upgraded\t{file.Target}");
+                    }
+                }
+                else
+                {
+                    locallyModified.Add((member, file));
+                    if (!parsed.Json)
+                    {
+                        CliHost.Out.WriteLine($"locally modified\t{file.Target}");
+                    }
+                }
+            }
+        }
+
+        if (scope.Count == 0)
+        {
+            if (parsed.Json)
+            {
+                CliHost.Out.WriteLine(CliJson.Serialize(new JsonObject
+                {
+                    ["upgraded"] = new JsonArray(),
+                    ["unchanged"] = new JsonArray(),
+                    ["added"] = new JsonArray(),
+                    ["locallyModified"] = new JsonArray(),
+                }));
+            }
+            else
+            {
+                CliHost.Out.WriteLine($"No UI Registry items are recorded in '{LockPath(root)}'; nothing to upgrade.");
+            }
+
+            return 0;
+        }
+
+        var lockWriteError = WriteLock(root, lockData);
+        if (lockWriteError is not null)
+        {
+            return CommandFailure.Fail(lockWriteError, parsed.Json, 1);
+        }
+
+        if (parsed.Json)
+        {
+            CliHost.Out.WriteLine(CliJson.Serialize(new JsonObject
+            {
+                ["upgraded"] = ToJsonArray(upgraded),
+                ["unchanged"] = ToJsonArray(unchanged),
+                ["added"] = ToJsonArray(added),
+                ["locallyModified"] = ToJsonArray(locallyModified.Select(entry => entry.File.Target)),
+            }));
+        }
+        else
+        {
+            foreach (var entry in locallyModified)
+            {
+                CliHost.Out.WriteLine($"Run 'litespec ui registry diff {entry.Member.Name} --root {root}' to compare '{entry.File.Target}' with this release, then merge the upstream changes manually.");
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>The UI Registry lock file of the consumer folder.</summary>
+    /// <param name="root">The full consumer root.</param>
+    /// <returns>The full lock file path.</returns>
+    static string LockPath(string root) => Path.Combine(root, ".litespec", "ui-registry.lock.yaml");
+
+    /// <summary>The SHA-256 hash of one file, in the lock file form <c>sha256:&lt;hex&gt;</c>.</summary>
+    /// <param name="path">The full file path.</param>
+    /// <returns>The hash.</returns>
+    static string HashOfFile(string path) =>
+        "sha256:" + Convert.ToHexStringLower(Sha256.Hash(File.ReadAllBytes(path)));
+
+    /// <summary>Reads the UI Registry lock file: each recorded item name to the recorded hash of each of its files. A missing lock file records nothing.</summary>
+    /// <param name="root">The full consumer root.</param>
+    /// <param name="error">The reason the lock file cannot be read, or null when it read or is absent.</param>
+    /// <returns>The recorded items and hashes.</returns>
+    static Dictionary<string, Dictionary<string, string>> ReadLock(string root, out string? error)
+    {
+        var recorded = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        error = null;
+        var file = LockPath(root);
+        if (!File.Exists(file))
+        {
+            return recorded;
+        }
+
+        JsonObject? document;
+        try
+        {
+            document = RecordText.Parse(File.ReadAllText(file), true) as JsonObject;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonTextException)
+        {
+            error = $"The UI Registry lock file '{file}' cannot be read: {exception.Message}";
+            return recorded;
+        }
+
+        if (document?["items"] is not JsonObject items)
+        {
+            return recorded;
+        }
+
+        foreach (var itemProperty in items)
+        {
+            if (itemProperty.Value is not JsonObject item || item["files"] is not JsonObject files)
+            {
+                continue;
+            }
+
+            var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var fileProperty in files)
+            {
+                if (fileProperty.Value is JsonValue value && value.TryGetValue<string>(out var hash))
+                {
+                    hashes[fileProperty.Key] = hash;
+                }
+            }
+
+            recorded[itemProperty.Key] = hashes;
+        }
+
+        return recorded;
+    }
+
+    /// <summary>Writes the UI Registry lock file with the recorded items and hashes, in name order.</summary>
+    /// <param name="root">The full consumer root.</param>
+    /// <param name="recorded">Each recorded item name to the recorded hash of each of its files.</param>
+    /// <returns>The reason the lock file cannot be written, or null when it was written.</returns>
+    static string? WriteLock(string root, Dictionary<string, Dictionary<string, string>> recorded)
+    {
+        var items = new JsonObject();
+        foreach (var item in recorded.OrderBy(property => property.Key, StringComparer.Ordinal))
+        {
+            if (item.Value.Count == 0)
+            {
+                continue;
+            }
+
+            var files = new JsonObject();
+            foreach (var file in item.Value.OrderBy(property => property.Key, StringComparer.Ordinal))
+            {
+                files[file.Key] = file.Value;
+            }
+
+            items[item.Key] = new JsonObject { ["files"] = files };
+        }
+
+        var document = new JsonObject
+        {
+            ["schemaVersion"] = JsonValue.Create(1),
+            ["litespecVersion"] = LiteSpecHome.Version ?? "unknown",
+            ["items"] = items,
+        };
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LockPath(root))!);
+            File.WriteAllText(LockPath(root), YamlWriter.Write(RecordText.TextOf(document)));
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"The UI Registry lock file '{LockPath(root)}' cannot be written: {exception.Message}";
+        }
+    }
+
+    /// <summary>Records the base hash of one installed file under its UI Registry item.</summary>
+    /// <param name="recorded">Each recorded item name to the recorded hash of each of its files.</param>
+    /// <param name="itemName">The UI Registry item name.</param>
+    /// <param name="target">The installed file target, with forward slashes.</param>
+    /// <param name="hash">The SHA-256 hash of this release's copy of the file.</param>
+    static void RecordLock(Dictionary<string, Dictionary<string, string>> recorded, string itemName, string target, string hash)
+    {
+        if (!recorded.TryGetValue(itemName, out var hashes))
+        {
+            hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+            recorded[itemName] = hashes;
+        }
+
+        hashes[target] = hash;
+    }
+
+    /// <summary>The recorded base hash of one installed file.</summary>
+    /// <param name="recorded">Each recorded item name to the recorded hash of each of its files.</param>
+    /// <param name="itemName">The UI Registry item name.</param>
+    /// <param name="target">The installed file target, with forward slashes.</param>
+    /// <returns>The recorded hash, or null when the lock file records none for the file.</returns>
+    static string? BaseHash(Dictionary<string, Dictionary<string, string>> recorded, string itemName, string target) =>
+        recorded.TryGetValue(itemName, out var hashes) && hashes.TryGetValue(target, out var hash) ? hash : null;
 
     /// <summary>Whether the project may install an item: a core item, or an item of an extension the project selects.</summary>
     /// <param name="item">The UI Registry item.</param>

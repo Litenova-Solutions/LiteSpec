@@ -1,20 +1,20 @@
+using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Context;
 
-/// <summary>The smoke test for <c>litespec context</c>: the Claimwick example writes as one text file.</summary>
+/// <summary>The smoke test for <c>litespec context</c>: the large model fixture writes as one text file.</summary>
 public sealed class ContextCommandTests
 {
-    static readonly string Root = Path.Combine(TestCli.Repository, "examples", "claimwick");
-
     /// <summary>Context writes the specification as one text file with a header and record blocks.</summary>
     [Fact(DisplayName = "context writes the specification as one text file with a header and record blocks")]
     public void WritesTheSpecificationAsOneTextFile()
     {
+        using var root = ModelFixture.Prepare("large");
         using var output = TestCli.Temp("context");
         var file = Path.Combine(output.Path, "litespec-context.txt");
 
-        var result = TestCli.Run("context", "--root", Root, "--out", output.Path);
+        var result = TestCli.Run("context", "--root", root.Path, "--out", output.Path);
 
         Assert.Equal(0, result.Status);
         Assert.True(File.Exists(file), result.Output);
@@ -37,7 +37,7 @@ public sealed class ContextCommandTests
         Assert.DoesNotContain(begins, block => block.EndsWith(".md ===", StringComparison.Ordinal));
 
         var recordsOnly = Path.Combine(output.Path, "records-only.txt");
-        var filtered = TestCli.Run("context", "--root", Root, "--out", recordsOnly, "--layers", "behavior", "--include", "records");
+        var filtered = TestCli.Run("context", "--root", root.Path, "--out", recordsOnly, "--layers", "behavior", "--include", "records");
 
         Assert.Equal(0, filtered.Status);
         var blocks = File.ReadAllText(recordsOnly)
@@ -48,7 +48,7 @@ public sealed class ContextCommandTests
         Assert.DoesNotContain(blocks, block => block.EndsWith(".md ===", StringComparison.Ordinal));
 
         var both = Path.Combine(output.Path, "both.txt");
-        var bothRun = TestCli.Run("context", "--root", Root, "--out", both, "--include", "both");
+        var bothRun = TestCli.Run("context", "--root", root.Path, "--out", both, "--include", "both");
 
         Assert.Equal(0, bothRun.Status);
         var bothBlocks = File.ReadAllText(both)

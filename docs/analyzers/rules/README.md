@@ -1,6 +1,6 @@
 # Overview
 
-When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 100 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
+When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 102 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
 
 ## Domain Rules
 
@@ -20,7 +20,7 @@ Rules `LS1001` to `LS1024` check Domain modeling. `LS1014` runs in every product
 - [LS1012: Identifier Is Not a Strongly Typed Value](ls1012.md): reports a raw or malformed identifier in Domain.
 - [LS1013: Switch Leaves a Sealed Case to Its Discard Arm](ls1013.md): reports a switch leaving a sealed case to its discard arm.
 - [LS1014: Aggregate Part Constructed Outside Its Domain Folder](ls1014.md): reports construction of an aggregate part outside its `Domain/` folder.
-- [LS1015: Non-Root Type Exposes Public Mutation](ls1015.md): reports a public setter, constructor, or mutable collection on a non-root aggregate type.
+- [LS1015: Aggregate Type Exposes Mutable State](ls1015.md): reports a public constructor, a public setter, or a public mutable collection, arrays included, on an aggregate type other than the root, and a public constructor, a public, internal, or protected internal setter, or a public, internal, or protected internal mutable collection, arrays included, on the aggregate root.
 - [LS1016: Aggregate References Another Aggregate by Object](ls1016.md): reports an aggregate property typed as another aggregate's root or entity.
 - [LS1017: Validated Value Type Offers No Non-Throwing Parse](ls1017.md): reports a throwing constructor with no `TryParse` beside it.
 - [LS1018: Static Helper Class in Domain](ls1018.md): reports a procedural static class in Domain that is not an extension-method class.
@@ -33,7 +33,7 @@ Rules `LS1001` to `LS1024` check Domain modeling. `LS1014` runs in every product
 
 ## Outer-Layer Rules
 
-Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2061` run across layers, as each page states.
+Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2063` run across layers, as each page states.
 
 - [LS2001: Implementation Type Is Not Internal Sealed](ls2001.md): reports an implementation type visible outside its assembly or open to extension.
 - [LS2003: WebApi Uses an MVC Controller](ls2003.md): reports a class derived from `ControllerBase` or carrying `ApiController`.
@@ -93,6 +93,8 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2061` run across layers
 - [LS2059: Endpoint Returns an Untyped Result](ls2059.md): reports an endpoint handler returning an untyped result.
 - [LS2060: WebApi Binding Mixes Route and Query Sources](ls2060.md): reports a `*Route` binding with `[FromQuery]` or a `*QueryString` binding with `[FromRoute]`, or a GET query string named `*Request` or `*Filter`.
 - [LS2061: Port Interface or Adapter Lacks Its Suffix](ls2061.md): reports a driven port interface not named `I{Port}Port` or an adapter class not ending in `Adapter`.
+- [LS2062: Handler or Repository Commits Directly](ls2062.md): reports a handler or repository calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work.
+- [LS2063: Tenant-Scoped Query Omits Tenant Filter](ls2063.md): reports a tenant-scoped query handler calling a Marten `Query` call with no tenant filter.
 
 ## Naming and Style Rules
 

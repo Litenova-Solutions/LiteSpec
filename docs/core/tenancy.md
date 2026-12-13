@@ -136,7 +136,7 @@ An action under delegation records the delegation grant used, putting the acting
 
 **Rationale:** Documents, queries, constraints, cache keys, outbox records, reactions, jobs, exports, and storage paths each carry one tenant data into reach of another where scope is absent. Leaving scope out of any one of them discloses or mixes customer data through exactly that gap. Each kind carries tenant scope in code.
 
-**Reviewed for:** Does every tenant-owned document, query, constraint, cache key, outbox record, reaction, job, export, and storage path in code carry tenant scope? Check the code for each kind.
+**Checked by:** `dotnet build` reports `LS2063` for a tenant-scoped query handler calling a Marten `Query` call with no tenant filter: no `ForTenant` call and no `Where` predicate naming the tenant.
 
 ### Limit Every Delegation in Time
 

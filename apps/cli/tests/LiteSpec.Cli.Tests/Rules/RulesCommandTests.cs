@@ -1,3 +1,4 @@
+using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Standards;
 
@@ -67,23 +68,24 @@ public sealed class RulesCommandTests
     [Fact]
     public void RulesHandlerListsGroupedProvisions()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = ModelFixture.Prepare("large");
+        var root = fixture.Path;
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs");
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
         Assert.Equal(0, result.Status);
         Assert.Contains(
-            "Rules for apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs (stack: dotnet, concern: application, artifact: command-handler)",
+            "Rules for apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs (stack: dotnet, concern: application, artifact: command-handler)",
             result.Output);
         Assert.Contains("Required:", result.Output);
         Assert.DoesNotContain("Concern-wide:", result.Output);
         Assert.Contains("path match (artifact command-handler)", result.Output);
-        Assert.Contains("use-case/spending.submit-expense: ", result.Output);
+        Assert.Contains("use-case/lending.borrow-copy: ", result.Output);
         Assert.Contains(" provisions about the record; model check checks ", result.Output);
-        Assert.Contains("run rules use-case/spending.submit-expense for the rest", result.Output);
-        Assert.DoesNotContain("[record use-case/spending.submit-expense]", result.Output);
+        Assert.Contains("run rules use-case/lending.borrow-copy for the rest", result.Output);
+        Assert.DoesNotContain("[record use-case/lending.borrow-copy]", result.Output);
     }
 
     /// <summary>The default output collapses the checked provisions into one summary line naming the --all flag.</summary>
@@ -213,13 +215,14 @@ public sealed class RulesCommandTests
     [Fact]
     public void RulesRecordIdListsProvisions()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
-        var result = TestCli.Run("rules", "--root", root, "use-case/spending.submit-expense", "--all");
+        using var fixture = ModelFixture.Prepare("large");
+        var root = fixture.Path;
+        var result = TestCli.Run("rules", "--root", root, "use-case/lending.borrow-copy", "--all");
 
         Assert.Equal(0, result.Status);
-        Assert.Contains("Rules for use-case/spending.submit-expense (concern: records, artifact: use-case)", result.Output);
+        Assert.Contains("Rules for use-case/lending.borrow-copy (concern: records, artifact: use-case)", result.Output);
         Assert.Contains("- litespec/core/model#connect-every-behavior-record-to-intent:", result.Output);
-        Assert.Contains("record use-case/spending.submit-expense", result.Output);
+        Assert.Contains("record use-case/lending.borrow-copy", result.Output);
     }
 
     /// <summary>Full output adds the rationale and example under each item.</summary>
@@ -227,11 +230,12 @@ public sealed class RulesCommandTests
     [Fact]
     public void RulesFullPrintsRationaleAndExample()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = ModelFixture.Prepare("large");
+        var root = fixture.Path;
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/WebApi/Expenses/SubmitExpense/SubmitExpenseEndpoint.cs",
+            "apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.cs",
             "--full");
 
         Assert.Equal(0, result.Status);

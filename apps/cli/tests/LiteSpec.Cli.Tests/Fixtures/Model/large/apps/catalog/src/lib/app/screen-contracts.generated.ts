@@ -99,3 +99,10 @@ export const screens = {
 } as const;
 export type ScreenId = keyof typeof screens;
 export type ScreenContract = (typeof screens)[ScreenId];
+export type TemplateValue = string | boolean | { amount: string; currency: string } | null;
+export type RowFor<C extends { columns: readonly { name: string }[] }> =
+  Record<C["columns"][number]["name"], TemplateValue>;
+export type FilterFor<C extends { list: { filters: readonly { name: string }[] } }> =
+  C["list"]["filters"][number]["name"];
+export type PlaceHoldFormField = (typeof screens)["screen/library-app.place-hold"]["form"]["fields"][number]["name"];
+export type LoanDetail = Record<(typeof screens)["screen/library-app.loan"]["detail"]["facts"][number]["name"], TemplateValue>;

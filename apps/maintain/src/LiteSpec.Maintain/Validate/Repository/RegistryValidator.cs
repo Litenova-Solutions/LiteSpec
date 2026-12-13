@@ -12,7 +12,8 @@ namespace LiteSpec.Maintain.Validate.Repository;
 ///     copy-in UI Registry item list, every UI Registry item file on disk is registered in it, each
 ///     item's declared dependencies and registryDependencies match the imports
 ///     of its files, no UI Registry item file names a consumer product, and each starter
-///     template copy of a UI Registry item matches the UI Registry item, each archetype of the
+///     template copy of a UI Registry item matches the UI Registry item, each core UI Registry
+///     item has a starter copy, and each archetype of the
 ///     record schema has exactly one default page template, and each UI Registry item an extension owns
 ///     is listed by that extension and depends only on core items and items of its own extension.
 /// </summary>
@@ -1002,12 +1003,13 @@ internal sealed class RegistryValidator
         return result;
     }
 
-    /// <summary>Reports each starter UI Registry item copy that differs from its UI Registry item, and each starter copy with no UI Registry item.</summary>
+    /// <summary>Reports each starter UI Registry item copy that differs from its UI Registry item, each missing starter copy of a core UI Registry item, and each starter copy with no UI Registry item.</summary>
     /// <param name="items">The parsed registry items.</param>
     private void CheckStarterCopies(List<RegistryItemRecord> items)
     {
         var add = Context.Add;
         var starterCopies = new Dictionary<string, RegistryFileRecord>(StringComparer.Ordinal);
+        var coreStarterCopies = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in items)
         {
             foreach (var file in item.Files)
@@ -1023,7 +1025,12 @@ internal sealed class RegistryValidator
                     continue;
                 }
 
-                starterCopies.TryAdd(StarterWebRelative + "/" + target, file);
+                var starterRelative = StarterWebRelative + "/" + target;
+                starterCopies.TryAdd(starterRelative, file);
+                if (item.Extension is null)
+                {
+                    coreStarterCopies.Add(starterRelative);
+                }
             }
         }
 
@@ -1045,6 +1052,22 @@ internal sealed class RegistryValidator
         }
 
         var directory = JoinRoot(Context.Root, StarterBlocksRelative);
+
+        // A checkout with no starter copies folder holds no starter, so the
+        // missing-copy rule applies only where the starter copies live. An
+        // extension UI Registry item is copied into a starter only when a
+        // project selects its extension, so only core copies must exist.
+        if (Directory.Exists(directory))
+        {
+            foreach (var starterRelative in coreStarterCopies)
+            {
+                if (!File.Exists(JoinRoot(Context.Root, starterRelative)))
+                {
+                    add(starterRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"starter UI Registry item copy is missing for UI Registry item `{starterCopies[starterRelative].Path}`; copy the UI Registry item into the starter");
+                }
+            }
+        }
+
         foreach (var file in Walk(directory, _ => true))
         {
             var relative = PathText.Relative(Context.Root, file);

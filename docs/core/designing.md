@@ -36,7 +36,7 @@ A record file holds one record at its top level. An entry is a record held in a 
 
 ### The Shape a Record Type Ships With
 
-A record type is more than its schema definition. It ships with a home in the folder table, its explanation sections, its link phrases in both directions, its rows in the field table, its template copied from a Claimwick record, an instance in the Claimwick example, its book page, the checks that read it, and the pages that teach it. A type missing one of these teaches a consumer half a shape.
+A record type is more than its schema definition. It ships with a home in the folder table, its explanation sections, its link phrases in both directions, its rows in the field table, its template, its book page, the checks that read it, and the pages that teach it. A type missing one of these teaches a consumer half a shape.
 
 ## Standards
 
@@ -104,9 +104,9 @@ A record type is more than its schema definition. It ships with a home in the fo
 
 **Strength:** required
 
-**Statement:** A change that adds a record type or moves it to another home MUST ship, in the same change, its schema definition, its home in the folder table, its explanation sections, its link phrases, its field-table rows, its template copied from a Claimwick record, an instance in the Claimwick example, its book placement, the checks that read it, and the pages that teach it.
+**Statement:** A change that adds a record type or moves it to another home MUST ship, in the same change, its schema definition, its home in the folder table, its explanation sections, its link phrases, its field-table rows, its template, its book placement, the checks that read it, and the pages that teach it.
 
-**Rationale:** A type that ships part of its shape teaches consumers a half: a schema with no home, a home with no template, or a template no example shows. Each missing part is a question each consumer answers alone. Settled by [decision/0116-write-the-design-rules-down](decision/0116-write-the-design-rules-down).
+**Rationale:** A type that ships part of its shape teaches consumers a half: a schema with no home, or a home with no template. Each missing part is a question each consumer answers alone. Settled by [decision/0116-write-the-design-rules-down](decision/0116-write-the-design-rules-down).
 
 **Example:** The rule type's move into its own folders shipped the `rulePage` schema definition, its homes, its Rationale, Example and Limits sections, the `rule.yaml` and `rule.md` templates, Claimwick's rules split into folders, and the pages that describe them.
 
@@ -118,7 +118,7 @@ A record type is more than its schema definition. It ships with a home in the fo
 
 **Strength:** required
 
-**Statement:** A change to a shape, such as a field, a folder, a section or a name, MUST change every instance of it in LiteSpec in the same change (the schema, the tools, the templates, the Claimwick example, the test fixtures and the pages) and add a check or a validator where one is cheap and sure, so the old shape cannot come back.
+**Statement:** A change to a shape, such as a field, a folder, a section or a name, MUST change every instance of it in LiteSpec in the same change (the schema, the tools, the templates, the test fixtures and the pages) and add a check or a validator where one is cheap and sure, so the old shape cannot come back.
 
 **Rationale:** A shape changed in some places and not others leaves two answers to one question, and the next maintainer copies whichever one is found first. LiteSpec ships no compatibility path, so the change is whole or it is not made. Settled by [decision/0116-write-the-design-rules-down](decision/0116-write-the-design-rules-down).
 

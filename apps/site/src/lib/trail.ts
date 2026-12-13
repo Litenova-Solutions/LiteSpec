@@ -1,10 +1,10 @@
 // Renders a `trail` fence: a slice of the specification tree, written in the Markdown
 // as a plain outline so agents and raw readers get the same facts.
 //
-//   product      Claimwick: submit, approve, reimburse
-//     goal       Decided in days
-//   Behavior     Modules Spending and Reporting: aggregates, rules, use cases
-//   facet  Where it lives  spending module > expense aggregate
+//   product      Library: borrow, return, renew
+//     goal       Loans decided in days
+//   Behavior     Modules Catalogue and Lending: aggregates, rules, use cases
+//   facet  Where it lives  lending module > loan aggregate
 //
 // A node line is a record type, two or more spaces, and its text; indentation nests
 // it. A node line that starts with a capital letter names a record layer rather

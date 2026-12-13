@@ -22,12 +22,14 @@ using LiteBus.Queries;
 using LiteBus.Storage.PostgreSql;
 using __NAMESPACE__.Platform.Access;
 using __NAMESPACE__.Platform.Http;
+using __NAMESPACE__.Platform.Http.OpenApi;
 using __NAMESPACE__.Platform.Messaging;
 using __NAMESPACE__.Platform.Persistence;
 using JasperFx;
 using Marten;
 using Marten.Services;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -47,7 +49,7 @@ public static class PlatformComposition
     public const string ConnectionStringName = "__SCOPE__";
 
     /// <summary>The PostgreSQL schema of the platform documents: the command idempotency records.</summary>
-    private const string PlatformSchemaName = "sample";
+    private const string PlatformSchemaName = "__SCOPE__";
 
     /// <summary>The connection limit of each host pool when the connection string names none.</summary>
     private const int DefaultMaxPoolSize = 30;
@@ -69,7 +71,7 @@ public static class PlatformComposition
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            throw new SampleCompositionException(
+            throw new PlatformCompositionException(
                 $"The {ConnectionStringName} connection string is missing. Set ConnectionStrings:{ConnectionStringName}.");
         }
 
@@ -84,6 +86,12 @@ public static class PlatformComposition
         services.AddSingleton(dataSource);
         services.AddSingleton(TimeProvider.System);
         services.AddHttpContextAccessor();
+        services.AddOpenApi(options =>
+        {
+            options.AddSchemaTransformer<ClosedSetSchemaTransformer>();
+            options.AddSchemaTransformer<StronglyTypedIdSchemaTransformer>();
+            options.AddSchemaTransformer<DecimalSchemaTransformer>();
+        });
         services.AddLiteBusExecutionIdentity(options =>
         {
             options.TenantClaimTypes = ["tenant"];
@@ -137,7 +145,7 @@ public static class PlatformComposition
         {
             catalog.MapInvalid(StatusCodes.Status400BadRequest, "The input is invalid.");
             catalog.MapDenied(StatusCodes.Status403Forbidden, "The request is refused.");
-            catalog.Replace(AccessPolicies.SignInRequiredCode, StatusCodes.Status401Unauthorized, "Sign-in is required.", "sample");
+            catalog.Replace(AccessPolicies.SignInRequiredCode, StatusCodes.Status401Unauthorized, "Sign-in is required.", "__SCOPE__");
             foreach (var module in modules)
             {
                 module.ContributeRefusalProblems(catalog);
@@ -174,7 +182,7 @@ public static class PlatformComposition
                 messaging.RequireDeclaration<TenancyDeclaration, ICommand>(DeclarationEnforcement.Fail);
                 messaging.RequireDeclaration<TenancyDeclaration, IQuery>(DeclarationEnforcement.Fail);
                 messaging.Refusals
-                    .Map(AccessPolicies.SignInRequiredCode, RefusalKind.Denied, "Sign-in is required.", retryable: false, owner: "sample");
+                    .Map(AccessPolicies.SignInRequiredCode, RefusalKind.Denied, "Sign-in is required.", retryable: false, owner: "__SCOPE__");
                 foreach (var module in modules)
                 {
                     module.ContributeRefusals(messaging.Refusals);
@@ -187,7 +195,7 @@ public static class PlatformComposition
                 auditing.RequireUniqueActions();
                 auditing.RequireRecord();
                 auditing.UseMartenStore();
-                auditing.UseActorResolverInstance(new SampleActorResolver());
+                auditing.UseActorResolverInstance(new ActorResolver());
             });
             liteBus.AddCommands(commands =>
             {
@@ -233,7 +241,7 @@ public static class PlatformComposition
                 outbox.StageCollectedEvents();
                 outbox.UseAmbientTrace();
                 outbox.UseAmbientTenant();
-                outbox.UseInProcessDispatch(dispatch => dispatch.AllowEnvelopesWithoutHandler("The sample stages no event with a local subscriber yet."));
+                outbox.UseInProcessDispatch(dispatch => dispatch.AllowEnvelopesWithoutHandler("The platform stages no event with a local subscriber yet."));
                 outbox.EnablePerHandlerDelivery();
                 outbox.EnableImmediateDispatch(dispatch =>
                 {

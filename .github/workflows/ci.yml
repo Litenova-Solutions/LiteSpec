@@ -16,7 +16,10 @@ name: CI
 # binary. The release-assets job gathers the archives, their checksums and the
 # install scripts a release publishes. The distros job installs the standalone
 # binary on stock Linux distributions, and the tool job installs the .NET tool
-# from the packages on each operating system, both the way a consumer does.
+# from the packages on each operating system, both the way a consumer does. The playwright
+# contracts job runs the page contracts on every pull request, and the playwright stress job
+# runs the component stress suite in four parallel shards on pull requests that change the
+# UI Registry or its preview, and on the daily schedule.
 on:
   workflow_call:
     inputs:
@@ -210,6 +213,105 @@ jobs:
           pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" check
           pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" build
           pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" lint
+
+  # Names whether the change touches the UI Registry or its preview, which gates the sharded
+  # component stress suite. The daily schedule always runs the suite, and a push with no parent
+  # to compare against, such as a release tag, runs it too.
+  registry-changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      stress: ${{ steps.changes.outputs.stress }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Name whether the change touches the UI Registry
+        id: changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: |
+          stress=false
+          changed=""
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            stress=true
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            changed="$(git diff --name-only "origin/$BASE_REF...HEAD")"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA" 2>/dev/null; then
+            changed="$(git diff --name-only "$BEFORE_SHA" "$AFTER_SHA")"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            stress=true
+          fi
+          if [ -n "$changed" ]; then
+            printf '%s\n' "$changed"
+            if printf '%s\n' "$changed" | grep -E '^(registry/|apps/registry/)' >/dev/null; then
+              stress=true
+            fi
+          fi
+          echo "stress=$stress" >> "$GITHUB_OUTPUT"
+
+  # Runs the UI Registry page contracts in a Linux browser on every pull request. The suite
+  # draws every gallery page at phone and desktop widths in both themes against the preview
+  # build, so a page contract a change breaks fails before it merges.
+  playwright-contracts:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node
+
+      - name: Install the workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install the Playwright browser
+        run: pnpm --dir apps/registry exec playwright install --with-deps chromium
+
+      - name: Build the UI Registry Preview
+        run: pnpm --dir apps/registry build
+
+      - name: Run the page contracts
+        run: pnpm --dir apps/registry test:pages
+
+  # Runs the component stress suite in four parallel shards, each on its own runner, on pull
+  # requests that change the UI Registry or its preview and on the daily schedule. The preview
+  # the suite drives is built in every shard, because a shard cannot share another runner's build.
+  playwright-stress:
+    name: playwright stress (shard ${{ matrix.shard }} of 4)
+    if: needs.registry-changes.outputs.stress == 'true'
+    needs: registry-changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node
+
+      - name: Install the workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install the Playwright browser
+        run: pnpm --dir apps/registry exec playwright install --with-deps chromium
+
+      - name: Build the UI Registry Preview
+        run: pnpm --dir apps/registry build
+
+      - name: Run this shard of the component stress suite
+        run: pnpm --dir apps/registry test:stress -- --shard=${{ matrix.shard }}/4
 
   # Packs the analyzers and the two tool packages that serve every platform: LiteSpec.Cli, which
   # points to one package per platform, and the framework-dependent package for the platforms
@@ -483,7 +585,7 @@ jobs:
         if: matrix.image == ''
         uses: ./.github/actions/setup-sdk
 
-      # The check runs the frontend reader of the Claimwick web frontend through Node.
+      # The CLI runs the frontend reader as a Node bundle, so Node must be on the path for the smoke run.
       - name: Set up Node.js and pnpm
         if: matrix.image == ''
         uses: ./.github/actions/setup-node

@@ -6,25 +6,26 @@ static class UiCommand
 {
     /// <summary>The usage text for the ui command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--browser <path>] [--help]
-               litespec ui registry list|show <name>|add <name>|diff [<name>] [--root <folder>] [--format json|text] [--help]
+        Usage: litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--browser <path>] [--concurrency <count>] [--help]
+               litespec ui registry list|show <name>|add <name> [--force]|diff [<name>]|upgrade [<name>] [--root <folder>] [--format json|text] [--help]
                litespec ui --help
 
         Audits the rendered pages in a browser: visits each route at each
         width in each scheme, runs one health script after load, and writes a
         screenshot per page with a JSON report. Without --routes, the routes
-        come from the screen records, skipping routes with parameters.
+        come from the screen records, resolving route parameters from cast.yaml.
 
           --root              The consumer repository to read. Defaults to the working directory.
           --base-url          The running application to visit, such as http://localhost:3000.
           --routes            A YAML or JSON file listing the routes: entries with a path and an optional name.
-          --widths            Comma list of viewport widths in pixels. Defaults to 390,1440,2560.
+          --widths            Comma list of viewport widths in pixels. Defaults to 390,1440.
           --schemes           Comma list of light and dark. Defaults to light,dark.
           --states            Comma list of anonymous, authenticated, and no-workspace. Runs one pass per state.
           --storage-state     A Playwright storage state file for signed-in pages.
           --out               The folder receiving the screenshots and audit.json. Defaults to ui-audit in the working directory.
           --fail-on           One of blocking or none. Defaults to blocking: exit 1 on any finding.
           --browser           The browser to audit with. Defaults to the installed Chrome, Edge, or Chromium, in that order.
+          --concurrency       Concurrent browser targets to audit in parallel (1..32). Defaults to min(processor count, 8).
           --help              Print this text and exit.
 
         Exit codes: 0 no finding, or --fail-on none, 1 a finding with --fail-on blocking, no browser, or an unreadable page, 2 the options are invalid or the project file is missing.

@@ -1,7 +1,0 @@
-type: rulebook
-id: rulebook/travel
-title: Travel
-meaning: The travel rates Claimwick looks up by country.
-variants:
-- germany
-- netherlands

@@ -3,6 +3,7 @@ using LiteSpec.Cli.Model.Checks;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Sync;
+using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
@@ -161,18 +162,18 @@ public sealed class SyncRendererTests
         Assert.Equal("missing", DomainEventOutcomes.Value(DomainEventOutcome.Missing));
     }
 
-    /// <summary>Each Claimwick domain event renders the outcome the outbox decision check derives from its record.</summary>
+    /// <summary>Each library domain event renders the outcome the outbox decision check derives from its record.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void RenderedClaimwickDecisionsEqualTheCheckDerivation()
+    public void RenderedLibraryDecisionsEqualTheCheckDerivation()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
-        var model = ModelBuilder.Build(ConsumerConfig.Load(root));
+        using var prepared = PrepareLibrary();
+        var model = ModelBuilder.Build(ConsumerConfig.Load(prepared.Path));
         var consumers = RecordEntries.DomainEventConsumers(model);
         var plan = SyncPlan.Build(model);
         var file = Assert.Single(
             plan.Files,
-            candidate => candidate.AbsolutePath.EndsWith("SpendingEventDecisions.cs", StringComparison.Ordinal));
+            candidate => candidate.AbsolutePath.EndsWith("LendingEventDecisions.cs", StringComparison.Ordinal));
         var values = DecisionValues(file.Content);
         var events = model.Records
             .Where(record => record.Type == RecordTypes.DomainEvent && !record.Derived)
@@ -190,99 +191,95 @@ public sealed class SyncRendererTests
             Assert.Equal(expected, rendered);
         }
 
-        Assert.Equal("ignored", values["domain-event/expense.approved"]);
-        Assert.Equal("ignored", values["domain-event/expense.refused"]);
-        Assert.Equal("ignored", values["domain-event/receipt.attached"]);
-        Assert.Equal("consumed", values["domain-event/expense.submitted"]);
-        Assert.Equal("consumed", values["domain-event/expense.reimbursed"]);
-        Assert.Equal("consumed", values["domain-event/expense.personal-data-erased"]);
+        Assert.Equal("ignored", values["domain-event/copy.copy-registered"]);
+        Assert.Equal("ignored", values["domain-event/copy.copy-retired"]);
+        Assert.Equal("ignored", values["domain-event/hold.hold-canceled"]);
+        Assert.Equal("ignored", values["domain-event/hold.hold-placed"]);
+        Assert.Equal("consumed", values["domain-event/loan.loan-borrowed"]);
+        Assert.Equal("ignored", values["domain-event/loan.loan-extended"]);
+        Assert.Equal("ignored", values["domain-event/loan.loan-returned"]);
     }
 
     /// <summary>
-    ///     The Claimwick screen contracts carry the facts their records state: the detail of the expense record reads
-    ///     the read query's scalar fields and no object field, and each form takes the caller inputs of its command
-    ///     without the identity the app mints.
+    ///     The library screen contracts carry the facts their records state: the detail of one loan reads
+    ///     the read query's scalar fields, and its form takes the caller inputs of its command with the
+    ///     route-bound loan identity filled from the address.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void RenderedClaimwickScreenFactsAndFormsFollowTheRecords()
+    public void RenderedLibraryScreenFactsAndFormsFollowTheRecords()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
-        var model = ModelBuilder.Build(ConsumerConfig.Load(root));
+        using var prepared = PrepareLibrary();
+        var model = ModelBuilder.Build(ConsumerConfig.Load(prepared.Path));
         var plan = SyncPlan.Build(model);
         var file = Assert.Single(
             plan.Files,
             candidate => candidate.AbsolutePath.EndsWith("screen-contracts.generated.ts", StringComparison.Ordinal));
         var text = file.Content;
 
-        var record = ScreenBlock(text, "screen/claimwick-app.expense-record");
-        Assert.Contains("      read: \"use-case/spending.read-expense\",\n      identity: \"expenseId\",\n", record);
+        var record = ScreenBlock(text, "screen/library-app.loan");
+        Assert.Contains("      read: \"use-case/lending.read-loan\",\n      identity: \"loan\",\n", record);
         Assert.Contains(
-            "        { name: \"expenseId\", kind: \"id\" },\n        { name: \"description\", kind: \"text\" },\n        { name: \"state\", kind: \"text\" },\n",
+            "        { name: \"loan\", kind: \"id\" },\n        { name: \"copy\", kind: \"id\" },\n        { name: \"reader\", kind: \"text\" },\n        { name: \"dueDate\", kind: \"date\" },\n",
             record);
-        Assert.DoesNotContain("approval", record);
+        Assert.DoesNotContain("list-loans", record);
 
-        var submit = ScreenBlock(text, "screen/claimwick-app.new-expense");
-        Assert.Contains("      command: \"use-case/spending.submit-expense\",\n", submit);
+        var extend = ScreenBlock(text, "screen/library-app.loan-extend");
+        Assert.Contains("      command: \"use-case/lending.extend-loan\",\n", extend);
         Assert.Contains(
-            "        { name: \"amount\", kind: \"decimal\", required: true },\n"
-            + "        { name: \"currency\", kind: \"text\", required: true },\n"
-            + "        { name: \"description\", kind: \"text\", required: true },\n"
-            + "        { name: \"receipt\", kind: \"id\", required: false, identifies: \"aggregate/spending.receipt\" },\n",
-            submit);
-        Assert.DoesNotContain("name: \"expenseId\"", submit);
-        Assert.DoesNotContain("name: \"employee\"", submit);
+            "        { name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\", fromRoute: \"loanId\" },\n"
+            + "        { name: \"days\", kind: \"integer\", required: true },\n",
+            extend);
+        Assert.DoesNotContain("name: \"readerId\"", extend);
 
-        var erase = ScreenBlock(text, "screen/claimwick-app.expense-erasure");
-        Assert.Contains(
-            "      fields: [\n        { name: \"expense\", kind: \"id\", required: true, identifies: \"aggregate/spending.expense\" },\n      ] as const,\n",
-            erase);
-
-        Assert.DoesNotContain("form: {", ScreenBlock(text, "screen/claimwick-app.expense-list"));
+        Assert.DoesNotContain("form: {", ScreenBlock(text, "screen/library-app.loan"));
     }
 
     /// <summary>
-    ///     The Claimwick settings, report and workbench contracts follow their records: the settings screen has a section for each
-    ///     command in record order; the report reads its list query, not the read of one expense, and its exports hold the
-    ///     offered commands only; the workbench reads one expense and decides with each command it offers, not with its list.
+    ///     The library settings, report and workbench contracts follow their records: the settings screen has a section for each
+    ///     command in record order; the report reads its list query, not the read of one loan, and its exports hold the
+    ///     offered commands only; the workbench reads one loan and decides with each command it offers, not with its list.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void RenderedClaimwickSettingsReportAndWorkbenchFollowTheRecords()
+    public void RenderedLibrarySettingsReportAndWorkbenchFollowTheRecords()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
-        var model = ModelBuilder.Build(ConsumerConfig.Load(root));
+        using var prepared = PrepareLibrary();
+        var model = ModelBuilder.Build(ConsumerConfig.Load(prepared.Path));
         var text = Assert.Single(
             SyncPlan.Build(model).Files,
             candidate => candidate.AbsolutePath.EndsWith("screen-contracts.generated.ts", StringComparison.Ordinal)).Content;
 
-        var settings = ScreenBlock(text, "screen/claimwick-app.settings");
+        var settings = ScreenBlock(text, "screen/library-app.settings");
         Assert.True(
-            settings.IndexOf("use-case/spending.change-receipt-threshold", StringComparison.Ordinal)
-                < settings.IndexOf("use-case/spending.change-reminder-preference", StringComparison.Ordinal),
+            settings.IndexOf("use-case/lending.extend-loan", StringComparison.Ordinal)
+                < settings.IndexOf("use-case/lending.return-copy", StringComparison.Ordinal),
             "The settings sections render in record order.");
-        Assert.Contains("        { name: \"threshold\", kind: \"money\", required: true },\n", settings);
+        Assert.Contains("{ name: \"days\", kind: \"integer\", required: true },", settings);
+        Assert.Contains("{ name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\" },", settings);
 
-        var report = ScreenBlock(text, "screen/claimwick-app.report");
-        Assert.Contains("      query: \"use-case/reporting.list-reimbursed-expenses\",\n", report);
+        var report = ScreenBlock(text, "screen/library-app.loan-report");
+        Assert.Contains("      query: \"use-case/lending.list-loans\",\n", report);
         Assert.Contains("      parameters: [] as const,\n", report);
-        Assert.Contains("        { name: \"amount\", kind: \"quantity\" },\n", report);
-        Assert.Contains("        { name: \"reimbursedAt\", kind: \"date-time\" },\n", report);
+        Assert.Contains("{ name: \"loan\", kind: \"id\" },", report);
+        Assert.Contains("{ name: \"copy\", kind: \"id\" },", report);
+        Assert.Contains("{ name: \"reader\", kind: \"text\" },", report);
+        Assert.Contains("{ name: \"dueDate\", kind: \"date\" },", report);
         Assert.Contains("      exports: [] as const,\n", report);
-        Assert.DoesNotContain("read-expense", report);
+        Assert.DoesNotContain("use-case/lending.read-loan\"", report);
 
-        var workbench = ScreenBlock(text, "screen/claimwick-app.expense-decision");
-        Assert.Contains("      read: \"use-case/spending.read-expense\",\n      identity: \"expenseId\",\n", workbench);
+        var workbench = ScreenBlock(text, "screen/library-app.loan-review");
+        Assert.Contains("      read: \"use-case/lending.read-loan\",\n      identity: \"loanId\",\n", workbench);
         Assert.Contains(
-            "          command: \"use-case/spending.approve-expense\",\n"
+            "          command: \"use-case/lending.extend-loan\",\n"
             + "          fields: [\n"
-            + "            { name: \"expense\", kind: \"id\", required: true, identifies: \"aggregate/spending.expense\" },\n",
+            + "            { name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\", fromRoute: \"loanId\" },\n",
             workbench);
         Assert.True(
-            workbench.IndexOf("use-case/spending.approve-expense", StringComparison.Ordinal)
-                < workbench.IndexOf("use-case/spending.refuse-expense", StringComparison.Ordinal),
+            workbench.IndexOf("use-case/lending.extend-loan", StringComparison.Ordinal)
+                < workbench.IndexOf("use-case/lending.return-copy", StringComparison.Ordinal),
             "The decisions render in record order.");
-        Assert.DoesNotContain("command: \"use-case/spending.list-expenses\"", workbench);
+        Assert.DoesNotContain("command: \"use-case/lending.list-loans\"", workbench);
     }
 
     /// <summary>The library wizard renders its one command as its form, from the record that places the hold.</summary>
@@ -296,6 +293,50 @@ public sealed class SyncRendererTests
             candidate => candidate.AbsolutePath.EndsWith("screen-contracts.generated.ts", StringComparison.Ordinal)).Content;
 
         Assert.Contains("    form: {\n      command: \"use-case/lending.place-hold\",\n", ScreenBlock(text, "screen/library-app.place-hold"));
+    }
+
+    /// <summary>Prepares the large fixture copy with the event-decisions sync target and the extra screens these tests render.</summary>
+    /// <returns>The temp folder holding the prepared fixture; the caller deletes it.</returns>
+    static TempFolder PrepareLibrary()
+    {
+        var temp = ModelFixture.Prepare("large");
+        var project = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.AppendAllText(
+            project,
+            "\nsync:\n- kind: event-decisions\n  stack: dotnet\n  path: apps/api/src/Modules/Library.Lending\n  namespace: Library.Lending\n");
+        WriteScreen(temp.Path, "library-app.loan-extend", "Extend Loan", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"]);
+        WriteScreen(temp.Path, "library-app.settings", "Library Settings", "/settings", "settings", ["use-case/lending.extend-loan", "use-case/lending.return-copy"]);
+        WriteScreen(temp.Path, "library-app.loan-report", "Loan Report", "/loan-report", "report", ["use-case/lending.list-loans"]);
+        WriteScreen(temp.Path, "library-app.loan-review", "Loan Review", "/loans/{loanId}/review", "workbench", ["use-case/lending.read-loan", "use-case/lending.extend-loan", "use-case/lending.return-copy"]);
+        return temp;
+    }
+
+    /// <summary>Writes one screen record into the library app entry point of a prepared fixture copy.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="name">The screen name after the prefix, such as library-app.loan-extend.</param>
+    /// <param name="title">The screen title.</param>
+    /// <param name="route">The screen route.</param>
+    /// <param name="archetype">The screen archetype.</param>
+    /// <param name="offers">The offered use-case identifiers, in record order.</param>
+    static void WriteScreen(string root, string name, string title, string route, string archetype, string[] offers)
+    {
+        var folder = Path.Combine(root, ".litespec", "behavior", "entry-points", "library-app", "screens", name);
+        Directory.CreateDirectory(folder);
+        var yaml = "type: screen\n"
+            + $"id: screen/{name}\n"
+            + $"title: {title}\n"
+            + $"summary: {title} screen written by the test.\n"
+            + $"route: {route}\n"
+            + "offers:\n"
+            + string.Concat(offers.Select(offer => $"- {offer}\n"))
+            + $"job: The reader uses the {title} screen.\n"
+            + $"archetype: {archetype}\n"
+            + "states:\n"
+            + "- name: loading\n"
+            + "  shows: The facts show as placeholders while they load.\n"
+            + "- name: error\n"
+            + "  shows: The page says the facts are unavailable and offers to try again.\n";
+        File.WriteAllText(Path.Combine(folder, $"{name}.yaml"), yaml);
     }
 
     /// <summary>The text of one screen's object in the generated contracts, from its key to its closing line.</summary>

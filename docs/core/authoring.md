@@ -51,7 +51,7 @@ Each LiteSpec page uses exactly one style, decided by where the page lives. A pa
 | Command | `docs/tools/` and `docs/maintain/` | `templates/standard/command.md` | Name, Synopsis, Description, Arguments, Options, Exit Codes, Examples, Underneath |
 | How-to | `docs/guide/`, and the other pages of `docs/analyzers/` | `templates/standard/how-to.md` | Lead, optional Prerequisites, Procedure, Check |
 | Tutorial | `docs/tutorial/` | `templates/standard/tutorial.md` | Lead, Prerequisites, Lesson, What You Built |
-| Explanation | `docs/learn/` and `docs/example/` | None | Lead, then sections of its own |
+| Explanation | `docs/learn/` | None | Lead, then sections of its own |
 | Index | A `README.md` | None | Lead, then navigation groups |
 | Glossary | `docs/reference/glossary.md` | None | H2 groups in alphabetical order, each with one intro sentence, then one H3 heading and definition per term |
 
@@ -627,7 +627,7 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Statement:** Each record template in `templates/consumer/` MUST satisfy `schemas/record.schema.yaml` with a placeholder value in every field, and a scaffold that `litespec new` writes keeps no copied text or number.
 
-**Rationale:** A template teaches the shape of its record type, so the record schema is its contract: a template that satisfies the schema stays teachable while the example product changes beside it. Each field shows a placeholder value, so nothing in the template reads as a decided value, and the Claimwick example beside it shows realistic values in one coherent product. `litespec model check` reports `template-value-unchanged` on a scaffold that keeps a copied value, so a copied period or a copied statement fails review as a decision. Settled by [decision/0093-check-templates-against-the-record-schema](decision/0093-check-templates-against-the-record-schema).
+**Rationale:** A template teaches the shape of its record type, so the record schema is its contract: a template that satisfies the schema stays teachable while products change around it. Each field shows a placeholder value, so nothing in the template reads as a decided value. `litespec model check` reports `template-value-unchanged` on a scaffold that keeps a copied value, so a copied period or a copied statement fails review as a decision. Settled by [decision/0093-check-templates-against-the-record-schema](decision/0093-check-templates-against-the-record-schema).
 
 **Checked by:** `litespec-maintain validate` emits no `TEMPLATE_SCHEMA` diagnostic, and `litespec model check` reports `template-value-unchanged` on a scaffold that keeps a copied value.
 

@@ -81,31 +81,27 @@ The package targets `netstandard2.0` and needs the .NET 11 SDK, which the manife
 
 Several rules match names instead of project references, because Domain holds no reference to the outer-layer packages. Judge these findings against the lists below.
 
-`LS1001` reports a use whose namespace starts with one of these prefixes, followed by a dot or the end of the name:
+`LS1001` reports a Domain use whose namespace is outside the allowlist. A base class library namespace matches only when it equals an allowed entry exactly:
 
 ```text
-Microsoft.EntityFrameworkCore
-Marten
-Npgsql
-Dapper
-Microsoft.Data
-System.Data
-Microsoft.AspNetCore
-System.Net.Http
-Microsoft.Extensions
-MediatR
-LiteBus
-Wolverine
-MassTransit
-Serilog
-NLog
-Newtonsoft.Json
-System.Text.Json
-System.Runtime.Serialization
-System.Xml.Serialization
+System
+System.Collections
+System.Collections.Generic
+System.Collections.Immutable
+System.Collections.ObjectModel
+System.ComponentModel
+System.Diagnostics.CodeAnalysis
+System.Globalization
+System.Linq
+System.Numerics
+System.Runtime.CompilerServices
+System.Text
+System.Text.RegularExpressions
+System.Threading
+System.Threading.Tasks
 ```
 
-A namespace that only shares a prefix, such as `MartenStore`, does not match. Base class library namespaces outside this list, such as `System`, `System.Collections.Generic`, and `System.Linq`, never match.
+Every other external namespace reports, including `System.IO`, `System.Net.Http`, `System.Net.Sockets`, `System.Diagnostics.Process`, `System.Reflection`, and `System.Text.Json`, and every unapproved third-party package namespace. A namespace that only shares a prefix with an allowed entry, such as `System.Collections.Concurrent` or `System.Text.Json`, does not match. Domain namespaces, Kernel namespaces, `LiteSpec` namespaces, and rulebook model namespaces are not foreign namespaces. A same-product type from the Application, Ports, Infrastructure, or WebApi layer still reports as that layer, except a value type or an exception from a Contracts project or folder. `System.Threading` and `System.Threading.Tasks` pass `LS1001`; `LS1019` separately limits where a task-returning Domain method may stand.
 
 The other name-based checks work the same way:
 

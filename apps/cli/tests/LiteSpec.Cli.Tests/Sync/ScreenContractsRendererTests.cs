@@ -221,9 +221,10 @@ public sealed class ScreenContractsRendererTests
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var home = ScreenBlockOf(text, "screen/claimwick-app.home");
 
-        Assert.DoesNotContain("list: {", text);
-        Assert.DoesNotContain("columns:", text);
+        Assert.DoesNotContain("list: {", home);
+        Assert.DoesNotContain("columns:", home);
     }
 
     /// <summary>A choice that is the lifecycle state of the aggregate the query reads maps to status; no other type does.</summary>
@@ -274,7 +275,8 @@ public sealed class ScreenContractsRendererTests
             + "      { name: \"hasReceipt\", kind: \"text\" },\n"
             + "    ] as const,",
             text);
-        Assert.Equal(1, text.Split("columns:").Length - 1);
+        Assert.Equal(1, text.Split("    columns: [").Length - 1);
+        Assert.DoesNotContain("columns:", ScreenBlockOf(text, "screen/claimwick-app.home"));
     }
 
     /// <summary>A list query that returns no fields renders an empty columns array, distinct from no list query.</summary>
@@ -713,6 +715,160 @@ public sealed class ScreenContractsRendererTests
         Assert.DoesNotContain("report: {", list);
         Assert.DoesNotContain("workbench: {", list);
         Assert.DoesNotContain("form: {", list);
+    }
+
+    /// <summary>A list screen exports its exact row and filter types from RowFor and FilterFor over its contract entry.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ListScreenExportsItsExactRowAndFilterTypes()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.expense-list",
+                "/expenses",
+                "list",
+                "ListPage",
+                [],
+                [],
+                [],
+                ["first-use"],
+                [new ScreenContractsRenderer.ScreenColumn("expenseId", "id"), new ScreenContractsRenderer.ScreenColumn("amount", "money")],
+                new ScreenContractsRenderer.ScreenList(
+                    [new ScreenContractsRenderer.ScreenFilter("state", ["Submitted"])],
+                    "expenseId",
+                    null,
+                    25)),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains("export type TemplateValue = string | boolean | { amount: string; currency: string } | null;", text);
+        Assert.Contains(
+            "export type RowFor<C extends { columns: readonly { name: string }[] }> =\n"
+            + "  Record<C[\"columns\"][number][\"name\"], TemplateValue>;",
+            text);
+        Assert.Contains(
+            "export type FilterFor<C extends { list: { filters: readonly { name: string }[] } }> =\n"
+            + "  C[\"list\"][\"filters\"][number][\"name\"];",
+            text);
+        Assert.Contains("export type ExpenseListRow = RowFor<(typeof screens)[\"screen/claimwick-app.expense-list\"]>;", text);
+        Assert.Contains("export type ExpenseListFilter = FilterFor<(typeof screens)[\"screen/claimwick-app.expense-list\"]>;", text);
+        Assert.True(
+            text.IndexOf("export type ScreenContract", StringComparison.Ordinal)
+                < text.IndexOf("export type ExpenseListRow", StringComparison.Ordinal),
+            "The per-screen types follow the screens map they read.");
+    }
+
+    /// <summary>A screen with no list, detail or form facts exports no per-screen type, and an empty screen set still exports RowFor.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ScreensWithoutFactsExportNoPerScreenType()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new("screen/claimwick-app.home", "/", "home", "HomePage", [], [], [], ["empty"]),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var empty = ScreenContractsRenderer.RenderTypeScript([]);
+
+        Assert.Contains("export type RowFor<", text);
+        Assert.DoesNotContain("HomeRow", text);
+        Assert.DoesNotContain("HomeFilter", text);
+        Assert.DoesNotContain("HomeDetail", text);
+        Assert.DoesNotContain("HomeFormField", text);
+        Assert.Contains("export type RowFor<", empty);
+        Assert.DoesNotContain("RowFor<(typeof screens)", empty);
+    }
+
+    /// <summary>A list screen with no columns still exports its row type, which reads the empty record.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void AListWithoutColumnsStillExportsItsRowType()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new("screen/library-app.loan-list", "/loans", "list", "ListPage", [], [], [], ["first-use"], []),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains("export type LoanListRow = RowFor<(typeof screens)[\"screen/library-app.loan-list\"]>;", text);
+    }
+
+    /// <summary>A detail screen exports its fact record type, a form screen its field key union, and a report screen its row type over its report columns.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DetailFormAndReportScreensExportTheirTypedKeys()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.expense-record",
+                "/expenses/{expenseId}",
+                "detail",
+                "DetailPage",
+                [],
+                [],
+                [],
+                ["loading"],
+                Detail: new ScreenContractsRenderer.ScreenDetail(
+                    "use-case/spending.read-expense",
+                    "expenseId",
+                    [new ScreenContractsRenderer.ScreenFact("expenseId", "id")])),
+            new(
+                "screen/claimwick-app.new-expense",
+                "/expenses/new",
+                "form",
+                "FormPage",
+                [],
+                [],
+                [],
+                [],
+                Form: new ScreenContractsRenderer.ScreenCommand(
+                    "use-case/spending.submit-expense",
+                    [new ScreenContractsRenderer.ScreenFormField("amount", "decimal", true)])),
+            new(
+                "screen/claimwick-app.report",
+                "/reports",
+                "report",
+                "ReportPage",
+                [],
+                [],
+                [],
+                [],
+                Report: new ScreenContractsRenderer.ScreenReport(
+                    "use-case/reporting.list-reimbursed-expenses",
+                    [],
+                    [new ScreenContractsRenderer.ScreenColumn("amount", "quantity")],
+                    [])),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains("export type ExpenseRecordDetail = Record<(typeof screens)[\"screen/claimwick-app.expense-record\"][\"detail\"][\"facts\"][number][\"name\"], TemplateValue>;", text);
+        Assert.Contains("export type NewExpenseFormField = (typeof screens)[\"screen/claimwick-app.new-expense\"][\"form\"][\"fields\"][number][\"name\"];", text);
+        Assert.Contains("export type ReportRow = RowFor<(typeof screens)[\"screen/claimwick-app.report\"][\"report\"]>;", text);
+        Assert.DoesNotContain("ExpenseRecordRow", text);
+        Assert.DoesNotContain("NewExpenseRow", text);
+    }
+
+    /// <summary>Two screens whose names sanitize to the same type base take distinct type names in screen order.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ScreensWithTheSameTypeBaseTakeDistinctTypeNames()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new("screen/claimwick-app.expense-list", "/expenses", "list", "ListPage", [], [], [], [], [new ScreenContractsRenderer.ScreenColumn("expenseId", "id")]),
+            new("screen/library-app.expense-list", "/loans", "list", "ListPage", [], [], [], [], [new ScreenContractsRenderer.ScreenColumn("loanId", "id")]),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains("export type ExpenseListRow = RowFor<(typeof screens)[\"screen/claimwick-app.expense-list\"]>;", text);
+        Assert.Contains("export type ExpenseListRow2 = RowFor<(typeof screens)[\"screen/library-app.expense-list\"]>;", text);
     }
 
     /// <summary>The text of one screen's object in rendered contracts, from its key to its closing line.</summary>

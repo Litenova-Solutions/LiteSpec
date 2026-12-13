@@ -126,7 +126,7 @@ public sealed class ReleaseVersionTests
     {
         var manifest = Manifest();
         var mismatches = new List<string>();
-        var files = FilesUnder("templates", "*.json").Concat(FilesUnder("examples", "*.json"));
+        var files = FilesUnder("templates", "*.json");
 
         foreach (var file in files)
         {

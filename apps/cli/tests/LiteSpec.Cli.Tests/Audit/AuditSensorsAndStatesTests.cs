@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Audit;
 using LiteSpec.Cli.Tests.Support;
+using LiteSpec.CommandLine;
 
 namespace LiteSpec.Cli.Tests.Audit;
 
@@ -223,5 +224,118 @@ public sealed class AuditSensorsAndStatesTests
         Assert.Equal("Unhandled store state", AuditBrowser.ConsoleErrorText(errorEvent));
         Assert.Null(AuditBrowser.ConsoleErrorText(logEvent));
     }
+
+    /// <summary>Omitting --widths audits at 390 and 1440 pixels only.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "omitting --widths defaults to 390 and 1440")]
+    public void OmittingWidthsDefaultsTo390And1440()
+    {
+        Assert.Equal("390,1440", AuditOptions.DefaultWidths);
+
+        var (options, error) = ParseAuditOptions("--base-url", "http://localhost:4173");
+
+        Assert.Null(error);
+        Assert.NotNull(options);
+        Assert.Equal([390, 1440], options!.Widths);
+    }
+
+    /// <summary>Omitting --concurrency keeps the request at 0, which resolves to the default bound.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "omitting --concurrency keeps the default bound")]
+    public void OmittingConcurrencyKeepsDefaultBound()
+    {
+        var (concurrency, error) = AuditOptions.ParseConcurrency(null);
+
+        Assert.Null(error);
+        Assert.Equal(0, concurrency);
+
+        var (options, parseError) = ParseAuditOptions("--base-url", "http://localhost:4173");
+
+        Assert.Null(parseError);
+        Assert.NotNull(options);
+        Assert.Equal(0, options!.Concurrency);
+    }
+
+    /// <summary>The default concurrency bound is one per processor, at most eight.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "default concurrency is the processor count capped at eight")]
+    public void DefaultConcurrencyIsProcessorCountCappedAtEight()
+    {
+        Assert.Equal(Math.Max(1, Math.Min(Environment.ProcessorCount, 8)), AuditOptions.DefaultConcurrency());
+        Assert.InRange(AuditOptions.DefaultConcurrency(), 1, 8);
+    }
+
+    /// <summary>A positive --concurrency value parses to the requested number of pages run at once.</summary>
+    /// <param name="raw">The --concurrency argument.</param>
+    /// <param name="expected">The parsed concurrency.</param>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Theory(DisplayName = "a positive --concurrency parses cleanly")]
+    [InlineData("1", 1)]
+    [InlineData("4", 4)]
+    [InlineData("32", 32)]
+    public void ParsesValidConcurrency(string raw, int expected)
+    {
+        var (concurrency, error) = AuditOptions.ParseConcurrency(raw);
+
+        Assert.Null(error);
+        Assert.Equal(expected, concurrency);
+    }
+
+    /// <summary>An empty, zero, negative or non-numeric --concurrency value reports a usage error.</summary>
+    /// <param name="raw">The --concurrency argument.</param>
+    /// <param name="expected">The expected error message substring.</param>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Theory(DisplayName = "an invalid --concurrency reports a usage error")]
+    [InlineData("", "Option --concurrency needs a value.")]
+    [InlineData("0", "Invalid concurrency '0': use a positive number.")]
+    [InlineData("-1", "Invalid concurrency '-1': use a positive number.")]
+    [InlineData("two", "Invalid concurrency 'two': use a positive number.")]
+    [InlineData("2.5", "Invalid concurrency '2.5': use a positive number.")]
+    public void RejectsInvalidConcurrency(string raw, string expected)
+    {
+        var (concurrency, error) = AuditOptions.ParseConcurrency(raw);
+
+        Assert.Equal(0, concurrency);
+        Assert.Equal(expected, error);
+    }
+
+    /// <summary>Audit options carry a parsed --concurrency value, and reject an invalid one before any run.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "audit options carry --concurrency and reject an invalid value")]
+    public void AuditOptionsCarryConcurrencyAndRejectInvalidValue()
+    {
+        var (options, error) = ParseAuditOptions("--base-url", "http://localhost:4173", "--concurrency", "3");
+
+        Assert.Null(error);
+        Assert.NotNull(options);
+        Assert.Equal(3, options!.Concurrency);
+
+        var (rejected, rejectError) = ParseAuditOptions("--base-url", "http://localhost:4173", "--concurrency", "0");
+
+        Assert.Null(rejected);
+        Assert.Equal("Invalid concurrency '0': use a positive number.", rejectError);
+    }
+
+    /// <summary>The resolved concurrency never exceeds the job count or the maximum, and falls back to the default when unset.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "resolved concurrency is bounded by the job count and the maximum")]
+    public void ResolvedConcurrencyIsBounded()
+    {
+        Assert.Equal(AuditOptions.DefaultConcurrency(), AuditOptions.ResolveConcurrency(0, 100));
+        Assert.Equal(AuditOptions.DefaultConcurrency(), AuditOptions.ResolveConcurrency(-2, 100));
+        Assert.Equal(4, AuditOptions.ResolveConcurrency(4, 100));
+        Assert.Equal(2, AuditOptions.ResolveConcurrency(4, 2));
+        Assert.Equal(1, AuditOptions.ResolveConcurrency(4, 1));
+        Assert.Equal(1, AuditOptions.ResolveConcurrency(4, 0));
+        Assert.Equal(1, AuditOptions.ResolveConcurrency(0, 0));
+        Assert.Equal(AuditOptions.MaxConcurrency, AuditOptions.ResolveConcurrency(1000, 100));
+        Assert.Equal(32, AuditOptions.MaxConcurrency);
+    }
+
+    /// <summary>Parses audit options from raw arguments against the declared audit options.</summary>
+    /// <param name="args">The raw arguments.</param>
+    /// <returns>The options tuple from the audit option parser.</returns>
+    static (AuditOptions? Options, string? Error) ParseAuditOptions(params string[] args) =>
+        AuditOptions.Parse(CliArgs.Parse(args, [], ["--base-url", "--widths", "--concurrency"], 0));
 
 }

@@ -144,6 +144,101 @@ public sealed class RenameMarksTests
         Assert.DoesNotContain(oldEvent, File.ReadAllText(ProvesAttribute(temp.Path)));
     }
 
+    /// <summary>Rename Rewrites A Single-Line Implements Array Mark And Leaves Sibling Ids Alone.</summary>
+    /// <proves>litespec/core/model#rewrite-every-link-on-a-rename</proves>
+    [Fact]
+    public void RenameRewritesASingleLineImplementsArrayMarkAndLeavesSiblingIdsAlone()
+    {
+        using var temp = TestCli.Temp("rename-marks");
+        WriteConsumer(temp.Path);
+        Write(FrontendArray(temp.Path), """
+            export const litespec = { implements: ["use-case/lending.borrow-copy", "use-case/lending.list-loans"] } as const;
+            """);
+
+        var result = TestCli.Run("rename", Old, New, "--root", temp.Path);
+
+        Assert.True(result.Status == 0, result.Stderr);
+        Assert.Contains($"implements: [\"{New}\", \"use-case/lending.list-loans\"]", File.ReadAllText(FrontendArray(temp.Path)));
+        Assert.DoesNotContain(Old, File.ReadAllText(FrontendArray(temp.Path)));
+        Assert.Contains($"implements: \"{New}\"", File.ReadAllText(Frontend(temp.Path)));
+    }
+
+    /// <summary>Rename Rewrites A Multi-Line Implements Array Mark With Single Quotes.</summary>
+    /// <proves>litespec/core/model#rewrite-every-link-on-a-rename</proves>
+    [Fact]
+    public void RenameRewritesAMultiLineImplementsArrayMarkWithSingleQuotes()
+    {
+        using var temp = TestCli.Temp("rename-marks");
+        WriteConsumer(temp.Path);
+        Write(FrontendArrayMultiline(temp.Path), """
+            export const litespec = {
+              implements: [
+                'screen/web.expense-list',
+                'use-case/lending.borrow-copy',
+                "use-case/lending.list-loans",
+              ]
+            } as const;
+            """);
+        Write(FrontendArraySvelte(temp.Path), """
+            <script module lang="ts">
+              export const litespec = { implements: ['use-case/lending.borrow-copy'] } as const;
+            </script>
+            """);
+
+        var result = TestCli.Run("rename", Old, New, "--root", temp.Path);
+
+        Assert.True(result.Status == 0, result.Stderr);
+        var multiline = File.ReadAllText(FrontendArrayMultiline(temp.Path));
+        Assert.Contains($"'{New}'", multiline);
+        Assert.Contains("'screen/web.expense-list'", multiline);
+        Assert.Contains("\"use-case/lending.list-loans\"", multiline);
+        Assert.DoesNotContain(Old, multiline);
+        Assert.Contains($"implements: ['{New}']", File.ReadAllText(FrontendArraySvelte(temp.Path)));
+        Assert.DoesNotContain(Old, File.ReadAllText(FrontendArraySvelte(temp.Path)));
+    }
+
+    /// <summary>Rename Rewrites The Old Identifier As The Last Array Element And At Every Occurrence.</summary>
+    /// <proves>litespec/core/model#rewrite-every-link-on-a-rename</proves>
+    [Fact]
+    public void RenameRewritesTheOldIdentifierAsTheLastArrayElementAndAtEveryOccurrence()
+    {
+        using var temp = TestCli.Temp("rename-marks");
+        WriteConsumer(temp.Path);
+        Write(FrontendArrayLast(temp.Path), """
+            export const litespec = { implements: ["screen/web.expense-list", "use-case/lending.borrow-copy", 'use-case/lending.borrow-copy'] } as const;
+            """);
+
+        var result = TestCli.Run("rename", Old, New, "--root", temp.Path);
+
+        Assert.True(result.Status == 0, result.Stderr);
+        var text = File.ReadAllText(FrontendArrayLast(temp.Path));
+        Assert.Contains("\"screen/web.expense-list\"", text);
+        Assert.Contains($"\"{New}\"", text);
+        Assert.Contains($"'{New}'", text);
+        Assert.DoesNotContain(Old, text);
+    }
+
+    /// <summary>Rename Leaves A Longer Quoted Id Sharing The Old Identifier Alone In An Array.</summary>
+    /// <proves>litespec/core/model#rewrite-every-link-on-a-rename</proves>
+    [Fact]
+    public void RenameLeavesALongerQuotedIdSharingTheOldIdentifierAloneInAnArray()
+    {
+        using var temp = TestCli.Temp("rename-marks");
+        WriteConsumer(temp.Path);
+        Write(FrontendArrayPrefix(temp.Path), """
+            export const litespec = { implements: ["use-case/lending.borrow-copy-extra", "use-case/lending.list-loans"] } as const;
+            """);
+
+        var result = TestCli.Run("rename", Old, New, "--root", temp.Path);
+
+        Assert.True(result.Status == 0, result.Stderr);
+        var text = File.ReadAllText(FrontendArrayPrefix(temp.Path));
+        Assert.Contains("\"use-case/lending.borrow-copy-extra\"", text);
+        Assert.Contains("\"use-case/lending.list-loans\"", text);
+        Assert.DoesNotContain(New, text);
+        Assert.Contains($"implements: \"{New}\"", File.ReadAllText(Frontend(temp.Path)));
+    }
+
     static string DocTag(string root) => Path.Combine(
         root, "apps", "api", "src", "Modules", "Library.Lending", "Application", "BorrowCopy", "BorrowCopyCommandHandler.cs");
 
@@ -152,6 +247,21 @@ public sealed class RenameMarksTests
 
     static string Frontend(string root) => Path.Combine(
         root, "apps", "catalog", "src", "lib", "borrow.ts");
+
+    static string FrontendArray(string root) => Path.Combine(
+        root, "apps", "catalog", "src", "lib", "borrow-array.ts");
+
+    static string FrontendArrayMultiline(string root) => Path.Combine(
+        root, "apps", "catalog", "src", "lib", "borrow-array-multiline.ts");
+
+    static string FrontendArraySvelte(string root) => Path.Combine(
+        root, "apps", "catalog", "src", "routes", "borrow", "+page.svelte");
+
+    static string FrontendArrayLast(string root) => Path.Combine(
+        root, "apps", "catalog", "src", "lib", "borrow-array-last.ts");
+
+    static string FrontendArrayPrefix(string root) => Path.Combine(
+        root, "apps", "catalog", "src", "lib", "borrow-array-prefix.ts");
 
     static string Unrelated(string root) => Path.Combine(
         root, "apps", "api", "src", "Modules", "Library.Lending", "Application", "BorrowCopy", "Labels.cs");

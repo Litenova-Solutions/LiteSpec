@@ -14,12 +14,70 @@ public sealed class CastSchemaTests
     /// <summary>The record schema file, relative to the release root.</summary>
     const string SchemaFile = "schemas/record.schema.yaml";
 
-    /// <summary>The Claimwick example cast, which the schema must accept.</summary>
+    /// <summary>A complete cast holding every entry list, which the schema must accept.</summary>
     /// <proves>litespec/core/model#keep-shape-rules-in-the-schema</proves>
-    [Fact(DisplayName = "the Claimwick cast is accepted by the record schema")]
-    public void ClaimwickCastIsAccepted()
+    [Fact(DisplayName = "a complete cast is accepted by the record schema")]
+    public void CompleteCastIsAccepted()
     {
-        var text = File.ReadAllText(Path.Combine(TestCli.Repository, "examples", "claimwick", ".litespec", "cast.yaml"));
+        var text =
+            """
+            type: cast
+            id: cast/shop
+            title: Shop Cast
+            parties:
+            - type: party
+              id: party/harbor-and-pine
+              name: Harbor and Pine
+              uses: product
+              description: A small consultancy of forty people whose employees travel to clients and file the cost.
+            people:
+            - type: person
+              id: person/ava
+              name: Ava
+              actor: actor/employee
+              party: party/harbor-and-pine
+              email: ava@harbor-and-pine.example
+              does: Travels to clients and submits her expenses with the receipt attached.
+            - type: person
+              id: person/ben
+              name: Ben
+              actor: actor/manager
+              party: party/harbor-and-pine
+              email: ben@harbor-and-pine.example
+              does: Is Ava's manager, and approves her expenses within days.
+            - type: person
+              id: person/cara
+              name: Cara
+              actor: actor/finance
+              party: party/harbor-and-pine
+              email: cara@harbor-and-pine.example
+              does: Works in finance, and reimburses the approved expenses on Fridays.
+            occasions:
+            - type: occasion
+              id: occasion/client-visit
+              title: A client visit in another city
+              involves:
+              - person/ava
+              - party/harbor-and-pine
+              scene: Ava takes a train to the client, stays one night and eats out for the meals.
+            figures:
+            - type: figure
+              id: figure/train-fare
+              title: Train fare
+              term: term/expense
+              value:
+                money:
+                  amount: '48.90'
+                  currency: EUR
+            - type: figure
+              id: figure/receipt-threshold
+              title: Receipt threshold
+              term: term/policy
+              value:
+                money:
+                  amount: '25'
+                  currency: EUR
+            """;
 
         Assert.Empty(CastProblems(text));
     }

@@ -8,7 +8,7 @@ Without one written shape, each agent invents its own design. The reasons behind
 
 LiteSpec has four parts. The standard states the published rules for how you build. The records are short YAML files in your project that state what you build and why. The model is what the tools compute from the records and the marks in code and tests: whether the two agree. The tools report the gaps and render the book your team reads.
 
-Claimwick, the expense product in `examples/claimwick/`, runs through every page below as the worked example.
+Claimwick, an expense product, runs through every page below as the worked example.
 
 ## The Path
 

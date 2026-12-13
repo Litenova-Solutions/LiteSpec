@@ -16,7 +16,7 @@ The selection is four choices, plus any extensions your project selects:
 
 `litespec init --preset dotnet-svelte --size small` writes a first project file with a common selection. The [selection page](https://litespec.dev/select/) on the site fills in the same choices in a form and shows which pages apply.
 
-The Claimwick example in `examples/claimwick/` declares its own selection in `.litespec/project.yaml`:
+A large server project with the dotnet and svelte stacks declares its selection in `.litespec/project.yaml`:
 
 ```yaml
 size: large
@@ -52,7 +52,7 @@ docs/
 
 Selecting a stack applies its pack folder beside the Core pages. A server project with the dotnet and svelte stacks applies `core/`, `workspace/`, `quality/`, `packs/dotnet/`, and `packs/svelte/`, plus the extensions it selects, and never `packs/android/`. The Core pages state the principle, for example that pages compose shared components only. A pack page states how one stack follows it, for example which component library and which test runner.
 
-The folders outside that map explain rather than govern. `learn/` holds these pages, `tutorial/` and `guide/` walk through tasks, `reference/` lists exact values, `example/` works through Claimwick, and `tools/` describes each command. The remaining folders serve those pages: the analyzer rules, the maintainer commands, LiteSpec's own records under `intent/`, and the diagrams under `assets/`.
+The folders outside that map explain rather than govern. `learn/` holds these pages, `tutorial/` and `guide/` walk through tasks, `reference/` lists exact values, and `tools/` describes each command. The remaining folders serve those pages: the analyzer rules, the maintainer commands, LiteSpec's own records under `intent/`, and the diagrams under `assets/`.
 
 ## Page Sections and Provisions
 
@@ -84,7 +84,7 @@ A convention's `Applies to` takes a path glob or the scope keys provisions use, 
 
 When guidance overlaps, the most specific source wins: your waiver or convention first, then a selected extension, then the deeper page, then the shallower one. `litespec rules <path>` applies that order and shows the waiver in place of the original.
 
-Claimwick carries waivers under `.litespec/governance/waivers/`, and [The Model and Its Checks](../example/model-and-checks.md#a-waiver-that-covers-a-finding) shows one of them covering a finding. An agent follows a live waiver over the standard until its expiry date.
+A project carries waivers under `.litespec/governance/waivers/`. An agent follows a live waiver over the standard until its expiry date.
 
 ## Screen Archetypes
 

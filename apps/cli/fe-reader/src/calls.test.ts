@@ -1,0 +1,623 @@
+// Binding-resolution tests for the call collector and the parser facts it
+// reads. Each case writes a small project to a temporary folder, collects
+// the route calls, and compares the operations, files and lines exactly.
+// Run from apps/cli/fe-reader with:
+//   node_modules/.bin/esbuild src/calls.test.ts --bundle --platform=node
+//     --format=cjs --outfile=/tmp/calls.test.cjs && node /tmp/calls.test.cjs
+// The bundle is CommonJS because the TypeScript compiler is CommonJS and
+// reads require, which an ES module lacks.
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { collectOperations, collectRouteCalls } from "./calls";
+import { joinPath, parentDir } from "./files";
+import { collectCalls, collectImportBindings, collectLocalExports, parseTypeScript } from "./parse";
+import { CallFacts, ReaderContext } from "./protocol";
+
+// mkdtempSync and rmSync are test-only helpers the reader's ambient Node
+// declarations do not list.
+const { mkdtempSync, rmSync } = fs as unknown as {
+  mkdtempSync: (prefix: string) => string;
+  rmSync: (path: string, options: { recursive: boolean; force: boolean }) => void;
+};
+
+let passed = 0;
+const failures: string[] = [];
+
+function check(name: string, actual: unknown, expected: unknown): void {
+  const actualText = JSON.stringify(actual);
+  const expectedText = JSON.stringify(expected);
+  if (actualText === expectedText) {
+    passed++;
+  } else {
+    failures.push(`${name}: expected ${expectedText}, got ${actualText}`);
+  }
+}
+
+function source(lines: string[]): string {
+  return lines.join("\n");
+}
+
+function call(operation: string, file: string, line: number): CallFacts {
+  return { operation, file, line, fromLayout: false };
+}
+
+const ROUTE = "src/routes/expenses/+page.ts";
+
+const GENERATED_CLIENT = source([
+  "export async function listExpenses(): Promise<unknown> {",
+  "  return [];",
+  "}",
+  "",
+  "export async function submitExpense(): Promise<unknown> {",
+  "  return {};",
+  "}",
+  "",
+  "export function listExpensesOptions(): unknown {",
+  "  return {};",
+  "}",
+]);
+
+const GENERATOR_RUNTIME = source([
+  "export function createClient(): unknown {",
+  "  return {};",
+  "}",
+]);
+
+// An absolute root: import resolution absolutizes every target path, and
+// the walk compares targets against the route and shared roots.
+const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd();
+const tmpRoot = mkdtempSync(joinPath(cwd, "fe-reader-calls-test-"));
+
+// Writes one project below the temporary root, collects the calls of its
+// single route entry, and checks that no file failed to parse.
+function runCase(name: string, extraFiles: Record<string, string>, entryRel: string, expected: CallFacts[]): void {
+  const appAbs = joinPath(tmpRoot, name);
+  const files: Record<string, string> = {
+    "src/api-client/sdk.gen.ts": GENERATED_CLIENT,
+    "src/api-client/client/client.gen.ts": GENERATOR_RUNTIME,
+    ...extraFiles,
+  };
+  for (const [rel, content] of Object.entries(files)) {
+    const absPath = joinPath(appAbs, ...rel.split("/"));
+    mkdirSync(parentDir(absPath), { recursive: true });
+    writeFileSync(absPath, content, "utf8");
+  }
+  const diagnostics: string[] = [];
+  const context: ReaderContext = {
+    root: appAbs,
+    cacheDir: null,
+    diagnose: (absPath: string): void => {
+      diagnostics.push(absPath);
+    },
+  };
+  const entryAbs = joinPath(appAbs, ...entryRel.split("/"));
+  const calls = collectRouteCalls(
+    [{ absPath: entryAbs, dirAbs: parentDir(entryAbs) }],
+    {
+      routeDirAbs: parentDir(entryAbs),
+      modulesAbs: joinPath(appAbs, "src/lib/modules"),
+      frameAbs: joinPath(appAbs, "src/lib/app"),
+      operations: collectOperations(joinPath(appAbs, "src/api-client"), context),
+      aliases: { "@gen": joinPath(appAbs, "src/api-client") },
+    },
+    context,
+  );
+  check(`${name} diagnostics`, diagnostics, []);
+  check(name, calls, expected);
+}
+
+try {
+  runCase("direct", {
+    [ROUTE]: source([
+      "import { listExpenses } from \"../../api-client/sdk.gen\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("aliased-import", {
+    [ROUTE]: source([
+      "import { listExpenses as fetchAll } from \"../../api-client/sdk.gen\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return fetchAll();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("namespace", {
+    [ROUTE]: source([
+      "import * as api from \"../../api-client/sdk.gen\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return api.listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("alias-specifier", {
+    [ROUTE]: source([
+      "import { listExpenses } from \"@gen/sdk.gen\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("barrel-export-from", {
+    "src/lib/app/barrel.ts": source([
+      "export { listExpenses } from \"../../api-client/sdk.gen\";",
+    ]),
+    [ROUTE]: source([
+      "import { listExpenses } from \"../../lib/app/barrel\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("barrel-export-list", {
+    "src/lib/app/barrel.ts": source([
+      "import { listExpenses } from \"../../api-client/sdk.gen\";",
+      "",
+      "export { listExpenses };",
+    ]),
+    [ROUTE]: source([
+      "import { listExpenses } from \"../../lib/app/barrel\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("callback-reference", {
+    [ROUTE]: source([
+      "import { listExpenses } from \"../../api-client/sdk.gen\";",
+      "import { submitExpense } from \"../../api-client/sdk.gen\";",
+      "",
+      "declare function createQuery(options: unknown): unknown;",
+      "declare function createMutation(options: unknown): unknown;",
+      "",
+      "export function load(): unknown {",
+      "  return createQuery({ queryFn: listExpenses });",
+      "}",
+      "export function save(): unknown {",
+      "  return createMutation({ mutationFn: submitExpense });",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 8), call("submitExpense", ROUTE, 11)]);
+
+  runCase("namespace-reference", {
+    [ROUTE]: source([
+      "import * as api from \"../../api-client/sdk.gen\";",
+      "",
+      "declare function createQuery(options: unknown): unknown;",
+      "",
+      "export function load(): unknown {",
+      "  return createQuery({ queryFn: api.listExpenses });",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 6)]);
+
+  runCase("helper-call", {
+    [ROUTE]: source([
+      "import { listExpensesOptions } from \"../../api-client/sdk.gen\";",
+      "",
+      "export function load(): unknown {",
+      "  return listExpensesOptions();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("async-suffix", {
+    [ROUTE]: source([
+      "import { listExpensesAsync } from \"../../api-client/sdk.gen\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return listExpensesAsync();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("local-alias", {
+    [ROUTE]: source([
+      "import { listExpenses } from \"../../api-client/sdk.gen\";",
+      "",
+      "const loadAll = listExpenses;",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return loadAll();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 6)]);
+
+  runCase("wrapper", {
+    "src/lib/app/client.ts": source([
+      "import { listExpenses } from \"../../api-client/sdk.gen\";",
+      "",
+      "export async function loadExpenses(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+    [ROUTE]: source([
+      "import { loadExpenses } from \"../../lib/app/client\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return loadExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", "src/lib/app/client.ts", 4)]);
+
+  runCase("export-const-forwarding", {
+    "src/lib/app/client.ts": source([
+      "import { listExpenses } from \"../../api-client/sdk.gen\";",
+      "",
+      "export const loadAll = listExpenses;",
+    ]),
+    [ROUTE]: source([
+      "import { loadAll } from \"../../lib/app/client\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return loadAll();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("export-const-namespace-forwarding", {
+    "src/lib/app/client.ts": source([
+      "import * as api from \"../../api-client/sdk.gen\";",
+      "",
+      "export const loadAll = api.listExpenses;",
+    ]),
+    [ROUTE]: source([
+      "import { loadAll } from \"../../lib/app/client\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return loadAll();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("export-const-forwarding-reference", {
+    "src/lib/app/client.ts": source([
+      "import { listExpenses } from \"../../api-client/sdk.gen\";",
+      "",
+      "export const loadAll = listExpenses;",
+    ]),
+    [ROUTE]: source([
+      "import { loadAll } from \"../../lib/app/client\";",
+      "",
+      "declare function createQuery(options: unknown): unknown;",
+      "",
+      "export function load(): unknown {",
+      "  return createQuery({ queryFn: loadAll });",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 6)]);
+
+  runCase("export-const-namespace-object-forwarding", {
+    "src/lib/app/client.ts": source([
+      "import * as api from \"../../api-client/sdk.gen\";",
+      "",
+      "export const ops = api;",
+    ]),
+    [ROUTE]: source([
+      "import { ops } from \"../../lib/app/client\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return ops.listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("barrel-namespace-reexport", {
+    "src/lib/app/barrel.ts": source([
+      "export * as api from \"../../api-client/sdk.gen\";",
+    ]),
+    [ROUTE]: source([
+      "import { api } from \"../../lib/app/barrel\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return api.listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("barrel-namespace-reexport-namespace-import", {
+    "src/lib/app/barrel.ts": source([
+      "export * as api from \"../../api-client/sdk.gen\";",
+    ]),
+    [ROUTE]: source([
+      "import * as barrel from \"../../lib/app/barrel\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return barrel.api.listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("barrel-namespace-reexport-reference", {
+    "src/lib/app/barrel.ts": source([
+      "export * as api from \"../../api-client/sdk.gen\";",
+    ]),
+    [ROUTE]: source([
+      "import { api } from \"../../lib/app/barrel\";",
+      "",
+      "declare function createQuery(options: unknown): unknown;",
+      "",
+      "export function load(): unknown {",
+      "  return createQuery({ queryFn: api.listExpenses });",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 6)]);
+
+  runCase("svelte-callback", {
+    "src/routes/expenses/+page.svelte": source([
+      "<script lang=\"ts\">",
+      "  import { listExpenses } from \"../../api-client/sdk.gen\";",
+      "  declare function createQuery(options: unknown): unknown;",
+      "  const query = createQuery({ queryFn: listExpenses });",
+      "</script>",
+      "",
+      "<h1>Expenses</h1>",
+    ]),
+  }, "src/routes/expenses/+page.svelte", [call("listExpenses", "src/routes/expenses/+page.svelte", 4)]);
+
+  runCase("bare-package-operation", {
+    [ROUTE]: source([
+      "import { listExpenses } from \"@scope/api\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("workspace-package", {
+    "packages/api/package.json": source([
+      "{",
+      "  \"name\": \"@scope/api\",",
+      "  \"version\": \"0.0.0\",",
+      "  \"exports\": { \".\": \"./src/index.ts\" }",
+      "}",
+    ]),
+    "packages/api/src/index.ts": source([
+      "export { listExpenses } from \"../../../src/api-client/sdk.gen\";",
+    ]),
+    [ROUTE]: source([
+      "import { listExpenses } from \"@scope/api\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("negative-prototype-name", {
+    [ROUTE]: source([
+      "declare function valueOf(): unknown;",
+      "",
+      "export function load(): unknown {",
+      "  return valueOf();",
+      "}",
+    ]),
+  }, ROUTE, []);
+
+  runCase("prototype-operation", {
+    "src/api-client/sdk.gen.ts": `${GENERATED_CLIENT}\n\nexport function valueOf(): unknown {\n  return null;\n}`,
+    [ROUTE]: source([
+      "import { valueOf } from \"../../api-client/sdk.gen\";",
+      "",
+      "export function load(): unknown {",
+      "  return valueOf();",
+      "}",
+    ]),
+  }, ROUTE, [call("valueOf", ROUTE, 4)]);
+
+  runCase("negative-stale-relative-path", {
+    "src/lib/modules/spending/list-expenses/client.ts": source([
+      "import { listExpenses } from \"../../../api-client/sdk.gen\";",
+      "",
+      "export async function loadExpenses(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+    [ROUTE]: source([
+      "import { loadExpenses } from \"../../lib/modules/spending/list-expenses/client\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return loadExpenses();",
+      "}",
+    ]),
+  }, ROUTE, []);
+
+  runCase("negative-local-function", {
+    [ROUTE]: source([
+      "function listExpenses(): Promise<unknown> {",
+      "  return Promise.resolve([]);",
+      "}",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, []);
+
+  runCase("negative-non-generated-import", {
+    "src/lib/app/helper.ts": source([
+      "export async function listExpenses(): Promise<unknown> {",
+      "  return [];",
+      "}",
+    ]),
+    [ROUTE]: source([
+      "import { listExpenses } from \"../../lib/app/helper\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, []);
+
+  runCase("negative-property-access", {
+    [ROUTE]: source([
+      "const actions = {",
+      "  listExpenses: async (): Promise<unknown> => [],",
+      "};",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return actions.listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, []);
+
+  runCase("negative-shadowed-parameter", {
+    [ROUTE]: source([
+      "import { listExpenses } from \"../../api-client/sdk.gen\";",
+      "",
+      "export async function load(listExpenses: () => Promise<unknown>): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, []);
+
+  runCase("negative-generator-runtime", {
+    [ROUTE]: source([
+      "import { createClient } from \"../../api-client/client/client.gen\";",
+      "",
+      "export function load(): unknown {",
+      "  return createClient();",
+      "}",
+    ]),
+  }, ROUTE, []);
+
+  runCase("negative-unresolved-bare-specifier", {
+    [ROUTE]: source([
+      "import { listExpenses } from \"api-client/sdk.gen\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, []);
+
+  runCase("negative-barrel-namespace-unknown-operation", {
+    "src/lib/app/barrel.ts": source([
+      "export * as api from \"../../api-client/sdk.gen\";",
+    ]),
+    [ROUTE]: source([
+      "import { api } from \"../../lib/app/barrel\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return api.unknownOperation();",
+      "}",
+    ]),
+  }, ROUTE, []);
+
+  runCase("negative-barrel-namespace-extra-property", {
+    "src/lib/app/barrel.ts": source([
+      "export * as api from \"../../api-client/sdk.gen\";",
+    ]),
+    [ROUTE]: source([
+      "import { api } from \"../../lib/app/barrel\";",
+      "",
+      "declare function createQuery(options: unknown): unknown;",
+      "",
+      "export function load(): unknown {",
+      "  return createQuery({ queryFn: api.listExpenses.extra });",
+      "}",
+    ]),
+  }, ROUTE, []);
+
+  runCase("negative-non-exported-forwarding", {
+    "src/lib/app/client.ts": source([
+      "import { listExpenses } from \"../../api-client/sdk.gen\";",
+      "",
+      "const loadAll = listExpenses;",
+      "",
+      "export function other(): unknown {",
+      "  return loadAll;",
+      "}",
+    ]),
+    [ROUTE]: source([
+      "import { loadAll } from \"../../lib/app/client\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return loadAll();",
+      "}",
+    ]),
+  }, ROUTE, []);
+
+  runCase("negative-unused-alias", {
+    [ROUTE]: source([
+      "import { listExpenses } from \"../../api-client/sdk.gen\";",
+      "",
+      "const loadAll = listExpenses;",
+      "",
+      "export const value = loadAll;",
+    ]),
+  }, ROUTE, []);
+
+  const parsed = parseTypeScript("case.ts", source([
+    "import { listExpenses as fetchAll, submitExpense } from \"../../api-client/sdk.gen\";",
+    "import * as api from \"../../api-client/sdk.gen\";",
+    "import client from \"../../api-client/client/client.gen\";",
+    "",
+    "declare function createQuery(options: unknown): unknown;",
+    "",
+    "export async function load(): Promise<unknown> {",
+    "  const a = await fetchAll();",
+    "  const b = await api.listExpenses();",
+    "  return createQuery({ queryFn: fetchAll });",
+    "}",
+  ]));
+  check("parse bindings", parsed === null ? null : collectImportBindings(parsed), {
+    fetchAll: { specifier: "../../api-client/sdk.gen", exportedName: "listExpenses" },
+    submitExpense: { specifier: "../../api-client/sdk.gen", exportedName: "submitExpense" },
+    api: { specifier: "../../api-client/sdk.gen", exportedName: "*" },
+    client: { specifier: "../../api-client/client/client.gen", exportedName: "default" },
+  });
+  check("parse call sites", parsed === null ? null : collectCalls(parsed, 0), [
+    { name: "fetchAll", line: 8, root: "fetchAll", properties: [], reference: false },
+    { name: "listExpenses", line: 9, root: "api", properties: ["listExpenses"], reference: false },
+    { name: "createQuery", line: 10, root: "createQuery", properties: [], reference: false },
+    { name: "fetchAll", line: 10, root: "fetchAll", properties: [], reference: true },
+  ]);
+
+  const shadowed = parseTypeScript("case.ts", source([
+    "import { listExpenses } from \"../../api-client/sdk.gen\";",
+    "",
+    "export async function load(listExpenses: () => Promise<unknown>): Promise<unknown> {",
+    "  return listExpenses();",
+    "}",
+  ]));
+  check("parse shadowed parameter", shadowed === null ? null : collectCalls(shadowed, 0), []);
+
+  const forwarded = parseTypeScript("case.ts", source([
+    "import { listExpenses } from \"../../api-client/sdk.gen\";",
+    "import * as api from \"../../api-client/sdk.gen\";",
+    "",
+    "export const loadAll = listExpenses;",
+    "export const loadOne = api.listExpenses;",
+    "const inner = listExpenses;",
+    "export { inner as loadInner };",
+    "const hidden = listExpenses;",
+  ]));
+  check("parse local exports", forwarded === null ? null : collectLocalExports(forwarded), {
+    loadAll: "loadAll",
+    loadOne: "loadOne",
+    loadInner: "inner",
+  });
+} finally {
+  rmSync(tmpRoot, { recursive: true, force: true });
+}
+
+if (failures.length > 0) {
+  throw new Error(`calls.test.ts failed:\n${failures.join("\n")}`);
+}
+console.log(`calls.test.ts: ${passed} checks passed`);

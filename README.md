@@ -148,7 +148,6 @@ The documentation for this release lives at [litespec.dev/7.0.0](https://litespe
 | `apps/analyzers/` | The Roslyn analyzers published as `LiteSpec.Analyzers`. |
 | `apps/maintain/` | The `litespec-maintain` tool: authoring checks and the provision index. |
 | `apps/site/` | The static site that publishes the standard at litespec.dev. |
-| `examples/` | Worked examples, including the Claimwick expense product. |
 
 ## Contributing
 

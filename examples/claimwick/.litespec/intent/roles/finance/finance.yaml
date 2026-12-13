@@ -1,8 +1,0 @@
-type: role
-id: role/finance
-title: Finance
-summary: Finance moves money for approved expenses.
-scope: platform
-excludes:
-- Finance does not decide expenses.
-- Finance does not submit expenses.

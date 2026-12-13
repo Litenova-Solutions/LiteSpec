@@ -114,7 +114,7 @@ All plain-text endpoints are formatted in `src/lib/agent-text.ts` from the same 
 
 | Route file | URL | What it writes |
 |:---|:---|:---|
-| `src/pages/index.astro` | `/` | The landing page: the hero with the headline and the two calls to action to the learning pages and the selection page, the `How It Works` steps with Claimwick artifacts, and the `Where to Go` entry list. |
+| `src/pages/index.astro` | `/` | The landing page: the hero with the headline and the calls to action to the learning pages, the selection page, and the UI Registry catalog. |
 | `src/pages/llms.txt.ts` | `/llms.txt` | The root agent index: how to use the site, the release index, every selection, every layer bundle, and the `AGENTS.md` block. Content type `text/plain`. |
 | `src/pages/[version]/standard/index.astro` | `/<version>/standard/` | The generated Standard overview: the six standard areas in order, then the stack folders under backend and frontend, each with its title, its first sentence and a link. It uses the normal docs frame with the sidebar and the breadcrumb. |
 | `src/pages/[version]/[...page].astro` | `/<version>/<path>/` | One HTML page per spec page: the sidebar tree (a dialog drawer with a filter on phones), the breadcrumb, the title, the meta row with the version and the scope pairs, the lead (the first sentence of the intent), the copy and Markdown tools, the rendered body, and the Previous and Next cards within the group. Pattern pages keep the same frame with the right column and add the pattern viewer. |
@@ -138,7 +138,7 @@ The page frame is a centered column flanked by visible side rails: `.frame` limi
 
 The fixed line icon set in `src/lib/icons.ts` follows the Lucide style on a 24px grid. Each named entry stores inner SVG markup: subject names such as `start`, `core`, `folder`, `server`, `monitor`, `shield`, `plug`, `book`, and `terminal`, and UI names such as `search`, `copy`, `check`, `eye`, `code`, and `expand`. `src/components/Icon.astro` renders one entry inline. An icon stays decorative unless given a `label`, and `github` keeps its own filled path.
 
-`src/lib/areas.ts` defines the five docs groups in display order with a label and icon per group: Learn (`learn`, `example`), Tutorial (`tutorial`), Guides (`guide`), Standard (`core`, `backend`, `frontend`, `quality`, `workspace`, `ext`), and Reference (`reference`, `tools`, `analyzers`, `maintain`). Grouping affects navigation only. The folders themselves never move. The same file maps each docs area to one display label through `areaLabel()`. The `intent` folder stands outside the groups behind a footer link, yet its pages still build at their URLs.
+`src/lib/areas.ts` defines the five docs groups in display order with a label and icon per group: Learn (`learn`), Tutorial (`tutorial`), Guides (`guide`), Standard (`core`, `backend`, `frontend`, `quality`, `workspace`, `ext`), and Reference (`reference`, `tools`, `analyzers`, `maintain`). Grouping affects navigation only. The folders themselves never move. The same file maps each docs area to one display label through `areaLabel()`. The `intent` folder stands outside the groups behind a footer link, yet its pages still build at their URLs.
 
 #### Components
 

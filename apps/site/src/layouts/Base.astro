@@ -41,8 +41,8 @@ const links = [
   { href: `/${version}/reference/`, label: "Reference", key: "reference" },
 ] as const;
 const agents = { href: `/${version}/select/`, label: "Use with Agents", key: "agents" } as const;
-// The active header entry follows the docs area in the URL: Learn holds learn
-// and the worked example, Guides holds the tutorials and how-to guides, Screens
+// The active header entry follows the docs area in the URL: Learn holds the
+// learn pages, Guides holds the tutorials and how-to guides, Screens
 // holds the Jobs-First UI pages, UI Registry holds its catalog, and Standard
 // and Reference hold their groups.
 const segments = Astro.url.pathname.split("/").filter((part) => part.length > 0);
@@ -50,7 +50,7 @@ const area = segments.length >= 2 ? segments[1] : "";
 const sub = segments.length >= 3 ? segments[2] : "";
 const fromPath =
   area === "select" ? agents.key
-  : area === "learn" || area === "example" ? "learn"
+  : area === "learn" ? "learn"
   : area === "guide" || area === "tutorial" ? "guides"
   : area === "core" && (sub === "ui-ia" || sub === "ui-verification") ? "screens"
   : area === "core" || area === "packs" || area === "quality" || area === "workspace" || area === "ext" || area === "standard" ? "standard"

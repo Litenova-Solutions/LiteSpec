@@ -65,6 +65,10 @@ internal static class Descriptors
     private static readonly Provision NoControllers = Provision.Of("packs/dotnet/api", "exclude-mvc-controllers-from-the-stack");
     /// <summary>The provision the related descriptors enforce: stage aggregate writes through repositories (litespec/packs/dotnet/persistence#stage-aggregate-writes-through-repositories).</summary>
     private static readonly Provision RepositoryWrites = Provision.Of("packs/dotnet/persistence", "stage-aggregate-writes-through-repositories");
+    /// <summary>The provision the related descriptors enforce: commit each command pipeline once (litespec/core/backend-persistence#commit-each-command-pipeline-once).</summary>
+    private static readonly Provision SingleCommit = Provision.Of("core/backend-persistence", "commit-each-command-pipeline-once");
+    /// <summary>The provision the related descriptors enforce: scope tenant-owned records (litespec/core/tenancy#scope-tenant-owned-records).</summary>
+    private static readonly Provision TenantScopedRecords = Provision.Of("core/tenancy", "scope-tenant-owned-records");
     /// <summary>The provision the related descriptors enforce: name asynchronous operations completely (litespec/workspace/naming#reveal-asynchrony-and-cancellation-in-operation-names).</summary>
     private static readonly Provision AsyncNames = Provision.Of("workspace/naming", "reveal-asynchrony-and-cancellation-in-operation-names");
     /// <summary>The provision the related descriptors enforce: keep implementation style consistent (litespec/packs/dotnet/naming#keep-implementation-style-consistent).</summary>
@@ -245,11 +249,11 @@ internal static class Descriptors
         "'{0}' belongs to the '{1}' aggregate; construct it through the root instead of here",
         "Application, WebApi, reactions and jobs call only the root's named factories and methods with plain inputs. They never construct an entity or value object that belongs to an aggregate.");
 
-    /// <summary>The LS1015 descriptor: Non-root type exposes public mutation.</summary>
+    /// <summary>The LS1015 descriptor: Aggregate type exposes public mutation.</summary>
     public static readonly DiagnosticDescriptor LS1015 = Create("LS1015", DomainCategory, ChildEntities,
-        "Non-root type exposes public mutation",
-        "'{0}' is a non-root type of the '{1}' aggregate; {2}",
-        "Only the root changes its aggregate: entities and value objects inside an aggregate have no public setters, no public constructors and no public mutable collections.");
+        "Aggregate type exposes public mutation",
+        "'{0}' belongs to the '{1}' aggregate; {2}",
+        "Aggregate roots, child entities, and value objects expose no public or internal setters, no public constructors, and no mutable collections.");
 
     /// <summary>The LS1016 descriptor: Aggregate references another aggregate by object.</summary>
     public static readonly DiagnosticDescriptor LS1016 = Create("LS1016", DomainCategory, TypedAggregateRefs,
@@ -653,6 +657,18 @@ internal static class Descriptors
         "Architectural suffix placed in the wrong folder",
         "'{0}' uses architectural suffix '{1}' and must live under '{2}'",
         "Every architectural suffix belongs to one fixed folder: I*Port in Ports/{Port}/, *Adapter in Infrastructure/{Port}/, *ReadModel in ReadModels/{Plural}/, *EventHandler in Application/Reactions/On{Event}/, *ProcessOrchestrator and *ProcessState in Application/Processes/{Process}/, and *ModelConfiguration or *StoreConfiguration in Infrastructure/Persistence/.");
+
+    /// <summary>The LS2062 descriptor: Handler or repository calls SaveChanges directly.</summary>
+    public static readonly DiagnosticDescriptor LS2062 = Create("LS2062", LayersCategory, SingleCommit,
+        "Handler or repository commits directly",
+        "'{0}' calls '{1}'; leave persistence commits to the command pipeline post-handler",
+        "Handlers and repositories stage changes only; the command pipeline post-handler commits once per command.");
+
+    /// <summary>The LS2063 descriptor: Tenant-scoped query omits tenant filter.</summary>
+    public static readonly DiagnosticDescriptor LS2063 = Create("LS2063", LayersCategory, TenantScopedRecords,
+        "Tenant-scoped query omits tenant filter",
+        "Query handler '{0}' queries '{1}' without filtering by tenant or calling ForTenant",
+        "Every tenant-scoped query handler filters persistence queries to the verified tenant context.");
 
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,

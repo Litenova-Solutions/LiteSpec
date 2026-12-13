@@ -6,13 +6,13 @@ using __NAMESPACE__.WebApi.Composition;
 HostTelemetry.UseW3cTraceContext();
 
 var builder = WebApplication.CreateBuilder(args);
-builder.AddSampleTelemetry("__SCOPE__-api");
+builder.AddTelemetry("__SCOPE__-api");
 
 var health = new HealthModule();
 builder.Services
     .AddPlatform(builder.Configuration, new BackendHostOptions(builder.Environment.IsDevelopment()))
     .AddModules(health);
-builder.Services.AddSampleWeb(builder.Configuration);
+builder.Services.AddWeb(builder.Configuration);
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddDevelopmentSignIn();
@@ -35,7 +35,7 @@ if (app.Environment.IsDevelopment())
     app.MapDevelopmentSignIn();
 }
 
-app.MapSampleHealth();
+app.MapHealth();
 health.MapEndpoints(app);
 
 app.Run();

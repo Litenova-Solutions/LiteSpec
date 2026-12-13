@@ -15,34 +15,34 @@ public sealed class ScaffoldScreenTests
     [Fact]
     public void ScaffoldWritesTheTemplateItsArchetypeMapsTo()
     {
-        using var temp = PrepareClaimwick();
+        using var temp = PrepareLibrary();
 
-        var result = TestCli.Run("scaffold", "screen/claimwick-app.expense-list", "--root", temp.Path);
+        var result = TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Template: ListPage", result.Stdout, StringComparison.Ordinal);
-        var text = File.ReadAllText(RoutePath(temp.Path, "expenses"));
+        var text = File.ReadAllText(RoutePath(temp.Path, "loan-list"));
         Assert.Equal("<script module lang=\"ts\">", text.Split('\n')[0]);
-        Assert.Contains("export const litespec = { implements: \"screen/claimwick-app.expense-list\" } as const satisfies LiteSpecMark;", text);
+        Assert.Contains("export const litespec = { implements: \"screen/library-app.loan-list\" } as const satisfies LiteSpecMark;", text);
         Assert.Contains("import ListPage, { type ListPageLabels, type ListRow } from \"#lib/components/blocks/ListPage.svelte\";", text);
         Assert.Equal(new[] { "ListPage" }, PageTemplatesImported(text));
     }
 
     /// <summary>Each archetype's route imports the template its mapping names, and no other page template.</summary>
-    /// <param name="screen">The Claimwick screen id.</param>
+    /// <param name="screen">The library screen id.</param>
     /// <param name="template">The template the archetype maps to, by component name.</param>
     /// <param name="folder">The route folder of the screen, relative to the web app's routes folder.</param>
     [Theory]
-    [InlineData("screen/claimwick-app.home", "HomePage", "")]
-    [InlineData("screen/claimwick-app.new-expense", "FormPage", "expenses/new")]
-    [InlineData("screen/claimwick-app.expense-record", "DetailPage", "expenses/[expenseId]")]
-    [InlineData("screen/claimwick-app.expense-decision", "WorkbenchPage", "expenses/[expenseId]/decision")]
-    [InlineData("screen/claimwick-app.expense-submitted", "OutcomePage", "expenses/[expenseId]/submitted")]
-    [InlineData("screen/claimwick-app.report", "ReportPage", "reports")]
-    [InlineData("screen/claimwick-app.settings", "SettingsPage", "settings")]
+    [InlineData("screen/library-app.loans", "HomePage", "loans")]
+    [InlineData("screen/library-app.register-copy", "FormPage", "register-copy")]
+    [InlineData("screen/library-app.loan", "DetailPage", "loans/[loan]")]
+    [InlineData("screen/library-app.loan-review", "WorkbenchPage", "loans/[loanId]/review")]
+    [InlineData("screen/library-app.loan-outcome", "OutcomePage", "loans/[loanId]/submitted")]
+    [InlineData("screen/library-app.loan-report", "ReportPage", "loan-report")]
+    [InlineData("screen/library-app.settings", "SettingsPage", "settings")]
     public void ScaffoldWritesEachArchetypeItsMappedTemplate(string screen, string template, string folder)
     {
-        using var temp = PrepareClaimwick();
+        using var temp = PrepareLibrary();
 
         var result = TestCli.Run("scaffold", screen, "--root", temp.Path);
 
@@ -55,25 +55,25 @@ public sealed class ScaffoldScreenTests
     [Fact]
     public void ScaffoldLooksUpTheContractByTheScreenId()
     {
-        using var temp = PrepareClaimwick();
+        using var temp = PrepareLibrary();
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/claimwick-app.expense-list", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(RoutePath(temp.Path, "expenses"));
+        var text = File.ReadAllText(RoutePath(temp.Path, "loan-list"));
         Assert.Contains("import { screens, entryPointFormats } from \"#lib/app/screen-contracts.generated.ts\";", text);
-        Assert.Contains("const contract = screens[\"screen/claimwick-app.expense-list\"];", text);
+        Assert.Contains("const contract = screens[\"screen/library-app.loan-list\"];", text);
     }
 
     /// <summary>The labels of a list route name every column the contract names.</summary>
     [Fact]
     public void ScaffoldListLabelsNameEveryColumn()
     {
-        using var temp = PrepareClaimwick();
+        using var temp = PrepareLibrary();
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/claimwick-app.expense-list", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path).Status);
 
-        var labels = LabelsOf(File.ReadAllText(RoutePath(temp.Path, "expenses")));
-        foreach (var column in new[] { "expenseId", "description", "amount", "state", "submittedAt", "hasReceipt" })
+        var labels = LabelsOf(File.ReadAllText(RoutePath(temp.Path, "loan-list")));
+        foreach (var column in new[] { "loan", "copy", "reader", "dueDate" })
         {
             Assert.Matches($"\\b{column}: \"", labels);
         }
@@ -83,12 +83,12 @@ public sealed class ScaffoldScreenTests
     [Fact]
     public void ScaffoldFormLabelsNameEveryField()
     {
-        using var temp = PrepareClaimwick();
+        using var temp = PrepareLibrary();
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/claimwick-app.new-expense", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.register-copy", "--root", temp.Path).Status);
 
-        var labels = LabelsOf(File.ReadAllText(RoutePath(temp.Path, "expenses/new")));
-        foreach (var field in new[] { "amount", "currency", "description", "receipt" })
+        var labels = LabelsOf(File.ReadAllText(RoutePath(temp.Path, "register-copy")));
+        foreach (var field in new[] { "copyId", "shelf" })
         {
             Assert.Matches($"\\b{field}: \\{{ label:", labels);
         }
@@ -98,10 +98,10 @@ public sealed class ScaffoldScreenTests
     [Fact]
     public void ScaffoldWritesTheCustomRouteForAScreenWithNoArchetype()
     {
-        using var temp = PrepareClaimwick();
+        using var temp = PrepareLibrary();
         WriteAboutScreen(temp.Path);
 
-        var result = TestCli.Run("scaffold", "screen/claimwick-app.about", "--root", temp.Path);
+        var result = TestCli.Run("scaffold", "screen/library-app.about", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Template: PageFrame", result.Stdout, StringComparison.Ordinal);
@@ -115,10 +115,10 @@ public sealed class ScaffoldScreenTests
     [Fact]
     public void ScaffoldSecondRunSkipsEveryFile()
     {
-        using var temp = PrepareClaimwick();
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/claimwick-app.expense-list", "--root", temp.Path).Status);
+        using var temp = PrepareLibrary();
+        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path).Status);
 
-        var result = TestCli.Run("scaffold", "screen/claimwick-app.expense-list", "--root", temp.Path);
+        var result = TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Skipped (exists)", result.Stdout);
@@ -129,12 +129,12 @@ public sealed class ScaffoldScreenTests
     [Fact]
     public void ScaffoldLeavesAnExistingRouteAlone()
     {
-        using var temp = PrepareClaimwick();
-        var file = RoutePath(temp.Path, "expenses");
+        using var temp = PrepareLibrary();
+        var file = RoutePath(temp.Path, "loan-list");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "<p>Kept.</p>\n");
 
-        var result = TestCli.Run("scaffold", "screen/claimwick-app.expense-list", "--root", temp.Path);
+        var result = TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Equal("<p>Kept.</p>\n", File.ReadAllText(file));
@@ -145,26 +145,26 @@ public sealed class ScaffoldScreenTests
     [Fact]
     public void ScaffoldDiffPrintsStartingRouteWithoutWriting()
     {
-        using var temp = PrepareClaimwick();
+        using var temp = PrepareLibrary();
 
-        var result = TestCli.Run("scaffold", "screen/claimwick-app.expense-list", "--root", temp.Path, "--diff");
+        var result = TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path, "--diff");
 
         Assert.Equal(0, result.Status);
-        Assert.Contains("--- apps/web/src/routes/expenses/+page.svelte", result.Stdout.Replace(Path.DirectorySeparatorChar, '/'));
+        Assert.Contains("--- apps/catalog/src/routes/loan-list/+page.svelte", result.Stdout.Replace(Path.DirectorySeparatorChar, '/'));
         Assert.Contains("<ListPage", result.Stdout, StringComparison.Ordinal);
-        Assert.False(File.Exists(RoutePath(temp.Path, "expenses")), "no file written");
+        Assert.False(File.Exists(RoutePath(temp.Path, "loan-list")), "no file written");
     }
 
     /// <summary>A parameterized screen route maps braces to brackets in the route folder.</summary>
     [Fact]
     public void ScaffoldMapsRouteParametersToBrackets()
     {
-        using var temp = PrepareClaimwick();
+        using var temp = PrepareLibrary();
 
-        var result = TestCli.Run("scaffold", "screen/claimwick-app.expense-record", "--root", temp.Path);
+        var result = TestCli.Run("scaffold", "screen/library-app.loan", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        Assert.True(File.Exists(RoutePath(temp.Path, "expenses/[expenseId]")), "parameterized route file");
+        Assert.True(File.Exists(RoutePath(temp.Path, "loans/[loan]")), "parameterized route file");
     }
 
     /// <summary>A form route fills its route-bound field from the route parameter, and a form with no route-bound field reads no route.</summary>
@@ -172,16 +172,16 @@ public sealed class ScaffoldScreenTests
     [Fact]
     public void ScaffoldFillsARouteBoundFieldFromTheRouteParameter()
     {
-        using var temp = PrepareClaimwick();
+        using var temp = PrepareLibrary();
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/claimwick-app.expense-erasure", "--root", temp.Path).Status);
-        var bound = File.ReadAllText(RoutePath(temp.Path, "expenses/[expenseId]/erasure"));
+        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-extend", "--root", temp.Path).Status);
+        var bound = File.ReadAllText(RoutePath(temp.Path, "loans/[loanId]/extend"));
         Assert.Contains("import { page } from \"$app/state\";", bound, StringComparison.Ordinal);
-        Assert.Contains("  \"use-case/spending.erase-personal-data\": { expense: page.params.expenseId },", bound, StringComparison.Ordinal);
-        Assert.Contains("const payload: FormValues = { ...submitted, ...fromRoute[\"use-case/spending.erase-personal-data\"] };", bound, StringComparison.Ordinal);
+        Assert.Contains("  \"use-case/lending.extend-loan\": { loanId: page.params.loanId },", bound, StringComparison.Ordinal);
+        Assert.Contains("const payload: FormValues = { ...submitted, ...fromRoute[\"use-case/lending.extend-loan\"] };", bound, StringComparison.Ordinal);
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/claimwick-app.new-expense", "--root", temp.Path).Status);
-        var unbound = File.ReadAllText(RoutePath(temp.Path, "expenses/new"));
+        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.register-copy", "--root", temp.Path).Status);
+        var unbound = File.ReadAllText(RoutePath(temp.Path, "register-copy"));
         Assert.DoesNotContain("$app/state", unbound, StringComparison.Ordinal);
         Assert.DoesNotContain("fromRoute", unbound, StringComparison.Ordinal);
     }
@@ -252,48 +252,63 @@ public sealed class ScaffoldScreenTests
         Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "web", "src", "routes", "loans", "review", "+page.svelte")), "no file written");
     }
 
-    /// <summary>Copies the Claimwick consumer to a temp folder and removes its page files, so scaffold writes each route.</summary>
-    /// <returns>The temp folder holding the copy; the caller deletes it.</returns>
-    private static TempFolder PrepareClaimwick()
+    /// <summary>Prepares the large fixture copy, removes its page files, and writes the screens these tests scaffold.</summary>
+    /// <returns>The temp folder holding the prepared fixture; the caller deletes it.</returns>
+    private static TempFolder PrepareLibrary()
     {
-        var temp = TestCli.Temp("scaffold-claimwick");
-        CopyTree(Path.Combine(TestCli.Repository, "examples", "claimwick"), temp.Path);
+        var temp = ModelFixture.Prepare("large");
 
         foreach (var page in Directory.GetFiles(temp.Path, "+page.svelte", SearchOption.AllDirectories))
         {
             File.Delete(page);
         }
 
+        WriteScreen(temp.Path, "library-app.loan-list", "Loan List", "/loan-list", "list", ["use-case/lending.list-loans"]);
+        WriteScreen(temp.Path, "library-app.register-copy", "Register Copy", "/register-copy", "form", ["use-case/lending.register-copy"]);
+        WriteScreen(temp.Path, "library-app.loan-review", "Loan Review", "/loans/{loanId}/review", "workbench", ["use-case/lending.read-loan", "use-case/lending.extend-loan", "use-case/lending.return-copy"]);
+        WriteScreen(temp.Path, "library-app.loan-outcome", "Loan Outcome", "/loans/{loanId}/submitted", "outcome", ["use-case/lending.extend-loan"]);
+        WriteScreen(temp.Path, "library-app.loan-report", "Loan Report", "/loan-report", "report", ["use-case/lending.list-loans"]);
+        WriteScreen(temp.Path, "library-app.settings", "Library Settings", "/settings", "settings", ["use-case/lending.extend-loan", "use-case/lending.return-copy"]);
+        WriteScreen(temp.Path, "library-app.loan-extend", "Extend Loan", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"]);
+
         return temp;
     }
 
-    /// <summary>Copies a folder tree, leaving out installed packages and build output.</summary>
-    /// <param name="source">The folder to copy.</param>
-    /// <param name="target">The folder receiving the copy.</param>
-    private static void CopyTree(string source, string target)
+    /// <summary>Writes one screen record into the library app entry point of a prepared fixture copy.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="name">The screen name after the prefix, such as library-app.loan-list.</param>
+    /// <param name="title">The screen title.</param>
+    /// <param name="route">The screen route.</param>
+    /// <param name="archetype">The screen archetype.</param>
+    /// <param name="offers">The offered use-case identifiers, in record order.</param>
+    private static void WriteScreen(string root, string name, string title, string route, string archetype, string[] offers)
     {
-        var skipped = new[] { "node_modules", ".svelte-kit", "bin", "obj" };
-
-        foreach (var directory in Directory.GetDirectories(source, "*", SearchOption.AllDirectories)
-            .Where(directory => !directory.Split(Path.DirectorySeparatorChar).Any(skipped.Contains)))
-        {
-            Directory.CreateDirectory(Path.Combine(target, Path.GetRelativePath(source, directory)));
-        }
-
-        foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories)
-            .Where(file => !file.Split(Path.DirectorySeparatorChar).Any(skipped.Contains)))
-        {
-            File.Copy(file, Path.Combine(target, Path.GetRelativePath(source, file)));
-        }
+        var folder = Path.Combine(root, ".litespec", "behavior", "entry-points", "library-app", "screens", name);
+        Directory.CreateDirectory(folder);
+        var yaml = "type: screen\n"
+            + $"id: screen/{name}\n"
+            + $"title: {title}\n"
+            + $"summary: {title} screen written by the test.\n"
+            + $"route: {route}\n"
+            + "offers:\n"
+            + string.Concat(offers.Select(offer => $"- {offer}\n"))
+            + $"job: The reader uses the {title} screen.\n"
+            + $"archetype: {archetype}\n"
+            + "states:\n"
+            + "- name: loading\n"
+            + "  shows: The facts show as placeholders while they load.\n"
+            + "- name: error\n"
+            + "  shows: The page says the facts are unavailable and offers to try again.\n";
+        File.WriteAllText(Path.Combine(folder, $"{name}.yaml"), yaml);
     }
 
-    /// <summary>The route file of a web app route folder, such as expenses/[expenseId] for the expense record.</summary>
+    /// <summary>The route file of a web app route folder, such as loans/[loan] for the loan record.</summary>
     /// <param name="root">The consumer root.</param>
     /// <param name="folder">The route folder under the web app routes, empty for the root route.</param>
     /// <returns>The route file path.</returns>
     private static string RoutePath(string root, string folder)
     {
-        var parts = new List<string> { root, "apps", "web", "src", "routes" };
+        var parts = new List<string> { root, "apps", "catalog", "src", "routes" };
         parts.AddRange(folder.Split('/', StringSplitOptions.RemoveEmptyEntries));
         parts.Add("+page.svelte");
         return Path.Combine([.. parts]);
@@ -315,17 +330,17 @@ public sealed class ScaffoldScreenTests
         return start < 0 || end < 0 ? "" : text[start..end];
     }
 
-    /// <summary>Writes a screen with no archetype, in the Claimwick claimwick-app entry point.</summary>
-    /// <param name="root">The prepared Claimwick copy.</param>
+    /// <summary>Writes a screen with no archetype, in the library-app entry point.</summary>
+    /// <param name="root">The prepared library copy.</param>
     private static void WriteAboutScreen(string root)
     {
-        var folder = Path.Combine(root, ".litespec", "behavior", "entry-points", "claimwick-app", "screens", "claimwick-app.about");
+        var folder = Path.Combine(root, ".litespec", "behavior", "entry-points", "library-app", "screens", "library-app.about");
         Directory.CreateDirectory(folder);
         File.WriteAllText(
-            Path.Combine(folder, "claimwick-app.about.yaml"),
+            Path.Combine(folder, "library-app.about.yaml"),
             """
             type: screen
-            id: screen/claimwick-app.about
+            id: screen/library-app.about
             title: About
             summary: A page that says what the product is for.
             route: /about

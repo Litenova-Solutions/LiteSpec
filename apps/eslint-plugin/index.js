@@ -1,13 +1,14 @@
 // The @litespec/eslint-plugin package. Raw colors live only in app.css,
 // route files import only components, domain pieces, app glue, module entry
-// points, and generated contracts, assertions stay const, blocks carry no
-// style element, scroll sideways only as keyboard regions, switch layout at
-// the medium or large container width, a route renders the page template its
-// screen names, direction classes stay logical, dates
-// never come from a date-only literal, and blocks never import module
-// internals or routes, so the
-// recommended flat config applies each rule to the app files it covers. A
-// consumer enables the set with one spread:
+// points, and generated contracts, assertions stay const, blocks and domain
+// components carry no style element, scroll sideways only as keyboard
+// regions, switch layout at the medium or large container width, set no
+// spacing, sizing, typography, color, border, radius, shadow, arbitrary
+// value or inline style in a route or a domain component, render the page
+// template a screen names, keep direction classes logical, never take dates
+// from a date-only literal, and blocks never import module internals or
+// routes, so the recommended flat config applies each rule to the app files
+// it covers. A consumer enables the set with one spread:
 //
 // import litespec from "@litespec/eslint-plugin";
 // export default [...litespec.configs.recommended];
@@ -61,9 +62,12 @@ const plugin = {
  * the spread works on its own. Each rule then applies only to the files it
  * covers: raw colors and date-only constructor strings are refused in every
  * app file, route imports and style elements in route files, non-const
- * assertions in routes, modules, and domain files, and the block rules and
- * the logical direction rule in reusable blocks. Generated contracts and the
- * app API client keep their assertions.
+ * assertions in routes, modules, and domain files, the block rules and the
+ * logical direction rule in reusable blocks, and the style element,
+ * unpaired overflow-x, small-container, logical-direction and layout
+ * vocabulary rules in domain components, so moving raw layout markup into
+ * src/lib/domain/ does not escape them. Generated contracts and the app API
+ * client keep their assertions.
  * @type {FlatConfig[]}
  */
 const recommended = [
@@ -101,21 +105,21 @@ const recommended = [
     },
   },
   {
-    files: ["src/routes/**", "src/lib/components/blocks/**"],
+    files: ["src/routes/**", "src/lib/components/blocks/**", "src/lib/domain/**/*.svelte"],
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/no-style-element": "error",
     },
   },
   {
-    files: ["src/lib/components/blocks/**"],
+    files: ["src/lib/components/blocks/**", "src/lib/domain/**/*.svelte"],
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/no-unpaired-overflow-x": "error",
     },
   },
   {
-    files: ["src/lib/components/blocks/**"],
+    files: ["src/lib/components/blocks/**", "src/lib/domain/**/*.svelte"],
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/no-sm-container-in-blocks": "error",
@@ -136,14 +140,14 @@ const recommended = [
     },
   },
   {
-    files: ["src/lib/components/blocks/**"],
+    files: ["src/lib/components/blocks/**", "src/lib/domain/**/*.svelte"],
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/logical-direction": "error",
     },
   },
   {
-    files: ["src/routes/**/*.svelte"],
+    files: ["src/routes/**/*.svelte", "src/lib/domain/**/*.svelte"],
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/route-layout-vocabulary": "error",

@@ -1,34 +1,37 @@
 using LiteSpec.Cli.Audit;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Tests.Model;
+using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
+using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Audit;
 
 /// <summary>Tests for audit route collection: the screen records and the routes file.</summary>
 public sealed class AuditRoutesTests
 {
-    static readonly string Root = Path.Combine(TestCli.Repository, "examples", "claimwick");
 
     /// <summary>Collection reads the static screen routes and skips the route with a parameter.</summary>
     /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "collection reads the static screen routes and skips the route with a parameter")]
     public void CollectsStaticScreenRoutes()
     {
-        var config = ConsumerConfig.Load(Root);
+        using var prepared = ModelFixture.Prepare("large");
+        var config = ConsumerConfig.Load(prepared.Path);
         var records = RecordReader.Read(config).Records;
 
         var routes = AuditRoutes.Collect(records);
 
-        // The static screens of the Claimwick records, with the use cases each one offers. Routes
-        // with a parameter (expense-record, expense-decision, and so on) are skipped.
+        // The static screens of the large fixture records, with the use cases each one offers. The
+        // parameterized loan route stays out because it holds a parameter.
         Assert.Equal(
             [
-                "/ screen/claimwick-app.home use-case/spending.list-expenses",
-                "/expenses screen/claimwick-app.expense-list use-case/spending.list-expenses",
-                "/expenses/new screen/claimwick-app.new-expense use-case/spending.submit-expense,use-case/spending.list-expenses",
-                "/reports screen/claimwick-app.report use-case/reporting.list-reimbursed-expenses,use-case/spending.export-expenses",
-                "/settings screen/claimwick-app.settings use-case/spending.change-receipt-threshold,use-case/spending.change-reminder-preference",
+                "/ screen/library-app.start ",
+                "/holds/new screen/library-app.place-hold use-case/lending.place-hold",
+                "/loans screen/library-app.loans use-case/lending.register-copy,use-case/lending.borrow-copy,use-case/lending.extend-loan,use-case/lending.list-loans,use-case/lending.return-copy,use-case/lending.place-hold,use-case/lending.cancel-hold,use-case/lending.retire-copy",
+                "/shelf-check screen/library-app.shelf-check use-case/lending.register-copy,use-case/lending.retire-copy",
+                "/sign-in screen/library-app.sign-in ",
             ],
             routes.Select(route => $"{route.Path} {route.Subject} {string.Join(",", route.OfferedIds)}").ToArray());
     }
@@ -128,5 +131,180 @@ public sealed class AuditRoutesTests
         Assert.Null(routes);
         Assert.Equal($"Routes file '{file}' entry 2 needs a path.", error);
     }
+
+    /// <summary>Parameterized detail and edit routes resolve from cast entries: braces, brackets and a colon name all fill.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "parameterized detail and edit routes resolve from cast entries")]
+    public void ResolvesParameterizedRoutesFromCastEntries()
+    {
+        var records = new[]
+        {
+            Screen("screen/app.expense-record", """{"route":"/expenses/{expenseId}","offers":["use-case/spending.read-expense"]}"""),
+            Screen("screen/app.expense-edit", """{"route":"/expenses/{expenseId}/edit","offers":["use-case/spending.submit-expense"]}"""),
+            Screen("screen/app.fare", """{"route":"/fares/{trainFareId}"}"""),
+            Screen("screen/app.person-detail", """{"route":"/people/[personId]"}"""),
+            Screen("screen/app.party-detail", """{"route":"/parties/:partyId"}"""),
+            CastEntry("figure", "figure/expense-1"),
+            CastEntry("figure", "figure/train-fare"),
+            CastEntry("person", "person/ava"),
+            CastEntry("party", "party/harbor-and-pine"),
+        };
+
+        var (routes, warnings) = AuditRoutes.CollectWithWarnings(records, records);
+
+        Assert.Empty(warnings);
+        Assert.Equal(
+            [
+                "/expenses/expense-1 screen/app.expense-record use-case/spending.read-expense",
+                "/expenses/expense-1/edit screen/app.expense-edit use-case/spending.submit-expense",
+                "/fares/train-fare screen/app.fare ",
+                "/parties/harbor-and-pine screen/app.party-detail ",
+                "/people/ava screen/app.person-detail ",
+            ],
+            routes.Select(route => $"{route.Path} {route.Subject} {string.Join(",", route.OfferedIds)}").ToArray());
+    }
+
+    /// <summary>An aggregate named by the parameter stem resolves from the first cast entry of that aggregate.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "an aggregate named by the parameter stem resolves from the first cast entry of that aggregate")]
+    public void ResolvesParameterizedRouteThroughMatchingAggregate()
+    {
+        var records = new[]
+        {
+            Screen("screen/app.expense-record", """{"route":"/expenses/{expenseId}"}"""),
+            TestModel.Record("aggregate", "aggregate/spending.expense", "aggregate.yaml", "{}"),
+            CastEntry("figure", "figure/expense-1"),
+        };
+
+        var (routes, warnings) = AuditRoutes.CollectWithWarnings(records, records);
+
+        Assert.Empty(warnings);
+        Assert.Equal(["/expenses/expense-1"], routes.Select(route => route.Path).ToArray());
+    }
+
+    /// <summary>An explicit routeParams value wins over the cast entry, on the screen record and on the cast page.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "an explicit routeParams value wins over the cast entry")]
+    public void ResolvesParameterizedRoutesFromExplicitRouteParams()
+    {
+        var records = new[]
+        {
+            Screen("screen/app.expense-record", """{"route":"/expenses/{expenseId}","routeParams":{"expenseId":"explicit-9"}}"""),
+            Screen("screen/app.receipt", """{"route":"/receipts/{receiptId}"}"""),
+            TestModel.Record("cast", "cast/app", "cast.yaml", """{"routeParams":{"receiptId":"receipt-7"}}"""),
+            CastEntry("figure", "figure/expense-1"),
+        };
+
+        var (routes, warnings) = AuditRoutes.CollectWithWarnings(records, records);
+
+        Assert.Empty(warnings);
+        Assert.Equal(
+            ["/expenses/explicit-9", "/receipts/receipt-7"],
+            routes.Select(route => route.Path).ToArray());
+    }
+
+    /// <summary>Route parameter values declared as name and value entries resolve like the object form.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "route parameter values declared as name and value entries resolve")]
+    public void ResolvesParameterizedRouteFromRouteParamsArray()
+    {
+        var records = new[]
+        {
+            Screen("screen/app.expense-record", """{"route":"/expenses/{expenseId}","routeParams":[{"name":"expenseId","value":"array-3"}]}"""),
+        };
+
+        var (routes, warnings) = AuditRoutes.CollectWithWarnings(records, records);
+
+        Assert.Empty(warnings);
+        Assert.Equal(["/expenses/array-3"], routes.Select(route => route.Path).ToArray());
+    }
+
+    /// <summary>An empty routeParams value does not resolve; the cast entry fills the parameter instead.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "an empty routeParams value falls back to the cast entry")]
+    public void EmptyRouteParamsValueFallsBackToCastEntry()
+    {
+        var records = new[]
+        {
+            Screen("screen/app.expense-record", """{"route":"/expenses/{expenseId}","routeParams":{"expenseId":""}}"""),
+            CastEntry("figure", "figure/expense-1"),
+        };
+
+        var (routes, warnings) = AuditRoutes.CollectWithWarnings(records, records);
+
+        Assert.Empty(warnings);
+        Assert.Equal(["/expenses/expense-1"], routes.Select(route => route.Path).ToArray());
+    }
+
+    /// <summary>A parameterized route no cast entry resolves is left out and reports a warning naming the parameter.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "a parameterized route no cast entry resolves reports a warning naming the parameter")]
+    public void ReportsWarningForUnresolvedParameterizedRoute()
+    {
+        var records = new[]
+        {
+            Screen("screen/claimwick-app.expense-record", """{"route":"/expenses/{expenseId}"}"""),
+            CastEntry("person", "person/ava"),
+        };
+
+        var (routes, warnings) = AuditRoutes.CollectWithWarnings(records, records);
+
+        Assert.Empty(routes);
+        Assert.Equal(
+            ["Warning: screen 'screen/claimwick-app.expense-record' route '/expenses/{expenseId}' was not audited: cast.yaml holds no entry for parameter 'expenseId' and no routeParams value names it. Pass --routes with a concrete path to audit this route."],
+            warnings);
+    }
+
+    /// <summary>A route with two parameters where one resolves is still left out, and the warning names only the unresolved one.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "a route with one unresolved parameter is left out and the warning names only that parameter")]
+    public void ReportsWarningNamingOnlyTheUnresolvedParameter()
+    {
+        var records = new[]
+        {
+            Screen("screen/app.report-expense", """{"route":"/reports/{reportId}/expenses/{expenseId}"}"""),
+            CastEntry("figure", "figure/expense-1"),
+        };
+
+        var (routes, warnings) = AuditRoutes.CollectWithWarnings(records, records);
+
+        Assert.Empty(routes);
+        Assert.Equal(
+            ["Warning: screen 'screen/app.report-expense' route '/reports/{reportId}/expenses/{expenseId}' was not audited: cast.yaml holds no entry for parameter 'reportId' and no routeParams value names it. Pass --routes with a concrete path to audit this route."],
+            warnings);
+    }
+
+    /// <summary>A catch-all route has no parameter name to resolve and reports a warning for the star.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "a catch-all route reports a warning for the star")]
+    public void ReportsWarningForCatchAllRoute()
+    {
+        var records = new[]
+        {
+            Screen("screen/app.files", """{"route":"/files/*"}"""),
+            CastEntry("figure", "figure/expense-1"),
+        };
+
+        var (routes, warnings) = AuditRoutes.CollectWithWarnings(records, records);
+
+        Assert.Empty(routes);
+        Assert.Equal(
+            ["Warning: screen 'screen/app.files' route '/files/*' was not audited: cast.yaml holds no entry for parameter '*' and no routeParams value names it. Pass --routes with a concrete path to audit this route."],
+            warnings);
+    }
+
+    /// <summary>Builds one screen record from its JSON fields.</summary>
+    /// <param name="id">The screen id.</param>
+    /// <param name="json">The record fields as one JSON object.</param>
+    /// <returns>The screen record the file reader yields.</returns>
+    static Record Screen(string id, string json) =>
+        TestModel.Record("screen", id, "screen.yaml", json);
+
+    /// <summary>Builds one cast entry record.</summary>
+    /// <param name="type">The cast entry type.</param>
+    /// <param name="id">The cast entry id.</param>
+    /// <returns>The cast entry record the file reader yields.</returns>
+    static Record CastEntry(string type, string id) =>
+        TestModel.Record(type, id, "cast.yaml", "{}");
 
 }

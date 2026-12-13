@@ -3,7 +3,7 @@ using LiteSpec.Analyzers.Tests.Support;
 
 namespace LiteSpec.Analyzers.Tests.Domain;
 
-/// <summary>Tests for LS1015, public mutation surface on non-root aggregate types.</summary>
+/// <summary>Tests for LS1015, mutation surface on aggregate types, the root included.</summary>
 public sealed class AggregateMutationAnalyzerTests
 {
     private const string Stubs = """
@@ -105,11 +105,61 @@ public sealed class AggregateMutationAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
-    /// <summary>LS1015 accepts the aggregate root with public surface.</summary>
+    /// <summary>LS1015 reports a public setter on the aggregate root.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#model-child-entities-as-sealed-classes</proves>
-    [Fact(DisplayName = "LS1015 accepts the aggregate root with public surface")]
-    public Task AcceptsTheAggregateRoot() =>
+    [Fact(DisplayName = "LS1015 reports a public setter on the aggregate root")]
+    public Task ReportsAPublicSetterOnTheAggregateRoot() =>
+        Verify.AnalyzerAsync<AggregateMutationAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    using Claimwick.Spending.Domain;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        private Expense(ExpenseId id)
+                        {
+                        }
+
+                        public int Total { get; {|LS1015:set|}; }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1015 reports an internal setter on the aggregate root.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#model-child-entities-as-sealed-classes</proves>
+    [Fact(DisplayName = "LS1015 reports an internal setter on the aggregate root")]
+    public Task ReportsAnInternalSetterOnTheAggregateRoot() =>
+        Verify.AnalyzerAsync<AggregateMutationAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    using Claimwick.Spending.Domain;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        private Expense(ExpenseId id)
+                        {
+                        }
+
+                        public int Total { get; internal {|LS1015:set|}; }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1015 reports a mutable collection on the aggregate root.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#model-child-entities-as-sealed-classes</proves>
+    [Fact(DisplayName = "LS1015 reports a mutable collection on the aggregate root")]
+    public Task ReportsAMutableCollectionOnTheAggregateRoot() =>
         Verify.AnalyzerAsync<AggregateMutationAnalyzer>(
             [
                 ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
@@ -121,13 +171,73 @@ public sealed class AggregateMutationAnalyzerTests
 
                     public sealed class Expense : AggregateRoot<ExpenseId>
                     {
-                        public Expense(ExpenseId id)
+                        public List<int> {|LS1015:Lines|} { get; } = new List<int>();
+
+                        public int[] {|LS1015:Scores|} { get; } = new int[0];
+
+                        internal Dictionary<int, int> {|LS1015:Tags|} { get; } = new Dictionary<int, int>();
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1015 reports a public constructor on the aggregate root.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#model-child-entities-as-sealed-classes</proves>
+    [Fact(DisplayName = "LS1015 reports a public constructor on the aggregate root")]
+    public Task ReportsAPublicConstructorOnTheAggregateRoot() =>
+        Verify.AnalyzerAsync<AggregateMutationAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    using Claimwick.Spending.Domain;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public {|LS1015:Expense|}(ExpenseId id)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1015 accepts an aggregate root with a private set, an init accessor, a read-only collection, a static factory and hydration constructors.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#model-child-entities-as-sealed-classes</proves>
+    [Fact(DisplayName = "LS1015 accepts an aggregate root with a private set, an init accessor, a read-only collection, a static factory and hydration constructors")]
+    public Task AcceptsAnAggregateRootWithPrivateSetInitAndReadOnlyCollections() =>
+        Verify.AnalyzerAsync<AggregateMutationAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    using System.Collections.Generic;
+                    using Claimwick.Spending.Domain;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        internal Expense()
                         {
                         }
 
-                        public int Total { get; set; }
+                        private Expense(ExpenseId id)
+                        {
+                        }
 
-                        public List<int> Lines { get; } = new List<int>();
+                        public static Expense Submit(ExpenseId id)
+                        {
+                            return new Expense(id);
+                        }
+
+                        public int Total { get; private set; }
+
+                        public int Count { get; init; }
+
+                        public IReadOnlyList<int> Lines { get; } = new List<int>();
                     }
                     """),
             ],

@@ -1,0 +1,391 @@
+using LiteSpec.Analyzers.Rules.Layers.Application;
+using LiteSpec.Analyzers.Tests.Support;
+
+namespace LiteSpec.Analyzers.Tests.Layers;
+
+/// <summary>Tests for LS2062, the handler or repository commit rule.</summary>
+public sealed class SaveChangesInHandlerOrRepoAnalyzerTests
+{
+    /// <summary>LS2062 reports a command handler calling SaveChangesAsync on a document session.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 reports a command handler calling SaveChangesAsync on a document session")]
+    public Task ReportsACommandHandlerCallingSaveChangesAsyncOnASession() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+            using Marten;
+
+            namespace Marten
+            {
+                public interface IDocumentSession
+                {
+                    void Store(object entity);
+                    Task SaveChangesAsync();
+                }
+            }
+
+            namespace Shop.Orders
+            {
+                public sealed record PlaceOrderCommand(int Quantity);
+
+                internal sealed class PlaceOrderCommandHandler(IDocumentSession session)
+                {
+                    public async Task HandleAsync(PlaceOrderCommand command)
+                    {
+                        session.Store(command);
+                        await session.{|LS2062:SaveChangesAsync|}();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2062 reports a repository calling SaveChanges on a database context.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 reports a repository calling SaveChanges on a database context")]
+    public Task ReportsARepositoryCallingSaveChangesOnADbContext() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public class DbContext
+                {
+                    public int SaveChanges() => 0;
+                }
+            }
+
+            namespace Shop.Spending.Infrastructure
+            {
+                public sealed class ShopDb : Microsoft.EntityFrameworkCore.DbContext { }
+
+                internal sealed class OrderRepository(ShopDb db)
+                {
+                    public void Store(object order) => db.{|LS2062:SaveChanges|}();
+                }
+            }
+            """, path: "Shop.Spending/Infrastructure/Source.cs");
+
+    /// <summary>LS2062 reports a repository calling SaveChangesAsync on a document session.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 reports a repository calling SaveChangesAsync on a document session")]
+    public Task ReportsARepositoryCallingSaveChangesAsyncOnASession() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+            using Marten;
+
+            namespace Marten
+            {
+                public interface IDocumentSession
+                {
+                    void Store(object entity);
+                    Task SaveChangesAsync();
+                }
+            }
+
+            namespace Shop.Spending.Infrastructure
+            {
+                internal sealed class OrderRepository(IDocumentSession session)
+                {
+                    public async Task StoreAsync(object order)
+                    {
+                        session.Store(order);
+                        await session.{|LS2062:SaveChangesAsync|}();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Infrastructure/Source.cs");
+
+    /// <summary>LS2062 reports a handler calling SaveChangesAsync on a unit of work.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 reports a handler calling SaveChangesAsync on a unit of work")]
+    public Task ReportsAHandlerCallingSaveChangesAsyncOnAUnitOfWork() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+
+            namespace Shop.Persistence
+            {
+                public interface IUnitOfWork
+                {
+                    Task SaveChangesAsync();
+                }
+            }
+
+            namespace Shop.Orders
+            {
+                using Shop.Persistence;
+
+                public sealed record PlaceOrderCommand(int Quantity);
+
+                internal sealed class PlaceOrderCommandHandler(IUnitOfWork unitOfWork)
+                {
+                    public async Task HandleAsync(PlaceOrderCommand command)
+                    {
+                        await unitOfWork.{|LS2062:SaveChangesAsync|}();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2062 reports a handler calling SaveChangesAsync on a store whose base type is a unit of work.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 reports a handler calling SaveChangesAsync on a store whose base type is a unit of work")]
+    public Task ReportsAHandlerCallingSaveChangesAsyncOnAStoreDerivedFromAUnitOfWork() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+
+            namespace Shop.Persistence
+            {
+                public class EfUnitOfWork
+                {
+                    public Task SaveChangesAsync() => Task.CompletedTask;
+                }
+
+                public sealed class OrderStore : EfUnitOfWork { }
+            }
+
+            namespace Shop.Orders
+            {
+                using Shop.Persistence;
+
+                internal sealed class PlaceOrderCommandHandler(OrderStore store)
+                {
+                    public async Task HandleAsync()
+                    {
+                        await store.{|LS2062:SaveChangesAsync|}();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2062 reports a query handler calling SaveChangesAsync on a document session.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 reports a query handler calling SaveChangesAsync on a document session")]
+    public Task ReportsAQueryHandlerCallingSaveChangesAsync() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+            using Marten;
+
+            namespace Marten
+            {
+                public interface IDocumentSession
+                {
+                    Task SaveChangesAsync();
+                }
+            }
+
+            namespace Shop.Orders
+            {
+                internal sealed class GetOrderQueryHandler(IDocumentSession session)
+                {
+                    public async Task HandleAsync()
+                    {
+                        await session.{|LS2062:SaveChangesAsync|}();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2062 reports a pipeline-named handler calling SaveChangesAsync on a document session.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 reports a pipeline-named handler calling SaveChangesAsync on a document session")]
+    public Task ReportsAnOrderPipelineHandlerCallingSaveChangesAsync() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+            using Marten;
+
+            namespace Marten
+            {
+                public interface IDocumentSession
+                {
+                    Task SaveChangesAsync();
+                }
+            }
+
+            namespace Shop.Orders
+            {
+                internal sealed class OrderPipelineHandler(IDocumentSession session)
+                {
+                    public async Task HandleAsync()
+                    {
+                        await session.{|LS2062:SaveChangesAsync|}();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2062 accepts pipeline commit middleware calling SaveChangesAsync on a document session.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 accepts pipeline commit middleware calling SaveChangesAsync on a document session")]
+    public Task AcceptsPipelineCommitMiddlewareCallingSaveChangesAsync() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+            using Marten;
+
+            namespace Marten
+            {
+                public interface IDocumentSession
+                {
+                    Task SaveChangesAsync();
+                }
+            }
+
+            namespace Shop.Spending.Infrastructure.Pipeline
+            {
+                internal sealed class CommandCommitMiddleware(IDocumentSession session)
+                {
+                    public async Task CommitAsync()
+                    {
+                        await session.SaveChangesAsync();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Infrastructure/Pipeline/Source.cs");
+
+    /// <summary>LS2062 accepts a post-handler calling SaveChangesAsync on a document session.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 accepts a post-handler calling SaveChangesAsync on a document session")]
+    public Task AcceptsAPostHandlerCallingSaveChangesAsync() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+            using Marten;
+
+            namespace Marten
+            {
+                public interface IDocumentSession
+                {
+                    Task SaveChangesAsync();
+                }
+            }
+
+            namespace Shop.Spending.Infrastructure.Pipeline
+            {
+                internal sealed class SaveChangesPostHandler(IDocumentSession session)
+                {
+                    public async Task CommitAsync()
+                    {
+                        await session.SaveChangesAsync();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Infrastructure/Pipeline/Source.cs");
+
+    /// <summary>LS2062 accepts a handler calling SaveChangesAsync on an unrelated store.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 accepts a handler calling SaveChangesAsync on an unrelated store")]
+    public Task AcceptsAHandlerCallingSaveChangesAsyncOnAnUnrelatedStore() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders
+            {
+                public sealed record PlaceOrderCommand(int Quantity);
+
+                internal sealed class OrderStore
+                {
+                    public Task SaveChangesAsync() => Task.CompletedTask;
+                }
+
+                internal sealed class PlaceOrderCommandHandler(OrderStore store)
+                {
+                    public async Task HandleAsync(PlaceOrderCommand command)
+                    {
+                        await store.SaveChangesAsync();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2062 accepts a handler calling another session method.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 accepts a handler calling another session method")]
+    public Task AcceptsAHandlerCallingAnotherSessionMethod() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+            using Marten;
+
+            namespace Marten
+            {
+                public interface IDocumentSession
+                {
+                    void Store(object entity);
+                    Task SaveChangesAsync();
+                }
+            }
+
+            namespace Shop.Orders
+            {
+                public sealed record PlaceOrderCommand(int Quantity);
+
+                internal sealed class PlaceOrderCommandHandler(IDocumentSession session)
+                {
+                    public void Handle(PlaceOrderCommand command) => session.Store(command);
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2062 accepts a non-handler service calling SaveChangesAsync on a document session.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 accepts a non-handler service calling SaveChangesAsync on a document session")]
+    public Task AcceptsANonHandlerServiceCallingSaveChangesAsync() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+            using Marten;
+
+            namespace Marten
+            {
+                public interface IDocumentSession
+                {
+                    Task SaveChangesAsync();
+                }
+            }
+
+            namespace Shop.Orders
+            {
+                internal sealed class OrderService(IDocumentSession session)
+                {
+                    public async Task CommitAsync()
+                    {
+                        await session.SaveChangesAsync();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Infrastructure/Source.cs");
+
+    /// <summary>LS2062 stays silent in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 stays silent in Domain")]
+    public Task StaysSilentInDomain() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+            using Marten;
+
+            namespace Marten
+            {
+                public interface IDocumentSession
+                {
+                    Task SaveChangesAsync();
+                }
+            }
+
+            namespace Shop.Orders
+            {
+                internal sealed class PlaceOrderCommandHandler(IDocumentSession session)
+                {
+                    public async Task HandleAsync()
+                    {
+                        await session.SaveChangesAsync();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+}

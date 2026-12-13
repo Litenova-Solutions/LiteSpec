@@ -71,12 +71,16 @@ public sealed class ScaffoldCommandTests
         Assert.Contains("internal sealed record BorrowCopyCommandResult(LoanId LoanId);", Read(temp.Path, expected, "BorrowCopyCommandResult.cs"));
 
         var endpoint = Read(temp.Path, expected, "BorrowCopyEndpoint.cs");
-        Assert.Contains("app.MapPost(\"/api/lending/borrow-copy/{copyId}\", HandleAsync).WithName(\"BorrowCopy\");", endpoint);
+        Assert.Contains("public static void Map(IEndpointRouteBuilder group)", endpoint);
+        Assert.Contains("group.MapPost(\"/api/lending/borrow-copy/{copyId}\", HandleAsync).WithName(\"BorrowCopy\");", endpoint);
+        Assert.DoesNotContain("WebApplication", endpoint);
         Assert.Contains("using Microsoft.AspNetCore.Http.HttpResults;", endpoint);
+        Assert.Contains("using Microsoft.AspNetCore.Routing;", endpoint);
         Assert.Contains("Task<Ok<BorrowCopyResponse>> HandleAsync(CopyId copyId,", endpoint);
         Assert.DoesNotContain("Guid copyId", endpoint);
         Assert.DoesNotContain("Guid CopyId", endpoint);
         Assert.Contains("TypedResults.Ok(new BorrowCopyResponse(result.LoanId))", endpoint);
+        Assert.DoesNotContain("TypedResults.Created", endpoint);
 
         var borrowRequest = Read(temp.Path, expected, "BorrowCopyRequest.cs");
         Assert.Contains("internal sealed record BorrowCopyRequest;", borrowRequest);
@@ -116,7 +120,9 @@ public sealed class ScaffoldCommandTests
 
         var handler = Read(temp.Path, expected, "ListLoansQueryHandler.cs");
         Assert.Contains("private readonly IQuerySession _session;", handler);
-        Assert.Contains("new ListLoansQueryResult([], [])", handler);
+        Assert.Contains("throw new NotImplementedException(\"Implement query projection.\");", handler);
+        Assert.DoesNotContain("Task.FromResult", handler);
+        Assert.DoesNotContain("new ListLoansQueryResult(", handler);
 
         var queryResult = Read(temp.Path, expected, "ListLoansQueryResult.cs");
         Assert.Contains("namespace Library.Lending.Application.Loans.ListLoans.Outputs;", queryResult);
@@ -148,9 +154,12 @@ public sealed class ScaffoldCommandTests
         Assert.Contains("internal sealed record ListLoansResponseLoanRow(", responseRow);
 
         var endpoint = Read(temp.Path, expected, "ListLoansEndpoint.cs");
-        Assert.Contains("app.MapGet(\"/api/lending/list-loans\", HandleAsync).WithName(\"ListLoans\");", endpoint);
+        Assert.Contains("public static void Map(IEndpointRouteBuilder group)", endpoint);
+        Assert.Contains("group.MapGet(\"/api/lending/list-loans\", HandleAsync).WithName(\"ListLoans\");", endpoint);
+        Assert.DoesNotContain("WebApplication", endpoint);
         Assert.Contains("Task<Ok<ListLoansResponse>> HandleAsync(", endpoint);
         Assert.Contains("TypedResults.Ok(", endpoint);
+        Assert.DoesNotContain("TypedResults.Created", endpoint);
     }
 
     /// <summary>Scaffold emits IReadDbContext instead of IQuerySession for queries when stackConfig.dotnet.persistence.orm is efcore.</summary>
@@ -176,7 +185,138 @@ public sealed class ScaffoldCommandTests
         Assert.Contains("private readonly IReadDbContext _readContext;", handler);
         Assert.Contains("public ListLoansQueryHandler(IReadDbContext readContext)", handler);
         Assert.Contains("_readContext = readContext;", handler);
+        Assert.Contains("throw new NotImplementedException(\"Implement query projection.\");", handler);
         Assert.DoesNotContain("IQuerySession", handler);
+    }
+
+    /// <summary>A creation command creates its aggregate through the static factory act with the command arguments.</summary>
+    [Fact]
+    public void ScaffoldCreatesAggregateThroughStaticFactoryForCreationCommand()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        RemoveStaleScaffoldOutputs(temp.Path);
+        MakeCreationCommand(BorrowCopyRecordPath(temp.Path));
+
+        var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+
+        var handlerFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "Loans", "BorrowCopy");
+        var handler = File.ReadAllText(Path.Combine(temp.Path, handlerFolder, "BorrowCopyCommandHandler.cs"));
+        Assert.Contains("var loan = Loan.Borrow(command.CopyId, command.ReaderId);", handler);
+        Assert.DoesNotContain("new Loan()", handler);
+        Assert.DoesNotContain("loan.Borrow();", handler);
+        Assert.Contains("_loanRepository.Store(loan);", handler);
+
+        var endpointFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "BorrowCopy");
+        var endpoint = File.ReadAllText(Path.Combine(temp.Path, endpointFolder, "BorrowCopyEndpoint.cs"));
+        Assert.Contains("public static void Map(IEndpointRouteBuilder group)", endpoint);
+        Assert.Contains("group.MapPost(\"/api/lending/borrow-copy\", HandleAsync).WithName(\"BorrowCopy\");", endpoint);
+        Assert.DoesNotContain("WebApplication", endpoint);
+        Assert.Contains("Task<Created<BorrowCopyResponse>> HandleAsync(", endpoint);
+        Assert.Contains("TypedResults.Created(\"/api/lending/borrow-copy\", new BorrowCopyResponse(result.LoanId))", endpoint);
+        Assert.DoesNotContain("TypedResults.Ok", endpoint);
+    }
+
+    /// <summary>A creation command with a complex list input emits the wire-arguments stub instead of a factory call.</summary>
+    [Fact]
+    public void ScaffoldThrowsForCreationCommandWithComplexInput()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        RemoveStaleScaffoldOutputs(temp.Path);
+        var record = BorrowCopyRecordPath(temp.Path);
+        MakeCreationCommand(record);
+        var text = File.ReadAllText(record);
+        var scalar = "  type: text\n  required: true\n  origin: caller\n";
+        var complex = "  type: list\n  items:\n    fields:\n    - name: copy\n      type: text\n      required: true\n      meaning: The copy in one row.\n  required: true\n  origin: caller\n";
+
+        Assert.Contains(scalar, text);
+        File.WriteAllText(record, text.Replace(scalar, complex, StringComparison.Ordinal));
+
+        var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+
+        var handlerFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "Loans", "BorrowCopy");
+        var handler = File.ReadAllText(Path.Combine(temp.Path, handlerFolder, "BorrowCopyCommandHandler.cs"));
+        Assert.Contains("throw new NotImplementedException(\"Wire aggregate factory arguments from command.\");", handler);
+        Assert.DoesNotContain("Loan.Borrow(command", handler);
+        Assert.DoesNotContain("new Loan()", handler);
+        Assert.DoesNotContain("loan.Borrow();", handler);
+        Assert.DoesNotContain("_loanRepository.Store(loan);", handler);
+    }
+
+    /// <summary>Derived inputs stay out of the HTTP request and are minted in the endpoint.</summary>
+    [Fact]
+    public void ScaffoldMintsDerivedInputsInEndpointAndExcludesThemFromRequest()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        RemoveStaleScaffoldOutputs(temp.Path);
+        var record = BorrowCopyRecordPath(temp.Path);
+        var text = File.ReadAllText(record);
+        var derived =
+            "- name: loanId\n  meaning: The loan identifier minted by the server for the new loan.\n  type: id\n  identifies: aggregate/lending.loan\n  required: true\n  origin: derived\n  classification: internal\n"
+            + "- name: borrowedAt\n  meaning: The moment the loan starts, taken from the server clock.\n  type: date-time\n  required: true\n  origin: derived\n  classification: internal\n";
+
+        Assert.Contains("idempotency:\n", text);
+        File.WriteAllText(record, text.Replace("idempotency:\n", derived + "idempotency:\n", StringComparison.Ordinal));
+
+        var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+
+        var appFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "Loans", "BorrowCopy");
+        var message = File.ReadAllText(Path.Combine(temp.Path, appFolder, "Inputs", "BorrowCopyCommand.cs"));
+        Assert.Contains("LoanId LoanId", message);
+        Assert.Contains("DateTimeOffset BorrowedAt", message);
+
+        var handler = File.ReadAllText(Path.Combine(temp.Path, appFolder, "BorrowCopyCommandHandler.cs"));
+        Assert.Contains("loan.Borrow();", handler);
+
+        var webFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "BorrowCopy");
+        var request = File.ReadAllText(Path.Combine(temp.Path, webFolder, "Requests", "BorrowCopyRequest.cs"));
+        Assert.Contains("internal sealed record BorrowCopyRequest;", request);
+        Assert.DoesNotContain("LoanId", request);
+        Assert.DoesNotContain("BorrowedAt", request);
+
+        var endpoint = File.ReadAllText(Path.Combine(temp.Path, webFolder, "BorrowCopyEndpoint.cs"));
+        Assert.Contains("public static void Map(IEndpointRouteBuilder group)", endpoint);
+        Assert.Contains("LoanId.New()", endpoint);
+        Assert.Contains("timeProvider.GetUtcNow()", endpoint);
+        Assert.Contains("TimeProvider timeProvider", endpoint);
+        Assert.Contains("new BorrowCopyCommand(copyId, session.ReaderId, LoanId.New(), timeProvider.GetUtcNow())", endpoint);
+        Assert.DoesNotContain("request.LoanId", endpoint);
+        Assert.DoesNotContain("request.BorrowedAt", endpoint);
+        Assert.DoesNotContain("BorrowCopyRequest request", endpoint);
+    }
+
+    /// <summary>A creation command on a non-POST route keeps the Ok result.</summary>
+    [Fact]
+    public void ScaffoldKeepsOkForNonPostCreationCommand()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        RemoveStaleScaffoldOutputs(temp.Path);
+        var record = BorrowCopyRecordPath(temp.Path);
+        MakeCreationCommand(record);
+        var text = File.ReadAllText(record);
+
+        Assert.Contains("inputs:\n", text);
+        File.WriteAllText(record, text.Replace("inputs:\n", "http:\n  method: PUT\n  route: /api/lending/borrow-copy\ninputs:\n", StringComparison.Ordinal));
+
+        var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+
+        var handlerFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "Loans", "BorrowCopy");
+        var handler = File.ReadAllText(Path.Combine(temp.Path, handlerFolder, "BorrowCopyCommandHandler.cs"));
+        Assert.Contains("var loan = Loan.Borrow(command.CopyId, command.ReaderId);", handler);
+
+        var endpointFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "BorrowCopy");
+        var endpoint = File.ReadAllText(Path.Combine(temp.Path, endpointFolder, "BorrowCopyEndpoint.cs"));
+        Assert.Contains("group.MapPut(\"/api/lending/borrow-copy\", HandleAsync).WithName(\"BorrowCopy\");", endpoint);
+        Assert.Contains("Task<Ok<BorrowCopyResponse>> HandleAsync(", endpoint);
+        Assert.Contains("TypedResults.Ok(new BorrowCopyResponse(result.LoanId))", endpoint);
+        Assert.DoesNotContain("TypedResults.Created", endpoint);
     }
 
     /// <summary>A command with no structural input rule keeps no validator file.</summary>
@@ -367,6 +507,25 @@ public sealed class ScaffoldCommandTests
         var folder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "WebApi", aggregates, stem, "Responses");
 
         return rows.Select(row => Path.Combine(folder, stem + "Response" + row + ".cs")).ToList();
+    }
+
+    /// <summary>The path of the borrow-copy record in a prepared fixture.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <returns>The record file path.</returns>
+    private static string BorrowCopyRecordPath(string root) =>
+        Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml");
+
+    /// <summary>Turns the borrow-copy record into a creation command by removing every identity input type.</summary>
+    /// <param name="record">The record file path.</param>
+    private static void MakeCreationCommand(string record)
+    {
+        var text = File.ReadAllText(record);
+        var copy = "  type: id\n  identifies: aggregate/lending.copy\n";
+        var reader = "  type: id\n  identifies: actor/reader\n";
+
+        Assert.Contains(copy, text);
+        Assert.Contains(reader, text);
+        File.WriteAllText(record, text.Replace(copy, "  type: text\n", StringComparison.Ordinal).Replace(reader, "  type: text\n", StringComparison.Ordinal));
     }
 
     /// <summary>Reads one scaffolded file by its file name.</summary>

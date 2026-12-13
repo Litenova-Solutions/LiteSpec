@@ -17,6 +17,10 @@
 		};
 	}
 
+	export type RowFor<C extends ListContract> = Record<C['columns'][number]['name'], TemplateValue>;
+
+	export type FilterFor<C extends ListContract> = C['list']['filters'][number]['name'];
+
 	export interface ListEntryFormats {
 		money: MoneyPattern;
 		moment: MomentPattern;
@@ -48,9 +52,15 @@
 		zone: (zone: string) => string;
 		states: Partial<Record<TemplateState, ListStateCopy>>;
 	}
+
+	// The labels of one list screen: the column header text carries exactly the
+	// column keys of its contract, so a misspelled column key fails svelte-check.
+	export interface ListPageLabelsFor<C extends ListContract> extends Omit<ListPageLabels, 'columns'> {
+		columns: Record<C['columns'][number]['name'], string>;
+	}
 </script>
 
-<script lang="ts">
+<script lang="ts" generics="C extends ListContract = ListContract">
 	import DataTable from './DataTable.svelte';
 	import EmptyState from './EmptyState.svelte';
 	import FacetPopover from './FacetPopover.svelte';
@@ -86,10 +96,10 @@
 		detailDrawer = undefined,
 		class: className = '',
 	}: {
-		contract: ListContract;
+		contract: C;
 		entryFormats: ListEntryFormats;
-		labels: ListPageLabels;
-		rows: readonly ListRow[];
+		labels: ListPageLabelsFor<C>;
+		rows: readonly RowFor<C>[];
 		total: number;
 		pageIndex?: number | undefined;
 		appliedFilters?: Record<string, string | null> | undefined;
@@ -99,7 +109,7 @@
 		// Runs when the reader presses the retry button of the error state. No button is drawn without it.
 		onRetry?: (() => void) | undefined;
 		onPage?: ((pageIndex: number) => void) | undefined;
-		rowHref?: ((row: ListRow) => string | null | undefined) | undefined;
+		rowHref?: ((row: RowFor<C>) => string | null | undefined) | undefined;
 		summary?: Snippet | undefined;
 		bulkBar?: Snippet | undefined;
 		detailDrawer?: Snippet | undefined;
@@ -156,22 +166,22 @@
 
 	// Columns: the kind fixes the cell; the first text column names the row and carries the link.
 	const firstTextName = $derived(contract.columns.find((column) => column.kind === 'text')?.name);
-	const columns = $derived<DataTableColumn<ListRow>[]>(
+	const columns = $derived<DataTableColumn<RowFor<C>>[]>(
 		contract.columns.map((column) => {
 			const base = {
 				id: column.name,
-				header: labels.columns[column.name] ?? column.name,
+				header: labels.columns[column.name as C['columns'][number]['name']] ?? column.name,
 				kind: column.kind,
 				priority: listColumnPriorityOf(column.kind, column.name === firstTextName),
 			};
 			if (column.kind === 'status') {
 				return {
 					...base,
-					accessor: (row: ListRow) => choiceText(column.name, rawText(row[column.name])),
+					accessor: (row: RowFor<C>) => choiceText(column.name, rawText(row[column.name as C['columns'][number]['name']])),
 					cell: statusCell,
 				};
 			}
-			return { ...base, accessor: (row: ListRow) => cellTextOf(column.kind, row[column.name], entryFormats) };
+			return { ...base, accessor: (row: RowFor<C>) => cellTextOf(column.kind, row[column.name as C['columns'][number]['name']], entryFormats) };
 		}),
 	);
 
@@ -183,16 +193,16 @@
 		return labels.states[token] ?? { title: labels.title };
 	}
 
-	function rowId(row: ListRow, index: number): string {
-		const id = row[contract.list.identity];
+	function rowId(row: RowFor<C>, index: number): string {
+		const id = (row as ListRow)[contract.list.identity];
 		return typeof id === 'string' ? id : String(index);
 	}
 </script>
 
-{#snippet statusCell(row: ListRow, columnId: string)}
+{#snippet statusCell(row: RowFor<C>, columnId: string)}
 	<StatusBadge
-		label={choiceText(columnId, rawText(row[columnId]))}
-		tone={labels.tones?.[columnId]?.[rawText(row[columnId])] ?? 'neutral'}
+		label={choiceText(columnId, rawText((row as ListRow)[columnId]))}
+		tone={labels.tones?.[columnId]?.[rawText((row as ListRow)[columnId])] ?? 'neutral'}
 	/>
 {/snippet}
 

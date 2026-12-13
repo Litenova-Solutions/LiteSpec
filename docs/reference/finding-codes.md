@@ -215,7 +215,6 @@ Use this generated page to read what a finding code means and how to resolve it.
 | `page-example-invalid` | R | any | no | - | An Example section runs past the bound of 120 words. | Shorten the Example section to 120 words. |
 | `glossary-invalid` | G | any | no | - | The glossary is not valid YAML or breaks the glossary schema. | Write the glossary as valid YAML in its declared shape. |
 | `frontend-invalid` | G | any | no | - | A declared frontend path names no file that exists, or the controlled UI run fails. | Point the frontend path at a folder that exists, or fix the controlled UI failure. |
-| `ui-package-invalid` | G | implementation | no | - | No shared UI package is declared for the controlled frontends, or the declaration is incomplete or points outside the package. | Declare one shared package with every key pointing inside it. |
 | `ui-frontend-invalid` | G | implementation | no | - | A controlled frontend lacks its `ui` block, names a density profile outside the three valid profiles, or points at a missing path or stylesheet. | Give the frontend a `ui` block with a valid density profile and paths that exist. |
 | `ui-import-invalid` | G | implementation | no | - | Application code reaches a primitive library, an internal package path, or a table library directly. | Reach shared UI through the public entry points only. |
 | `ui-dependency-invalid` | G | implementation | no | - | The project has a second general-purpose visual dependency that no waiver covers. | Depend on one visual system, or record a waiver. |
@@ -316,6 +315,7 @@ Use this generated page to read what a finding code means and how to resolve it.
 | `class-size-limit` | R | implementation | no | - | A production class other than a handler exceeds 200 lines. | Split the class by the responsibilities it holds, each into its own type named for what it does. |
 | `flat-state-wide` | R | implementation | no | - | A class or record declares more than 4 flat nullable properties. | Group optional state into cohesive sub-records or closed-set unions. |
 | `helper-duplicate` | R | implementation | no | - | A private helper method with the same name and shape is repeated across 3 or more handlers in the same module. | Extract the shared rule into a Domain policy or shared module abstraction. |
+| `aggregate-state-drift` | S | implementation | no | - | The states declared in an aggregate record do not match the sealed C# state record subclasses implemented for that aggregate. | Match every aggregate YAML state with a sealed C# state record subclass and remove undocumented extra state records. |
 
 ## Notes
 

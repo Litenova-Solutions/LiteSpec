@@ -5,6 +5,7 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Consumer;
 using LiteSpec.Cli.Rules;
+using LiteSpec.Cli.Serve;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -16,7 +17,9 @@ namespace LiteSpec.Cli.Hook;
 ///     <c>post-edit</c> reads the Claude Code PostToolUse JSON on standard input and
 ///     prints the judgment provisions and the open findings for the edited file.
 ///     <c>pre-stop</c> runs the model check scoped to the files changed since HEAD
-///     and prints the blocking findings.
+///     and prints the blocking findings. Both subcommands ask a listening serve
+///     session first over its local socket and fall back to the cold model build
+///     when no session answers.
 /// </summary>
 /// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 static partial class HookCommand
@@ -29,7 +32,9 @@ static partial class HookCommand
         Post-edit reads the Claude Code PostToolUse JSON on standard input, takes the edited
         file from tool_input.file_path, and prints at most 40 lines: the judgment provisions
         rules returns for that file and the open findings for it. Pre-stop runs the model
-        check scoped to the files changed since HEAD and prints the blocking findings.
+        check scoped to the files changed since HEAD and prints the blocking findings. When
+        a serve session listens, both ask it first over its local socket (2 second connect
+        timeout) and fall back to a cold model build when no session answers.
 
           --root      The consumer repository to read. Defaults to the working directory.
           --help      Print this text and exit.
@@ -112,6 +117,64 @@ static partial class HookCommand
             return 0;
         }
 
+        if (ServeIpcServer.TryWarmRequest(config.Root, "post-edit", [edited], out var warmExit, out var warmOutput))
+        {
+            if (warmOutput.Length > 0)
+            {
+                CliHost.Out.WriteLine(warmOutput);
+            }
+
+            return warmExit;
+        }
+
+        var lines = JudgmentLines(config, edited);
+
+        if (lines is null)
+        {
+            return 0;
+        }
+
+        lines.AddRange(OpenFindingsFor(config, edited));
+
+        if (lines.Count == 0)
+        {
+            return 0;
+        }
+
+        lines = Capped(lines);
+
+        foreach (var line in lines)
+        {
+            CliHost.Out.WriteLine(line);
+        }
+
+        return 0;
+    }
+
+    /// <summary>The post-edit output computed from a warm model: the judgment provisions and the open findings for the edited file.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="model">The warm built project model.</param>
+    /// <param name="findings">The warm open findings.</param>
+    /// <param name="covered">The warm findings waivers cover.</param>
+    /// <param name="edited">The edited file the hook JSON named.</param>
+    /// <returns>The exit code and the output text the cold post-edit path prints.</returns>
+    internal static (int ExitCode, string Output) WarmPostEditOutput(ConsumerConfig config, ProjectModel model, IReadOnlyList<Finding> findings, IReadOnlyList<Finding> covered, string edited)
+    {
+        if (JudgmentLines(config, edited) is not { } lines)
+        {
+            return (0, "");
+        }
+
+        lines.AddRange(OpenFindingLines(config, model, findings, covered, edited));
+        return (0, string.Join("\n", Capped(lines)));
+    }
+
+    /// <summary>The judgment lines for the edited file: the judgment provisions and one collapsed line per marked record, or null when no provision context applies.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="edited">The edited file the hook JSON named.</param>
+    /// <returns>The judgment lines in print order, or null when the release, the manifest, or the path context cannot be read.</returns>
+    static List<string>? JudgmentLines(ConsumerConfig config, string edited)
+    {
         string home;
 
         try
@@ -120,7 +183,7 @@ static partial class HookCommand
         }
         catch (InvalidOperationException)
         {
-            return 0;
+            return null;
         }
 
         JsonObject manifest;
@@ -131,7 +194,7 @@ static partial class HookCommand
         }
         catch (Exception exception) when (exception is IOException or JsonTextException or UnauthorizedAccessException)
         {
-            return 0;
+            return null;
         }
 
         var backendStack = StackSelection.Stacks(manifest)
@@ -141,7 +204,7 @@ static partial class HookCommand
 
         if (context is null)
         {
-            return 0;
+            return null;
         }
 
         var catalog = ProvisionCatalog.Load(home, manifest, config.Shape, config.Stacks, config.Extensions);
@@ -170,31 +233,23 @@ static partial class HookCommand
             lines.Add(collapsed);
         }
 
-        foreach (var finding in OpenFindingsFor(config, edited))
+        return lines;
+    }
+
+    /// <summary>The lines capped at <see cref="MaxLines"/>: the hook output is added context beside the edit, so it stays short, and the last line says what was withheld.</summary>
+    /// <param name="lines">The lines to print.</param>
+    /// <returns>The lines unchanged when they fit, else the head with the withheld count stated.</returns>
+    static List<string> Capped(List<string> lines)
+    {
+        if (lines.Count <= MaxLines)
         {
-            lines.Add(finding);
+            return lines;
         }
 
-        if (lines.Count == 0)
-        {
-            return 0;
-        }
-
-        // The hook output is added context beside the edit, so it stays short: the cap
-        // counts every printed line, and the last line says what was withheld.
-        if (lines.Count > MaxLines)
-        {
-            var withheld = lines.Count - (MaxLines - 1);
-            lines = lines.Take(MaxLines - 1).ToList();
-            lines.Add($"... and {withheld} more lines withheld (40-line cap).");
-        }
-
-        foreach (var line in lines)
-        {
-            CliHost.Out.WriteLine(line);
-        }
-
-        return 0;
+        var withheld = lines.Count - (MaxLines - 1);
+        var capped = lines.Take(MaxLines - 1).ToList();
+        capped.Add($"... and {withheld} more lines withheld (40-line cap).");
+        return capped;
     }
 
     /// <summary>Runs pre-stop: the blocking findings on the files changed since HEAD.</summary>
@@ -227,6 +282,16 @@ static partial class HookCommand
             return 0;
         }
 
+        if (ServeIpcServer.TryWarmRequest(config.Root, "pre-stop", scoped.ToList(), out var warmExit, out var warmOutput))
+        {
+            if (warmOutput.Length > 0)
+            {
+                CliHost.Out.WriteLine(warmOutput);
+            }
+
+            return warmExit;
+        }
+
         var model = ModelBuilder.Build(config);
         List<Finding> findings;
         IReadOnlyList<Finding> covered;
@@ -241,7 +306,41 @@ static partial class HookCommand
             return 2;
         }
 
-        var roots = scoped.Select(Path.GetFullPath).ToList();
+        var (exitCode, output) = WarmPreStopOutput(config, model, findings, covered, scoped);
+        CliHost.Out.WriteLine(output);
+        return exitCode;
+    }
+
+    /// <summary>The pre-stop output computed from a warm model: the blocking findings in the change set.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="model">The warm built project model.</param>
+    /// <param name="findings">The warm open findings.</param>
+    /// <param name="covered">The warm findings waivers cover.</param>
+    /// <param name="scoped">The changed files under the root, absolute or root-relative.</param>
+    /// <returns>The exit code and the output text the cold pre-stop path prints.</returns>
+    internal static (int ExitCode, string Output) WarmPreStopOutput(ConsumerConfig config, ProjectModel model, IReadOnlyList<Finding> findings, IReadOnlyList<Finding> covered, IReadOnlyList<string> scoped)
+    {
+        if (scoped.Count == 0)
+        {
+            return (0, "Pre-stop check: no changed files since HEAD.");
+        }
+
+        var roots = new List<string>();
+
+        foreach (var file in scoped)
+        {
+            try
+            {
+                roots.Add(Path.IsPathFullyQualified(file)
+                    ? Path.GetFullPath(file)
+                    : Path.GetFullPath(Path.Combine(config.Root, file.Replace('/', Path.DirectorySeparatorChar))));
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                // A path that cannot be resolved scopes nothing.
+            }
+        }
+
         var coveredSet = covered.Select(CoveredKey).ToHashSet();
         var blocking = findings
             .Where(finding => ModelOptions.InOnlyPaths(model, config, finding, roots))
@@ -255,18 +354,14 @@ static partial class HookCommand
 
         if (blocking.Count == 0)
         {
-            CliHost.Out.WriteLine("Pre-stop check: no blocking findings in the change set.");
-            return 0;
+            return (0, "Pre-stop check: no blocking findings in the change set.");
         }
 
-        foreach (var entry in blocking)
-        {
-            CliHost.Out.WriteLine(
-                $"{PathText.Relative(config.Root, entry.Finding.Path)}:{entry.Finding.Line} [{entry.Finding.Tier}] [{entry.Finding.Code}] {entry.Finding.Message}");
-        }
-
-        CliHost.Out.WriteLine($"{blocking.Count} blocking {(blocking.Count == 1 ? "finding" : "findings")} in the change set.");
-        return 2;
+        var lines = blocking
+            .Select(entry => $"{PathText.Relative(config.Root, entry.Finding.Path)}:{entry.Finding.Line} [{entry.Finding.Tier}] [{entry.Finding.Code}] {entry.Finding.Message}")
+            .ToList();
+        lines.Add($"{blocking.Count} blocking {(blocking.Count == 1 ? "finding" : "findings")} in the change set.");
+        return (2, string.Join("\n", lines));
     }
 
     /// <summary>The edited file the hook JSON names, or null when it names none.</summary>
@@ -385,19 +480,6 @@ static partial class HookCommand
     /// <returns>The finding lines for the file.</returns>
     static List<string> OpenFindingsFor(ConsumerConfig config, string edited)
     {
-        string absolute;
-
-        try
-        {
-            absolute = Path.IsPathFullyQualified(edited)
-                ? Path.GetFullPath(edited)
-                : Path.GetFullPath(Path.Combine(config.Root, edited.Replace('/', Path.DirectorySeparatorChar)));
-        }
-        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return [];
-        }
-
         var model = ModelBuilder.Build(config);
         List<Finding> findings;
         IReadOnlyList<Finding> covered;
@@ -407,6 +489,31 @@ static partial class HookCommand
             (findings, covered) = ModelCommand.Collect(model, config.Root);
         }
         catch (FailFast)
+        {
+            return [];
+        }
+
+        return OpenFindingLines(config, model, findings, covered, edited);
+    }
+
+    /// <summary>The open finding lines for the edited file from the given model: each standing finding on the file or on its subject record, blocking first.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="model">The built project model resolving the finding subject.</param>
+    /// <param name="findings">The open findings.</param>
+    /// <param name="covered">The findings waivers cover.</param>
+    /// <param name="edited">The edited file the hook JSON named.</param>
+    /// <returns>The headed finding lines for the file, or empty when none apply.</returns>
+    static List<string> OpenFindingLines(ConsumerConfig config, ProjectModel model, IReadOnlyList<Finding> findings, IReadOnlyList<Finding> covered, string edited)
+    {
+        string absolute;
+
+        try
+        {
+            absolute = Path.IsPathFullyQualified(edited)
+                ? Path.GetFullPath(edited)
+                : Path.GetFullPath(Path.Combine(config.Root, edited.Replace('/', Path.DirectorySeparatorChar)));
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return [];
         }

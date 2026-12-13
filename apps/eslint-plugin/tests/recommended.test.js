@@ -200,4 +200,118 @@ describe("configs.recommended", () => {
     );
     expect(uiBlockResult.messages).toEqual([]);
   });
+
+  it("scopes the style, overflow, container, direction and vocabulary rules to domain components", () => {
+    const domainRules = [
+      "@litespec/no-style-element",
+      "@litespec/logical-direction",
+      "@litespec/no-unpaired-overflow-x",
+      "@litespec/no-sm-container-in-blocks",
+      "@litespec/route-layout-vocabulary",
+    ];
+    const enabled = Object.assign({}, ...litespec.configs.recommended.map((entry) => entry.rules ?? {}));
+    for (const ruleId of domainRules) {
+      const files = litespec.configs.recommended
+        .filter((entry) => entry.rules?.[ruleId])
+        .flatMap((entry) => entry.files ?? []);
+      expect(files, ruleId).toContain("src/lib/domain/**/*.svelte");
+      expect(enabled[ruleId], ruleId).toBe("error");
+    }
+  });
+
+  it("reports style elements in domain components", async () => {
+    const [result] = await lint(
+      `<style>\n  .title { margin: 0; }\n</style>\n\n<p class="flex">Expenses</p>\n`,
+      "src/lib/domain/money.svelte",
+    );
+    expect(result.messages.filter((m) => m.fatal)).toEqual([]);
+    expect(result.messages.map((m) => m.ruleId)).toContain("@litespec/no-style-element");
+  });
+
+  it("reports unpaired overflow-x and @sm: in domain components only", async () => {
+    const [unpairedResult] = await lint(
+      `<div class="overflow-x-auto"><slot /></div>\n`,
+      "src/lib/domain/money.svelte",
+    );
+    expect(unpairedResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/no-unpaired-overflow-x",
+    );
+
+    const [pairedResult] = await lint(
+      `<div class="overflow-x-auto" role="region" tabindex="0"><slot /></div>\n`,
+      "src/lib/domain/money.svelte",
+    );
+    expect(pairedResult.messages).toEqual([]);
+
+    const [smResult] = await lint(
+      `<div class="hidden @sm:table-cell">Amount</div>\n`,
+      "src/lib/domain/money.svelte",
+    );
+    expect(smResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/no-sm-container-in-blocks",
+    );
+
+    const [mdResult] = await lint(
+      `<div class="hidden @md:table-cell">Amount</div>\n`,
+      "src/lib/domain/money.svelte",
+    );
+    expect(mdResult.messages).toEqual([]);
+  });
+
+  it("reports physical direction classes in domain components only", async () => {
+    const [domainResult] = await lint(
+      `<div class="pl-4 text-right">Amount</div>\n`,
+      "src/lib/domain/money.svelte",
+    );
+    expect(
+      domainResult.messages.filter((m) => m.ruleId === "@litespec/logical-direction"),
+    ).toHaveLength(2);
+
+    const [uiResult] = await lint(
+      `<div class="pl-4 text-right">Amount</div>\n`,
+      "src/lib/components/ui/button/button.svelte",
+    );
+    expect(uiResult.messages.map((m) => m.ruleId)).not.toContain("@litespec/logical-direction");
+  });
+
+  it("reports layout classes and const-held layout classes in domain components and routes", async () => {
+    const [domainResult] = await lint(
+      `<div class="p-4">Amount</div>\n`,
+      "src/lib/domain/money.svelte",
+    );
+    const domainVocabulary = domainResult.messages.filter(
+      (m) => m.ruleId === "@litespec/route-layout-vocabulary",
+    );
+    expect(domainVocabulary.map((m) => m.severity)).toEqual([2]);
+
+    const [domainConstResult] = await lint(
+      `<script>\n  const cls = "p-4";\n</script>\n\n<div class={cls}>Amount</div>\n`,
+      "src/lib/domain/money.svelte",
+    );
+    expect(domainConstResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/route-layout-vocabulary",
+    );
+
+    const [routeConstResult] = await lint(
+      `<script>\n  const cls = "text-lg";\n</script>\n\n<div class={cn(cls, "flex")}>Amount</div>\n`,
+      "src/routes/expenses/+page.svelte",
+    );
+    expect(routeConstResult.messages.map((m) => m.ruleId)).toContain(
+      "@litespec/route-layout-vocabulary",
+    );
+
+    const [composedResult] = await lint(
+      `<script>\nimport { DataTable } from "#lib/components/blocks/data-table.svelte";\n</script>\n\n<section class="flex"><DataTable /></section>\n`,
+      "src/lib/domain/money.svelte",
+    );
+    expect(composedResult.messages).toEqual([]);
+
+    const [uiResult] = await lint(
+      `<div class="p-4">Amount</div>\n`,
+      "src/lib/components/ui/card/card.svelte",
+    );
+    expect(uiResult.messages.map((m) => m.ruleId)).not.toContain(
+      "@litespec/route-layout-vocabulary",
+    );
+  });
 });

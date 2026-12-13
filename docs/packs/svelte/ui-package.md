@@ -36,6 +36,8 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Page Layouts | DetailPage | `litespec-detail-page` | Record page template: the header with the record title, one status and one command zone; the facts from the read query; the document beside the facts on wide containers; the activity; a master pane beside the record for list-detail with a narrow switch at `@lg:`; states ready, loading, not-found, forbidden, error, and refused; no width option |
 | Page Layouts | WorkbenchPage | `litespec-workbench-page` | Workbench page template: the header with one status and the commands that are not decisions, modes as tabs when given, the record's facts and document as the evidence, and one decision chosen at a time beside it (the aside on wide containers, after the evidence on narrow ones) with its fields and one primary action; a decision with no fields asks first when its copy gives a confirmation; states ready, loading, not-found, forbidden, refused, submitting, and error; no width option |
 | Page Layouts | SettingsPage | `litespec-settings-page` | Settings page template: a header, a section rail, and one section per command, each with its own draft, Save and messages; a boolean applies at once through a Switch unless its section saves all its fields; states ready, loading, submitting, refused, error, and forbidden; the leave guard asks while a section is changed; no width option |
+| Page Layouts | OutcomePage | `litespec-outcome-page` | Outcome page template: a tone mark with an icon and text, the one h1 stating what happened, a description, reference facts, and the next commands with one primary; loading, not-found and error states |
+| Page Layouts | LandingPage | `litespec-landing-page` | Landing page template: the product name as the one h1, one sentence that says what the product is for, and one primary next command with an optional secondary link; ready and error states |
 | Page Layouts | UnderlineTabs | `litespec-underline-tabs` | Underline tab row in tabs mode (stock Tabs with panels) or navigation mode (links with `aria-current`) |
 | Layout Primitives | Stack | `litespec-stack` | Vertical rhythm with one gap from a spacing role and no margin on any child |
 | Layout Primitives | Cluster | `litespec-cluster` | Wrapping inline group for toolbars, chip rows, and action rows, with a gap role and a justify value |
@@ -105,6 +107,26 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Headless Library | Home Page Helpers | `litespec-home-page-helpers` | Text of one summary figure: money by the money pattern, and dates by the day and moment formats |
 | Headless Library | Theme Contrast Helpers | `litespec-theme-contrast-helpers` | Contrast guard of a tenant theme: parse a hex color, the WCAG contrast ratio, the check of each pair against the minimum of its role, and a lightness suggestion that reaches it. Owned by the public-surfaces extension |
 | Headless Library | Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers that read column kinds and sum money exactly, plus the client table query for bounded in-memory data |
+| Headless Library | Shell Helpers | `litespec-shell-helpers` | Pure helpers for sidebar navigation entries, the shell context key and attention counts |
+| Headless Library | Overlay Helpers | `litespec-overlay-helpers` | Pure helpers for confirm-name matching, outside-click dismissal, companion busy state, palette shortcuts and drawer sizes |
+| Headless Library | Combobox Helpers | `litespec-combobox-helpers` | Pure helpers for toggling and clearing combobox selections and for error text |
+| Headless Library | Chart Helpers | `litespec-chart-helpers` | Pure helpers for chart text alternatives, share and comparison figures, and row action placement |
+| Headless Library | Table Toolbar Helpers | `litespec-table-toolbar-helpers` | Pure helpers for range filter checks, filter chips, group-by and offset and cursor page state |
+| Headless Library | Fact List Helpers | `litespec-fact-list-helpers` | Pure helpers of the fact list: the text a fact value draws by its column kind, the plain text a status is looked up by, and whether a fact has no value |
+| Headless Library | Timeline Helpers | `litespec-timeline-helpers` | Pure helpers of the timeline: sorting entries by instant with an id tie-break, the calendar day of an entry, grouping entries by day, and the index of the first entry drawn after More loads |
+| Headless Library | Workflow Helpers | `litespec-workflow-helpers` | Pure helpers for wizard step status and step flow, the review facts of a wizard, progress percentages, readiness counts and pill-to-chip mapping |
+| Headless Library | Date Input Helpers | `litespec-date-input-helpers` | Pure helpers for typed date parsing, formatting, bounds, stepping and range order |
+| Headless Library | Layout List Detail Helpers | `litespec-layout-list-detail-helpers` | Pure helpers for master and detail pane state and pager visibility |
+| Headless Library | Layout Flow Helpers | `litespec-layout-flow-helpers` | Pure helpers for wizard steps, settings sections and home page attention |
+| Headless Library | Report Page Helpers | `litespec-report-page-helpers` | Pure helpers of the report page: the report rows converted to a tree with its fault, the period two date parameters hold, the preset that names it, and the picker value a report starts with |
+| Headless Library | File Upload Helpers | `litespec-file-upload-helpers` | Pure helpers of the file upload: the checks a file passes before it uploads, the size of an upload rule, the status of one upload, the progress quarters that are announced, and the removal notice with its Undo |
+| Headless Library | Document Viewer Helpers | `litespec-document-viewer-helpers` | Pure helpers of the document viewer: the kind a media type draws as, the zoom steps of an image, the size text of a document, and whether a document address is safe to draw |
+| Headless Library | Period Helpers | `litespec-period-helpers` | Pure calendar-period arithmetic on YYYY-MM-DD days: the month, quarter, fiscal year or year around a day, stepping a period, the previous or same-last-year comparison, and containment |
+| Headless Library | Calendar View Helpers | `litespec-calendar-view-helpers` | Pure helpers of the calendar view: calendar-date arithmetic on YYYY-MM-DD text, the month grid and week of a date, the day an instant falls on in an IANA zone, the items of each day, and the overflow past a day's limit |
+| Headless Library | Report Tree Helpers | `litespec-report-tree-helpers` | Pure helpers of the report tree: validation of a flat parent-linked tree, the rows that draw, exact subtotals and totals, expand and collapse sets, and the money of a cell |
+| Headless Library | Reconciliation Helpers | `litespec-reconciliation-helpers` | Pure helpers of the reconciliation matcher: suggested pairs by exact amount and currency, the exact split and difference of amounts, and the matches the reader accepts, unmatches and counts |
+| Headless Library | Chart Recipe Helpers | `litespec-chart-recipe-helpers` | Pure helpers of the chart recipes: time-series rows and ticks by span, funnel conversion rates in whole percent, sparkline points, and the trend of a series |
+| Headless Library | Date Time Helpers | `litespec-date-time-helpers` | Pure helpers for a wall time in an IANA zone: its instant, a gap or an overlap at a clock change, the reverse, the zone offset text, and the 24-hour and 12-hour text of a time |
 
 The table above names each UI Registry item with the behavior that earns its place, grouped by the job a route reaches for first. Date entry is one UI Registry item, DateInput, because typed entry and the calendar are two ways to set one value and share one validation. Combobox chooses one grouped value, MultiSelectCombobox chooses many values shown as removable badges, and DateRangePicker chooses a start and end with presets.
 
@@ -142,6 +164,21 @@ Each item in `registry/registry.json` carries a usage contract in `meta` beside 
 | `whenToUse` and `whenNotToUse` | One plain sentence each | Text |
 
 A helper module carries `whenToUse` and `whenNotToUse` beside its provenance, because it draws nothing. The `DataTable` contract says it owns its chrome, serves the `results` region of the `list`, `report`, and `workbench` archetypes, and is not for a few facts about one record.
+
+### How a Copied UI Registry Item Upgrades
+
+`litespec ui registry add <name>` copies the named item and every UI Registry item it depends on into the consumer tree, and `litespec ui registry upgrade [<name>]` updates copied files to the copies this release carries: with no name it upgrades every item the lock file records. Both commands record each file they write in `.litespec/ui-registry.lock.yaml` with the SHA-256 hash (`sha256:` followed by the lowercase hex digest) of this release's copy, so the lock file holds the base each copied file started from:
+
+```yaml
+schemaVersion: 1
+litespecVersion: 7.0.0
+items:
+  litespec-list-page:
+    files:
+      src/lib/components/blocks/ListPage.svelte: sha256:<64-hex>
+```
+
+`upgrade` overwrites a file only when its on-disk hash equals the recorded base hash, adds a recorded file that is missing, records the new hash when a file already equals this release's copy, and leaves a file with local edits unchanged: it lists the file as locally modified and prints the `litespec ui registry diff` command that compares it with this release for manual merging. `add` likewise skips a pre-existing locally modified dependency file instead of stopping the install, lists every skipped file, and overwrites it only with `--force`. A lock file that cannot be read or written fails the command with exit code 1.
 
 ### How UI Registry Items Adapt to Their Container
 
@@ -290,13 +327,13 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Applies to:** artifact: component
 
-**Statement:** A team that reuses a LiteSpec UI Registry item MUST copy its source from the UI Registry into its own tree and own the copy after the copy lands.
+**Statement:** A team that reuses a LiteSpec UI Registry item MUST copy its source from the UI Registry into its own tree and own the copy after the copy lands. `litespec ui registry add` and `litespec ui registry upgrade` record the SHA-256 hash of this release's copy of each file they write in `.litespec/ui-registry.lock.yaml`, and `upgrade` overwrites only a copied file whose on-disk hash still equals its recorded hash.
 
 **Rationale:** Copied source stays editable beside the routes it serves while the UI Registry stays a starting point, so a team adapts an item without waiting on a package release and later improvements arrive as a fresh copy.
 
 **Example:** The Claimwick console copies the page frame source from the UI Registry and adjusts its header copy in its own tree, so the shared starting point stays clean and the product keeps its own words.
 
-**Reviewed for:** Does reused UI Registry item source live in the app tree as owned code with no package dependency on the UI Registry? Check the UI Registry item folder and the package manifest.
+**Reviewed for:** Does reused UI Registry item source live in the app tree as owned code with no package dependency on the UI Registry, with each written file recorded in `.litespec/ui-registry.lock.yaml`? Check the UI Registry item folder, the package manifest, and the lock file.
 
 ### Keep Route Imports Inside the Boundary
 
@@ -616,7 +653,7 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Example:** The Claimwick expense table draws the border, sticky header, and inset focus ring of its own scroll region, while the list page template draws the frame around the toolbar and the table.
 
-**Reviewed for:** Does an item without a scroll container or overlay draw its own border, background, or outer padding? Check the root element of each item in `registry/blocks`.
+**Checked by:** `pnpm eslint` fails on a frame on the root of a UI Registry item whose usage contract says `ownsChrome` is false (a border, a shadow, a ring, or a card background on a rounded root) through `@litespec/block-chrome`, scoped to `src/lib/components/blocks/**` and `registry/blocks/**`.
 
 ### Fill the Container Without Margin or Fixed Width
 
@@ -632,7 +669,7 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Example:** The Claimwick expense table's root is an `@container` element that takes the full width of the list template's region.
 
-**Reviewed for:** Does the item root carry `@container` and no outer margin or fixed width? Check the root element classes of each item in `registry/blocks`.
+**Checked by:** `pnpm eslint` fails on an outer margin, `mx-auto`, or a fixed width on the root of a UI Registry item through `@litespec/no-block-outer-margin`, scoped to `src/lib/components/blocks/**` and `registry/blocks/**`.
 
 ### Keep Layout Choices Out of Item Options
 

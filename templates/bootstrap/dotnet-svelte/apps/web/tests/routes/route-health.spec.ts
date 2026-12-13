@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { proves } from "../../src/lib/app/litespec-records";
 
@@ -8,8 +8,9 @@ import { proves } from "../../src/lib/app/litespec-records";
 // no overflow at desktop, tablet and mobile widths, no unintended inner
 // vertical scrollbar, no card nesting, no raw text leaks, document language
 // and visible focus, no non-essential motion under reduced-motion rendering)
-// and zero critical or serious accessibility violations. It names no pixel
-// geometry: layout stays a human review of the filmstrip page.
+// and zero critical or serious accessibility violations. Dutch (nl) and
+// America/New_York time zone renderings run in their own groups below. It
+// names no pixel geometry: layout stays a human review of the filmstrip page.
 const routes = ["/", "/check-ins", "/check-ins/missing-check-in-1"] as const;
 
 const rawLeakPatterns = [
@@ -19,6 +20,19 @@ const rawLeakPatterns = [
   /\bNaN\b/,
   /[a-z0-9-]+\.[a-z0-9-]+\.[a-z0-9-]+/,
 ];
+
+// Waits until a route has finished loading. The loading frame renders an
+// aria-busy region, so zero busy regions with exactly one heading means the
+// visible text carries the rendered data and its dates, not the skeleton.
+async function waitForRouteLoaded(page: Page) {
+  await expect
+    .poll(
+      async () => page.evaluate(() => document.querySelectorAll('[aria-busy="true"]').length),
+      { message: "route-still-loading", timeout: 15_000 },
+    )
+    .toBe(0);
+  await expect(page.locator("h1")).toHaveCount(1);
+}
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/auth/development/ava");
@@ -169,3 +183,79 @@ for (const route of routes) {
     });
   });
 }
+
+// The Dutch rendering of every route: the reader words observe the document
+// language, so setting it to nl switches the visible copy to the Dutch
+// dictionary. The English text captured first proves the switch happened;
+// the Dutch text then carries one heading and no raw leak.
+test.describe("Dutch locale nl", () => {
+  test.use({ locale: "nl" });
+
+  for (const route of routes) {
+    test(
+      `route ${route} renders in Dutch with no raw text leaks`,
+      { annotation: proves("litespec/core/ui-verification#run-route-health-on-every-route") },
+      async ({ page }) => {
+        await page.goto(route);
+        const englishText = await page.evaluate(() => document.body.innerText ?? "");
+        await page.evaluate(() => {
+          document.documentElement.lang = "nl";
+        });
+        await expect
+          .poll(async () => page.evaluate(() => document.body.innerText ?? ""), {
+            message: "default-locale-mismatch",
+          })
+          .not.toBe(englishText);
+        expect(
+          await page.evaluate(() => document.documentElement.lang),
+          "default-locale-mismatch",
+        ).toBe("nl");
+        await expect(page.locator("h1")).toHaveCount(1);
+        const dutchText = await page.evaluate(() => document.body.innerText ?? "");
+        for (const pattern of rawLeakPatterns) {
+          expect(dutchText, `raw-text-leak ${pattern}`).not.toMatch(pattern);
+        }
+      },
+    );
+  }
+});
+
+// The America/New_York rendering of every route: the browser time zone is
+// New York time, and the visible text stays word for word the text the
+// default time zone renders, so a calendar date keeps its stated day instead
+// of shifting with the time zone. Both snapshots wait for the route to finish
+// loading, so each compares the rendered dates and not a loading frame.
+test.describe("time zone America/New_York", () => {
+  test.use({ timezoneId: "America/New_York" });
+
+  for (const route of routes) {
+    test(
+      `route ${route} keeps its dates on their stated day`,
+      { annotation: proves("litespec/core/ui-verification#run-route-health-on-every-route") },
+      async ({ page, browser }) => {
+        await page.goto(route);
+        await waitForRouteLoaded(page);
+        expect(
+          await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+          "browser-time-zone-not-applied",
+        ).toBe("America/New_York");
+        const newYorkText = await page.evaluate(() => document.body.innerText ?? "");
+        const origin = new URL(page.url()).origin;
+        const defaultContext = await browser.newContext({ baseURL: origin });
+        try {
+          const defaultPage = await defaultContext.newPage();
+          await defaultPage.goto("/auth/development/ava");
+          await defaultPage.goto(route);
+          await waitForRouteLoaded(defaultPage);
+          await expect
+            .poll(async () => defaultPage.evaluate(() => document.body.innerText ?? ""), {
+              message: "date-shifted-with-time-zone",
+            })
+            .toBe(newYorkText);
+        } finally {
+          await defaultContext.close();
+        }
+      },
+    );
+  }
+});

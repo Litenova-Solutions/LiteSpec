@@ -19,7 +19,7 @@ static class AuditCommand
         var parsed = CliArgs.Parse(
             args,
             [],
-            ["--root", "--base-url", "--routes", "--widths", "--schemes", "--states", "--storage-state", "--out", "--fail-on", "--browser"],
+            ["--root", "--base-url", "--routes", "--widths", "--schemes", "--states", "--storage-state", "--out", "--fail-on", "--browser", "--concurrency"],
             maxPositionals: 0);
 
         if (parsed.Help)
@@ -231,7 +231,12 @@ static class AuditCommand
             return null;
         }
 
-        var collectedRoutes = AuditRoutes.Collect(read.Records);
+        var (collectedRoutes, routeWarnings) = AuditRoutes.CollectWithWarnings(read.Records, read.Records);
+
+        foreach (var warning in routeWarnings)
+        {
+            CliHost.Error.WriteLine($"warning: {warning}");
+        }
         var (recordDefaultLang, recordLangsByRoute) = ExtractMetadata(config, read.Records);
 
         return (collectedRoutes, options with

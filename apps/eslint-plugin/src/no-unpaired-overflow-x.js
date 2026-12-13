@@ -19,7 +19,7 @@ function fileNameOf(context) {
  * registry/blocks.
  */
 function isBlockFile(fileName) {
-  return /(^|\/)(src\/lib\/components\/blocks|registry\/blocks)\//.test(fileName);
+  return /(^|\/)(src\/lib\/components\/blocks|src\/lib\/domain|registry\/blocks)\//.test(fileName);
 }
 
 /**

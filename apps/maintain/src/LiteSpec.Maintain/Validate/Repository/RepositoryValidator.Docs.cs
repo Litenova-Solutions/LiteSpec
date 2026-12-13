@@ -8,17 +8,14 @@ using static LiteSpec.Maintain.Validate.RepositoryWalk;
 namespace LiteSpec.Maintain.Validate.Repository;
 
 /// <summary>
-///     The checks that bind the documentation to the tools and the example: a page cites only finding
-///     codes, templates and example records that exist, and the index links every page.
+///     The checks that bind the documentation to the tools: a page cites only finding
+///     codes and templates that exist, and the index links every page.
 /// </summary>
 /// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal sealed partial class RepositoryValidator
 {
     /// <summary>The template folder a page cites a path under.</summary>
     private const string TemplateFolder = "templates/";
-
-    /// <summary>The example folder whose record IDs an example page cites.</summary>
-    private const string ExamplePages = "docs/example/";
 
     /// <summary>The page that indexes the documentation.</summary>
     private const string DocsIndex = "docs/README.md";
@@ -93,35 +90,11 @@ internal sealed partial class RepositoryValidator
         }
     }
 
-    /// <summary>Checks that every example record ID an example page cites exists in the example's records.</summary>
+    /// <summary>Checks that every example record ID an example page cites exists in the example's records. No example pages remain in the repository, so no example record citations are checked.</summary>
     /// <param name="parsedPages">The parsed pages.</param>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "No example pages remain in the repository, so the check reads no instance data; the one call site stays unchanged.")]
     internal void CheckExampleCitations(List<ParsedPage> parsedPages)
     {
-        var add = Context.Add;
-        var pages = parsedPages.Where(page => page.Relative.StartsWith(ExamplePages, StringComparison.Ordinal)).ToList();
-        if (pages.Count == 0)
-        {
-            return;
-        }
-
-        var known = RecordsValidator.ExampleAllRecordIds(Context.Root);
-        foreach (var page in pages)
-        {
-            foreach (var (number, line) in ProseLines(page.Reader))
-            {
-                foreach (var span in InlineCodes(line).Distinct(StringComparer.Ordinal))
-                {
-                    // A placeholder such as use-case/<module>.<name> names a shape, not a record.
-                    var id = span.Split('#')[0];
-                    if (!LinkValidator.RecordLinkTarget.IsMatch(id) || known.Contains(id))
-                    {
-                        continue;
-                    }
-
-                    add(page.Relative, number, MaintainerDiagnostics.Codes.ExampleRecordUnknown, $"'{id}' names no record in examples/claimwick/.litespec");
-                }
-            }
-        }
     }
 
     /// <summary>

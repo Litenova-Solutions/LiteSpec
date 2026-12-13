@@ -20,7 +20,7 @@ export interface Group {
 // pages. docs/intent/ holds LiteSpec's own research and decisions, so it sits
 // outside the groups with a footer link, and its pages keep their URLs.
 export const groups: Group[] = [
-  { key: "learn", label: "Learn", icon: "learn", areas: ["learn", "example"] },
+  { key: "learn", label: "Learn", icon: "learn", areas: ["learn"] },
   { key: "tutorial", label: "Tutorial", icon: "start", areas: ["tutorial"] },
   { key: "guides", label: "Guides", icon: "file", areas: ["guide"] },
   { key: "standard", label: "Standard", icon: "core", areas: ["core", "packs", "quality", "workspace", "ext"] },
@@ -60,7 +60,6 @@ const AREA_LABELS: Record<string, string> = {
   learn: "Learn",
   guide: "Guides",
   tutorial: "Tutorial",
-  example: "Worked Example: Claimwick",
   intent: "Research and Decisions",
 };
 
@@ -91,7 +90,6 @@ export function groupOverview(group: Group): Page | undefined {
 export function folderLabel(dir: string): { label: string; stack: boolean } {
   const stack = byFile.get(`${dir}/stack.md`);
   if (stack) return { label: stack.title.replace(/ Stack$/, ""), stack: true };
-  if (dir === "docs/example") return { label: areaLabel("example"), stack: false };
   const name = dir.slice(dir.lastIndexOf("/") + 1);
   if (name === "ext") return { label: "Extensions", stack: false };
   return { label: name.charAt(0).toUpperCase() + name.slice(1), stack: false };

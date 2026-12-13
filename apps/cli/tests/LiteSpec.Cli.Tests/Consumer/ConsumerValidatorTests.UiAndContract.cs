@@ -41,7 +41,7 @@ public sealed partial class ConsumerValidatorTests
     public void ChildValidatorFindingsMergeWithTheirPrefix()
     {
         using var folder = ConsumerFixture.Create();
-        // A controlled frontend with an unreadable shared package fails the child
+        // A controlled frontend whose stylesheet does not exist fails the child
         // validator, and its findings merge into this validator's list.
         ConsumerFixture.MutateProject(folder.Path, project =>
         {
@@ -52,14 +52,12 @@ public sealed partial class ConsumerValidatorTests
                     ["name"] = "web",
                     ["path"] = "apps/web",
                     ["platform"] = "svelte",
-                    ["ui"] = new JsonObject { ["profile"] = "application-balanced" },
+                    ["ui"] = new JsonObject
+                    {
+                        ["profile"] = "application-balanced",
+                        ["globalCss"] = "apps/web/src/app.css",
+                    },
                 });
-            project["ui"] = new JsonObject { ["package"] = new JsonObject
-            {
-                ["name"] = "fixture-ui",
-                ["path"] = "packages/ui",
-                ["publicExports"] = new JsonArray("fixture-ui"),
-            } };
         });
         ConsumerFixture.WriteFile(folder.Path, "apps/web/package.json", "{}\n");
         AssertProblem(RunConsumer(folder.Path), "controlled UI:");

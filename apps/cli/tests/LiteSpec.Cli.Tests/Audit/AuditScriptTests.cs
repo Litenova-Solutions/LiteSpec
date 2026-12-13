@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using LiteSpec.Cli.Audit;
 
 namespace LiteSpec.Cli.Tests.Audit;
@@ -129,9 +130,9 @@ public sealed class AuditScriptTests
         Assert.Contains("document.documentElement.getAttribute('lang')", script, StringComparison.Ordinal);
     }
 
-    /// <summary>The embedded audit script drives dialog triggers through open and Escape dismissal modes.</summary>
+    /// <summary>The embedded audit script drives overlay triggers through open and Escape dismissal modes.</summary>
     /// <proves>litespec/core/ui-verification#verify-interactive-overlay-dismissal</proves>
-    [Fact(DisplayName = "embedded audit script drives dialog triggers through open and dismissal modes")]
+    [Fact(DisplayName = "embedded audit script drives overlay triggers through open and dismissal modes")]
     public void EmbeddedAuditScriptDrivesOverlayOpenAndDismissal()
     {
         var script = ReadScript();
@@ -145,6 +146,130 @@ public sealed class AuditScriptTests
         Assert.Contains("document.body.style.overflow", script, StringComparison.Ordinal);
     }
 
+    /// <summary>The embedded audit script probes dialog, menu, and popover triggers, capped per page, and marks the clicked trigger for the focus return check.</summary>
+    /// <proves>litespec/core/ui-verification#verify-interactive-overlay-dismissal</proves>
+    [Fact(DisplayName = "embedded audit script probes menu and popover triggers capped per page")]
+    public void EmbeddedAuditScriptProbesMenuAndPopoverTriggersCappedPerPage()
+    {
+        var script = ReadScript();
+
+        Assert.Contains("[aria-haspopup=\"dialog\"]", script, StringComparison.Ordinal);
+        Assert.Contains("[aria-haspopup=\"menu\"]", script, StringComparison.Ordinal);
+        Assert.Contains("[data-popover-trigger]", script, StringComparison.Ordinal);
+        Assert.Contains("overlayTriggerSelector", script, StringComparison.Ordinal);
+        Assert.Contains("data-litespec-audit-trigger", script, StringComparison.Ordinal);
+        Assert.Contains("config.maxOverlayTriggers", script, StringComparison.Ordinal);
+        Assert.Contains("maxOverlayTriggersPerPage", script, StringComparison.Ordinal);
+        Assert.Contains(".slice(0, maxOverlayTriggersPerPage)", script, StringComparison.Ordinal);
+        Assert.Contains("overlayTriggers()", script, StringComparison.Ordinal);
+    }
+
+    /// <summary>The embedded audit script recognizes open menu and popover content as overlays for the open and Escape close checks.</summary>
+    /// <proves>litespec/core/ui-verification#verify-interactive-overlay-dismissal</proves>
+    [Fact(DisplayName = "embedded audit script recognizes menu and popover overlays")]
+    public void EmbeddedAuditScriptRecognizesMenuAndPopoverOverlays()
+    {
+        var script = ReadScript();
+
+        Assert.Contains("[role=\"menu\"]", script, StringComparison.Ordinal);
+        Assert.Contains("[data-popover-content][data-state=\"open\"]", script, StringComparison.Ordinal);
+        Assert.Contains("[data-slot=\"popover-content\"]", script, StringComparison.Ordinal);
+        Assert.Contains("[data-slot=\"dropdown-menu-content\"]", script, StringComparison.Ordinal);
+        Assert.Contains("[data-slot=\"dropdown-menu-sub-content\"]", script, StringComparison.Ordinal);
+    }
+
+    /// <summary>The embedded audit script does not select listbox triggers as overlay triggers.</summary>
+    /// <proves>litespec/core/ui-verification#verify-interactive-overlay-dismissal</proves>
+    [Fact(DisplayName = "embedded audit script does not select listbox triggers as overlay triggers")]
+    public void EmbeddedAuditScriptExcludesListboxTriggers()
+    {
+        var script = ReadScript();
+        var selector = ExtractOverlayTriggerSelector(script);
+
+        Assert.Contains("[data-dialog-trigger]", selector, StringComparison.Ordinal);
+        Assert.Contains("[aria-haspopup=\"dialog\"]", selector, StringComparison.Ordinal);
+        Assert.Contains("[aria-haspopup=\"menu\"]", selector, StringComparison.Ordinal);
+        Assert.Contains("[data-popover-trigger]", selector, StringComparison.Ordinal);
+        Assert.DoesNotContain("listbox", selector, StringComparison.Ordinal);
+        Assert.DoesNotContain("[aria-haspopup=\"listbox\"]", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("listbox", script, StringComparison.Ordinal);
+    }
+
+    /// <summary>The embedded audit script caps probed overlay triggers at five per page by default.</summary>
+    /// <proves>litespec/core/ui-verification#verify-interactive-overlay-dismissal</proves>
+    [Fact(DisplayName = "embedded audit script caps probed overlay triggers at five per page by default")]
+    public void EmbeddedAuditScriptCapsOverlayTriggersAtFiveByDefault()
+    {
+        var script = ReadScript();
+
+        var match = Regex.Match(
+            script,
+            @"maxOverlayTriggersPerPage = .*?:\s*(\d+)\s*;",
+            RegexOptions.Singleline);
+        Assert.True(match.Success, "The audit script declares a default overlay trigger cap.");
+        Assert.Equal("5", match.Groups[1].Value);
+
+        var triggers = ExtractOverlayTriggersFunction(script);
+        Assert.Contains(".slice(0, maxOverlayTriggersPerPage)", triggers, StringComparison.Ordinal);
+    }
+
+    /// <summary>The embedded audit script filters hidden and disabled triggers before applying the per-page cap.</summary>
+    /// <proves>litespec/core/ui-verification#verify-interactive-overlay-dismissal</proves>
+    [Fact(DisplayName = "embedded audit script filters hidden and disabled triggers before the cap")]
+    public void EmbeddedAuditScriptFiltersHiddenAndDisabledOverlayTriggers()
+    {
+        var script = ReadScript();
+        var triggers = ExtractOverlayTriggersFunction(script);
+
+        Assert.Contains("visible(element)", triggers, StringComparison.Ordinal);
+        Assert.Contains("!element.matches(':disabled')", triggers, StringComparison.Ordinal);
+        Assert.Contains("element.getAttribute('aria-disabled') !== 'true'", triggers, StringComparison.Ordinal);
+        Assert.True(
+            triggers.IndexOf(".filter(", StringComparison.Ordinal)
+                < triggers.IndexOf(".slice(0, maxOverlayTriggersPerPage)", StringComparison.Ordinal),
+            "Hidden and disabled triggers are filtered before the per-page cap applies.");
+    }
+
+    /// <summary>The embedded audit script snapshots visible overlays before clicking a trigger and requires a new overlay to open.</summary>
+    /// <proves>litespec/core/ui-verification#verify-interactive-overlay-dismissal</proves>
+    [Fact(DisplayName = "embedded audit script requires a new overlay after clicking a trigger")]
+    public void EmbeddedAuditScriptRequiresNewOverlayAfterTriggerClick()
+    {
+        var script = ReadScript();
+
+        Assert.Contains("data-litespec-audit-overlay-before-click", script, StringComparison.Ordinal);
+
+        var clickSection = ExtractSection(script, "mode === 'overlay-click'", "mode === 'overlay-open-check'");
+        Assert.Contains("visibleOverlaysBeforeClick", clickSection, StringComparison.Ordinal);
+        Assert.True(
+            clickSection.IndexOf("setAttribute(overlayBeforeClickAttribute", StringComparison.Ordinal)
+                < clickSection.IndexOf("trigger.click()", StringComparison.Ordinal),
+            "Visible overlays are marked before the trigger is clicked.");
+
+        var openCheck = ExtractSection(script, "mode === 'overlay-open-check'", "mode === 'overlay-close-check'");
+        Assert.Contains("newOverlays", openCheck, StringComparison.Ordinal);
+        Assert.Contains("overlayBeforeClickAttribute", openCheck, StringComparison.Ordinal);
+        Assert.Contains("!== 'visible'", openCheck, StringComparison.Ordinal);
+        Assert.Contains("if (newOverlays.length === 0)", openCheck, StringComparison.Ordinal);
+        Assert.Contains("overlay-open-failed", openCheck, StringComparison.Ordinal);
+    }
+
+    /// <summary>The embedded audit script requires focus to return to the opening trigger after Escape closes the overlay.</summary>
+    /// <proves>litespec/core/ui-verification#verify-interactive-overlay-dismissal</proves>
+    [Fact(DisplayName = "embedded audit script requires focus return to the trigger after Escape")]
+    public void EmbeddedAuditScriptRequiresFocusReturnToTriggerAfterEscape()
+    {
+        var script = ReadScript();
+
+        Assert.Contains("active === trigger || trigger.contains(active)", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("active === document.body", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("active === document.documentElement", script, StringComparison.Ordinal);
+
+        var closeCheck = ExtractSection(script, "mode === 'overlay-close-check'", "Exactly one visible h1");
+        Assert.Contains("if (!returnedToTrigger)", closeCheck, StringComparison.Ordinal);
+        Assert.Contains("overlay-focus-lost", closeCheck, StringComparison.Ordinal);
+    }
+
     /// <summary>The embedded audit script judges keyboard focus by an outline, ring, or shadow change.</summary>
     /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact(DisplayName = "embedded audit script judges focus by an outline ring or shadow change")]
@@ -155,6 +280,48 @@ public sealed class AuditScriptTests
         Assert.Contains("outlineStyle", script, StringComparison.Ordinal);
         Assert.Contains("boxShadow", script, StringComparison.Ordinal);
         Assert.Contains("preventScroll", script, StringComparison.Ordinal);
+    }
+
+    /// <summary>Extracts the overlay trigger selector value from the audit script.</summary>
+    /// <param name="script">The audit script text.</param>
+    /// <returns>The overlay trigger selector.</returns>
+    static string ExtractOverlayTriggerSelector(string script)
+    {
+        const string marker = "const overlayTriggerSelector = '";
+        var start = script.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(start >= 0, "The audit script declares an overlay trigger selector.");
+        start += marker.Length;
+        var end = script.IndexOf("';", start, StringComparison.Ordinal);
+        Assert.True(end > start, "The overlay trigger selector is terminated.");
+        return script[start..end];
+    }
+
+    /// <summary>Extracts the overlay trigger selection function from the audit script.</summary>
+    /// <param name="script">The audit script text.</param>
+    /// <returns>The overlay trigger selection function text.</returns>
+    static string ExtractOverlayTriggersFunction(string script)
+    {
+        const string marker = "const overlayTriggers =";
+        const string terminator = ".slice(0, maxOverlayTriggersPerPage);";
+        var start = script.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(start >= 0, "The audit script declares the overlay trigger selection.");
+        var end = script.IndexOf(terminator, start, StringComparison.Ordinal);
+        Assert.True(end > start, "The overlay trigger selection applies the per-page cap.");
+        return script[start..(end + terminator.Length)];
+    }
+
+    /// <summary>Extracts the audit script text between two markers.</summary>
+    /// <param name="script">The audit script text.</param>
+    /// <param name="startMarker">The marker where the section starts.</param>
+    /// <param name="endMarker">The marker where the section ends.</param>
+    /// <returns>The section text.</returns>
+    static string ExtractSection(string script, string startMarker, string endMarker)
+    {
+        var start = script.IndexOf(startMarker, StringComparison.Ordinal);
+        Assert.True(start >= 0, "The audit script contains the section start marker.");
+        var end = script.IndexOf(endMarker, start, StringComparison.Ordinal);
+        Assert.True(end > start, "The audit script contains the section end marker after its start.");
+        return script[start..end];
     }
 
     /// <summary>Reads the embedded audit script text.</summary>

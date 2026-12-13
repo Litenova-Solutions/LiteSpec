@@ -15,7 +15,7 @@ public static class HealthEndpoints
 {
     /// <summary>Maps liveness and readiness.</summary>
     /// <param name="endpoints">The endpoint route builder.</param>
-    public static void MapSampleHealth(this IEndpointRouteBuilder endpoints)
+    public static void MapHealth(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         endpoints.MapGet("/health/live", () => Results.Ok(new { status = "live" }))

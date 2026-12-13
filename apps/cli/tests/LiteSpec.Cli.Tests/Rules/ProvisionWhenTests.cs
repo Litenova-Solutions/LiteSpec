@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Rules;
@@ -11,11 +12,12 @@ public sealed class ProvisionWhenTests
     [Fact]
     public void RulesCommandHandlerOmitsUploadAndDocumentNumber()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = ModelFixture.Prepare("large");
+        var root = fixture.Path;
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/ApproveExpense/ApproveExpenseCommandHandler.cs");
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("litespec/core/backend-api#bound-every-file-upload", result.Output);
@@ -28,11 +30,12 @@ public sealed class ProvisionWhenTests
     [Fact]
     public void RulesPlainCommandOmitsEveryOtherKindCondition()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = ModelFixture.Prepare("large");
+        var root = fixture.Path;
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/ApproveExpense/ApproveExpenseCommandHandler.cs");
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
         Assert.Equal(0, result.Status);
 
@@ -62,11 +65,26 @@ public sealed class ProvisionWhenTests
     [Fact]
     public void RulesUploadUseCaseKeepsUploadProvisions()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = PrepareLargeWithUseCase(
+            "report-copy-damage",
+            "use-case/lending.report-copy-damage",
+            "Report Copy Damage",
+            """
+            - name: damagePhoto
+              meaning: A photo of the damaged copy.
+              type: id
+              required: false
+              origin: caller
+              classification: internal
+            """,
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Copies/ReportCopyDamage/ReportCopyDamageCommandHandler.cs",
+            "Library.Lending.Application.UseCases.Copies.ReportCopyDamage",
+            "ReportCopyDamageCommandHandler");
+        var root = fixture.Path;
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs");
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Copies/ReportCopyDamage/ReportCopyDamageCommandHandler.cs");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("- litespec/core/backend-api#store-every-upload-through-infrastructure:", result.Output);
@@ -77,11 +95,26 @@ public sealed class ProvisionWhenTests
     [Fact]
     public void RulesPayoutUseCaseKeepsDocumentNumberProvision()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = PrepareLargeWithUseCase(
+            "issue-loan-voucher",
+            "use-case/lending.issue-loan-voucher",
+            "Issue Loan Voucher",
+            """
+            - name: copyId
+              meaning: The copy the reader borrowed.
+              type: id
+              required: true
+              origin: caller
+              classification: internal
+            """,
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/IssueLoanVoucher/IssueLoanVoucherCommandHandler.cs",
+            "Library.Lending.Application.UseCases.Loans.IssueLoanVoucher",
+            "IssueLoanVoucherCommandHandler");
+        var root = fixture.Path;
         var result = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/ReimburseExpense/ReimburseExpenseCommandHandler.cs");
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/IssueLoanVoucher/IssueLoanVoucherCommandHandler.cs");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("- litespec/core/backend-persistence#assign-document-numbers-from-a-sequence:", result.Output);
@@ -92,15 +125,16 @@ public sealed class ProvisionWhenTests
     [Fact]
     public void RulesQueryAndCommandCollapseDifferentProvisions()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = ModelFixture.Prepare("large");
+        var root = fixture.Path;
         var query = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/ListExpenses/ListExpensesQueryHandler.cs");
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/ListLoans/ListLoansQueryHandler.cs");
         var command = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/ApproveExpense/ApproveExpenseCommandHandler.cs");
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
         Assert.Equal(0, query.Status);
         Assert.Equal(0, command.Status);
@@ -117,20 +151,35 @@ public sealed class ProvisionWhenTests
     [Fact]
     public void RulesErasureCollapsesMoreThanPlainCommand()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
+        using var fixture = PrepareLargeWithUseCase(
+            "erase-reader-data",
+            "use-case/lending.erase-reader-data",
+            "Erase Reader Data",
+            """
+            - name: readerId
+              meaning: The reader whose data is erased.
+              type: id
+              required: true
+              origin: caller
+              classification: personal
+            """,
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Readers/EraseReaderData/EraseReaderDataCommandHandler.cs",
+            "Library.Lending.Application.UseCases.Readers.EraseReaderData",
+            "EraseReaderDataCommandHandler");
+        var root = fixture.Path;
         var erasure = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/ErasePersonalData/ErasePersonalDataCommandHandler.cs");
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Readers/EraseReaderData/EraseReaderDataCommandHandler.cs");
         var plain = TestCli.Run(
             "rules",
             "--root", root,
-            "apps/api/src/Modules/Claimwick.Spending/Application/UseCases/Expenses/ApproveExpense/ApproveExpenseCommandHandler.cs");
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
         Assert.Equal(0, erasure.Status);
         Assert.Equal(0, plain.Status);
         Assert.True(
-            CollapsedCount(erasure.Output, "use-case/spending.erase-personal-data") > CollapsedCount(plain.Output, "use-case/spending.approve-expense"),
+            CollapsedCount(erasure.Output, "use-case/lending.erase-reader-data") > CollapsedCount(plain.Output, "use-case/lending.borrow-copy"),
             "The erasure handler collapses its erasure provisions while the plain command leaves them out.");
     }
 
@@ -204,8 +253,9 @@ public sealed class ProvisionWhenTests
     [Fact]
     public void RulesRecordIdShowsWhenCondition()
     {
-        var root = Path.Combine(TestCli.Repository, "examples", "claimwick");
-        var result = TestCli.Run("rules", "--root", root, "use-case/spending.approve-expense");
+        using var fixture = ModelFixture.Prepare("large");
+        var root = fixture.Path;
+        var result = TestCli.Run("rules", "--root", root, "use-case/lending.borrow-copy");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("- litespec/core/backend-application#validate-query-input:", result.Output);
@@ -291,6 +341,53 @@ public sealed class ProvisionWhenTests
           criterion: customer data needs an audit trail
           decision: {decision}
         """;
+
+
+    /// <summary>Prepares the large fixture with one added command use case and a handler marking it.</summary>
+    /// <param name="slug">The record file slug under the lending module folder.</param>
+    /// <param name="id">The use case identifier.</param>
+    /// <param name="title">The use case title.</param>
+    /// <param name="inputs">The inputs block of the record.</param>
+    /// <param name="handlerPath">The handler file path, with forward-slash segments.</param>
+    /// <param name="handlerNamespace">The handler namespace.</param>
+    /// <param name="handlerType">The handler type name.</param>
+    /// <returns>The temporary consumer root.</returns>
+    static TempFolder PrepareLargeWithUseCase(string slug, string id, string title, string inputs, string handlerPath, string handlerNamespace, string handlerType)
+    {
+        var fixture = ModelFixture.Prepare("large");
+        try
+        {
+            AddFixtureFile(
+                fixture,
+                $".litespec/behavior/modules/lending/{slug}.yaml",
+                $"""
+                type: use-case
+                id: {id}
+                title: {title}
+                kind: command
+                access:
+                  grant: permission/report-copy-damage
+                  tenant: own
+                inputs:
+                {inputs.TrimEnd()}
+                """);
+            AddFixtureFile(
+                fixture,
+                handlerPath,
+                $"""
+                namespace {handlerNamespace};
+
+                /// <implements>{id}</implements>
+                internal sealed class {handlerType};
+                """);
+            return fixture;
+        }
+        catch
+        {
+            fixture.Dispose();
+            throw;
+        }
+    }
 
     /// <summary>Copies the rules-basic fixture with two decisions and two files marking them.</summary>
     /// <param name="extensions">The selectedExtensions block, or null to leave the selection empty.</param>

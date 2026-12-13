@@ -83,7 +83,31 @@
     return parts.join(' > ') || element.tagName.toLowerCase();
   };
 
-  const overlaySelector = '[role="dialog"],[role="alertdialog"],dialog[open],[data-dialog-content][data-state="open"],[data-slot="dialog-content"],[data-slot="sheet-content"],[data-slot="drawer-content"],[data-cmdk-root],[data-command-palette]';
+  const overlaySelector = '[role="dialog"],[role="alertdialog"],dialog[open],[data-dialog-content][data-state="open"],[data-slot="dialog-content"],[data-slot="sheet-content"],[data-slot="drawer-content"],[data-cmdk-root],[data-command-palette],[role="menu"],[data-popover-content][data-state="open"],[data-slot="popover-content"],[data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"]';
+
+  // Every control that opens an overlay: dialog triggers, controls that carry
+  // aria-haspopup dialog or menu, and popover triggers. One element matches at most
+  // once, so a popover trigger with aria-haspopup dialog counts once. The probe
+  // exercises at most maxOverlayTriggersPerPage triggers per page, in document
+  // order, so a page with many row menus stays bounded. The default matches the
+  // bound the C# side applies; config.maxOverlayTriggers overrides it.
+  const overlayTriggerSelector = '[data-dialog-trigger],[aria-haspopup="dialog"],[aria-haspopup="menu"],[data-popover-trigger]';
+  const maxOverlayTriggersPerPage = typeof config.maxOverlayTriggers === 'number' && config.maxOverlayTriggers > 0
+    ? Math.floor(config.maxOverlayTriggers)
+    : 5;
+  const overlayTriggers = () => Array.from(document.querySelectorAll(overlayTriggerSelector))
+    .filter((element) => visible(element) && !element.matches(':disabled') && element.getAttribute('aria-disabled') !== 'true')
+    .slice(0, maxOverlayTriggersPerPage);
+
+  // Marking the overlays that are already visible before a trigger click lets the
+  // open check tell an overlay the click opened from one the page already showed.
+  const overlayBeforeClickAttribute = 'data-litespec-audit-overlay-before-click';
+  const visibleOverlays = () => Array.from(document.querySelectorAll(overlaySelector)).filter(visible);
+  const clearOverlayBeforeClickMarkers = () => {
+    for (const marked of document.querySelectorAll('[' + overlayBeforeClickAttribute + ']')) {
+      marked.removeAttribute(overlayBeforeClickAttribute);
+    }
+  };
 
   // The states a page draws: the value of each visible data-state marker that is not a UI primitive
   // state (a primitive carries data-slot and reports open, closed, checked and the like).
@@ -96,8 +120,7 @@
   }
 
   if (mode === 'overlay-count') {
-    const triggers = Array.from(document.querySelectorAll('[data-dialog-trigger]')).filter(visible);
-    return JSON.stringify({ count: triggers.length });
+    return JSON.stringify({ count: overlayTriggers().length });
   }
 
   if (mode === 'overlay-click') {
@@ -105,12 +128,20 @@
       previous.removeAttribute('data-litespec-audit-trigger');
     }
 
-    const triggers = Array.from(document.querySelectorAll('[data-dialog-trigger]')).filter(visible);
+    clearOverlayBeforeClickMarkers();
+
+    const triggers = overlayTriggers();
     const index = typeof config.triggerIndex === 'number' ? config.triggerIndex : 0;
     const trigger = triggers[index];
 
     if (!trigger) {
-      return JSON.stringify({ clicked: false, selector: '[data-dialog-trigger]' });
+      return JSON.stringify({ clicked: false, selector: overlayTriggerSelector });
+    }
+
+    const visibleOverlaysBeforeClick = visibleOverlays();
+
+    for (const overlay of visibleOverlaysBeforeClick) {
+      overlay.setAttribute(overlayBeforeClickAttribute, 'visible');
     }
 
     trigger.setAttribute('data-litespec-audit-trigger', 'active');
@@ -123,11 +154,18 @@
   }
 
   if (mode === 'overlay-open-check') {
-    const overlays = Array.from(document.querySelectorAll(overlaySelector)).filter(visible);
-    const triggerSelector = config.triggerSelector || '[data-dialog-trigger]';
+    const visibleOverlaysNow = visibleOverlays();
+    const trigger = document.querySelector('[data-litespec-audit-trigger="active"]');
+    // Only an overlay that was not already visible before the click counts as opened
+    // by it. Without a marked trigger there is no before-click snapshot, so any
+    // visible overlay counts.
+    const newOverlays = trigger
+      ? visibleOverlaysNow.filter((overlay) => overlay.getAttribute(overlayBeforeClickAttribute) !== 'visible')
+      : visibleOverlaysNow;
+    const triggerSelector = config.triggerSelector || overlayTriggerSelector;
 
-    if (overlays.length === 0) {
-      report('overlay-open-failed', triggerSelector, 'Activating a dialog trigger opened no visible overlay.');
+    if (newOverlays.length === 0) {
+      report('overlay-open-failed', triggerSelector, 'Activating an overlay trigger opened no visible overlay.');
       return JSON.stringify(findings);
     }
 
@@ -154,14 +192,16 @@
 
     if (trigger) {
       const active = document.activeElement;
-      const returned = active && (active === trigger || trigger.contains(active));
+      const returnedToTrigger = active !== null && (active === trigger || trigger.contains(active));
 
-      if (!returned && visible(trigger) && (!active || active === document.body || active === document.documentElement)) {
+      if (!returnedToTrigger) {
         report('overlay-focus-lost', selectorOf(trigger), 'Focus did not return to the trigger after closing the overlay.');
       }
 
       trigger.removeAttribute('data-litespec-audit-trigger');
     }
+
+    clearOverlayBeforeClickMarkers();
 
     return JSON.stringify(findings);
   }

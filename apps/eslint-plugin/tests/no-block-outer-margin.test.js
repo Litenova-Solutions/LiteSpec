@@ -63,4 +63,51 @@ describe("no-block-outer-margin", () => {
       ],
     });
   });
+
+  it("ignores top-level snippet declarations when finding the root", () => {
+    ruleTester.run("no-block-outer-margin", noBlockOuterMargin, {
+      valid: [
+        {
+          code: `{#snippet body()}<p class="mt-2 w-64">x</p>{/snippet}<section class="w-full max-w-md">A</section>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<section class="w-full">A</section>{#snippet body()}<p class="mt-2">x</p>{/snippet}`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `{#snippet body()}<p class="mt-2 w-64">x</p>{/snippet}`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `{#snippet header()}<h2>T</h2>{/snippet}<div class="mt-4">A</div>\n<div class="mb-4">B</div>{#snippet body()}<p>x</p>{/snippet}`,
+          filename: file,
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `{#snippet header()}<h2>T</h2>{/snippet}{#snippet body()}<p>x</p>{/snippet}<section class="mt-4 w-64">A</section>`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [margin("mt-4"), width("w-64")],
+        },
+        {
+          code: `<div class="md:mx-auto">A</div>{#snippet body()}<p>x</p>{/snippet}`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [margin("md:mx-auto")],
+        },
+        {
+          code: `{#snippet body()}<p>x</p>{/snippet}{#if a}<div class="-m-2">A</div>{:else}<div class="w-80">B</div>{/if}`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [margin("-m-2"), width("w-80")],
+        },
+      ],
+    });
+  });
 });

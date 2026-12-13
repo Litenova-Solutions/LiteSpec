@@ -84,7 +84,9 @@ Claimwick's invite-member dialog opens from the members screen, closes with `Esc
 
 `filmstrip.mjs` renders key or changed routes in `light` and `dark`, desktop, tablet, and mobile, using deterministic `.litespec/cast.yaml` seeding and a frozen `today:` clock. It writes one static HTML review page at `.agents/ui-preview/index.html`. The page lets a person inspect rendered output quickly; it is not a pixel-diff baseline.
 
-The desktop frame uses `1440x900`. The tablet frame uses `768px`. The mobile frame uses `390x844`, plus a `320px` check. Light and dark frames use the same seeded data, route, viewport, locale, and frozen time. The reviewer checks visual alignment, layout consistency, and zero jumping across sibling routes. Shared components can be included when a changed route does not isolate a component-level defect.
+In a starter consumer the command is `node tests/routes/filmstrip.mjs [route ...] [--base-url=<address>] [--out=<path>] [--states=<a,b>] [--today=<YYYY-MM-DD>]`: with no route it renders the routes of `route-health.spec.ts`, `--base-url` defaults to `PLAYWRIGHT_TEST_BASE_URL` or `http://localhost:5173`, `--out` defaults to `.agents/ui-preview/index.html`, `--states` adds each state as `?litespec-state=<state>`, and `--today` overrides the frozen date from `.litespec/cast.yaml`. An unknown option or a missing or malformed value exits 2 with the usage and writes nothing; a route that cannot be captured is named on stderr and in the page, and the command exits 1 after writing the page.
+
+The desktop frames use `1280x900` and `1440x900`. The tablet frame uses `768px`. The mobile frame uses `390x844`, plus a `320px` check. Light and dark frames use the same seeded data, route, viewport, locale, and frozen time. The reviewer checks visual alignment, layout consistency, and zero jumping across sibling routes. Shared components can be included when a changed route does not isolate a component-level defect.
 
 ### End-to-End Flow Journeys
 

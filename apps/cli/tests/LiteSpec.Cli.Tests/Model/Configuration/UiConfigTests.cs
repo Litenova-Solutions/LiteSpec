@@ -151,9 +151,9 @@ public sealed class UiConfigTests
     /// <summary>A wizard placement, a landing archetype and a custom archetype pass the record schema.</summary>
     /// <param name="fields">The screen fields as JSON.</param>
     [Theory(DisplayName = "wizard placement with landing and custom archetypes passes the record schema")]
-    [InlineData("""{"route": "/expenses/new", "job": "File an expense.", "placement": "wizard", "states": [{"name": "Details", "shows": "The form."}]}""")]
-    [InlineData("""{"route": "/welcome", "job": "Welcome the reader.", "archetype": "landing", "states": [{"name": "Intro", "shows": "The welcome."}]}""")]
-    [InlineData("""{"route": "/board", "job": "Move work on the board.", "archetype": "custom", "states": [{"name": "Board", "shows": "The board."}]}""")]
+    [InlineData("""{"route": "/expenses/new", "job": "File an expense.", "archetype": "wizard", "placement": "wizard", "states": [{"name": "loading", "shows": "The form."}]}""")]
+    [InlineData("""{"route": "/welcome", "job": "Welcome the reader.", "archetype": "landing", "states": [{"name": "loading", "shows": "The welcome."}]}""")]
+    [InlineData("""{"route": "/board", "job": "Move work on the board.", "archetype": "custom", "states": [{"name": "loading", "shows": "The board."}]}""")]
     public void WizardPlacementWithLandingAndCustomArchetypesPassTheRecordSchema(string fields)
     {
         Assert.Empty(SchemaProblems(fields));
@@ -164,7 +164,7 @@ public sealed class UiConfigTests
     public void PlacementOutsideItsSetFailsTheRecordSchema()
     {
         var problems = SchemaProblems(
-            """{"route": "/board", "job": "Move work on the board.", "placement": "popup", "states": [{"name": "Board", "shows": "The board."}]}""");
+            """{"route": "/board", "job": "Move work on the board.", "archetype": "custom", "placement": "popup", "states": [{"name": "loading", "shows": "The board."}]}""");
 
         Assert.NotEmpty(problems);
     }
@@ -174,7 +174,7 @@ public sealed class UiConfigTests
     public void ArchetypeOutsideItsSetFailsTheRecordSchema()
     {
         var problems = SchemaProblems(
-            """{"route": "/board", "job": "Move work on the board.", "archetype": "canvas", "states": [{"name": "Board", "shows": "The board."}]}""");
+            """{"route": "/board", "job": "Move work on the board.", "archetype": "canvas", "states": [{"name": "loading", "shows": "The board."}]}""");
 
         Assert.NotEmpty(problems);
     }

@@ -2,10 +2,16 @@
 // (`meta.ownsChrome` is false in registry/registry.json) leaves the frame to
 // the region it sits in, so its root draws no border, shadow, ring, or card
 // background with a radius. An item with no `ownsChrome` value is not checked.
-// The registry is the option `registryPath`, or the registry/registry.json
-// found by walking up from the linted file. The item is matched by the linted
-// file's path, relative to the folder that holds `registry/`, against each
-// item's `files[].path`.
+// An explicit `registryPath` option is the only source when given. Without
+// it, the registry/registry.json found by walking up from the linted file
+// governs when it lists the file; otherwise the bundled metadata map in
+// block-chrome-meta.json applies. That map keys each block file name to the
+// item name and its `ownsChrome` value from registry/registry.json, so a
+// consumer repository without registry/registry.json is checked the same
+// way. A registry item is matched by the linted file's path, relative to
+// the folder that holds `registry/`, against each item's `files[].path` and
+// `files[].target`, or by file name when the linted file sits under a
+// blocks folder.
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -13,6 +19,9 @@ import { classTokensOf, fileNameOf, isBlockFile, rootElementsOf } from "./markup
 
 /** Item lists read so far, keyed by registry file. */
 const registries = new Map();
+
+/** Block file names mapped to item name and ownsChrome value, read once at load. */
+const bundledMeta = JSON.parse(readFileSync(new URL("./block-chrome-meta.json", import.meta.url), "utf8"));
 
 /** Frame classes and the phrase that names each one. */
 const FRAMES = [
@@ -63,6 +72,43 @@ function registryFileFor(absolute, option) {
 }
 
 /**
+ * The file name at the end of a normalized path.
+ * @param {string} name the normalized path.
+ * @returns {string} the last path segment.
+ */
+function baseNameOf(name) {
+  return name.split("/").pop() ?? "";
+}
+
+/**
+ * The registry item a linted file belongs to, matched by `files[].path`,
+ * by `files[].target`, or by file name under a blocks folder.
+ * @param {object[]} items the registry items.
+ * @param {string} relative the linted path relative to the folder that holds `registry/`.
+ * @param {string} baseName the linted file name.
+ * @returns {{ name: string, ownsChrome: unknown } | null} the item, or null when unlisted.
+ */
+function registryItemFor(items, relative, baseName) {
+  const found = items.find((candidate) =>
+    (candidate.files ?? []).some((file) =>
+      [file.path, file.target]
+        .filter(Boolean)
+        .some((entry) => entry === relative || baseNameOf(entry) === baseName),
+    ),
+  );
+  return found ? { name: found.name, ownsChrome: found.meta?.ownsChrome } : null;
+}
+
+/**
+ * The bundled metadata entry for a block file name.
+ * @param {string} baseName the linted file name.
+ * @returns {{ name: string, ownsChrome: unknown } | null} the entry, or null when unlisted.
+ */
+function bundledItemFor(baseName) {
+  return Object.hasOwn(bundledMeta, baseName) ? bundledMeta[baseName] : null;
+}
+
+/**
  * The frame a class draws on a root, or null when it draws none.
  * @param {string} core the class core.
  * @param {boolean} rounded whether the root also has a radius class.
@@ -106,16 +152,27 @@ const blockChrome = {
       return {};
     }
     const absolute = path.resolve(context.physicalFilename ?? context.filename);
-    const registryFile = registryFileFor(absolute, (context.options[0] ?? {}).registryPath);
-    if (registryFile === null) {
-      return {};
+    const baseName = baseNameOf(fileName);
+    const option = (context.options[0] ?? {}).registryPath;
+    let item = null;
+    if (option !== undefined) {
+      const registryFile = registryFileFor(absolute, option);
+      if (registryFile === null) {
+        return {};
+      }
+      const root = path.dirname(path.dirname(registryFile));
+      const relative = path.relative(root, absolute).split(path.sep).join("/");
+      item = registryItemFor(itemsOf(registryFile), relative, baseName);
+    } else {
+      const registryFile = registryFileFor(absolute, undefined);
+      if (registryFile !== null) {
+        const root = path.dirname(path.dirname(registryFile));
+        const relative = path.relative(root, absolute).split(path.sep).join("/");
+        item = registryItemFor(itemsOf(registryFile), relative, baseName);
+      }
+      item ??= bundledItemFor(baseName);
     }
-    const root = path.dirname(path.dirname(registryFile));
-    const relative = path.relative(root, absolute).split(path.sep).join("/");
-    const item = itemsOf(registryFile).find((candidate) =>
-      (candidate.files ?? []).some((file) => file.path === relative),
-    );
-    if (!item || item.meta?.ownsChrome !== false) {
+    if (!item || item.ownsChrome !== false) {
       return {};
     }
     return {

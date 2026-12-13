@@ -435,12 +435,43 @@ static class RenameCommand
             // A route mark and a module mark are frontend constants, and a
             // browser test names its proof in a proves(...) call or a raw
             // annotation: a screen or scenario rename rewrites all three.
+            // The implements mark holds one identifier or an array of them,
+            // on one line or across lines, so both forms are rewritten.
             text = ReplacePattern(text, $"\\bimplements\\s*:\\s*(?<quote>[\"']){escaped}\\k<quote>", oldId, newId, ref count);
+            text = ReplaceImplementsArrayMarks(text, oldId, newId, ref count);
             text = ReplacePattern(text, $"\\bproves\\s*\\(\\s*(?<quote>[\"']){escaped}\\k<quote>", oldId, newId, ref count);
             text = ReplacePattern(text, $"\\bdescription\\s*:\\s*(?<quote>[\"']){escaped}\\k<quote>", oldId, newId, ref count);
         }
 
         return text;
+    }
+
+    /// <summary>Rewrites the identifier inside each quoted element of an array <c>implements</c> mark, counting the rewrites.</summary>
+    /// <param name="text">The code file text to rewrite.</param>
+    /// <param name="oldId">The identifier to replace inside array marks.</param>
+    /// <param name="newId">The identifier that replaces the old one inside array marks.</param>
+    /// <param name="count">The running rewrite count, increased by the number of array elements rewritten.</param>
+    /// <returns>The text with the identifier rewritten inside array marks only.</returns>
+    static string ReplaceImplementsArrayMarks(string text, string oldId, string newId, ref int count)
+    {
+        var escaped = System.Text.RegularExpressions.Regex.Escape(oldId);
+        var quoted = new System.Text.RegularExpressions.Regex($"(?<quote>[\"']){escaped}\\k<quote>");
+        var array = new System.Text.RegularExpressions.Regex(@"\bimplements\s*:\s*\[[^\]]*\]");
+
+        var total = 0;
+        var rewritten = array.Replace(text, match =>
+        {
+            var found = 0;
+            var segment = quoted.Replace(match.Value, quotedMatch =>
+            {
+                found++;
+                return quotedMatch.Value.Replace(oldId, newId, StringComparison.Ordinal);
+            });
+            total += found;
+            return segment;
+        });
+        count += total;
+        return rewritten;
     }
 
     /// <summary>Rewrites the identifier inside each match of the pattern, counting the rewrites.</summary>

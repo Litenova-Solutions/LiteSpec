@@ -1,8 +1,0 @@
-type: role
-id: role/approver
-title: Approver
-summary: Approvers decide their team expenses.
-scope: team
-excludes:
-- The approver does not approve their own expense.
-- The approver does not reimburse an approved expense.

@@ -71,7 +71,7 @@ The project glossary is the record that defines each business term: its meaning,
 
 **Rationale:** Outside code that sets properties or calls child mutations directly changes data around the root's checks. With the root as the single public mutation entry point, each change passes the invariant its transaction protects. A command with `consistency: atomic` that changes several aggregates in one transaction cites the rule in `boundBy` and the decision in the rule's `basedOn`.
 
-**Reviewed for:** Can any invariant be changed through a public mutation outside its aggregate root? Look at the public mutation entry points of each aggregate.
+**Checked by:** `dotnet build` reports `LS1015` for a public or internal setter, a public constructor, or a mutable public or internal collection on an aggregate root, and for a public setter, a public constructor, or a mutable public collection on a non-root type of an aggregate.
 
 ### Reach an Aggregate Only Through Its Root
 

@@ -166,7 +166,7 @@ properties:
       - path
       properties:
         kind:
-          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, or cast values.'
+          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, or pipeline definitions.'
           type: string
           enum:
           - refusal-codes
@@ -175,6 +175,12 @@ properties:
           - closed-sets
           - module-wiring
           - cast
+          - typed-ids
+          - aggregate-states
+          - domain-events
+          - domain-exceptions
+          - marten-repositories
+          - pipeline-definitions
         stack:
           description: 'The stack the target writes for: dotnet or android write C#, svelte writes TypeScript. Cast targets support dotnet and svelte; event decisions and closed sets need a .NET stack.'
           type: string

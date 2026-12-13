@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Rules;
@@ -29,7 +30,9 @@ public sealed class RulesRetrievalTests
         var evaluation = Cases();
         var agreed = evaluation.Agreed[name];
         var target = evaluation.Targets[name];
-        var root = evaluation.Roots[name];
+        using var prepared = evaluation.Roots[name] == "large" ? ModelFixture.Prepare("large") : null;
+        var root = prepared?.Path ?? TestCli.Fixture("rules-basic");
+        AddEvaluationFile(prepared, name);
         var result = TestCli.Run("rules", "--root", root, target, "--all");
 
         Assert.Equal(0, result.Status);
@@ -238,12 +241,49 @@ public sealed class RulesRetrievalTests
             targets[name] = entry.GetProperty("target").GetString()!;
             roots[name] = entry.GetProperty("root").GetString()! switch
             {
-                "claimwick" => Path.Combine(TestCli.Repository, "examples", "claimwick"),
-                "rules-basic" => TestCli.Fixture("rules-basic"),
+                "large" or "rules-basic" => entry.GetProperty("root").GetString()!,
                 var other => throw new InvalidOperationException($"Unknown evaluation root '{other}'."),
             };
         }
 
         return new Evaluation(agreed, targets, roots);
+    }
+
+    /// <summary>Adds the one file a large-fixture evaluation case targets but the fixture does not carry.</summary>
+    /// <param name="prepared">The prepared large fixture, or null for a rules-basic case.</param>
+    /// <param name="name">The evaluation case name.</param>
+    static void AddEvaluationFile(TempFolder? prepared, string name)
+    {
+        if (prepared is null)
+        {
+            return;
+        }
+
+        switch (name)
+        {
+            case "backend-state-record":
+                AddFile(prepared, "apps/api/src/Modules/Library.Lending/Domain/Loans/States/LoanState.cs", "namespace Library.Lending.Domain.Loans.States;\n\n/// <summary>One lifecycle state of a loan.</summary>\ninternal abstract record LoanState;\n");
+                break;
+            case "backend-value-object":
+                AddFile(prepared, "apps/api/src/Library.Kernel/Values/ShelfMark.cs", "namespace Library.Kernel.Values;\n\n/// <summary>One exact shelf mark for a copy.</summary>\npublic sealed record ShelfMark\n{\n    private ShelfMark(string code) => Code = code;\n    public string Code { get; }\n    public static ShelfMark Create(string code) => new(code);\n}\n");
+                break;
+            case "backend-domain-abstraction":
+                AddFile(prepared, "apps/api/src/Library.Kernel/Domain/IDomainEvent.cs", "namespace Library.Kernel.Domain;\n\n/// <summary>One immutable business fact an aggregate raised.</summary>\npublic interface IDomainEvent;\n");
+                break;
+            case "operations-proxy":
+                AddFile(prepared, "deploy/Caddyfile", "# <follows>decision/0001-loan-period</follows>\n# The library serves readers behind one proxy.\n\nloans.example {\n\treverse_proxy localhost:8080\n}\n");
+                break;
+        }
+    }
+
+    /// <summary>Adds one file to a temporary consumer root.</summary>
+    /// <param name="root">The temporary consumer root.</param>
+    /// <param name="relative">The file path, with forward-slash segments.</param>
+    /// <param name="contents">The file contents.</param>
+    static void AddFile(TempFolder root, string relative, string contents)
+    {
+        var file = Path.Combine(root.Path, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, contents);
     }
 }

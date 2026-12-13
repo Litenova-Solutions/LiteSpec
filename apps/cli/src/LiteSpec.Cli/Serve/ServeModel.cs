@@ -1,6 +1,10 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Rules;
 using LiteSpec.Model;
+using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Serve;
 
@@ -26,6 +30,24 @@ sealed class ServeModel : IDisposable
 
     /// <summary>Whether the watchers were started.</summary>
     bool disposed;
+
+    /// <summary>The cached provision catalog for judgment retrieval, or null when no packet has loaded it since the last rebuild.</summary>
+    ProvisionCatalog? judgmentCatalog;
+
+    /// <summary>The cached release manifest for judgment retrieval, or null when no packet has loaded it since the last rebuild.</summary>
+    JsonObject? judgmentManifest;
+
+    /// <summary>The cached project conventions for judgment retrieval.</summary>
+    IReadOnlyList<ProvisionEntry> judgmentConventions = [];
+
+    /// <summary>The cached live waivers for judgment retrieval.</summary>
+    IReadOnlyList<WaiverFiles.Waiver> judgmentWaivers = [];
+
+    /// <summary>The cached record index for judgment retrieval, or null when no packet has loaded it since the last rebuild.</summary>
+    ProvisionRecordIndex? judgmentIndex;
+
+    /// <summary>The backend stack identifier judgment retrieval resolves targets against.</summary>
+    string judgmentBackend = "";
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="ServeModel"/> class: builds the model
@@ -54,37 +76,126 @@ sealed class ServeModel : IDisposable
     /// <summary>Gets the last reload failure, or empty when the last reload held.</summary>
     public string ReloadError { get; private set; } = "";
 
+    /// <summary>Gets the cached provision catalog judgment retrieval answers from, or null when it is not loaded.</summary>
+    internal ProvisionCatalog? JudgmentCatalog => judgmentCatalog;
+
+    /// <summary>Gets the cached release manifest judgment retrieval answers from, or null when it is not loaded.</summary>
+    internal JsonObject? JudgmentManifest => judgmentManifest;
+
+    /// <summary>Gets the cached project conventions judgment retrieval answers from.</summary>
+    internal IReadOnlyList<ProvisionEntry> JudgmentConventions => judgmentConventions;
+
+    /// <summary>Gets the cached live waivers judgment retrieval answers from.</summary>
+    internal IReadOnlyList<WaiverFiles.Waiver> JudgmentWaivers => judgmentWaivers;
+
+    /// <summary>Gets the cached record index judgment retrieval answers from, or null when it is not loaded.</summary>
+    internal ProvisionRecordIndex? JudgmentIndex => judgmentIndex;
+
+    /// <summary>Gets the backend stack identifier judgment retrieval resolves targets against.</summary>
+    internal string JudgmentBackend => judgmentBackend;
+
+    /// <summary>Gets a value indicating whether a watched change arrived since the last rebuild.</summary>
+    internal bool IsDirty => dirty;
+
     /// <summary>
-    ///     Rebuilds the model when a watched change arrived and settled. A failed reload
-    ///     keeps the last good model, so the session keeps answering from cache.
+    ///     Rebuilds the model when a watched change arrived. A call that arrives inside
+    ///     the settle window waits out the remaining settle duration, capped at
+    ///     <see cref="SettleMs"/>, and then rebuilds, so an immediate post-edit call never
+    ///     reads stale state. A watched change that arrives while a rebuild runs, including
+    ///     a late watcher event for a change the rebuild already read, starts another
+    ///     settle-and-rebuild round, so the call returns only from a model no change
+    ///     landed during. A failed reload keeps the last good model, so the session
+    ///     keeps answering from cache.
     /// </summary>
     public void EnsureFresh()
     {
-        if (!dirty)
+        while (dirty)
         {
-            return;
+            var elapsed = DateTime.UtcNow - new DateTime(Interlocked.Read(ref lastChangeTicks), DateTimeKind.Utc);
+            var remainingMs = SettleMs - elapsed.TotalMilliseconds;
+
+            if (remainingMs > 0)
+            {
+                var waitMs = (int)Math.Min(remainingMs, SettleMs);
+
+                if (waitMs > 0)
+                {
+                    Thread.Sleep(waitMs);
+                }
+            }
+
+            var changedAt = Interlocked.Read(ref lastChangeTicks);
+            dirty = false;
+
+            try
+            {
+                Rebuild();
+                ReloadError = "";
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                ReloadError = exception.Message;
+                dirty = true;
+                lastChangeTicks = DateTime.UtcNow.Ticks;
+                return;
+            }
+
+            if (dirty || Interlocked.Read(ref lastChangeTicks) != changedAt)
+            {
+                dirty = true;
+            }
         }
+    }
 
-        var elapsed = DateTime.UtcNow - new DateTime(Interlocked.Read(ref lastChangeTicks), DateTimeKind.Utc);
-
-        if (elapsed.TotalMilliseconds < SettleMs)
+    /// <summary>
+    ///     Loads the judgment retrieval bundle once and keeps it until the next rebuild:
+    ///     the release manifest, the backend stack, the provision catalog, the project
+    ///     conventions, the live waivers and the record index. A failed load keeps the
+    ///     bundle unloaded, so the next call retries it.
+    /// </summary>
+    /// <returns>True when the bundle is loaded, false when the release cannot be read.</returns>
+    internal bool EnsureJudgmentLoaded()
+    {
+        if (judgmentCatalog is not null && judgmentManifest is not null && judgmentIndex is not null)
         {
-            return;
+            return true;
         }
-
-        dirty = false;
 
         try
         {
-            Rebuild();
-            ReloadError = "";
+            var home = LiteSpecHome.RequireRoot();
+            var manifest = LiteSpecHome.ReadManifest(home);
+            var backend = StackSelection.Stacks(manifest)
+                .FirstOrDefault(stack => stack.Kind == "backend" && Config.Stacks.Contains(stack.Id, StringComparer.Ordinal))
+                ?.Id ?? "";
+            var catalog = ProvisionCatalog.Load(home, manifest, Config.Shape, Config.Stacks, Config.Extensions);
+            var conventions = ConventionFiles.Load(Config);
+            var waivers = WaiverFiles.Load(Config, DateOnly.FromDateTime(DateTime.UtcNow));
+            var index = ProvisionRecordIndex.Load(Config);
+
+            judgmentManifest = manifest;
+            judgmentBackend = backend;
+            judgmentCatalog = catalog;
+            judgmentConventions = conventions;
+            judgmentWaivers = waivers;
+            judgmentIndex = index;
+            return true;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or JsonException or JsonTextException)
         {
-            ReloadError = exception.Message;
-            dirty = true;
-            lastChangeTicks = DateTime.UtcNow.Ticks;
+            return false;
         }
+    }
+
+    /// <summary>Drops the cached judgment bundle, so the next packet reloads it from disk.</summary>
+    void InvalidateJudgment()
+    {
+        judgmentCatalog = null;
+        judgmentManifest = null;
+        judgmentConventions = [];
+        judgmentWaivers = [];
+        judgmentIndex = null;
+        judgmentBackend = "";
     }
 
     /// <summary>Stops the watchers.</summary>
@@ -105,9 +216,10 @@ sealed class ServeModel : IDisposable
         watchers.Clear();
     }
 
-    /// <summary>Builds the model and reads its open findings.</summary>
+    /// <summary>Builds the model and reads its open findings. A rebuild drops the cached judgment bundle.</summary>
     void Rebuild()
     {
+        InvalidateJudgment();
         var model = ModelBuilder.Build(Config);
         var (findings, covered) = ModelCommand.Collect(model, Config.Root);
         Model = model;
@@ -115,10 +227,14 @@ sealed class ServeModel : IDisposable
         Covered = covered;
     }
 
-    /// <summary>Marks the model dirty: the next settled request rebuilds it.</summary>
-    void MarkDirty()
+    /// <summary>Marks the model dirty at the current time: the next request rebuilds it after the settle window.</summary>
+    internal void MarkDirty() => MarkDirtyAt(DateTime.UtcNow);
+
+    /// <summary>Marks the model dirty at the stated time.</summary>
+    /// <param name="atUtc">The time of the watched change, in coordinated universal time.</param>
+    internal void MarkDirtyAt(DateTime atUtc)
     {
-        lastChangeTicks = DateTime.UtcNow.Ticks;
+        lastChangeTicks = atUtc.Ticks;
         dirty = true;
     }
 
@@ -153,9 +269,9 @@ sealed class ServeModel : IDisposable
         lastChangeTicks = DateTime.UtcNow.Ticks;
     }
 
-    /// <summary>The roots a change rebuilds the model from: the record roots and the code roots.</summary>
+    /// <summary>The roots a change rebuilds the model from: the record roots, the code roots and every configured frontend root.</summary>
     /// <returns>The existing folders to watch, without duplicates.</returns>
-    List<string> WatchedRoots()
+    internal List<string> WatchedRoots()
     {
         var roots = new List<string> { Path.Combine(Config.Root, ConsumerRoot.FolderName) };
         roots.AddRange(Config.RecordRoots);
@@ -163,6 +279,37 @@ sealed class ServeModel : IDisposable
         roots.AddRange(Config.WebApiRoots);
         roots.AddRange(Config.WorkerRoots);
         roots.AddRange(Config.TestRoots);
+
+        foreach (var frontend in Config.Frontends)
+        {
+            if (frontend.Path.Length == 0)
+            {
+                continue;
+            }
+
+            roots.Add(frontend.RoutesRoot);
+            roots.Add(frontend.ModulesRoot);
+            roots.Add(frontend.FrameRoot);
+
+            if (frontend.Client is { } client && client.Generated.Length > 0)
+            {
+                roots.Add(client.Generated);
+
+                try
+                {
+                    var parent = Path.GetDirectoryName(Path.GetFullPath(client.Generated));
+
+                    if (parent is { Length: > 0 })
+                    {
+                        roots.Add(parent);
+                    }
+                }
+                catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+                {
+                    // The generated folder itself is still watched; an unreadable parent adds nothing.
+                }
+            }
+        }
 
         if (Config.KernelRoot.Length > 0)
         {

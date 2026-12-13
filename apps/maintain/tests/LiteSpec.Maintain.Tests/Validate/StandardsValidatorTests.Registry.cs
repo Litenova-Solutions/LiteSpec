@@ -319,6 +319,7 @@ public sealed partial class StandardsValidatorTests
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
             StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            WriteStarterCopiesForTemplates(root);
             WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         []);
@@ -331,6 +332,7 @@ public sealed partial class StandardsValidatorTests
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
             StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/Sample.svelte", "<div>Stale sample block.</div>\n");
+            WriteStarterCopiesForTemplates(root);
             WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
@@ -342,7 +344,9 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/Sample.svelte", "<div>Sample block.</div>\n");
             StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/Orphan.svelte", "<div>Orphan block.</div>\n");
+            WriteStarterCopiesForTemplates(root);
             WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
@@ -357,9 +361,36 @@ public sealed partial class StandardsValidatorTests
             var starterDirectory = Path.Combine(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks");
             Directory.CreateDirectory(starterDirectory);
             File.WriteAllText(Path.Combine(starterDirectory, "Sample.svelte"), "<div>Sample block.</div>\r\n");
+            WriteStarterCopiesForTemplates(root);
             WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         []);
+
+    /// <summary>Core UI Registry item with no starter copy, where the starter copies folder holds the page template copies.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "core UI Registry item with no starter copy")]
+    public void CoreItemWithNoStarterCopy() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
+            WriteStarterCopiesForTemplates(root);
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Extension UI Registry item with no starter copy, where the starter copies folder holds the page template copies.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "extension UI Registry item with no starter copy")]
+    public void ExtensionItemWithNoStarterCopy()
+    {
+        using var temp = Cli.Temp("standards");
+        StandardsFixture.Base(temp.Path);
+        StandardsFixture.Write(temp.Path, "litespec.manifest.yaml", SampleExtensionItemsManifest("[\"litespec-sample-ext\"]"));
+        WriteStarterCopiesForTemplates(temp.Path);
+        WriteSampleItem(temp.Path, "litespec-sample-ext", ExtensionMeta("sample"));
+        var result = StandardsValidator.Validate(temp.Path);
+        Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Message.Contains("starter UI Registry item copy is missing", StringComparison.Ordinal));
+    }
 
     /// <summary>Starter token block matching the UI Registry Preview token block.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
@@ -605,6 +636,16 @@ public sealed partial class StandardsValidatorTests
     /// <returns>The item JSON of the templates, comma separated.</returns>
     static string Templates(string root, string omit = "") =>
         string.Join(", ", SampleTemplates.Where(template => template.Archetype != omit).Select(template => TemplateItem(root, template.Archetype, template.Component, template.Archetype)));
+
+    /// <summary>Writes the starter copy of each page template block, matching its registry block file.</summary>
+    /// <param name="root">The fixture folder.</param>
+    static void WriteStarterCopiesForTemplates(string root)
+    {
+        foreach (var template in SampleTemplates)
+        {
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/" + template.Component + ".svelte", "<div>Sample page.</div>\n");
+        }
+    }
 
     /// <summary>Registry in which every archetype of the record schema has exactly one default page template.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>

@@ -149,12 +149,9 @@ describe("crumbTrail", () => {
     assert.deepStrictEqual(crumbTrail(page!), [{ name: "Learn", url: null }]);
   });
 
-  it("names the worked example folder inside Learn", () => {
-    const page = pageByFile("docs/example/the-product.md");
-    assert.deepStrictEqual(crumbTrail(page!), [
-      { name: "Learn", url: `/${version}/learn/` },
-      { name: "Worked Example: Claimwick", url: `/${version}/example/` },
-    ]);
+  it("links a learn page to the Learn group home", () => {
+    const page = pageByFile("docs/learn/why-litespec.md");
+    assert.deepStrictEqual(crumbTrail(page!), [{ name: "Learn", url: `/${version}/learn/` }]);
   });
 
   it("links the first tutorial page from the second", () => {
@@ -200,7 +197,7 @@ describe("pageNeighbors", () => {
     const learn = groups.find((group) => group.key === "learn")!;
     const last = groupPages(learn).at(-1)!;
     const { prev, next, nextGroup } = pageNeighbors(last);
-    assert.strictEqual(last.file, "docs/example/model-and-checks.md");
+    assert.strictEqual(last.file, "docs/learn/lineage.md");
     assert.ok(prev);
     assert.strictEqual(next, null);
     assert.deepStrictEqual(nextGroup, { url: `/${version}/tutorial/getting-started/`, label: "Tutorial" });

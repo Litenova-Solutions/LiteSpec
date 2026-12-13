@@ -120,7 +120,7 @@ Four words keep the placement facts apart:
 - **Storage** is the file and typed folder that hold it.
 - **Book grouping** is presentation, which follows containment except where this page says otherwise.
 
-Folders are relative to `.litespec/`. A named record sits in its own folder named for it, as `<name>/<name>.yaml`, with its explanation file `<name>.md` beside the record file. The fixed-name files (`product.yaml`, `module.yaml`, `rulebook.yaml`, `aggregate.yaml`, `entry-point.yaml`, `permissions.yaml`, `refusals.yaml`, `glossary.yaml` and `cast.yaml`), the list files, and the entries (results and scenarios) keep the places the table gives.
+Folders are relative to `.litespec/`. A named record sits in its own folder named for it, as `<name>/<name>.yaml`, with an optional explanation file `<name>.md` beside the record file when a person writes one. The fixed-name files (`product.yaml`, `module.yaml`, `rulebook.yaml`, `aggregate.yaml`, `entry-point.yaml`, `permissions.yaml`, `refusals.yaml`, `glossary.yaml` and `cast.yaml`), the list files, and the entries (results and scenarios) keep the places the table gives.
 
 Each parent with child records holds them in a folder named for the child type in the plural, inside the parent's own folder. A child stored as its own file sits in its own folder inside that typed folder, as `<typed folder>/<name>/<name>.yaml`. A child stored as an entry, such as a result, scenario, permission, refusal code, flow step, or source, stays in its parent's file. The table gives each child type's folder. Proposed by [decision/0060-put-child-records-in-typed-folders](decision/0060-put-child-records-in-typed-folders).
 
@@ -234,7 +234,7 @@ A consumer keeps its documentation in one folder per record layer, so the folder
 | `.litespec/proof/` | Proof | Evidence the tools compute or a run leaves behind: generated registers, gate files, test runs, and operating logs. No person writes a fact here that a tool can compute |
 | `.litespec/governance/` | Governance | Waivers at product level or under modules, and project conventions under `conventions/` |
 
-A named record lives in its record file `<name>.yaml` inside its own folder `<name>/`, and an explanation file `<name>.md` sits in that folder beside it on the layers the project lists. A document holds no record. The folder name equals the file stem, so the folder and the file form one pair that the tools find together.
+A named record lives in its record file `<name>.yaml` inside its own folder `<name>/`, and an optional explanation file `<name>.md` may sit in that folder beside it when a person writes one. A document holds no record. The folder name equals the file stem, so the folder and the file form one pair that the tools find together.
 
 The product record (`.litespec/product.yaml`) stands at the top of `.litespec/`, above the record layers. The glossary (`.litespec/glossary.yaml`) and the cast (`.litespec/cast.yaml`, with its optional explanation `.litespec/cast.md`) stay at the top of `.litespec/` beside it, because every record layer uses them. The cast holds the people, parties, occasions, and amounts every example draws from; [The Cast](#the-cast) states its shape.
 
@@ -288,7 +288,7 @@ An explanation file is the `<name>.md` beside its record file, with the same nam
 
 It restates the record in the same specification for people, elaborating each field in plain words with context and an example. One explanation file serves one page; entries have no file of their own, and the page explanation cites them by identifier.
 
-Inside Intent and Behavior records, a generated region derives from other records only. A record file on a layer the project lists in `explanations.layers` in [the project file](../reference/project-file.md) carries its explanation file; on any other layer the file stays optional. The layers a project can list are `intent`, `behavior` and `governance`.
+Inside Intent and Behavior records, a generated region derives from other records only. The YAML records hold the full specification, and `litespec book` renders the human views from them. An explanation file is an optional human note that restates its record for people. No setting requires one: `litespec new` writes one only for the article types `research` and `decision`, and any record may carry one beside its record file when a person writes it.
 
 ### Documents
 
@@ -887,21 +887,21 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Reviewed for:** Does every Markdown file under a record root sit beside its record file or carry frontmatter? Look at the Markdown files beside the record files.
 
-### Require Explanation Files on the Layers a Project Names
+### Make Explanation Files Optional Human Notes
 
-**ID:** `litespec/core/model#require-explanation-files-on-the-layers-a-project-names`
+**ID:** `litespec/core/model#make-explanation-files-optional-human-notes`
 
 **Strength:** required
 
 **Applies to:** artifact: any
 
-**Statement:** A record page on a layer the project lists in `explanations.layers` MUST carry its explanation file with the required H2 sections.
+**Statement:** The YAML records MUST hold the full specification. An explanation file beside a record is an optional human note: no check requires one for any record type, and `litespec new` writes one only for the article types `research` and `decision`. When an explanation file is present, it MUST carry the fixed H2 sections of its record type in order and MUST add no fact beyond its record.
 
-**Rationale:** On a complex product, every record needs explaining for people who did not write it. Listing a layer in `explanations.layers` makes the explanation a gate instead of a habit. The layers a project can list are `intent`, `behavior` and `governance`, and every record file on a listed layer carries its explanation file, requirements and waivers included. On a layer the project does not list, the explanation file is optional for every record type, including research and decision records.
+**Rationale:** `litespec book` renders the human views from the YAML records, so a reader gets the full specification without a second file per record. An explanation file that restates its record helps a person who did not write it, but a required file on every record repeats fields in prose that then drifts from them. The fixed sections keep a present explanation in one shape, and the article types keep the scaffolded file because their reasoning is the record's main content.
 
-**Example:** Claimwick lists `intent` and `behavior` in `explanations.layers`, so its problem `problem/expenses-wait-weeks` carries `expenses-wait-weeks.md` with the sections Affected Users, Failure Cases, Current Workaround, Cost, Evidence and Resolution Criteria. A problem without that file, or without one of those sections, fails the check. When Claimwick lists `governance`, its waiver `waiver/export-expenses-unimplemented` carries its explanation file with Provision, Reason, Risk and Expiry.
+**Example:** Claimwick's `problem/expenses-wait-weeks` states its failure cases and resolution criteria in its YAML record, and the book renders them. The problem may also carry `expenses-wait-weeks.md` beside the record, restating those fields under Affected Users, Failure Cases, Current Workaround, Cost, Evidence and Resolution Criteria. A new `research` record is scaffolded with its explanation file from the research template.
 
-**Reviewed for:** Does every record page carry its explanation file with the required H2 sections in order? Look at the record files beside their explanation files.
+**Reviewed for:** Does every explanation file beside a record carry the fixed H2 sections of its record type in order, with no fact beyond its record? Look at the explanation files beside the record files.
 
 ### Write Every Record File in Canonical Form
 

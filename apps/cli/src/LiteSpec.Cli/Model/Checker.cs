@@ -22,7 +22,7 @@ namespace LiteSpec.Cli.Model;
 ///     Every model check: schema, identifiers, citations, gates, proof, reach, graph and levels.
 /// </summary>
 /// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
-static class Checker
+static partial class Checker
 {
 
     /// <summary>Fields the semantic hash skips: identity and nested entries, which carry their own hash.</summary>
@@ -195,8 +195,20 @@ static class Checker
         DecisionChecks.RunHome,
         ConventionChecks.RunFolder,
         ConventionChecks.RunScope,
-        ConventionChecks.RunUnreached
+        ConventionChecks.RunUnreached,
+        RunAggregateStateParityBridge
     ];
+
+    /// <summary>Invokes the aggregate state parity check when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="findings">The findings list to append to.</param>
+    private static void RunAggregateStateParityBridge(ProjectModel model, List<Finding> findings) =>
+        RunAggregateStateParity(model, findings);
+
+    /// <summary>Runs the aggregate state parity check when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="findings">The findings list to append to.</param>
+    static partial void RunAggregateStateParity(ProjectModel model, List<Finding> findings);
 
     /// <summary>Runs every check, partitioning findings from waivers.</summary>
     /// <param name="model">The built project model to check.</param>

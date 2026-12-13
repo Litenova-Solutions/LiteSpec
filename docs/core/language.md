@@ -193,6 +193,13 @@ A finding code has the form `<subject>-<problem>`: the subject is a record type,
 | `dead-end` | a screen that leads nowhere and offers no use case | `screen-dead-end` |
 | `unselected` | an extension the project does not select | `field-extension-unselected` |
 | `shown` | a state the reader should not meet is on screen | `page-error-shown` |
+| `small` | a rendered size below the minimum its rule sets | `text-too-small` |
+| `scale` | a spacing value off the spacing scale | `spacing-off-scale` |
+| `doubled` | a framed region inside another framed region | `chrome-doubled` |
+| `repeated` | the same figure shown in two regions of one state | `fact-repeated` |
+| `count` | more of a thing in one view than its rule allows | `primary-action-count` |
+| `zone` | offered commands spread over more than one region | `command-zone` |
+| `height` | cards in one grid row of differing heights | `card-row-height` |
 
 A finding message states one present-tense fact: it opens with the subject title and its quoted identifier and says what is true, not what to do. What to do appears in the finding table on the [model command page](../tools/model.md), in its own column. Analyzer diagnostics keep their `LS` numbers and follow the same message rule.
 

@@ -25,13 +25,10 @@ static class AuditBrowser
     /// <summary>How long a page may take to load and settle: fifteen seconds.</summary>
     static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(15);
 
-    /// <summary>The quiet network wait after the load event: half a second without a request.</summary>
+    /// <summary>The quiet network window after the load event: half a second without a request.</summary>
     static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>How long the interactive overlay audit waits for a dialog open or close transition to settle.</summary>
-    static readonly TimeSpan OverlayTransitionWait = TimeSpan.FromMilliseconds(200);
-
-    /// <summary>Runs the audit script over every route, state, width and scheme, screenshotting each page.</summary>
+    /// <summary>Runs the audit script over every route, state, width and scheme in a bounded parallel pool, screenshotting each page.</summary>
     /// <param name="options">The parsed audit options.</param>
     /// <param name="routes">The routes to visit.</param>
     /// <param name="script">The audit script text.</param>
@@ -64,7 +61,7 @@ static class AuditBrowser
 
         var raw = new List<AuditRawFinding>();
         var shots = new List<string>();
-        var notes = new List<string>();
+        var notes = new ConcurrentBag<string>();
 
         // The axe-core script comes from the consumer's own node_modules: when the sensor runs
         // and the consumer has no axe-core, the audit fails naming the package to install.
@@ -80,7 +77,8 @@ static class AuditBrowser
             var effectiveStorage = StorageForState(storage, stateTag);
             var isAnonymous = string.Equals(stateTag, "anonymous", StringComparison.Ordinal)
                 || (stateTag is null && effectiveStorage is null);
-            var seeded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            var jobs = new List<(AuditRoute Route, int Width, string Scheme)>();
 
             foreach (var route in routes)
             {
@@ -88,13 +86,40 @@ static class AuditBrowser
                 {
                     foreach (var scheme in options.Schemes)
                     {
-                        var pageFindings = await AuditPageAsync(
-                            cdp, options, effectiveStorage, seeded, route, width, scheme, stateTag, isAnonymous, script, outDir, axeScript, notes).ConfigureAwait(false);
-                        raw.AddRange(pageFindings);
-
-                        shots.Add(AuditReport.FileName(route.Path, scheme, width, stateTag));
+                        jobs.Add((route, width, scheme));
                     }
                 }
+            }
+
+            // Pages audit in parallel on separate targets behind one bounded gate; Task.WhenAll
+            // keeps the findings and screenshots in job order whatever order the pages finish in.
+            var limit = AuditOptions.ResolveConcurrency(options.Concurrency, jobs.Count);
+            using var gate = new SemaphoreSlim(limit, limit);
+            var pageTasks = jobs.Select(async job =>
+            {
+                await gate.WaitAsync().ConfigureAwait(false);
+
+                try
+                {
+                    return await AuditPageAsync(
+                        cdp, options, effectiveStorage, job.Route, job.Width, job.Scheme, stateTag, isAnonymous, script, outDir, axeScript, notes).ConfigureAwait(false);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
+
+            var pageResults = await Task.WhenAll(pageTasks).ConfigureAwait(false);
+
+            foreach (var pageFindings in pageResults)
+            {
+                raw.AddRange(pageFindings);
+            }
+
+            foreach (var job in jobs)
+            {
+                shots.Add(AuditReport.FileName(job.Route.Path, job.Scheme, job.Width, stateTag));
             }
         }
 
@@ -145,7 +170,6 @@ static class AuditBrowser
     /// <param name="cdp">The connected protocol client.</param>
     /// <param name="options">The parsed audit options.</param>
     /// <param name="storage">The storage state, or null for signed-out pages.</param>
-    /// <param name="seeded">The origins whose local storage is already seeded.</param>
     /// <param name="route">The route to visit.</param>
     /// <param name="width">The viewport width.</param>
     /// <param name="scheme">The color scheme.</param>
@@ -160,7 +184,6 @@ static class AuditBrowser
         AuditCdp cdp,
         AuditOptions options,
         AuditStorage.State? storage,
-        HashSet<string> seeded,
         AuditRoute route,
         int width,
         string scheme,
@@ -169,7 +192,7 @@ static class AuditBrowser
         string script,
         string outDir,
         string? axeScript,
-        List<string> notes)
+        ConcurrentBag<string> notes)
     {
         var url = options.BaseUrl + (route.Path.StartsWith('/') ? route.Path : "/" + route.Path);
         string? targetId = null;
@@ -279,7 +302,7 @@ static class AuditBrowser
 
                 if (storage is not null)
                 {
-                    await SeedLocalStorageAsync(cdp, sessionId, storage, seeded, url).ConfigureAwait(false);
+                    await SeedLocalStorageAsync(cdp, sessionId, storage, url).ConfigureAwait(false);
                 }
 
                 string? expectedLang = null;
@@ -456,7 +479,7 @@ static class AuditBrowser
                 ? sel
                 : "[data-dialog-trigger]";
 
-            await Task.Delay(OverlayTransitionWait).ConfigureAwait(false);
+            await WaitForOverlaySettledAsync(cdp, sessionId).ConfigureAwait(false);
 
             var openJson = await EvaluateScriptAsync(
                 cdp,
@@ -466,7 +489,7 @@ static class AuditBrowser
             findings.AddRange(ReadScriptFindings(openJson, route, scheme, width, stateTag));
 
             await DispatchEscapeKeyAsync(cdp, sessionId).ConfigureAwait(false);
-            await Task.Delay(OverlayTransitionWait).ConfigureAwait(false);
+            await WaitForOverlaySettledAsync(cdp, sessionId).ConfigureAwait(false);
 
             var closeJson = await EvaluateScriptAsync(
                 cdp,
@@ -475,6 +498,41 @@ static class AuditBrowser
                 new JsonObject { ["mode"] = "overlay-close-check" }).ConfigureAwait(false);
             findings.AddRange(ReadScriptFindings(closeJson, route, scheme, width, stateTag));
         }
+    }
+
+    /// <summary>Waits for an overlay open or close transition to settle; the fallback ceiling is two seconds.</summary>
+    /// <param name="cdp">The connected protocol client.</param>
+    /// <param name="sessionId">The target session.</param>
+    /// <returns>A task that completes when animations finish and the document goes quiet, or the ceiling passes.</returns>
+    static async Task WaitForOverlaySettledAsync(AuditCdp cdp, string sessionId)
+    {
+        const string Settled = """
+            new Promise((resolve) => {
+              const quietFor = 120;
+              const cap = 2000;
+              const started = Date.now();
+              let last = Date.now();
+              const observer = new MutationObserver(() => { last = Date.now(); });
+              observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+              const animationsSettled = () => document.getAnimations().every((animation) => animation.playState === 'finished' || animation.playState === 'idle');
+              const tick = () => {
+                if ((animationsSettled() && Date.now() - last >= quietFor) || Date.now() - started >= cap) {
+                  observer.disconnect();
+                  resolve(true);
+                } else {
+                  setTimeout(tick, 25);
+                }
+              };
+              tick();
+            })
+            """;
+
+        await cdp.SendAsync(
+            "Runtime.evaluate",
+            new JsonObject { ["expression"] = Settled, ["awaitPromise"] = true, ["returnByValue"] = true },
+            sessionId,
+            CommandTimeout,
+            CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>The query parameter that asks a page to draw one declared state.</summary>
@@ -508,7 +566,7 @@ static class AuditBrowser
         string script,
         IReadOnlyList<string> defaultMarkers,
         List<AuditRawFinding> findings,
-        List<string> notes)
+        ConcurrentBag<string> notes)
     {
         if (defaultMarkers.Count == 0)
         {
@@ -843,14 +901,13 @@ static class AuditBrowser
         }
     }
 
-    /// <summary>Seeds one origin's local storage after its first navigation, then reloads the page.</summary>
+    /// <summary>Seeds this target's local storage for the navigated origin, then reloads the page.</summary>
     /// <param name="cdp">The connected protocol client.</param>
     /// <param name="sessionId">The target session.</param>
     /// <param name="storage">The storage state.</param>
-    /// <param name="seeded">The origins already seeded.</param>
     /// <param name="url">The navigated address.</param>
-    /// <returns>A task that completes when the origin is seeded.</returns>
-    static async Task SeedLocalStorageAsync(AuditCdp cdp, string sessionId, AuditStorage.State storage, HashSet<string> seeded, string url)
+    /// <returns>A task that completes when the origin is seeded on this target.</returns>
+    static async Task SeedLocalStorageAsync(AuditCdp cdp, string sessionId, AuditStorage.State storage, string url)
     {
         if (storage.Origins.Count == 0)
         {
@@ -859,7 +916,7 @@ static class AuditBrowser
 
         var origin = OriginOf(url);
 
-        if (origin is null || !seeded.Add(origin))
+        if (origin is null)
         {
             return;
         }
@@ -1103,9 +1160,9 @@ static class AuditBrowser
     /// <param name="scheme">The color scheme the findings were read in.</param>
     /// <param name="width">The viewport width the findings were read at.</param>
     /// <param name="state">The session state tag, or null.</param>
-    /// <param name="notes">The list the page audit adds its notes to, or null to drop them.</param>
+    /// <param name="notes">The bag the page audit adds its notes to, or null to drop them.</param>
     /// <returns>The raw findings the script reported.</returns>
-    static List<AuditRawFinding> ReadScriptFindings(string json, string route, string scheme, int width, string? state = null, List<string>? notes = null)
+    static List<AuditRawFinding> ReadScriptFindings(string json, string route, string scheme, int width, string? state = null, ConcurrentBag<string>? notes = null)
     {
         JsonNode? root;
 
@@ -1128,7 +1185,10 @@ static class AuditBrowser
         {
             if (notes is not null && result["notes"] is JsonArray noteEntries)
             {
-                notes.AddRange(noteEntries.Select(note => note?.GetValue<string>() ?? string.Empty).Where(note => note.Length > 0));
+                foreach (var note in noteEntries.Select(note => note?.GetValue<string>() ?? string.Empty).Where(note => note.Length > 0))
+                {
+                    notes.Add(note);
+                }
             }
 
             return ReadFindingEntries(entries, route, scheme, width, state);

@@ -30,7 +30,7 @@ Keeping them in step is the author's discipline: a change to a record updates it
 
 Explanation files stay optional unless the project lists the layer in `explanations.layers` in `.litespec/project.yaml`. No record type requires one on its own any more.
 
-The fixed H2 sections of each record type stay, as the human reading structure. Each section now explains named fields, as `litespec/core/model#require-explanation-files-on-the-layers-a-project-names` requires.
+The fixed H2 sections of each record type stay, as the human reading structure. Each section now explains named fields, as `litespec/core/model#make-explanation-files-optional-human-notes` requires.
 
 ## Consequences
 

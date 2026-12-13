@@ -142,6 +142,7 @@ public sealed class DomainOuterLayerAnalyzerTests
             using System;
             using System.Collections.Generic;
             using System.Linq;
+            using System.Threading;
             using System.Threading.Tasks;
 
             namespace Shop.Orders;
@@ -151,38 +152,29 @@ public sealed class DomainOuterLayerAnalyzerTests
                 public List<string> Tags { get; } = new();
 
                 public DateTime PlacedAt { get; init; }
+            }
 
-                public Task<int> CountAsync()
-                {
-                    return Task.FromResult(Tags.Count);
-                }
+            public interface IOrderRepository
+            {
+                Task<int> CountAsync(CancellationToken cancellationToken);
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
-    /// <summary>LS1001 ignores a namespace that only shares a prefix.</summary>
+    /// <summary>LS1001 reports a namespace that only shares a prefix with an allowed namespace.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
-    [Fact(DisplayName = "LS1001 ignores a namespace that only shares a prefix")]
-    public Task IgnoresANamespaceThatOnlySharesAPrefix() =>
-        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
-            [
-                ("Shop.Spending/Domain/Source.cs", """
-                    namespace Shop.Orders;
+    [Fact(DisplayName = "LS1001 reports a namespace that only shares a prefix with an allowed namespace")]
+    public Task ReportsANamespaceThatOnlySharesAPrefixWithAnAllowedNamespace() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            namespace Shop.Orders;
 
-                    public sealed class OrderService
-                    {
-                        public MartenStore.Store? Store { get; set; }
-                    }
-                    """),
-                ("Shop.Spending/Domain/Stubs.cs", """
-                    namespace MartenStore
-                    {
-                        public sealed class Store
-                        {
-                        }
-                    }
-                    """),
-            ]);
+            public sealed class OrderService
+            {
+                public void Track(System.Collections.Concurrent.{|LS1001:ConcurrentDictionary|}<string, string> entries)
+                {
+                }
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
 
     /// <summary>LS1001 reports a parameter and a member access on an outer-layer type.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -586,4 +578,359 @@ public sealed class DomainOuterLayerAnalyzerTests
                     }
                     """),
             ], assemblyName: "Claimwick.Travel");
+
+    /// <summary>LS1001 reports System.IO in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports System.IO in Domain")]
+    public Task ReportsSystemIOInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            using {|LS1001:System.IO|};
+
+            namespace Shop.Orders;
+
+            public sealed class OrderService
+            {
+                public void Open(System.IO.{|LS1001:FileInfo|} file)
+                {
+                }
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 reports System.Net.Http and System.Net.Sockets in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports System.Net.Http and System.Net.Sockets in Domain")]
+    public Task ReportsSystemNetHttpAndSocketsInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            namespace Shop.Orders;
+
+            public sealed class OrderService
+            {
+                public void Send(System.Net.Http.{|LS1001:HttpClient|} client, System.Net.Sockets.{|LS1001:Socket|} socket)
+                {
+                }
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 reports System.Diagnostics.Process in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports System.Diagnostics.Process in Domain")]
+    public Task ReportsSystemDiagnosticsProcessInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            namespace Shop.Orders;
+
+            public sealed class OrderService
+            {
+                public void Run(System.Diagnostics.{|LS1001:Process|} process)
+                {
+                }
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 reports System.Reflection in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports System.Reflection in Domain")]
+    public Task ReportsSystemReflectionInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            namespace Shop.Orders;
+
+            public sealed class OrderService
+            {
+                public void Inspect(System.Reflection.{|LS1001:Assembly|} assembly)
+                {
+                }
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 reports an external package namespace in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports an external package namespace in Domain")]
+    public Task ReportsAnExternalPackageNamespaceInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("Shop.Spending/Domain/Source.cs", """
+                    using {|LS1001:Acme.Widgets|};
+
+                    namespace Shop.Orders;
+
+                    public sealed class OrderService
+                    {
+                        public void Fit({|LS1001:Widget|} widget)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Spending/Domain/Stubs.cs", """
+                    namespace Acme.Widgets
+                    {
+                        public sealed class Widget
+                        {
+                        }
+                    }
+                    """),
+            ]);
+
+    /// <summary>LS1001 accepts a Kernel type from a Kernel assembly.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 accepts a Kernel type from a Kernel assembly")]
+    public Task AcceptsAKernelTypeFromAKernelAssembly() =>
+        Verify.AnalyzerWithMetadataAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("Shop.Spending/Domain/Order.cs", """
+                    using Shop.Kernel;
+
+                    namespace Shop.Orders.Domain;
+
+                    public sealed class Order
+                    {
+                        public Order Price(Money money) => this;
+                    }
+                    """),
+            ],
+            [
+                new Verify.ReferencedAssembly(
+                    "Shop.Kernel",
+                    [
+                        ("Shop.Kernel/Money.cs", """
+                            namespace Shop.Kernel;
+
+                            public sealed class Money
+                            {
+                                public decimal Amount { get; init; }
+                            }
+                            """),
+                    ]),
+            ],
+            assemblyName: "Shop.Spending");
+
+    /// <summary>LS1001 accepts a generated LiteSpec mark attribute in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 accepts a generated LiteSpec mark attribute in Domain")]
+    public Task AcceptsAGeneratedLiteSpecMarkAttributeInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("Shop.Spending/Domain/Source.cs", """
+                    using LiteSpec;
+
+                    namespace Shop.Orders;
+
+                    [LiteSpecMark]
+                    public sealed class Order
+                    {
+                    }
+                    """),
+                ("Shop.Spending/Domain/Stubs.cs", """
+                    namespace LiteSpec
+                    {
+                        public sealed class LiteSpecMarkAttribute : System.Attribute
+                        {
+                        }
+                    }
+                    """),
+            ]);
+
+    /// <summary>LS1001 accepts every allowed base class library namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 accepts every allowed base class library namespace")]
+    public Task AcceptsEveryAllowedBaseClassLibraryNamespace() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            using System;
+            using System.Collections;
+            using System.Collections.Generic;
+            using System.Collections.Immutable;
+            using System.Collections.ObjectModel;
+            using System.ComponentModel;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Globalization;
+            using System.Linq;
+            using System.Numerics;
+            using System.Runtime.CompilerServices;
+            using System.Text;
+            using System.Text.RegularExpressions;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders.Domain;
+
+            public sealed class Order
+            {
+                public ImmutableList<string> Tags { get; } = ImmutableList<string>.Empty;
+
+                public Collection<string> Notes { get; } = new();
+
+                public ArrayList History { get; } = new();
+
+                public StringBuilder Draft { get; } = new();
+
+                public Regex Pattern { get; } = new("x");
+
+                public BigInteger Total { get; init; }
+
+                public INotifyPropertyChanged? Changed { get; init; }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public DateTime PlacedAt(System.Globalization.CultureInfo culture, CancellationToken cancellationToken, [NotNull] string name)
+                {
+                    _ = Tags.Where(tag => tag.Length > 0).ToList();
+                    return DateTime.Now;
+                }
+            }
+
+            public interface IOrderRepository
+            {
+                Task<int> CountAsync(CancellationToken cancellationToken);
+
+                ValueTask<string> NameAsync();
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 reports System.Threading.Thread in Domain: System.Threading allows CancellationToken only.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports System.Threading.Thread in Domain")]
+    public Task ReportsAThreadInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            using System.Threading;
+
+            namespace Shop.Orders;
+
+            public sealed class OrderService
+            {
+                public void Run({|LS1001:Thread|} thread)
+                {
+                }
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 reports System.Threading.Tasks.Parallel in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports System.Threading.Tasks.Parallel in Domain")]
+    public Task ReportsParallelInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders;
+
+            public sealed class OrderService
+            {
+                public void Run()
+                {
+                    Parallel.{|LS1001:For|}(0, 1, index => { });
+                }
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 reports Task in Domain outside a repository interface.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports Task outside a repository interface in Domain")]
+    public Task ReportsTaskOutsideARepositoryInterfaceInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders;
+
+            public abstract class OrderService
+            {
+                public abstract {|LS1001:Task|}<int> CountAsync(CancellationToken cancellationToken);
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 accepts Task, Task of T, ValueTask and ValueTask of T on a repository interface.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 accepts task types on a repository interface")]
+    public Task AcceptsTaskTypesOnARepositoryInterface() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders;
+
+            public interface IOrderRepository
+            {
+                Task SaveAsync(CancellationToken cancellationToken);
+
+                Task<int> CountAsync(CancellationToken cancellationToken);
+
+                ValueTask<string> NameAsync();
+
+                ValueTask<int> TotalAsync(CancellationToken cancellationToken);
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 reports an external Kernel namespace in Domain, even though it holds a Kernel segment.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports an external Kernel namespace in Domain")]
+    public Task ReportsAnExternalKernelNamespaceInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("Shop.Spending/Domain/Source.cs", """
+                    using {|LS1001:Acme.Kernel.Widgets|};
+
+                    namespace Shop.Orders;
+
+                    public sealed class OrderService
+                    {
+                        public void Fit({|LS1001:Widget|} widget)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Spending/Domain/Stubs.cs", """
+                    namespace Acme.Kernel.Widgets
+                    {
+                        public sealed class Widget
+                        {
+                        }
+                    }
+                    """),
+            ]);
+
+    /// <summary>LS1001 reports an external Domain namespace and a same-root namespace outside Domain, Kernel and Contracts in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports an external Domain namespace and a same-root unrelated namespace in Domain")]
+    public Task ReportsAnExternalDomainNamespaceAndASameRootUnrelatedNamespaceInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("Shop.Spending/Domain/Source.cs", """
+                    using {|LS1001:Acme.Domain.Widget|};
+                    using {|LS1001:Shop.Unrelated|};
+
+                    namespace Shop.Orders;
+
+                    public sealed class OrderService
+                    {
+                        public void Fit({|LS1001:Widget|} widget, {|LS1001:Gadget|} gadget)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Spending/Domain/Stubs.cs", """
+                    namespace Acme.Domain.Widget
+                    {
+                        public sealed class Widget
+                        {
+                        }
+                    }
+
+                    namespace Shop.Unrelated
+                    {
+                        public sealed class Gadget
+                        {
+                        }
+                    }
+                    """),
+            ]);
 }

@@ -26,7 +26,7 @@ public static class HostTelemetry
     /// <param name="builder">The host application builder.</param>
     /// <param name="serviceName">The service name the telemetry carries.</param>
     /// <returns>The host application builder.</returns>
-    public static IHostApplicationBuilder AddSampleTelemetry(this IHostApplicationBuilder builder, string serviceName)
+    public static IHostApplicationBuilder AddTelemetry(this IHostApplicationBuilder builder, string serviceName)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentException.ThrowIfNullOrWhiteSpace(serviceName);

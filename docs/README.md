@@ -160,7 +160,7 @@ The Roslyn analyzers report LiteSpec rule breaks as compiler errors on .NET code
 
 ## Learn
 
-The Learn group holds the `learn`, `guide`, `tutorial`, and `example` folders.
+The Learn group holds the `learn`, `guide`, and `tutorial` folders.
 
 ### Learn
 
@@ -174,17 +174,6 @@ Readers who are new to LiteSpec start with the [Learn overview](learn/README.md)
 - [Lineage](learn/lineage.md): the practices LiteSpec borrows from, the words it takes from each, and what it does differently.
 - [Work with Agents](learn/working-with-agents.md): how an agent finds the rules, what it decides alone, and what it brings back.
 - [Adopt LiteSpec in Steps](learn/adopting-litespec.md): which record layers a team claims first and how it adds the rest.
-
-### Example
-
-This group follows one product end to end, from its first record to a passing check.
-
-- [Example overview](example/README.md): the Claimwick product the example follows, and the reading order for its pages.
-- [The Claimwick Product](example/the-product.md): the Intent records: brief, goal, problem, feature, requirements, research, decision, constraint, and flow.
-- [Modules and Records](example/modules-and-records.md): the Spending module as Behavior records: aggregates, rules, use cases, entry point and screen, and the reaction, job, notification and settings around them.
-- [A Use Case in Code](example/a-use-case-in-code.md): submit expense from its record into .NET code and tests.
-- [The Claimwick Screen](example/the-screen.md): the expenses screen, the generated client it reads, the shared UI package it composes, and the full model check.
-- [The Model and Its Checks](example/model-and-checks.md): the findings that waivers cover, a waiver record, and a query of one record.
 
 ### Guides
 

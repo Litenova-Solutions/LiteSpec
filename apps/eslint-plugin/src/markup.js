@@ -128,8 +128,9 @@ export function classTokensOf(element) {
 
 /**
  * Whether a top-level template node draws something: an element, a block, or
- * text that is not only whitespace. Script, style, comments and the
- * `svelte:` meta elements draw nothing.
+ * text that is not only whitespace. Script, style, comments, the `svelte:`
+ * meta elements, and snippet blocks draw nothing on their own: a snippet
+ * declares a reusable template fragment and renders only where it is called.
  * @param {object} node a top-level node of the component.
  * @returns {boolean} true when the node draws something.
  */
@@ -140,7 +141,8 @@ function isMarkup(node) {
   if (
     node.type === "SvelteScriptElement" ||
     node.type === "SvelteStyleElement" ||
-    node.type === "SvelteHTMLComment"
+    node.type === "SvelteHTMLComment" ||
+    node.type === "SvelteSnippetBlock"
   ) {
     return false;
   }
@@ -153,7 +155,8 @@ function isMarkup(node) {
 /**
  * The root elements of a list of template nodes. A component with one root
  * element has that element as its root. A single `{#if}` block at the top has
- * the root of each branch. Two or more top-level nodes have no root to check.
+ * the root of each branch. Snippet declarations beside the root do not count
+ * as top-level markup. Two or more markup nodes have no root to check.
  * @param {object[]} nodes the top-level template nodes.
  * @returns {object[]} the root element nodes.
  */

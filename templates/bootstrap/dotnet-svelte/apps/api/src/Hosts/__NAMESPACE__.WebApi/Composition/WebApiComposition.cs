@@ -18,13 +18,13 @@ namespace __NAMESPACE__.WebApi.Composition;
 public static class WebApiComposition
 {
     /// <summary>The name of the development-only CORS policy.</summary>
-    public const string DevCorsPolicy = "SampleDev";
+    public const string DevCorsPolicy = "__NAMESPACE__Dev";
 
     /// <summary>Adds the web services.</summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The host configuration.</param>
     /// <returns>The service collection.</returns>
-    public static IServiceCollection AddSampleWeb(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddWeb(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
@@ -33,7 +33,6 @@ public static class WebApiComposition
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
         services.AddLiteBusExceptionHandler(_ => { });
         services.AddProblemDetails();
-        services.AddOpenApi();
         services.ConfigureHttpJsonOptions(json =>
         {
             json.SerializerOptions.Converters.Add(new MoneyJsonConverter());
@@ -43,7 +42,7 @@ public static class WebApiComposition
         });
         services.AddCors(cors => cors.AddPolicy(DevCorsPolicy, policy =>
         {
-            var origins = configuration.GetSection("Sample:Web:DevCorsOrigins").Get<string[]>() ?? [];
+            var origins = configuration.GetSection("__NAMESPACE__:Web:DevCorsOrigins").Get<string[]>() ?? [];
             policy.WithOrigins(origins)
                 .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE")
                 .WithHeaders("Content-Type", "traceparent", "tracestate")

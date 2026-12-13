@@ -1,5 +1,5 @@
 <script lang="ts">
-	import ListPage, { type ListContract, type ListPageLabels, type ListRow } from '#blocks/ListPage.svelte';
+	import ListPage, { type ListPageLabelsFor, type RowFor } from '#blocks/ListPage.svelte';
 	import DetailDrawer from '#blocks/DetailDrawer.svelte';
 	import MetricStrip from '#blocks/MetricStrip.svelte';
 	import type { TemplateCommand, TemplateState } from '#blocks/template-helpers.js';
@@ -30,7 +30,7 @@
 		return `${units}.${String(cents).padStart(2, '0')}`;
 	}
 
-	const allRows = $derived<ListRow[]>(
+	const allRows = $derived<RowFor<typeof contract>[]>(
 		Array.from({ length: stress ? 12 : 8 }, (_, index) => {
 		const day = String(10 + index).padStart(2, '0');
 		const long = stress && index % 3 === 1;
@@ -47,14 +47,14 @@
 
 	let unpaged = $state(false);
 
-	const contract = $derived<ListContract>({
+	const contract = $derived({
 		columns: [
 			{ name: 'reference', kind: 'id' },
 			{ name: 'title', kind: 'text' },
 			{ name: 'amount', kind: 'money' },
 			{ name: 'status', kind: 'status' },
 			{ name: 'submittedAt', kind: 'date-time' }
-		],
+		] as const,
 		list: {
 			filters: [{ name: 'status', choices: statuses }],
 			identity: 'reference',
@@ -62,7 +62,7 @@
 		}
 	});
 
-	const labels = $derived<ListPageLabels>({
+	const labels = $derived<ListPageLabelsFor<typeof contract>>({
 		title: stress ? 'Expenses awaiting review for the complete reporting period' : 'Expenses',
 		description: 'A list page: one toolbar with the filter and the count, the results, a bulk bar, and a pager past one page.',
 		columns: {

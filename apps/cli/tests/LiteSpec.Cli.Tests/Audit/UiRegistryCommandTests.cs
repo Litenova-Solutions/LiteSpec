@@ -24,7 +24,7 @@ public sealed class UiRegistryCommandTests
         var result = TestCli.Run("ui", "registry");
 
         Assert.Equal(2, result.Status);
-        Assert.Contains("Name a registry operation: list, show, add or diff.", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("Name a registry operation: list, show, add, diff or upgrade.", result.Stderr, StringComparison.Ordinal);
     }
 
     /// <summary>An unknown registry operation is a usage error.</summary>
@@ -258,25 +258,82 @@ public sealed class UiRegistryCommandTests
         }
     }
 
-    /// <summary>One differing target in a closure exits one, names that file and writes none of the closure.</summary>
+    /// <summary>An edited dependency file does not stop the install: the rest of the closure is written, the edited file stays, and the summary names the skip.</summary>
     /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
-    [Fact(DisplayName = "one differing target in a closure exits one and writes no file")]
-    public void DifferingTargetRefusesWholeClosure()
+    [Fact(DisplayName = "an edited dependency file is skipped and the rest of the closure is installed")]
+    public void EditedDependencyIsSkippedAndTheRestIsInstalled()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        Assert.Equal(0, TestCli.Run("ui", "registry", "add", "litespec-status-badge", "--root", consumer.Path).Status);
+        var edited = At(consumer.Path, "src/lib/components/blocks/StatusBadge.svelte");
+        var installedText = File.ReadAllText(edited);
+        File.AppendAllText(edited, "<!-- local edit -->\n");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-attention-chips", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Equal(installedText + "<!-- local edit -->\n", File.ReadAllText(edited));
+        Assert.True(File.Exists(At(consumer.Path, "src/lib/components/blocks/AttentionChips.svelte")));
+        Assert.Contains("added\tsrc/lib/components/blocks/AttentionChips.svelte", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Skipped locally modified dependencies:", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("  src/lib/components/blocks/StatusBadge.svelte", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("ui registry add litespec-attention-chips --force", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>In JSON, a non-blocking add lists the skipped locally modified dependency files and the installed files.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "add in JSON lists skipped locally modified dependency files")]
+    public void AddJsonListsSkippedLocallyModifiedDependencies()
     {
         using var consumer = TestCli.Temp("registry-consumer");
         var differing = At(consumer.Path, "src/lib/components/blocks/StatusBadge.svelte");
         Directory.CreateDirectory(Path.GetDirectoryName(differing)!);
         File.WriteAllText(differing, "local edit\n");
 
+        var result = TestCli.Run("ui", "registry", "add", "litespec-attention-chips", "--root", consumer.Path, "--format", "json");
+
+        Assert.Equal(0, result.Status);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(result.Stdout)!.AsObject();
+        Assert.Contains("src/lib/components/blocks/StatusBadge.svelte", json["skippedLocallyModified"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Contains("src/lib/components/blocks/AttentionChips.svelte", json["added"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Equal("local edit\n", File.ReadAllText(differing));
+    }
+
+    /// <summary>With --force, add overwrites an edited dependency file instead of skipping it.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "add --force overwrites an edited dependency file")]
+    public void AddForceOverwritesEditedDependency()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        Assert.Equal(0, TestCli.Run("ui", "registry", "add", "litespec-status-badge", "--root", consumer.Path).Status);
+        var edited = At(consumer.Path, "src/lib/components/blocks/StatusBadge.svelte");
+        File.AppendAllText(edited, "<!-- local edit -->\n");
+        var bundled = Path.Combine(TestCli.Repository, "registry", "blocks", "StatusBadge.svelte");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-attention-chips", "--root", consumer.Path, "--force");
+
+        Assert.Equal(0, result.Status);
+        Assert.Equal(File.ReadAllBytes(bundled), File.ReadAllBytes(edited));
+        Assert.Contains("updated\tsrc/lib/components/blocks/StatusBadge.svelte", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("Skipped locally modified", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>An edited file of the named item itself still refuses the whole add before any file is written.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "an edited file of the named item refuses the whole add")]
+    public void EditedRequestedItemFileRefusesWholeClosure()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        var differing = At(consumer.Path, "src/lib/components/blocks/AttentionChips.svelte");
+        Directory.CreateDirectory(Path.GetDirectoryName(differing)!);
+        File.WriteAllText(differing, "local edit\n");
+
         var result = TestCli.Run("ui", "registry", "add", "litespec-attention-chips", "--root", consumer.Path);
 
         Assert.Equal(1, result.Status);
-        Assert.Contains("src/lib/components/blocks/StatusBadge.svelte", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("already exists with different content", result.Stderr, StringComparison.Ordinal);
         Assert.Equal("local edit\n", File.ReadAllText(differing));
-        foreach (var target in AttentionChipsClosure.Where(target => !target.EndsWith("StatusBadge.svelte", StringComparison.Ordinal)))
-        {
-            Assert.False(File.Exists(At(consumer.Path, target)), $"written despite a refusal: {target}");
-        }
+        Assert.False(File.Exists(At(consumer.Path, "src/lib/components/blocks/StatusBadge.svelte")));
     }
 
     /// <summary>A closure lists each upstream primitive and npm package the consumer lacks, and exits zero.</summary>
@@ -589,5 +646,225 @@ public sealed class UiRegistryCommandTests
         Assert.Equal(1, result.Status);
         Assert.Contains("fixture-ext", result.Stderr, StringComparison.Ordinal);
         Assert.Contains("docs/ext/fixture-ext.md", result.Stderr, StringComparison.Ordinal);
+    }
+
+    /// <summary>The SHA-256 hash of one file in the lock file form, computed independently of the tool.</summary>
+    /// <param name="path">The file.</param>
+    /// <returns>The hash as <c>sha256:&lt;hex&gt;</c>.</returns>
+    static string Sha256Hex(string path) =>
+        "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+
+    /// <summary>The lock file path inside a consumer folder.</summary>
+    /// <param name="root">The consumer folder.</param>
+    /// <returns>The lock file path.</returns>
+    static string LockPathOf(string root) => Path.Combine(root, ".litespec", "ui-registry.lock.yaml");
+
+    /// <summary>Add records each installed file and its upstream SHA-256 base hash in the lock file, and a later add keeps the earlier entries.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "add writes the lock file with the upstream base hashes")]
+    public void AddWritesLockfileWithBaseHashes()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        var bundled = Path.Combine(TestCli.Repository, "registry", "blocks", "StatusBadge.svelte");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-status-badge", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        var lockText = File.ReadAllText(LockPathOf(consumer.Path));
+        Assert.Contains("schemaVersion: 1", lockText, StringComparison.Ordinal);
+        Assert.Contains("litespecVersion:", lockText, StringComparison.Ordinal);
+        Assert.Contains("litespec-status-badge:", lockText, StringComparison.Ordinal);
+        Assert.Contains("src/lib/components/blocks/StatusBadge.svelte: " + Sha256Hex(bundled), lockText, StringComparison.Ordinal);
+
+        var second = TestCli.Run("ui", "registry", "add", "litespec-attention-chips", "--root", consumer.Path);
+
+        Assert.Equal(0, second.Status);
+        var updatedLock = File.ReadAllText(LockPathOf(consumer.Path));
+        Assert.Contains("litespec-attention-chips:", updatedLock, StringComparison.Ordinal);
+        Assert.Contains("src/lib/components/blocks/StatusBadge.svelte: " + Sha256Hex(bundled), updatedLock, StringComparison.Ordinal);
+    }
+
+    /// <summary>Upgrade fast-forwards an unmodified file whose on-disk hash equals its lock file base hash, and records the new base hash.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "upgrade fast-forwards an unmodified file to the current release copy")]
+    public void UpgradeFastForwardsUnmodifiedFile()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+        var upstream = Path.Combine(home.Path, "registry", "blocks", "FixtureCore.svelte");
+        var firstHash = Sha256Hex(upstream);
+        Assert.Equal(0, RunRegistry(home, "add", "litespec-fixture-core", "--root", consumer.Path).Status);
+        File.WriteAllText(upstream, "<div>FixtureCore version two.</div>\n");
+        var secondHash = Sha256Hex(upstream);
+        var target = At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte");
+
+        var result = RunRegistry(home, "upgrade", "litespec-fixture-core", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("upgraded\tsrc/lib/components/blocks/FixtureCore.svelte", result.Stdout, StringComparison.Ordinal);
+        Assert.Equal("<div>FixtureCore version two.</div>\n", File.ReadAllText(target));
+        var lockText = File.ReadAllText(LockPathOf(consumer.Path));
+        Assert.Contains(secondHash, lockText, StringComparison.Ordinal);
+        Assert.DoesNotContain(firstHash, lockText, StringComparison.Ordinal);
+    }
+
+    /// <summary>Upgrade preserves a locally edited file, keeps its recorded base hash, and prints how to compare and merge it.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "upgrade preserves a locally edited file and prints merge instructions")]
+    public void UpgradePreservesLocallyEditedFile()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+        var upstream = Path.Combine(home.Path, "registry", "blocks", "FixtureCore.svelte");
+        var firstHash = Sha256Hex(upstream);
+        Assert.Equal(0, RunRegistry(home, "add", "litespec-fixture-core", "--root", consumer.Path).Status);
+        var target = At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte");
+        File.AppendAllText(target, "<!-- local edit -->\n");
+        var editedText = File.ReadAllText(target);
+        File.WriteAllText(upstream, "<div>FixtureCore version two.</div>\n");
+        var secondHash = Sha256Hex(upstream);
+
+        var result = RunRegistry(home, "upgrade", "litespec-fixture-core", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Equal(editedText, File.ReadAllText(target));
+        Assert.Contains("locally modified\tsrc/lib/components/blocks/FixtureCore.svelte", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("ui registry diff litespec-fixture-core", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("merge the upstream changes manually", result.Stdout, StringComparison.Ordinal);
+        var lockText = File.ReadAllText(LockPathOf(consumer.Path));
+        Assert.Contains(firstHash, lockText, StringComparison.Ordinal);
+        Assert.DoesNotContain(secondHash, lockText, StringComparison.Ordinal);
+    }
+
+    /// <summary>Upgrade without a name upgrades every item the lock file records.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "upgrade without a name upgrades the recorded items")]
+    public void UpgradeWithoutNameUpgradesRecordedItems()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+        Assert.Equal(0, RunRegistry(home, "add", "litespec-fixture-core", "--root", consumer.Path).Status);
+        File.WriteAllText(Path.Combine(home.Path, "registry", "blocks", "FixtureCore.svelte"), "<div>FixtureCore version two.</div>\n");
+
+        var result = RunRegistry(home, "upgrade", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("upgraded\tsrc/lib/components/blocks/FixtureCore.svelte", result.Stdout, StringComparison.Ordinal);
+        Assert.Equal("<div>FixtureCore version two.</div>\n", File.ReadAllText(At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte")));
+    }
+
+    /// <summary>Upgrade reports a file unchanged when this release still carries the installed copy.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "upgrade reports unchanged when the release copy matches")]
+    public void UpgradeReportsUnchangedWhenReleaseMatches()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+        Assert.Equal(0, RunRegistry(home, "add", "litespec-fixture-core", "--root", consumer.Path).Status);
+
+        var result = RunRegistry(home, "upgrade", "litespec-fixture-core", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("unchanged\tsrc/lib/components/blocks/FixtureCore.svelte", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("locally modified", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Upgrade in JSON lists the upgraded, unchanged, added and locally modified files.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "upgrade in JSON lists the four file groups")]
+    public void UpgradeJsonListsFileGroups()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+        Assert.Equal(0, RunRegistry(home, "add", "litespec-fixture-core", "--root", consumer.Path).Status);
+        File.AppendAllText(At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte"), "<!-- local edit -->\n");
+
+        var result = RunRegistry(home, "upgrade", "litespec-fixture-core", "--root", consumer.Path, "--format", "json");
+
+        Assert.Equal(0, result.Status);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(result.Stdout)!.AsObject();
+        Assert.Empty(json["upgraded"]!.AsArray());
+        Assert.Empty(json["unchanged"]!.AsArray());
+        Assert.Empty(json["added"]!.AsArray());
+        Assert.Contains("src/lib/components/blocks/FixtureCore.svelte", json["locallyModified"]!.AsArray().Select(node => node!.GetValue<string>()));
+    }
+
+    /// <summary>Upgrade of a named item installs a file that is missing on disk and records its base hash.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "upgrade installs a missing file of the named item")]
+    public void UpgradeInstallsMissingFileOfNamedItem()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+
+        var result = RunRegistry(home, "upgrade", "litespec-fixture-core", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("added\tsrc/lib/components/blocks/FixtureCore.svelte", result.Stdout, StringComparison.Ordinal);
+        Assert.True(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte")));
+        Assert.Contains(Sha256Hex(Path.Combine(home.Path, "registry", "blocks", "FixtureCore.svelte")), File.ReadAllText(LockPathOf(consumer.Path)), StringComparison.Ordinal);
+    }
+
+    /// <summary>Upgrading an unknown UI Registry item is a usage error.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "upgrading an unknown UI Registry item is a usage error")]
+    public void UpgradeUnknownItemIsAUsageError()
+    {
+        var result = TestCli.Run("ui", "registry", "upgrade", "no-such-block");
+
+        Assert.Equal(2, result.Status);
+        Assert.Contains("Unknown UI Registry item 'no-such-block'.", result.Stderr, StringComparison.Ordinal);
+    }
+
+    /// <summary>Upgrade without a name and with no lock file records nothing to upgrade and writes no lock file.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "upgrade with no lock file reports nothing to upgrade")]
+    public void UpgradeWithNoLockfileReportsNothingToUpgrade()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+
+        var result = TestCli.Run("ui", "registry", "upgrade", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("nothing to upgrade", result.Stdout, StringComparison.Ordinal);
+        Assert.False(File.Exists(LockPathOf(consumer.Path)));
+    }
+
+    /// <summary>Upgrade of a core item whose closure reaches an extension item the project does not select is refused before any file is written, matching add.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "upgrade of a closure reaching an unselected extension item is refused before writing")]
+    public void UpgradeClosureReachingUnselectedExtensionItemIsRefused()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+
+        var result = RunRegistry(home, "upgrade", "litespec-fixture-bad", "--root", consumer.Path);
+
+        Assert.Equal(1, result.Status);
+        Assert.Contains("litespec-fixture-ext", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("fixture-ext", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("docs/ext/fixture-ext.md", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("selectedExtensions", result.Stderr, StringComparison.Ordinal);
+        Assert.False(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureBad.svelte")));
+        Assert.False(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte")));
+        Assert.False(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureExt.svelte")));
+        Assert.False(File.Exists(LockPathOf(consumer.Path)));
+    }
+
+    /// <summary>Upgrade of a core item whose closure reaches an extension item installs every file in the closure once the project selects its extension.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "upgrade of a closure reaching a selected extension item installs the whole closure")]
+    public void UpgradeClosureReachingSelectedExtensionItemInstallsWholeClosure()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+        SelectExtension(consumer, "fixture-ext");
+
+        var result = RunRegistry(home, "upgrade", "litespec-fixture-bad", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.True(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureBad.svelte")));
+        Assert.True(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureExt.svelte")));
+        Assert.True(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte")));
     }
 }

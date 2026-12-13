@@ -39,7 +39,7 @@ static class ProcessScaffoldRender
             $"using {plan.TriggerNamespace};",
         };
 
-        foreach (var space in plan.Commands.Select(command => command.Namespace).Distinct(StringComparer.Ordinal).OrderBy(space => space, StringComparer.Ordinal))
+        foreach (var space in plan.Commands.Select(command => InputsNamespace(command.Namespace)).Distinct(StringComparer.Ordinal).OrderBy(space => space, StringComparer.Ordinal))
         {
             lines.Add($"using {space};");
         }
@@ -191,7 +191,7 @@ static class ProcessScaffoldRender
     private static ProcessCommand ById(ScaffoldedProcess plan, string useCaseId) =>
         plan.Commands.Single(command => string.Equals(command.UseCaseId, useCaseId, StringComparison.Ordinal));
 
-    /// <summary>The C# type of a state value, with complex rows named for the participant Contracts models.</summary>
+    /// <summary>The C# type of a state value, with complex rows named for the participant Inputs types.</summary>
     /// <param name="plan">The resolved process scaffold.</param>
     /// <param name="useCaseId">The command use case id holding the input.</param>
     /// <param name="input">The input to type.</param>
@@ -202,12 +202,12 @@ static class ProcessScaffoldRender
 
         if (input.RowFields is not null && input.Type == "object")
         {
-            return $"{command.Namespace}.Models.{command.Message}{ScaffoldNaming.PropertyName(input.Name)}";
+            return $"{InputsNamespace(command.Namespace)}.{command.Message}{ScaffoldNaming.PropertyName(input.Name)}";
         }
 
         if (input.RowFields is not null)
         {
-            return ScaffoldNaming.FieldType("list", true, $"{command.Namespace}.Models.{ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(input.Name))}Row");
+            return ScaffoldNaming.FieldType("list", true, $"{InputsNamespace(command.Namespace)}.{command.Message}{ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(input.Name))}Row");
         }
 
         if (input.Type == "list")
@@ -221,5 +221,30 @@ static class ProcessScaffoldRender
         }
 
         return ScaffoldNaming.FieldType(input.Type, true);
+    }
+
+    /// <summary>The Inputs namespace of one participant command, matching the use case scaffold message namespace.</summary>
+    /// <param name="commandNamespace">The command namespace the plan resolved for the participant.</param>
+    /// <returns>The Application Inputs namespace holding the command message.</returns>
+    private static string InputsNamespace(string commandNamespace)
+    {
+        if (commandNamespace.EndsWith(".Inputs", StringComparison.Ordinal))
+        {
+            return commandNamespace;
+        }
+
+        var contracts = commandNamespace.IndexOf(".Contracts.", StringComparison.Ordinal);
+
+        if (contracts >= 0)
+        {
+            return commandNamespace[..contracts] + ".Application." + commandNamespace[(contracts + ".Contracts.".Length)..] + ".Inputs";
+        }
+
+        if (commandNamespace.EndsWith(".Contracts", StringComparison.Ordinal))
+        {
+            return commandNamespace[..^".Contracts".Length] + ".Application.Inputs";
+        }
+
+        return commandNamespace + ".Inputs";
     }
 }

@@ -98,7 +98,7 @@ post-handler commits the session once
 
 A failed submission leaves the session uncommitted, so no partial expense is stored.
 
-**Reviewed for:** Does any pipeline commit outside one command post-handler, or do any handlers, repositories, validators, reactions, jobs, or endpoints commit? Look at the commit calls in each pipeline.
+**Checked by:** `dotnet build` reports `LS2062` for a handler or repository calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work.
 
 ### Evolve Stored Document Contracts Explicitly
 

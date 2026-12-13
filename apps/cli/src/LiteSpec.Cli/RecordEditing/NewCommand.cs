@@ -42,20 +42,21 @@ static class NewCommand
         written at the home its type owns, under behavior/: a reaction under
         modules/<module>/reactions/, a job under modules/<module>/jobs/,
         a notification under modules/<module>/notifications/, a view under
-        modules/<module>/views/, a decision under the decisions folder. A named record is written in its own folder beside
-        its explanation file: modules/<module>/reactions/<name>/<name>.yaml and
-        modules/<module>/reactions/<name>/<name>.md. A module file is
+        modules/<module>/views/, a decision under the decisions folder. A named record is written in its own folder:
+        modules/<module>/reactions/<name>/<name>.yaml. A module file is
         modules/<module>/module.yaml; an aggregate file is
         modules/<module>/aggregates/<aggregates>/aggregate.yaml. A use-case file starts
         under modules/<module>/use-cases/<name>/<name>.yaml; move the folder
         under its aggregate's use-cases/ folder once the use case names one. The
-        title is one Title Case title, written to the YAML title and to the
-        explanation H1. For an article type
-        (research or decision) or for a type on a layer listed in
-        explanations.layers, the command also writes the explanation file beside
-        the record, from the template for its type (templates/consumer/<type>.md),
-        with the title filled in and the fixed sections of the type. The command
-        refuses an identifier a record already carries.
+        YAML record holds the full specification, and litespec book renders the
+        human views from the records. An explanation file beside a record is an
+        optional human note. The title is one Title Case title, written to the
+        YAML title and, for an article type, to the explanation H1. For an
+        article type (research or decision) the command also writes the
+        explanation file beside the record, from the template for its type
+        (templates/consumer/<type>.md), with the title filled in and the fixed
+        sections of the type. For every other type the command writes the record
+        only. The command refuses an identifier a record already carries.
 
         new feature <problem>.<name> writes a feature file of its own in its problem's features/
         folder: intent/problems/<problem>/features/<name>/<name>.yaml. The identifier carries no problem:
@@ -63,8 +64,7 @@ static class NewCommand
         feature's requirements/ folder: intent/problems/<problem>/features/<feature>/requirements/<name>/<name>.yaml. The feature record <feature> must
         exist; the command refuses an unknown feature. new requirement <name> writes a product requirement at
         intent/requirements/<name>/<name>.yaml, which cites the constraint, goal or problem it comes from.
-        On a project listing intent in explanations.layers, a new requirement
-        gets <name>.md beside its record file from templates/consumer/requirement.md.
+        A new requirement writes no explanation file beside its record.
 
         new rule writes one folder at the home its identifier names: under its aggregate's
         rules/ folder when the home names an aggregate, under its module's rules/ folder when the

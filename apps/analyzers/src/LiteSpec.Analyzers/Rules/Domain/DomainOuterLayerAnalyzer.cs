@@ -9,35 +9,36 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1001: Domain references no outer-layer namespace and no Application, Ports, Infrastructure or WebApi type. A rulebook model file reads as Domain and follows the same rule with no exception.</summary>
+/// <summary>LS1001: Domain references only an allowed base class library namespace, a same-module Domain or Kernel type, a generated LiteSpec mark, a Contracts value type or rule refusal, or a rulebook model type. Every other external namespace and every Application, Ports, Infrastructure or WebApi type is reported. A rulebook model file reads as Domain and follows the same rule with no exception.</summary>
 /// <follows>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</follows>
 /// <follows>litespec/core/rulebooks#read-each-rulebook-through-its-model</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
 {
     // The user-facing copy of this list lives in the Detection Limits section of docs/analyzers/README.md.
-    /// <summary>The outer layer namespaces text held for this operation.</summary>
-    private static readonly string[] OuterLayerNamespaces =
+    // A namespace matches only when it equals one entry exactly: System.Text is allowed and
+    // System.Text.Json is not. System.Threading and System.Threading.Tasks stay in this list so
+    // their using directives pass, but a written type name is narrower: System.Threading allows
+    // CancellationToken only, and System.Threading.Tasks allows Task, Task of T, ValueTask and
+    // ValueTask of T only on a repository interface, as LS1019 allows.
+    /// <summary>The allowed base class library namespaces, matched exactly.</summary>
+    private static readonly string[] AllowedBclNamespaces =
     [
-        "Microsoft.EntityFrameworkCore",
-        "Marten",
-        "Npgsql",
-        "Dapper",
-        "Microsoft.Data",
-        "System.Data",
-        "Microsoft.AspNetCore",
-        "System.Net.Http",
-        "Microsoft.Extensions",
-        "MediatR",
-        "LiteBus",
-        "Wolverine",
-        "MassTransit",
-        "Serilog",
-        "NLog",
-        "Newtonsoft.Json",
-        "System.Text.Json",
-        "System.Runtime.Serialization",
-        "System.Xml.Serialization",
+        "System",
+        "System.Collections",
+        "System.Collections.Generic",
+        "System.Collections.Immutable",
+        "System.Collections.ObjectModel",
+        "System.ComponentModel",
+        "System.Diagnostics.CodeAnalysis",
+        "System.Globalization",
+        "System.Linq",
+        "System.Numerics",
+        "System.Runtime.CompilerServices",
+        "System.Text",
+        "System.Text.RegularExpressions",
+        "System.Threading",
+        "System.Threading.Tasks",
     ];
 
     /// <inheritdoc />
@@ -74,13 +75,13 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!References.TryResolve(context, node, type => IsOuter(type, map, context.Compilation), out var name, out var type)
+        if (!References.TryResolve(context, node, type => IsOuter(type, map, context.Compilation, node), out var name, out var type)
             || type is null)
         {
             return;
         }
 
-        if (IsOuterLayerNamespace(type.ContainingNamespace, out var namespaceName))
+        if (IsForeignNamespace(type, context.Compilation, node, out var namespaceName))
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1001, node.Identifier.GetLocation(), name, namespaceName));
             return;
@@ -105,10 +106,11 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         var containing = symbol switch
         {
             INamespaceSymbol namespaceSymbol => namespaceSymbol,
-            INamedTypeSymbol type => type.ContainingNamespace,
+            INamedTypeSymbol namedType => namedType.ContainingNamespace,
             _ => null,
         };
-        if (!IsOuterLayerNamespace(containing, out var namespaceName))
+        var namedTypeSymbol = symbol as INamedTypeSymbol;
+        if (!IsForeignUsing(containing, namedTypeSymbol, context.Compilation, out var namespaceName))
         {
             return;
         }
@@ -120,12 +122,13 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
     /// <param name="type">The type under inspection.</param>
     /// <param name="map">The architectural home of every source file.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <param name="node">The name syntax under inspection.</param>
     /// <returns>True when the type is an outer-layer concern for Domain; otherwise false.</returns>
     // A value type in a module Contracts project or folder is a typed identifier or shared value the module
     // publishes, and an exception there is a rule refusal the module publishes; Domain may name both.
     // A port or an integration event there stays outer.
-    private static bool IsOuter(INamedTypeSymbol type, CodeMap map, Compilation compilation) =>
-        IsOuterLayerNamespace(type.ContainingNamespace, out _)
+    private static bool IsOuter(INamedTypeSymbol type, CodeMap map, Compilation compilation, SyntaxNode node) =>
+        IsForeignNamespace(type, compilation, node, out _)
         || (map.ReferencedLayer(type, compilation) is ArchitectureLayer.Application or ArchitectureLayer.Ports or ArchitectureLayer.Infrastructure or ArchitectureLayer.WebApi
             && !((type.IsValueType || IsException(type)) && CodeMap.IsContracts(CodeMap.SourceFileOf(type, compilation))));
 
@@ -145,11 +148,37 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the containing is outer layer namespace; otherwise false.</summary>
-    /// <param name="containing">The containing supplied for the check, or null when the compilation does not provide it.</param>
+    /// <summary>Returns true when the type namespace is outside the allowlist; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <param name="node">The name syntax under inspection.</param>
     /// <param name="namespaceName">The namespace name the check resolved.</param>
-    /// <returns>True when the containing is outer layer namespace; otherwise false.</returns>
-    private static bool IsOuterLayerNamespace(INamespaceSymbol? containing, out string namespaceName)
+    /// <returns>True when the type namespace is outside the allowlist; otherwise false.</returns>
+    private static bool IsForeignNamespace(INamedTypeSymbol type, Compilation compilation, SyntaxNode node, out string namespaceName)
+    {
+        var containing = type.ContainingNamespace;
+        if (containing is null || containing.IsGlobalNamespace)
+        {
+            namespaceName = string.Empty;
+            return false;
+        }
+
+        namespaceName = containing.ToDisplayString();
+        return IsDisallowedThreadingType(type, node)
+            || (!IsAllowedNamespace(namespaceName)
+                && !IsKernelAssembly(type.ContainingAssembly?.Name)
+                && !IsProjectNamespace(type, namespaceName, compilation));
+    }
+
+    /// <summary>Returns true when the using namespace is outside the allowlist; otherwise false.</summary>
+    /// <param name="containing">The containing supplied for the check, or null when the compilation does not provide it.</param>
+    /// <param name="type">The type under inspection, or null when the using names a namespace.</param>
+    /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <param name="namespaceName">The namespace name the check resolved.</param>
+    /// <returns>True when the using namespace is outside the allowlist; otherwise false.</returns>
+    // A using of a same-product project layer namespace (Application, Ports, Contracts and the rest) is not
+    // reported here: naming a type from that layer is reported at the type name instead.
+    private static bool IsForeignUsing(INamespaceSymbol? containing, INamedTypeSymbol? type, Compilation compilation, out string namespaceName)
     {
         if (containing is null || containing.IsGlobalNamespace)
         {
@@ -158,15 +187,202 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         }
 
         namespaceName = containing.ToDisplayString();
-        foreach (var prefix in OuterLayerNamespaces)
+        var root = RootSegment(compilation.AssemblyName ?? string.Empty);
+        if (root.Length > 0 && RootSegment(namespaceName) == root)
         {
-            if (namespaceName.StartsWith(prefix, StringComparison.Ordinal)
-                && (namespaceName.Length == prefix.Length || namespaceName[prefix.Length] == '.'))
+            foreach (var segment in new[] { "Domain", "Application", "Ports", "Infrastructure", "WebApi", "Contracts" })
+            {
+                if (HasSegment(namespaceName, segment))
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (type is not null && IsDisallowedThreadingTypeName(type))
+        {
+            return true;
+        }
+
+        return !IsAllowedNamespace(namespaceName)
+            && !IsKernelAssembly(type?.ContainingAssembly?.Name)
+            && !IsKernelNamespace(namespaceName, root)
+            && !IsRulebookModelNamespace(containing, type, namespaceName);
+    }
+
+    /// <summary>Returns true when the namespace is an allowed base class library or LiteSpec namespace; otherwise false.</summary>
+    /// <param name="namespaceName">The namespace name the check resolved.</param>
+    /// <returns>True when the namespace is allowed; otherwise false.</returns>
+    private static bool IsAllowedNamespace(string namespaceName)
+    {
+        foreach (var allowed in AllowedBclNamespaces)
+        {
+            if (namespaceName == allowed)
+            {
+                return true;
+            }
+        }
+
+        return namespaceName == "LiteSpec"
+            || namespaceName.StartsWith("LiteSpec.", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns true when the namespace is a same-product Domain, Contracts or Kernel namespace, or a rulebook model namespace; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="namespaceName">The namespace name the check resolved.</param>
+    /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <returns>True when the namespace is a project namespace; otherwise false.</returns>
+    private static bool IsProjectNamespace(INamedTypeSymbol type, string namespaceName, Compilation compilation)
+    {
+        var root = RootSegment(compilation.AssemblyName ?? string.Empty);
+        if (root.Length > 0
+            && RootSegment(namespaceName) == root
+            && (HasSegment(namespaceName, "Domain")
+                || HasSegment(namespaceName, "Contracts")
+                || IsKernelNamespace(namespaceName, root)))
+        {
+            return true;
+        }
+
+        var containing = type.ContainingNamespace;
+        return containing is not null
+            && !containing.IsGlobalNamespace
+            && IsRulebookModelNamespace(containing, type, namespaceName);
+    }
+
+    /// <summary>Returns true when the namespace is the same-product Kernel namespace: the Kernel segment second under the product root; otherwise false.</summary>
+    /// <param name="namespaceName">The namespace name the check resolved.</param>
+    /// <param name="root">The first segment of the compilation assembly name.</param>
+    /// <returns>True when the namespace is a same-product Kernel namespace; otherwise false.</returns>
+    private static bool IsKernelNamespace(string namespaceName, string root)
+    {
+        if (root.Length == 0)
+        {
+            return false;
+        }
+
+        var parts = namespaceName.Split('.');
+        return (parts.Length >= 2 && parts[0] == root && parts[1] == "Kernel")
+            || (parts[0] == "Kernel" && root == "Kernel");
+    }
+
+    /// <summary>Returns true when the type is a System.Threading or System.Threading.Tasks type Domain may not name at this name; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="node">The name syntax under inspection.</param>
+    /// <returns>True when the type is disallowed at this name; otherwise false.</returns>
+    private static bool IsDisallowedThreadingType(INamedTypeSymbol type, SyntaxNode node)
+    {
+        if (IsDisallowedThreadingTypeName(type))
+        {
+            return true;
+        }
+
+        var namespaceName = type.ContainingNamespace?.ToDisplayString();
+        return namespaceName == "System.Threading.Tasks"
+            && (type.Name == "Task" || type.Name == "ValueTask")
+            && !IsInsideRepositoryInterface(node);
+    }
+
+    /// <summary>Returns true when the type name alone is disallowed in System.Threading or System.Threading.Tasks; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type name is disallowed; otherwise false.</returns>
+    private static bool IsDisallowedThreadingTypeName(INamedTypeSymbol type)
+    {
+        var namespaceName = type.ContainingNamespace?.ToDisplayString();
+        if (namespaceName == "System.Threading")
+        {
+            return type.Name != "CancellationToken";
+        }
+
+        if (namespaceName == "System.Threading.Tasks")
+        {
+            return type.Name != "Task" && type.Name != "ValueTask";
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the name stands inside a repository interface declaration; otherwise false.</summary>
+    /// <param name="node">The name syntax under inspection.</param>
+    /// <returns>True when the nearest enclosing type declaration is an interface whose name starts with I and ends with Repository; otherwise false.</returns>
+    private static bool IsInsideRepositoryInterface(SyntaxNode node)
+    {
+        for (var current = node.Parent; current is not null; current = current.Parent)
+        {
+            if (current is InterfaceDeclarationSyntax interfaceDeclaration)
+            {
+                var name = interfaceDeclaration.Identifier.ValueText;
+                return name.StartsWith("I", StringComparison.Ordinal)
+                    && name.EndsWith("Repository", StringComparison.Ordinal);
+            }
+
+            if (current is TypeDeclarationSyntax or EnumDeclarationSyntax)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the namespace is a rulebook model namespace; otherwise false.</summary>
+    /// <param name="containing">The containing supplied for the check, or null when the compilation does not provide it.</param>
+    /// <param name="type">The type under inspection, or null when the using names a namespace.</param>
+    /// <param name="namespaceName">The namespace name the check resolved.</param>
+    /// <returns>True when the namespace is a rulebook model namespace; otherwise false.</returns>
+    private static bool IsRulebookModelNamespace(INamespaceSymbol containing, INamedTypeSymbol? type, string namespaceName)
+    {
+        var assemblyName = type?.ContainingAssembly?.Name ?? containing.ContainingAssembly?.Name;
+        if (!string.IsNullOrEmpty(assemblyName)
+            && Rulebooks.IsModelProject(assemblyName!)
+            && namespaceName == assemblyName)
+        {
+            return true;
+        }
+
+        foreach (var reference in containing.DeclaringSyntaxReferences)
+        {
+            var project = Rulebooks.ProjectOf(reference.SyntaxTree.FilePath);
+            if (project is not null && Rulebooks.IsModelProject(project) && project == namespaceName)
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>Returns true when the assembly is the Kernel assembly; otherwise false.</summary>
+    /// <param name="assemblyName">The assembly name, or null when the compilation does not provide it.</param>
+    /// <returns>True when the assembly is the Kernel assembly; otherwise false.</returns>
+    private static bool IsKernelAssembly(string? assemblyName) =>
+        !string.IsNullOrEmpty(assemblyName)
+        && (assemblyName!.Equals("Kernel", StringComparison.Ordinal)
+            || assemblyName.EndsWith(".Kernel", StringComparison.Ordinal));
+
+    /// <summary>Returns true when the namespace holds the segment; otherwise false.</summary>
+    /// <param name="namespaceName">The namespace name the check resolved.</param>
+    /// <param name="segment">The namespace segment to find.</param>
+    /// <returns>True when the namespace holds the segment; otherwise false.</returns>
+    private static bool HasSegment(string namespaceName, string segment)
+    {
+        foreach (var part in namespaceName.Split('.'))
+        {
+            if (part == segment)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns the first segment of the dotted name, or the whole name when it holds no dot.</summary>
+    /// <param name="name">The dotted name the check reads.</param>
+    /// <returns>The first segment.</returns>
+    private static string RootSegment(string name)
+    {
+        var dot = name.IndexOf('.');
+        return dot > 0 ? name.Substring(0, dot) : name;
     }
 }

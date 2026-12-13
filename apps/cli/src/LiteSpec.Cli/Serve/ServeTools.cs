@@ -24,6 +24,9 @@ static class ServeTools
     /// <summary>The most characters one task packet carries: 40,000 characters, about 10,000 tokens. A screen packet that holds the judgment provisions and the record fields runs to about 20,000.</summary>
     public const int PacketCap = 40000;
 
+    /// <summary>The most characters one check, impact or verify slice output carries: 40,000 characters.</summary>
+    public const int OutputCap = 40000;
+
     /// <summary>The task packet tool name.</summary>
     public const string TaskPacketName = "litespec_task_packet";
 
@@ -103,6 +106,55 @@ static class ServeTools
         var reserve = $"\n[cut: showing {PacketCap} of {text.Length} characters]".Length;
         var kept = PacketCap - reserve;
         return text[..kept] + $"\n[cut: showing {kept} of {text.Length} characters]";
+    }
+
+    /// <summary>Caps item lines at <see cref="OutputCap"/> characters, stating how many items the cut hides.</summary>
+    /// <param name="lines">The output lines, one item per line.</param>
+    /// <returns>The lines unchanged when they fit, else the longest fitting head with the hidden item count stated.</returns>
+    internal static string CapItems(IReadOnlyList<string> lines) => CapItems(lines, OutputCap);
+
+    /// <summary>Caps item lines at the stated character cap, stating how many items the cut hides.</summary>
+    /// <param name="lines">The output lines, one item per line.</param>
+    /// <param name="cap">The most characters the capped text carries, footer included.</param>
+    /// <returns>The lines unchanged when they fit, else the longest fitting head with the hidden item count stated.</returns>
+    internal static string CapItems(IReadOnlyList<string> lines, int cap)
+    {
+        var builder = new StringBuilder();
+
+        foreach (var line in lines)
+        {
+            builder.AppendLine(line);
+        }
+
+        var text = builder.ToString();
+
+        if (text.Length <= cap)
+        {
+            return text;
+        }
+
+        var newline = Environment.NewLine.Length;
+        var prefix = new int[lines.Count + 1];
+
+        for (var index = 0; index < lines.Count; index++)
+        {
+            prefix[index + 1] = prefix[index] + lines[index].Length + newline;
+        }
+
+        for (var kept = lines.Count - 1; kept >= 0; kept--)
+        {
+            var hidden = lines.Count - kept;
+            var footer = $"[cut: {hidden} of {lines.Count} items not shown]";
+            var total = kept == 0 ? footer.Length : prefix[kept] + footer.Length;
+
+            if (total <= cap)
+            {
+                return kept == 0 ? footer : text[..prefix[kept]] + footer;
+            }
+        }
+
+        var only = $"[cut: {lines.Count} of {lines.Count} items not shown]";
+        return only.Length <= cap ? only : only[..cap];
     }
 
     /// <summary>Calls one tool against the warm model and projects the MCP result object.</summary>
@@ -250,7 +302,7 @@ static class ServeTools
             lines.AppendLine($"- {neighbour}");
         }
 
-        var matches = JudgmentFor(state.Config, target);
+        var matches = JudgmentFor(state, target);
         var judgment = matches.Where(match => !match.IsChecked).ToList();
         var checkedCount = matches.Count - judgment.Count;
 
@@ -282,29 +334,28 @@ static class ServeTools
     /// <param name="state">The warm model the findings are read from.</param>
     /// <param name="paths">The file or folder paths to keep, or empty for every path.</param>
     /// <returns>The findings text, never an error: an empty filter reads as every path.</returns>
-    static (string Text, bool IsError) CheckText(ServeModel state, IReadOnlyList<string> paths)
+    internal static (string Text, bool IsError) CheckText(ServeModel state, IReadOnlyList<string> paths)
     {
         var absolute = AbsolutePaths(state.Config, paths);
         var findings = state.Findings
             .Where(finding => absolute.Count == 0 || absolute.Any(root => Under(root, finding.Path)))
             .ToList();
 
-        var lines = new StringBuilder();
-        lines.AppendLine($"{findings.Count} open findings");
+        var lines = new List<string> { $"{findings.Count} open findings" };
 
         foreach (var finding in findings)
         {
-            lines.AppendLine($"{PathText.Relative(state.Config.Root, finding.Path)}:{finding.Line} [{finding.Code}] {finding.Message}");
+            lines.Add($"{PathText.Relative(state.Config.Root, finding.Path)}:{finding.Line} [{finding.Code}] {finding.Message}");
         }
 
-        return (lines.ToString(), false);
+        return (CapItems(lines), false);
     }
 
     /// <summary>The impact text for a record: its links, code and tests in both directions.</summary>
     /// <param name="state">The warm model the links are read from.</param>
     /// <param name="recordId">The record id.</param>
     /// <returns>The impact text and whether the id names no record.</returns>
-    static (string Text, bool IsError) ImpactText(ServeModel state, string recordId)
+    internal static (string Text, bool IsError) ImpactText(ServeModel state, string recordId)
     {
         var model = state.Model;
 
@@ -313,57 +364,57 @@ static class ServeTools
             return ($"No record with id '{recordId}'.", true);
         }
 
-        var lines = new StringBuilder();
-        lines.AppendLine($"Impact for {recordId} ({record.Type}): {record.Title}");
-        lines.AppendLine($"file: {PathText.Relative(state.Config.Root, record.File)}");
-        lines.AppendLine("Outgoing links:");
+        var lines = new List<string>();
+        lines.Add($"Impact for {recordId} ({record.Type}): {record.Title}");
+        lines.Add($"file: {PathText.Relative(state.Config.Root, record.File)}");
+        lines.Add("Outgoing links:");
 
         foreach (var (field, targets) in ModelLinks.ResolvedLinks(model, record).OrderBy(link => link.Key, StringComparer.Ordinal))
         {
-            lines.AppendLine($"- {field}: {string.Join(", ", targets.OrderBy(target => target, StringComparer.Ordinal))}");
+            lines.Add($"- {field}: {string.Join(", ", targets.OrderBy(target => target, StringComparer.Ordinal))}");
         }
 
-        lines.AppendLine("Incoming links:");
+        lines.Add("Incoming links:");
 
         foreach (var (id, fields) in Incoming(model, recordId).OrderBy(link => link.Id, StringComparer.Ordinal))
         {
-            lines.AppendLine($"- {id}: {string.Join(", ", fields.OrderBy(field => field, StringComparer.Ordinal))}");
+            lines.Add($"- {id}: {string.Join(", ", fields.OrderBy(field => field, StringComparer.Ordinal))}");
         }
 
-        lines.AppendLine("Code:");
+        lines.Add("Code:");
 
         foreach (var path in model.Implements.Where(link => link.To == recordId).Select(link => link.Path).Distinct(StringComparer.Ordinal).OrderBy(path => path, StringComparer.Ordinal))
         {
-            lines.AppendLine($"- {path}");
+            lines.Add($"- {path}");
         }
 
         foreach (var follow in model.Follows.Where(link => link.To == recordId).OrderBy(link => link.Path, StringComparer.Ordinal))
         {
-            lines.AppendLine($"- {follow.Path} follows ({follow.Kind})");
+            lines.Add($"- {follow.Path} follows ({follow.Kind})");
         }
 
-        lines.AppendLine("Tests:");
+        lines.Add("Tests:");
 
         foreach (var link in model.Proves.Where(link => link.Claim == recordId).OrderBy(link => link.Scenario, StringComparer.Ordinal))
         {
-            lines.AppendLine($"- {link.Scenario}: confirmed {YesNo(link.Confirmed)}, {PassingText(link.Passing)}");
+            lines.Add($"- {link.Scenario}: confirmed {YesNo(link.Confirmed)}, {PassingText(link.Passing)}");
         }
 
-        lines.AppendLine("Screens:");
+        lines.Add("Screens:");
 
         foreach (var screen in model.Calls.Where(link => link.To == recordId).Select(link => link.Screen).Distinct(StringComparer.Ordinal).OrderBy(screen => screen, StringComparer.Ordinal))
         {
-            lines.AppendLine($"- {screen}");
+            lines.Add($"- {screen}");
         }
 
-        return (lines.ToString(), false);
+        return (CapItems(lines), false);
     }
 
     /// <summary>The verify slice text for a use case: its findings, scenarios with proof, code and tests.</summary>
     /// <param name="state">The warm model the slice reads.</param>
     /// <param name="useCaseId">The use-case record id.</param>
     /// <returns>The slice text and whether the id names no use case.</returns>
-    static (string Text, bool IsError) VerifySliceText(ServeModel state, string useCaseId)
+    internal static (string Text, bool IsError) VerifySliceText(ServeModel state, string useCaseId)
     {
         var model = state.Model;
 
@@ -377,12 +428,12 @@ static class ServeTools
             return ($"Record '{useCaseId}' is not a use case.", true);
         }
 
-        var lines = new StringBuilder();
-        lines.AppendLine($"Verify slice for {useCaseId}: {record.Title}");
+        var lines = new List<string>();
+        lines.Add($"Verify slice for {useCaseId}: {record.Title}");
 
         if (model.Completion.TryGetValue(useCaseId, out var completion))
         {
-            lines.AppendLine($"completion: stage {completion.Stage}, proof {completion.Proof}");
+            lines.Add($"completion: stage {completion.Stage}, proof {completion.Proof}");
         }
 
         var findings = state.Findings
@@ -390,16 +441,16 @@ static class ServeTools
                 || string.Equals(finding.Path, record.File, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-        lines.AppendLine($"Findings ({findings.Count}):");
+        lines.Add($"Findings ({findings.Count}):");
 
         foreach (var finding in findings)
         {
-            lines.AppendLine($"- {PathText.Relative(state.Config.Root, finding.Path)}:{finding.Line} [{finding.Code}] {finding.Message}");
+            lines.Add($"- {PathText.Relative(state.Config.Root, finding.Path)}:{finding.Line} [{finding.Code}] {finding.Message}");
         }
 
         var scenarios = ScenarioEntries(record);
 
-        lines.AppendLine($"Scenarios ({scenarios.Count}):");
+        lines.Add($"Scenarios ({scenarios.Count}):");
 
         foreach (var (id, title, result) in scenarios)
         {
@@ -407,19 +458,19 @@ static class ServeTools
                 ? $"proof {status.Status}"
                     + (status.StaleReason is { Length: > 0 } reason ? $", stale: {reason}" : "")
                 : "no passing run";
-            lines.AppendLine($"- {id}: {title} (result {result}; {proof})");
+            lines.Add($"- {id}: {title} (result {result}; {proof})");
         }
 
         var scenarioIds = scenarios.Select(scenario => scenario.Id).ToHashSet(StringComparer.Ordinal);
 
-        lines.AppendLine("Code files:");
+        lines.Add("Code files:");
 
         foreach (var path in model.Implements.Where(link => link.To == useCaseId).Select(link => link.Path).Distinct(StringComparer.Ordinal).OrderBy(path => path, StringComparer.Ordinal))
         {
-            lines.AppendLine($"- {path}");
+            lines.Add($"- {path}");
         }
 
-        lines.AppendLine("Test files:");
+        lines.Add("Test files:");
 
         foreach (var test in model.Proves
             .Where(link => link.Claim == useCaseId || scenarioIds.Contains(link.Claim))
@@ -427,10 +478,10 @@ static class ServeTools
             .Distinct(StringComparer.Ordinal)
             .OrderBy(test => test, StringComparer.Ordinal))
         {
-            lines.AppendLine($"- {test}");
+            lines.Add($"- {test}");
         }
 
-        return (lines.ToString(), false);
+        return (CapItems(lines), false);
     }
 
     /// <summary>The records a task packet target implements: the record itself, or the records a path's marks name.</summary>
@@ -508,34 +559,28 @@ static class ServeTools
     }
 
     /// <summary>The judgment provisions the rules command returns for the target: every match but the checked ones.</summary>
-    /// <param name="config">The consumer configuration the rules target resolves in.</param>
+    /// <param name="state">The warm model holding the cached judgment bundle.</param>
     /// <param name="target">The file path or record id.</param>
     /// <returns>The retrieved provisions, or empty when the release or target cannot be read.</returns>
-    static IReadOnlyList<ProvisionMatch> JudgmentFor(ConsumerConfig config, string target)
+    static IReadOnlyList<ProvisionMatch> JudgmentFor(ServeModel state, string target)
     {
-        try
-        {
-            var home = LiteSpecHome.RequireRoot();
-            var manifest = LiteSpecHome.ReadManifest(home);
-            var backend = StackSelection.Stacks(manifest)
-                .FirstOrDefault(stack => stack.Kind == "backend" && config.Stacks.Contains(stack.Id, StringComparer.Ordinal))
-                ?.Id ?? "";
-
-            if (PathContext.Resolve(config, backend, target) is not { } context)
-            {
-                return [];
-            }
-
-            var catalog = ProvisionCatalog.Load(home, manifest, config.Shape, config.Stacks, config.Extensions);
-            var conventions = ConventionFiles.Load(config);
-            var waivers = WaiverFiles.Load(config, DateOnly.FromDateTime(DateTime.UtcNow));
-            var index = ProvisionRecordIndex.Load(config);
-            return ProvisionRetriever.Retrieve(catalog, conventions, waivers, config, context, index);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or JsonException)
+        if (!state.EnsureJudgmentLoaded())
         {
             return [];
         }
+
+        if (PathContext.Resolve(state.Config, state.JudgmentBackend, target) is not { } context)
+        {
+            return [];
+        }
+
+        return ProvisionRetriever.Retrieve(
+            state.JudgmentCatalog!,
+            state.JudgmentConventions,
+            state.JudgmentWaivers,
+            state.Config,
+            context,
+            state.JudgmentIndex!);
     }
 
     /// <summary>The records linking to the record, with the fields that carry the link.</summary>

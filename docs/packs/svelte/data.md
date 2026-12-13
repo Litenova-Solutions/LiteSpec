@@ -111,7 +111,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** One entry point gives every form the same field setup. Refusal display on a field matches across forms because it comes from the same creator. A Zod-backed creator validates each field against the generated schema extended with app rules.
 
-**Example:** The Claimwick expense form builds on the shared Zod-backed form creator at `examples/claimwick/apps/web/src/lib/app/ui/form.svelte.ts`, with no form library of its own. Its fields validate against the generated schema extended with app rules.
+**Example:** The Claimwick expense form builds on the shared Zod-backed form creator, with no form library of its own. Its fields validate against the generated schema extended with app rules.
 
 **Reviewed for:** Does every web form build on the stated form entry point? Check the form files under `src`.
 
