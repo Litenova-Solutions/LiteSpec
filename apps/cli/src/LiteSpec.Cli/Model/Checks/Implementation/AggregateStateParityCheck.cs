@@ -18,7 +18,8 @@ namespace LiteSpec.Cli.Model.Checks.Implementation
 ///     The aggregate state parity check: the states an aggregate record declares in
 ///     <c>states</c> match the sealed state records the Domain code implements for that
 ///     aggregate, one sealed <c>{Root}{State}State</c> record per declared state over the
-///     abstract <c>{Root}State</c> record, with no sealed state record left undocumented.
+///     abstract <c>{Root}State</c> record, or one sealed record nested in that abstract
+///     record per declared state, with no sealed state record left undocumented.
 /// </summary>
 /// <follows>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
 internal static class AggregateStateParityCheck
@@ -94,12 +95,15 @@ internal static class AggregateStateParityCheck
 
             foreach (var state in missing)
             {
-                parts.Add($"declares state '{state.Written}' but no sealed '{rootName}{state.Pascal}State' record implements it");
+                parts.Add($"declares state '{state.Written}' but no sealed '{rootName}{state.Pascal}State' record or nested '{rootName}State.{state.Pascal}' record implements it");
             }
 
             foreach (var pair in extra)
             {
-                parts.Add($"sealed state record '{pair.Value.Name}' implements a state no declared state names");
+                var recordName = pair.Value.ParentName is { } parentName
+                    ? $"{parentName}.{pair.Value.Name}"
+                    : pair.Value.Name;
+                parts.Add($"sealed state record '{recordName}' implements a state no declared state names");
             }
 
             findings.Add(new Finding(
@@ -149,7 +153,7 @@ internal static class AggregateStateParityCheck
     }
 
     /// <summary>The sealed state records the Domain code implements over one of the bases, by the PascalCase state segment.</summary>
-    /// <param name="discovered">Every top-level backend record whose name ends in State, in any layer.</param>
+    /// <param name="discovered">Every backend state record, top-level or nested in a record, in any layer.</param>
     /// <param name="bases">The abstract state record names of the aggregate, such as LoanState.</param>
     /// <param name="folder">The folder holding the aggregate root, or null when no root carries the aggregate mark.</param>
     /// <returns>The sealed state record of each implemented state segment; the first in file order wins.</returns>
@@ -180,21 +184,36 @@ internal static class AggregateStateParityCheck
         return implemented;
     }
 
-    /// <summary>The state segment a sealed record names over its base: the text between the aggregate name and the State suffix.</summary>
+    /// <summary>The state segment a sealed record names over its base, top-level or nested in the base record.</summary>
     /// <param name="record">The sealed state record under test.</param>
     /// <param name="baseName">The abstract state record name the record must derive from, such as LoanState.</param>
     /// <returns>The state segment, or null when the record derives from no such base or names no state over it.</returns>
     private static string? SegmentOf(StateRecordFact record, string baseName)
     {
-        // A sealed case is {Aggregate}{Segment}State over the {Aggregate}State base, so
-        // the segment sits between the aggregate name and the State suffix, never
-        // between the full base name and the suffix.
+        if (!record.Bases.Contains(baseName, StringComparer.Ordinal))
+        {
+            return null;
+        }
+
+        // A sealed case nested in the {Aggregate}State base is named for the state
+        // itself, such as Active or ActiveState inside LoanState, so the segment is
+        // the nested record name without a trailing State suffix.
+        if (string.Equals(record.ParentName, baseName, StringComparison.Ordinal))
+        {
+            return record.Name.Length > "State".Length
+                && record.Name.EndsWith("State", StringComparison.Ordinal)
+                ? record.Name[..^"State".Length]
+                : record.Name;
+        }
+
+        // A top-level sealed case is {Aggregate}{Segment}State over the
+        // {Aggregate}State base, so the segment sits between the aggregate name and
+        // the State suffix, never between the full base name and the suffix.
         var prefix = baseName.EndsWith("State", StringComparison.Ordinal)
             ? baseName[..^"State".Length]
             : baseName;
 
-        if (!record.Bases.Contains(baseName, StringComparer.Ordinal)
-            || !record.Name.StartsWith(prefix, StringComparison.Ordinal)
+        if (!record.Name.StartsWith(prefix, StringComparison.Ordinal)
             || !record.Name.EndsWith("State", StringComparison.Ordinal)
             || record.Name.Length <= prefix.Length + "State".Length)
         {
@@ -237,9 +256,9 @@ internal static class AggregateStateParityCheck
         return declared;
     }
 
-    /// <summary>Every top-level backend record whose name ends in State, in file order, with the layer of its file.</summary>
+    /// <summary>Every backend state record, top-level or nested in a record, in file order, with the layer of its file.</summary>
     /// <param name="config">The consumer configuration naming the backend source roots.</param>
-    /// <returns>Each state-named record with its sealed standing, base names, layer, file and line.</returns>
+    /// <returns>Each state record with its sealed standing, base names, enclosing record name, layer, file and line.</returns>
     private static List<StateRecordFact> Discover(ConsumerConfig config)
     {
         var discovered = new List<StateRecordFact>();
@@ -250,7 +269,10 @@ internal static class AggregateStateParityCheck
 
             foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<RecordDeclarationSyntax>())
             {
-                if (declared.Parent is TypeDeclarationSyntax
+                var parentName = (declared.Parent as RecordDeclarationSyntax)?.Identifier.ValueText;
+                var isNestedInRecord = parentName is not null;
+
+                if ((declared.Parent is TypeDeclarationSyntax && !isNestedInRecord)
                     || declared.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword)
                     || GeneratedCode.HasGeneratedCodeAttribute(declared)
                     || GeneratedCode.IsMigration(declared))
@@ -260,7 +282,8 @@ internal static class AggregateStateParityCheck
 
                 var name = declared.Identifier.ValueText;
 
-                if (name.Length <= "State".Length || !name.EndsWith("State", StringComparison.Ordinal))
+                if (!isNestedInRecord
+                    && (name.Length <= "State".Length || !name.EndsWith("State", StringComparison.Ordinal)))
                 {
                     continue;
                 }
@@ -272,6 +295,7 @@ internal static class AggregateStateParityCheck
 
                 discovered.Add(new StateRecordFact(
                     name,
+                    parentName,
                     declared.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.SealedKeyword)),
                     bases,
                     layer,
@@ -305,14 +329,15 @@ internal static class AggregateStateParityCheck
     /// <param name="Pascal">The state name in PascalCase, as a sealed record name carries it.</param>
     private sealed record DeclaredState(string Written, string Pascal);
 
-    /// <summary>One state-named backend record found in code.</summary>
-    /// <param name="Name">The record name, such as LoanActiveState.</param>
+    /// <summary>One state backend record found in code, top-level or nested in a record.</summary>
+    /// <param name="Name">The record name, such as LoanActiveState or Active for a nested record.</param>
+    /// <param name="ParentName">The enclosing record name when the record is nested in a record, or null at top level.</param>
     /// <param name="Sealed">Whether the record declares the sealed modifier.</param>
     /// <param name="Bases">The simple names of the base types the record derives from.</param>
     /// <param name="Layer">The layer of the record file, or null when no layer claims it.</param>
     /// <param name="File">The absolute file path of the record declaration.</param>
     /// <param name="Line">The 1-based line of the record name.</param>
-    private sealed record StateRecordFact(string Name, bool Sealed, List<string> Bases, string? Layer, string File, int Line);
+    private sealed record StateRecordFact(string Name, string? ParentName, bool Sealed, List<string> Bases, string? Layer, string File, int Line);
 }
 
 }

@@ -82,10 +82,10 @@ internal static partial class ClosedFolderChecks
         "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi", "Mcp",
     };
 
-    /// <summary>Fixed folders under one aggregate in Domain: its states, child entities, values, events, refusals, and the use case folders under UseCases.</summary>
+    /// <summary>Fixed folders under one aggregate in Domain: its states, child entities, values, typed identifiers, events, refusals, and the use case folders under UseCases.</summary>
     static readonly HashSet<string> AggregateSubFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "States", "Entities", "Values", "Events", "Exceptions", "UseCases",
+        "States", "Entities", "Values", "Identifiers", "Events", "Exceptions", "UseCases",
     };
 
     /// <summary>Fixed folders under a module Application folder: its use cases, its trigger homes, its process homes, its settings and its startup validators.</summary>

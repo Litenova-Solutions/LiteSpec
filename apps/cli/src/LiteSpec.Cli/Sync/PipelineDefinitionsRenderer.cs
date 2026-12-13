@@ -13,12 +13,27 @@ namespace LiteSpec.Cli.Sync;
 ///     generated file holding its authorization, audit, tenancy and idempotency
 ///     definition classes, each built from the record's access, audit and idempotency
 ///     facts so a record update regenerates the declarations instead of leaving the
-///     scaffold-once copies stale.
+///     scaffold-once copies stale. The file lands in the Definitions folder of the use
+///     case Application folder the scaffold renders, under the aggregate plural folder
+///     when the use case belongs to an aggregate and directly under Application when
+///     it is module-level. A hand-written definition class in a non-generated file of
+///     the use case folder or its Definitions folder suppresses the generated class
+///     of the same concern, so the two never duplicate one type.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class PipelineDefinitionsRenderer
 {
-    /// <summary>Collects one generated definitions file per use case that declares a pipeline position.</summary>
+    /// <summary>
+    ///     Collects one generated definitions file per use case that declares a pipeline
+    ///     position: a command or query record, under the aggregate folder when an
+    ///     aggregate holds the use case and directly under Application when none does.
+    ///     A concern whose definition class a non-generated C# file in the use case
+    ///     folder or its Definitions folder already defines is left to that hand-written
+    ///     file: the generated file omits that class, and when every declared concern
+    ///     is hand-written, or the record declares none, no file is collected. A
+    ///     generated file from an earlier sync never suppresses a concern, so it never
+    ///     blocks the next render.
+    /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="target">The validated pipeline-definitions sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -42,28 +57,34 @@ static class PipelineDefinitionsRenderer
                 continue;
             }
 
-            var stem = Naming.Pascal(useCaseName);
-            var message = stem + (kind == "command" ? "Command" : "Query");
-            var segment = SegmentOf(model, record);
-            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
-            var useCaseNamespace = $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
+            var declared = DeclaredConcerns(record, kind);
 
-            if (!HasDeclaration(record, kind))
+            if (declared.Count == 0)
             {
                 continue;
             }
 
-            var folder = Path.Combine(
-                SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
-                "Application",
-                "UseCases",
-                segment,
-                stem,
-                "Definitions");
+            var stem = Naming.Pascal(useCaseName);
+            var message = stem + (kind == "command" ? "Command" : "Query");
+            var segment = AggregateSegmentOf(model, record);
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var appNamespace = segment is null
+                ? $"{moduleNamespace}.Application.{stem}"
+                : $"{moduleNamespace}.Application.{segment}.{stem}";
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+            var folder = segment is null
+                ? Path.Combine(moduleFolder, "Application", stem, "Definitions")
+                : Path.Combine(moduleFolder, "Application", segment, stem, "Definitions");
+            var handWritten = HandWrittenConcerns(message, folder);
+
+            if (declared.All(concern => handWritten.Contains(concern)))
+            {
+                continue;
+            }
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, message + "Definitions.generated.cs"),
-                RenderDotnet(record, message, useCaseNamespace + ".Definitions", useCaseNamespace + ".Inputs")));
+                RenderDotnet(record, message, appNamespace + ".Definitions", appNamespace + ".Inputs", handWritten)));
         }
     }
 
@@ -77,19 +98,39 @@ static class PipelineDefinitionsRenderer
     /// <param name="definitionsNamespace">The C# namespace of the synced file.</param>
     /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace)
+    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace) =>
+        RenderDotnet(useCase, message, definitionsNamespace, inputsNamespace, new HashSet<string>(StringComparer.Ordinal));
+
+    /// <summary>
+    ///     Renders one use case's pipeline definitions as C#, omitting each concern
+    ///     whose definition class a hand-written file already defines: the header, the
+    ///     inputs using, and one sealed definition class per remaining declared
+    ///     position, in authorization, audit, tenancy and idempotency order.
+    /// </summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="message">The message type name, such as SubmitExpenseCommand.</param>
+    /// <param name="definitionsNamespace">The C# namespace of the synced file.</param>
+    /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
+    /// <param name="handWrittenConcerns">The concerns whose definition class a hand-written file already defines.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns)
     {
         var blocks = new List<List<string>>();
 
-        foreach (var block in new Func<List<string>?>[]
+        foreach (var (concern, render) in new (string Concern, Func<List<string>?> Render)[]
         {
-            () => AuthorizationBlock(useCase, message),
-            () => AuditBlock(useCase, message),
-            () => TenancyBlock(useCase, message),
-            () => IdempotencyBlock(useCase, message),
+            ("Authorization", () => AuthorizationBlock(useCase, message)),
+            ("Audit", () => AuditBlock(useCase, message)),
+            ("Tenancy", () => TenancyBlock(useCase, message)),
+            ("Idempotency", () => IdempotencyBlock(useCase, message)),
         })
         {
-            if (block() is { } lines)
+            if (handWrittenConcerns.Contains(concern))
+            {
+                continue;
+            }
+
+            if (render() is { } lines)
             {
                 blocks.Add(lines);
             }
@@ -115,11 +156,11 @@ static class PipelineDefinitionsRenderer
         return string.Join('\n', all) + "\n";
     }
 
-    /// <summary>The folder segment holding the use case: its aggregate plural, or Module for a module-level use case.</summary>
+    /// <summary>The folder segment holding the use case: its aggregate plural, or null for a module-level use case.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="record">The use case record.</param>
-    /// <returns>The folder segment name.</returns>
-    private static string SegmentOf(ProjectModel model, Record record)
+    /// <returns>The aggregate plural segment, or null when no aggregate holds the use case.</returns>
+    private static string? AggregateSegmentOf(ProjectModel model, Record record)
     {
         var aggregate = UseCaseQueries.AggregateOf(model, record);
 
@@ -127,18 +168,89 @@ static class PipelineDefinitionsRenderer
             && Identifiers.TrySplit(aggregate.Id, out _, out _, out var holder)
             && holder.Length > 0
                 ? Naming.PluralPascal(holder)
-                : "Module";
+                : null;
     }
 
-    /// <summary>Whether the record declares any pipeline position a definition class carries.</summary>
+    /// <summary>The pipeline concerns the record declares, in pipeline order.</summary>
     /// <param name="record">The use case record.</param>
     /// <param name="kind">The use case kind: command or query.</param>
-    /// <returns>True when at least one definition block renders.</returns>
-    private static bool HasDeclaration(Record record, string kind) =>
-        TextOf(ObjectOf(record.Raw, RecordFields.Access), RecordFields.Grant) is not null
-        || TextOf(ObjectOf(record.Raw, RecordFields.Access), RecordFields.Tenant) is not null
-        || record.Has(RecordFields.Audit)
-        || (kind == "command" && TextOf(ObjectOf(record.Raw, RecordFields.Idempotency), RecordFields.Mode) is not null);
+    /// <returns>The declared concern names; none when the record declares no pipeline position.</returns>
+    private static List<string> DeclaredConcerns(Record record, string kind)
+    {
+        var concerns = new List<string>();
+        var access = ObjectOf(record.Raw, RecordFields.Access);
+
+        if (TextOf(access, RecordFields.Grant) is not null)
+        {
+            concerns.Add("Authorization");
+        }
+
+        if (record.Has(RecordFields.Audit))
+        {
+            concerns.Add("Audit");
+        }
+
+        if (TextOf(access, RecordFields.Tenant) is not null)
+        {
+            concerns.Add("Tenancy");
+        }
+
+        if (kind == "command" && TextOf(ObjectOf(record.Raw, RecordFields.Idempotency), RecordFields.Mode) is not null)
+        {
+            concerns.Add("Idempotency");
+        }
+
+        return concerns;
+    }
+
+    /// <summary>The pipeline concern names a definition class carries, in pipeline order.</summary>
+    private static readonly string[] Concerns = ["Authorization", "Audit", "Tenancy", "Idempotency"];
+
+    /// <summary>The concerns whose definition class a hand-written file already defines for the message.</summary>
+    /// <param name="message">The message type name, such as SubmitExpenseCommand.</param>
+    /// <param name="definitionsFolder">The Definitions folder of the use case Application folder.</param>
+    /// <returns>The suppressed concern names; a generated file never suppresses a concern.</returns>
+    private static HashSet<string> HandWrittenConcerns(string message, string definitionsFolder)
+    {
+        var suppressed = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var folder in new[] { Path.GetDirectoryName(definitionsFolder), definitionsFolder })
+        {
+            if (folder is null || !Directory.Exists(folder))
+            {
+                continue;
+            }
+
+            foreach (var file in Directory.GetFiles(folder, "*.cs"))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var concern in Concerns)
+                {
+                    if (text.Contains("class " + message + concern + "Definition", StringComparison.Ordinal))
+                    {
+                        suppressed.Add(concern);
+                    }
+                }
+            }
+        }
+
+        return suppressed;
+    }
 
     /// <summary>Renders the authorization definition from the access grant, or null when the record states none.</summary>
     /// <param name="useCase">The use case record.</param>

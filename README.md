@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-litespec.dev-blue.svg)](https://litespec.dev/7.0.0/)
 
-LiteSpec is a standard for specification-driven development of one bounded-context business application by people and coding agents. Without a checked link between the written intent and the code, the two drift apart: a record says one thing, the code does another, and a test proves neither. A team writes what the product must do as records, and the `litespec` tool checks the specification and its links and helps agents find the provisions that apply.
+LiteSpec is a spec-driven agentic software factory for one bounded-context business application. The founder and coding agents author the specification as a typed graph of Intent, Behavior, and Screens. Deterministic generators produce fixed structural boundaries and locked UI shells from that specification. Parallel agents implement bounded business logic inside those boundaries, and static checks, runtime probes, and visual audits prove each slice before it ships. Without a checked link between written intent and code, the two drift apart: a record says one thing, the code does another, and a test proves neither. The `litespec` tool checks the specification and its links and helps agents find the provisions that apply.
 
 The standard has two parts. The specification model holds the record types in which a product states what it must do, linked from Intent through Behavior to the code and tests that carry it. The engineering provisions hold the experience of building such an application, each marked as required, a default, or advisory. Each fact has one written home, and the tool checks the connections between homes, so people and coding agents work from the same written source.
 
@@ -53,6 +53,8 @@ An agent asks the tool which provisions apply instead of loading standard pages.
 
 To learn what the specification says, the agent queries the model: `litespec model query <record-id>` returns a single record with its computed links, while `litespec model query --search <text>` and `litespec model query --list <type>` find records. For a whole session, `litespec serve` keeps the model warm and answers four tools: the task packet, the open findings, the impact of a record, and the slice check of one use case. The agent builds only what the specification states, and when something looks missing, it asks the owner or files a backlog item; it never writes code for what the specification does not state.
 
+`litespec plan-waves` lists conflict-free parallel slices with their exclusive paths from the module graph, so several agents can work at the same time without editing the same files. Each agent reads its slice through the warm model service, writes the bounded business logic with `litespec scaffold` for one use case at a time, and writes the data the records determine with `litespec sync`. Before a slice ships, `litespec verify` runs the scenario probes against the running product and `litespec ui audit` audits the rendered pages in a browser.
+
 The project's `AGENTS.md` carries the agent protocol the tool keeps current through `litespec agent sync`, with one path-scoped rule file per selected stack and hook settings that remind each edit and gate the stop. `litespec skill add` installs a LiteSpec skill for Claude Code and OpenCode that leads an agent through this order.
 
 ## Installation
@@ -77,7 +79,7 @@ litespec init --preset dotnet-svelte --size small --install standalone
 
 On Windows, the install command is `irm https://github.com/Litenova-Solutions/LiteSpec/releases/latest/download/install.ps1 | iex`. The [CLI overview](docs/tools/README.md#install-the-cli) covers each install method, how it pins the release, and the platform requirements.
 
-`init` writes `.litespec/project.yaml` for the project, and it needs both `--preset` and `--size`. The `--preset` flag selects the shape, stacks, frontends, and layer claims, and `--size` selects `small` or `large`. The presets are `dotnet-react`, `dotnet-svelte`, `blazor-client`, `android-client`, and `records`. See [Initialize Consumer](docs/tools/init.md) for every option.
+`init` writes `.litespec/project.yaml` for the project, and it needs both `--preset` and `--size`. The `--preset` flag selects the shape, stacks, frontends, and layer claims, and `--size` selects `small` or `large`. The presets are `android-client`, `dotnet-svelte`, and `records`. See [Initialize Consumer](docs/tools/init.md) for every option.
 
 ## First Check
 
@@ -105,6 +107,8 @@ These are the CLI commands, with each `model` and `docs` subcommand on its own r
 | `litespec model render` | Rewrites the generated regions: the agent protocol in `AGENTS.md`, the project skill copies, and the indexes. |
 | `litespec scaffold` | Writes the code files of one use case from its record, and never overwrites a file. |
 | `litespec sync` | Writes the pure data the records determine into the configured targets. |
+| `litespec verify` | Runs the scenario probes, the adversarial checks, the persistence check, or the production smoke against the running product. |
+| `litespec api` | Walks a running API from its OpenAPI document and reports server faults. |
 | `litespec serve` | Keeps the project model warm and answers the four MCP tools an agent calls. |
 | `litespec agent sync` | Writes the thin root agent context, the path-scoped rule files, and the hook settings. |
 | `litespec hook` | Reminds one edit with its provisions, or gates the stop on the blocking findings. |
@@ -112,7 +116,9 @@ These are the CLI commands, with each `model` and `docs` subcommand on its own r
 | `litespec upgrade` | Reports the release changes the project has not applied yet. |
 | `litespec docs review` | Lints changed docs and records and writes a review packet. |
 | `litespec docs render` | Re-renders the book pages of only the records whose hash changed. |
-| `litespec ui review` | Lists the changed routes with their golden baselines and writes a review packet. |
+| `litespec ui audit` | Audits the rendered pages in a browser at each configured width and color scheme and writes screenshots with a JSON report. |
+| `litespec ui registry` | Lists, shows, adds, compares, and upgrades the UI Registry items this release carries. |
+| `litespec audit semantic` | Writes one semantic review packet per changed use case and reports stub markers on changed lines outside the tests. |
 | `litespec book` | Serves the project book live on localhost, or writes the static book with `--out`. |
 | `litespec rules <path>` | Lists the provisions that apply to a file, grouped by strength. |
 | `litespec skill add` | Installs the LiteSpec skill for Claude Code, OpenCode and the shared `.agents` folder. |

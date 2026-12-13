@@ -134,6 +134,70 @@ public sealed class AggregateStateParityCheckTests
         Assert.Contains("no sealed", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>Nested Sealed State Records Matching All Declared States Pass.</summary>
+    /// <proves>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</proves>
+    [Fact]
+    public void NestedSealedStateRecordsMatchingDeclaredStatesPass()
+    {
+        using var temp = TestCli.Temp("checks");
+        WriteProject(temp.Path);
+        WriteNestedStates(temp.Path, "Active", "Returned");
+        var model = ModelWithRoot(temp.Path, Loan(temp.Path, "Active", "Returned"));
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>Nested State Record With State Suffix Matches Its Declared State.</summary>
+    /// <proves>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</proves>
+    [Fact]
+    public void NestedStateRecordWithStateSuffixMatchesDeclaredState()
+    {
+        using var temp = TestCli.Temp("checks");
+        WriteProject(temp.Path);
+        WriteNestedStates(temp.Path, "ActiveState", "ReturnedState");
+        var model = ModelWithRoot(temp.Path, Loan(temp.Path, "Active", "Returned"));
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>Nested Hierarchy Missing One Declared State Reports Drift.</summary>
+    /// <proves>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</proves>
+    [Fact]
+    public void NestedHierarchyMissingOneDeclaredStateReportsDrift()
+    {
+        using var temp = TestCli.Temp("checks");
+        WriteProject(temp.Path);
+        WriteNestedStates(temp.Path, "Active");
+        var model = ModelWithRoot(temp.Path, Loan(temp.Path, "Active", "Returned"));
+
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("aggregate-state-drift", finding.Code);
+        Assert.Equal("aggregate/lending.loan", finding.Subject);
+        Assert.Contains("Returned", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("LoanReturnedState", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("LoanState.Returned", finding.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("declares state 'Active'", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Nested Hierarchy With An Undocumented Extra Sealed Case Reports Drift.</summary>
+    /// <proves>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</proves>
+    [Fact]
+    public void NestedHierarchyWithUndocumentedExtraSealedCaseReportsDrift()
+    {
+        using var temp = TestCli.Temp("checks");
+        WriteProject(temp.Path);
+        WriteNestedStates(temp.Path, "Active", "Expired");
+        var model = ModelWithRoot(temp.Path, Loan(temp.Path, "Active"));
+
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("aggregate-state-drift", finding.Code);
+        Assert.Contains("Expired", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("LoanState.Expired", finding.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("declares state 'Active'", finding.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Runs the aggregate state parity check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The aggregate-state-drift findings.</returns>
@@ -206,6 +270,20 @@ public sealed class AggregateStateParityCheckTests
                 Path.Combine(absolute, name + ".cs"),
                 $"namespace Library.Lending.Domain.Loans;\n\npublic sealed record {name} : LoanState;\n");
         }
+    }
+
+    /// <summary>Writes the nested sealed state records inside the LoanState record in its States folder.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <param name="sealedStates">The sealed nested record names to write inside LoanState.</param>
+    static void WriteNestedStates(string root, params string[] sealedStates)
+    {
+        var absolute = Path.Combine(root, "src", "Library.Lending", "Domain", "Loans", "States");
+        Directory.CreateDirectory(absolute);
+        var nested = string.Concat(sealedStates.Select(name => $"    public sealed record {name} : LoanState;\n"));
+
+        File.WriteAllText(
+            Path.Combine(absolute, "LoanState.cs"),
+            "namespace Library.Lending.Domain.Loans;\n\npublic abstract record LoanState\n{\n" + nested + "}\n");
     }
 
     /// <summary>Writes the fixture project with one module, the Kernel and the Platform.</summary>

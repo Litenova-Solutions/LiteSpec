@@ -78,7 +78,10 @@ static class InitCommand
         reviewedLiteSpecVersion pins the release. The preset selects the shape, the stacks
         and the frontends; a preset that declares layers writes that claim
         instead of the template claim, and a preset that names no stacks or
-        no frontends writes a project with none. --size and --name complete the
+        no frontends writes a project with none. A preset that declares sync
+        targets writes them into the project file, with __NAMESPACE__ and __SCOPE__
+        filled from the project name; a bootstrap overlay that declares its own
+        sync targets replaces them. --size and --name complete the
         project record. The command never overwrites an existing file: it writes
         each missing file and leaves existing ones alone, except for the region it
         inserts into an existing AGENTS.md. With --skill, the command also installs
@@ -94,8 +97,8 @@ static class InitCommand
         writing the project file, filling __PROJECT__, __NAMESPACE__ (the PascalCase name
         with letters and digits only) and __SCOPE__ (the lowercase package scope) in file
         contents and path segments, and copying binary files unchanged. The template file
-        .litespec/project.bootstrap.yaml is not copied: its top-level keys (such as verify)
-        are merged into the written project file after filling the tokens. The command
+        .litespec/project.bootstrap.yaml is not copied: its top-level keys (such as verify
+        and sync) are merged into the written project file after filling the tokens. The command
         refuses with exit 1 before writing anything when any bootstrap target file already
         exists; --bootstrap with a preset with no starter is a usage error.
 
@@ -335,6 +338,18 @@ static class InitCommand
             project["layers"] = overlay["layers"]!.DeepClone();
         }
 
+        // A preset that declares sync targets writes them; a preset that declares
+        // none writes a project with none. The bootstrap overlay merged below
+        // replaces these targets when it declares its own.
+        if (overlay["sync"] is not null)
+        {
+            project["sync"] = overlay["sync"]!.DeepClone();
+        }
+        else
+        {
+            project.Remove("sync");
+        }
+
         project["size"] = size;
 
         var paths = project["paths"] as JsonObject;
@@ -384,6 +399,15 @@ static class InitCommand
         // kebab case: Team Expenses becomes @team-expenses/ui.
         Fill(project, "@__PROJECT__/", $"@{PackageScope(name)}/");
         Fill(project, "__PROJECT__", name);
+
+        // A preset sync target may spell the tokens the bootstrap overlay fills, such
+        // as __NAMESPACE__.{Module}; on a bare init the project name fills them here,
+        // so no token survives into the written project file.
+        if (project["sync"] is not null)
+        {
+            Fill(project["sync"], "__NAMESPACE__", ToNamespace(name));
+            Fill(project["sync"], "__SCOPE__", PackageScope(name));
+        }
 
         var bootstrapPlan = new List<(string Source, string Target, byte[] Bytes)>();
 

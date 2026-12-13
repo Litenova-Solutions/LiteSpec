@@ -85,6 +85,8 @@ Several rules match names instead of project references, because Domain holds no
 
 ```text
 System
+System.Buffers
+System.Buffers.Text
 System.Collections
 System.Collections.Generic
 System.Collections.Immutable

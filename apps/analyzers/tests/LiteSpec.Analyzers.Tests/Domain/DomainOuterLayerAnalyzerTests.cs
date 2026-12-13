@@ -933,4 +933,66 @@ public sealed class DomainOuterLayerAnalyzerTests
                     }
                     """),
             ]);
+
+    /// <summary>LS1001 accepts System.Buffers and System.Buffers.Text types in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 accepts System.Buffers and System.Buffers.Text types in Domain")]
+    public Task AcceptsSystemBuffersTypesInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            using System;
+            using System.Buffers;
+            using System.Buffers.Text;
+
+            namespace Shop.Orders;
+
+            public sealed class OrderCode
+            {
+                public OperationStatus Encode(ReadOnlySpan<byte> source, Span<byte> destination) =>
+                    Base64Url.EncodeToUtf8(source, destination, out _, out _);
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 reports System.Security.Cryptography and System.Text.Json types in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports System.Security.Cryptography and System.Text.Json types in Domain")]
+    public Task ReportsCryptographyAndTextJsonTypesInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            namespace Shop.Orders;
+
+            public sealed class OrderService
+            {
+                public void Track(System.Security.Cryptography.{|LS1001:SHA256|} hasher, System.Text.Json.{|LS1001:JsonDocument|} document)
+                {
+                }
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 reports a namespace nested under System.Buffers.Text in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports a namespace nested under System.Buffers.Text in Domain")]
+    public Task ReportsANamespaceNestedUnderSystemBuffersTextInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("Shop.Spending/Domain/Source.cs", """
+                    namespace Shop.Orders;
+
+                    public sealed class OrderService
+                    {
+                        public void Track(System.Buffers.Text.Extra.{|LS1001:BufferEncoder|} encoder)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Spending/Domain/Stubs.cs", """
+                    namespace System.Buffers.Text.Extra
+                    {
+                        public sealed class BufferEncoder
+                        {
+                        }
+                    }
+                    """),
+            ]);
 }

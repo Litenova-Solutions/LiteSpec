@@ -166,6 +166,138 @@ public sealed class InitBootstrapTests
         Assert.False(File.Exists(Path.Combine(consumer.Path, ".litespec", "project.yaml")));
     }
 
+    /// <summary>Init with bootstrap copies the overlay sync targets into the project with __NAMESPACE__ and __SCOPE__ filled and {Module} kept.</summary>
+    /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
+    [Fact(DisplayName = "init with bootstrap copies overlay sync targets with tokens filled")]
+    public void CopiesBootstrapSyncTargetsWithTokensFilled()
+    {
+        using var home = TestCli.Temp("init-bootstrap-home");
+        using var consumer = TestCli.Temp("init-bootstrap-consumer");
+        FixtureBootstrapHome(home.Path);
+
+        var result = TestCli.Run(
+            ["init", "--preset", "dotnet-svelte", "--size", "small", "--root", consumer.Path, "--name", "Team Expenses", "--bootstrap"],
+            environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
+
+        Assert.Equal(0, result.Status);
+        var project = RecordText.Read(Path.Combine(consumer.Path, ".litespec", "project.yaml"))!.AsObject();
+        var sync = SyncTargetsOf(project);
+        Assert.Equal(2, sync.Count);
+        Assert.Equal(("refusal-codes", "dotnet", "apps/api/src/Modules/TeamExpenses.{Module}", "TeamExpenses.{Module}"), sync[0]);
+        Assert.Equal(("cast", "svelte", "apps/web/src/lib/app/team-expenses", null), sync[1]);
+        var written = project["sync"]!.ToJsonString();
+        Assert.DoesNotContain("__NAMESPACE__", written, StringComparison.Ordinal);
+        Assert.DoesNotContain("__SCOPE__", written, StringComparison.Ordinal);
+        Assert.DoesNotContain("__PROJECT__", written, StringComparison.Ordinal);
+    }
+
+    /// <summary>Bare init copies the preset sync targets with __NAMESPACE__ and __SCOPE__ filled from the project name, and copies no starter.</summary>
+    /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
+    [Fact(DisplayName = "bare init copies preset sync targets with tokens filled")]
+    public void CopiesPresetSyncTargetsOnBareInit()
+    {
+        using var home = TestCli.Temp("init-bootstrap-home");
+        using var consumer = TestCli.Temp("init-bootstrap-consumer");
+        FixtureBootstrapHome(home.Path);
+        FixturePresetWithSync(home.Path);
+
+        var result = TestCli.Run(
+            ["init", "--preset", "dotnet-svelte", "--size", "small", "--root", consumer.Path, "--name", "Team Expenses"],
+            environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
+
+        Assert.Equal(0, result.Status);
+        Assert.False(File.Exists(Path.Combine(consumer.Path, "README.md")));
+        var project = RecordText.Read(Path.Combine(consumer.Path, ".litespec", "project.yaml"))!.AsObject();
+        var sync = SyncTargetsOf(project);
+        Assert.Equal(2, sync.Count);
+        Assert.Equal(("permissions", "dotnet", "apps/api/src/Modules/TeamExpenses.{Module}", "TeamExpenses.{Module}"), sync[0]);
+        Assert.Equal(("cast", "svelte", "apps/web/src/lib/app/team-expenses", null), sync[1]);
+    }
+
+    /// <summary>Init with bootstrap writes the overlay sync targets instead of the preset sync targets when both declare them.</summary>
+    /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
+    [Fact(DisplayName = "init with bootstrap writes overlay sync targets instead of preset sync targets")]
+    public void BootstrapSyncTargetsReplacePresetSyncTargets()
+    {
+        using var home = TestCli.Temp("init-bootstrap-home");
+        using var consumer = TestCli.Temp("init-bootstrap-consumer");
+        FixtureBootstrapHome(home.Path);
+        FixturePresetWithSync(home.Path);
+
+        var result = TestCli.Run(
+            ["init", "--preset", "dotnet-svelte", "--size", "small", "--root", consumer.Path, "--name", "Team Expenses", "--bootstrap"],
+            environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
+
+        Assert.Equal(0, result.Status);
+        var project = RecordText.Read(Path.Combine(consumer.Path, ".litespec", "project.yaml"))!.AsObject();
+        var sync = SyncTargetsOf(project);
+        Assert.Equal(["refusal-codes", "cast"], sync.Select(target => target.Kind).ToArray());
+    }
+
+    /// <summary>Bare init with a preset that declares no sync targets writes a project with no sync targets.</summary>
+    /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
+    [Fact(DisplayName = "bare init with no preset sync targets writes no sync targets")]
+    public void BareInitWithoutPresetSyncWritesNoSyncTargets()
+    {
+        using var home = TestCli.Temp("init-bootstrap-home");
+        using var consumer = TestCli.Temp("init-bootstrap-consumer");
+        FixtureBootstrapHome(home.Path);
+
+        var result = TestCli.Run(
+            ["init", "--preset", "records", "--size", "small", "--root", consumer.Path, "--name", "Team Expenses"],
+            environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
+
+        Assert.Equal(0, result.Status);
+        var project = RecordText.Read(Path.Combine(consumer.Path, ".litespec", "project.yaml"))!.AsObject();
+        Assert.Null(project["sync"]);
+    }
+
+    /// <summary>The shipped dotnet-svelte bootstrap overlay declares the five baseline sync targets with their tokens unfilled.</summary>
+    /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
+    [Fact(DisplayName = "the shipped bootstrap overlay declares the baseline sync targets")]
+    public void ShippedBootstrapOverlayDeclaresTheBaselineSyncTargets()
+    {
+        var overlay = RecordText.Read(Path.Combine(
+            TestCli.Repository, "templates", "bootstrap", "dotnet-svelte", ".litespec", "project.bootstrap.yaml"))!.AsObject();
+
+        var sync = SyncTargetsOf(overlay);
+        Assert.Equal(
+            [
+                ("refusal-codes", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("permissions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("cast", "dotnet", "deploy/__NAMESPACE__.AppHost/Development", "__NAMESPACE__.AppHost.Development"),
+                ("cast", "svelte", "apps/web/src/lib/app/dev", null),
+                ("typed-ids", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+            ],
+            sync.Select(target => (target.Kind, target.Stack, target.Path, target.Namespace)).ToArray());
+    }
+
+    /// <summary>Reads the sync targets of one project document as kind, stack, path, and namespace tuples.</summary>
+    /// <param name="project">The project document holding the sync targets.</param>
+    /// <returns>The sync targets in written order.</returns>
+    static List<(string? Kind, string? Stack, string? Path, string? Namespace)> SyncTargetsOf(JsonObject project) =>
+        (project["sync"] as JsonArray ?? [])
+            .Select(entry => (
+                (string?)entry?["kind"],
+                (string?)entry?["stack"],
+                (string?)entry?["path"],
+                (string?)entry?["namespace"]))
+            .ToList();
+
+    /// <summary>Rewrites the fixture dotnet-svelte preset so it declares sync targets spelling __NAMESPACE__ and __SCOPE__.</summary>
+    /// <param name="home">The fixture checkout folder.</param>
+    static void FixturePresetWithSync(string home)
+    {
+        File.WriteAllText(
+            Path.Combine(home, "templates", "presets", "dotnet-svelte.yaml"),
+            "shape: server\n"
+            + "stacks:\n- dotnet\n- svelte\n"
+            + "frontends:\n- name: web\n  path: apps/web\n  platform: svelte\n  ui:\n    profile: application-balanced\n"
+            + "paths: {}\n"
+            + "sync:\n- kind: permissions\n  stack: dotnet\n  path: apps/api/src/Modules/__NAMESPACE__.{Module}\n  namespace: __NAMESPACE__.{Module}\n"
+            + "- kind: cast\n  stack: svelte\n  path: apps/web/src/lib/app/__SCOPE__\n");
+    }
+
     /// <summary>
     ///     Builds a self-contained LiteSpec checkout with a small bootstrap starter tree:
     ///     a manifest, a minimal consumer template, the repository scaffold templates and
@@ -191,6 +323,14 @@ public sealed class InitBootstrapTests
               "stacks": [],
               "layers": {"intent": "litespec", "behavior": "litespec", "implementation": "litespec", "proof": "litespec"},
               "reviewedLiteSpecVersion": "0.0.0-template",
+              "sync": [
+                {
+                  "kind": "refusal-codes",
+                  "stack": "dotnet",
+                  "path": "apps/api/src/Modules/TemplateSync.{Module}",
+                  "namespace": "TemplateSync.{Module}"
+                }
+              ],
               "paths": {
                 "docs": ".litespec",
                 "frontends": []
@@ -234,6 +374,8 @@ public sealed class InitBootstrapTests
             [0x00, 0x01, 0x02, 0xFF, 0xFE, 0x41]);
         File.WriteAllText(
             Path.Combine(starter, ".litespec", "project.bootstrap.yaml"),
-            "verify:\n  baseUrl: http://localhost:5005\n  project: __PROJECT__\n  scope: __SCOPE__\n  namespace: __NAMESPACE__\n");
+            "verify:\n  baseUrl: http://localhost:5005\n  project: __PROJECT__\n  scope: __SCOPE__\n  namespace: __NAMESPACE__\n"
+            + "sync:\n- kind: refusal-codes\n  stack: dotnet\n  path: apps/api/src/Modules/__NAMESPACE__.{Module}\n  namespace: __NAMESPACE__.{Module}\n"
+            + "- kind: cast\n  stack: svelte\n  path: apps/web/src/lib/app/__SCOPE__\n");
     }
 }

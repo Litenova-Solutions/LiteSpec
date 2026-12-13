@@ -4,7 +4,7 @@ When people or AI agents build software, they make decisions that rarely reach t
 
 AI agents make this harder to manage. Give two agents the same request and you get two designs. Both compile and both pass their tests, but each brings its own patterns, names, and assumptions.
 
-LiteSpec gives your team a shared set of rules, a place to record what the product does, and a tool that checks how those records connect to the code. You write the rules once, and every agent follows the same ones.
+LiteSpec gives your team a shared standard, version-controlled Intent and Behavior records, and a tool that checks how those records connect to the code. You write the requirements, rules, and decisions once in the records, the records stay in the repository after one agent session ends, and the next person, model, or tool reads the same source instead of a chat thread.
 
 ## The Problem
 
@@ -16,7 +16,11 @@ Under all five sits one deeper gap: no reliable record of what you intended, wha
 
 ## How LiteSpec Helps
 
-LiteSpec puts that information in version-controlled records, so it stops depending on one developer's memory or one agent's context. Someone new picks up the work and sees the requirements, decisions, and constraints as they stand.
+LiteSpec puts that information in version-controlled records, so it stops depending on one developer's memory or one agent's context. Someone new picks up the work and sees the requirements, decisions, and constraints as they stand. Parallel agents working at the same time read the same Intent and Behavior records, so one agent finishing does not lose what the next agent needs.
+
+Deterministic commands handle the repetitive fixed parts from the records. `litespec sync` generates pipeline definitions, typed identifiers, refusal codes, permissions, transport models, and Svelte use-case hooks, and `litespec scaffold` writes the locked folder and file shells for one use case. Parallel agents then implement the bounded domain rules, workflow steps, and screen composition inside those fixed boundaries, each agent owning one vertical slice and reporting unknown facts to an accountable person.
+
+LiteSpec deliberately does not try to put 100 percent of business logic into YAML schemas. Records state use cases, rules, results, permissions, and scenarios that tools check mechanically, while handlers, aggregates, and screens carry the procedural steps, branching, and presentation choices that schemas express poorly. Putting every condition into YAML would make the records harder to read and change without proving more than the code and its tests already prove.
 
 It has three parts.
 
@@ -45,6 +49,8 @@ A command-line tool reads the records and the references to them in code and tes
 LiteSpec aims to make product intent readable by someone who is not a developer, while giving an agent enough detail to implement it without inventing requirements.
 
 Work moves through four layers, from Intent through Behavior and Implementation to Proof. The [record layers](../core/layers.md) define what belongs in each layer and how one translates into the next. For example, the Claimwick requirement that an expense above 25 EUR carries a receipt starts as an Intent requirement, becomes a Behavior scenario on the submit use case, ships as a handler check in Implementation, and is proven by a passing test in Proof.
+
+That split is deliberate. Intent and Behavior records hold the persistent specification in git that any person or agent reads later, deterministic generation produces the fixed boundaries and locked shells every slice shares, and agents fill only the bounded domain and screen judgment the records leave open. The YAML states the checkable contract for each use case. It does not replace the handler, aggregate, or screen code that implements the behavior and proves it with tests.
 
 ## Why the Scope Is Narrow
 

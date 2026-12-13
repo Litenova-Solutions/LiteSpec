@@ -28,3 +28,23 @@ verify:
     envFile: deploy/.env.example
     baseUrl: http://localhost:5005
     health: /health/ready
+sync:
+- kind: refusal-codes
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: permissions
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: cast
+  stack: dotnet
+  path: deploy/__NAMESPACE__.AppHost/Development
+  namespace: __NAMESPACE__.AppHost.Development
+- kind: cast
+  stack: svelte
+  path: apps/web/src/lib/app/dev
+- kind: typed-ids
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}

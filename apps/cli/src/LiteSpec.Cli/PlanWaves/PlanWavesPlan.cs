@@ -339,7 +339,7 @@ static class PlanWavesPlan
 
             if (Identifiers.TrySplit(aggregate.Id, out _, out var home, out var name) && home is not null)
             {
-                paths.AddRange(CodeGlobs(config, home, Naming.PluralPascal(name)));
+                paths.AddRange(CodeGlobs(config, home, Naming.PluralPascal(name), includeDomain: true));
             }
 
             foreach (var frontend in config.Frontends)
@@ -366,7 +366,7 @@ static class PlanWavesPlan
 
                 if (Identifiers.TrySplit(member.Id, out _, out var home, out var name) && home is not null)
                 {
-                    foreach (var glob in CodeGlobs(config, home, Naming.Pascal(name)))
+                    foreach (var glob in CodeGlobs(config, home, Naming.Pascal(name), includeDomain: false))
                     {
                         if (!paths.Contains(glob, StringComparer.Ordinal))
                         {
@@ -384,8 +384,12 @@ static class PlanWavesPlan
     /// <param name="config">The consumer configuration holding the module roots.</param>
     /// <param name="moduleName">The record module name.</param>
     /// <param name="folder">The PascalCase code folder.</param>
-    /// <returns>The Application, WebApi and Infrastructure globs, or none outside the root.</returns>
-    static List<string> CodeGlobs(ConsumerConfig config, string moduleName, string folder)
+    /// <param name="includeDomain">Whether the slice is an aggregate slice that owns a Domain folder.</param>
+    /// <returns>
+    ///     The Domain, Application, WebApi, Infrastructure/Persistence and Infrastructure globs, or none outside
+    ///     the root.
+    /// </returns>
+    static List<string> CodeGlobs(ConsumerConfig config, string moduleName, string folder, bool includeDomain)
     {
         var root = ModuleRootFor(config, moduleName);
 
@@ -401,12 +405,18 @@ static class PlanWavesPlan
             return [];
         }
 
-        return
-        [
-            $"{relative}/Application/{folder}/**",
-            $"{relative}/WebApi/{folder}/**",
-            $"{relative}/Infrastructure/{folder}/**",
-        ];
+        var globs = new List<string>();
+
+        if (includeDomain)
+        {
+            globs.Add($"{relative}/Domain/{folder}/**");
+        }
+
+        globs.Add($"{relative}/Application/{folder}/**");
+        globs.Add($"{relative}/WebApi/{folder}/**");
+        globs.Add($"{relative}/Infrastructure/Persistence/{folder}/**");
+        globs.Add($"{relative}/Infrastructure/{folder}/**");
+        return globs;
     }
 
     /// <summary>The module root holding a record module: the root whose folder names it, else the first.</summary>

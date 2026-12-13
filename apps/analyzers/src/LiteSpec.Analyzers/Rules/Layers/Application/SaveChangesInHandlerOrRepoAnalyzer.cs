@@ -83,7 +83,7 @@ public sealed class SaveChangesInHandlerOrRepoAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the type is a handler or a repository; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type name ends in Handler or Repository, or an implemented contract does; otherwise false. Pipeline commit types are excluded, because the post-handler is the one place that commits.</returns>
+    /// <returns>True when the type name ends in Handler or Repository, or an implemented contract does; otherwise false. Pipeline commit types and System or Microsoft framework contracts are excluded, because the post-handler is the one place that commits.</returns>
     private static bool IsHandlerOrRepository(INamedTypeSymbol type)
     {
         if (type.TypeKind != TypeKind.Class)
@@ -104,7 +104,7 @@ public sealed class SaveChangesInHandlerOrRepoAnalyzer : LayerAnalyzer
 
         foreach (var contract in type.AllInterfaces)
         {
-            if (IsPipelineCommitName(contract.Name))
+            if (IsPipelineCommitName(contract.Name) || IsFrameworkContract(contract))
             {
                 continue;
             }
@@ -117,6 +117,19 @@ public sealed class SaveChangesInHandlerOrRepoAnalyzer : LayerAnalyzer
         }
 
         return false;
+    }
+
+    /// <summary>Returns true when the contract belongs to a framework; otherwise false.</summary>
+    /// <param name="contract">The implemented contract under inspection.</param>
+    /// <returns>True when the contract namespace is System or Microsoft, or starts with either; otherwise false.</returns>
+    private static bool IsFrameworkContract(INamedTypeSymbol contract)
+    {
+        var name = contract.ContainingNamespace?.ToDisplayString();
+        return name != null
+            && (name.Equals("System", StringComparison.Ordinal)
+                || name.StartsWith("System.", StringComparison.Ordinal)
+                || name.Equals("Microsoft", StringComparison.Ordinal)
+                || name.StartsWith("Microsoft.", StringComparison.Ordinal));
     }
 
     /// <summary>Returns true when the name belongs to a pipeline commit type; otherwise false.</summary>

@@ -82,7 +82,7 @@ internal static partial class ClosedFolderChecks
 
             if (!AggregateSubFolders.Contains(name))
             {
-                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no Domain grouping folder; an aggregate holds States/, Entities/, Values/, Events/, Exceptions/ and UseCases/.", child, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no Domain grouping folder; an aggregate holds States/, Entities/, Values/, Identifiers/, Events/, Exceptions/ and UseCases/.", child, 1, null));
                 continue;
             }
 
@@ -105,6 +105,11 @@ internal static partial class ClosedFolderChecks
             else if (string.Equals(name, "Values", StringComparison.OrdinalIgnoreCase))
             {
                 CheckValuesLevel(config, child, root, findings);
+            }
+            else if (string.Equals(name, "Identifiers", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckUseCaseFilesOnly(config, child, "grouping", findings);
+                CheckValuesPrefix(config, child, root, findings);
             }
             else if (string.Equals(name, "UseCases", StringComparison.OrdinalIgnoreCase))
             {

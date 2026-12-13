@@ -41,6 +41,12 @@ public sealed class PlanWavesCommandTests
         Assert.Contains("apps/api/src/Modules/Library.Lending/Application/Copies/**", result.Stdout);
         Assert.Contains("apps/api/src/Modules/Library.Lending/WebApi/Loans/**", result.Stdout);
         Assert.Contains("apps/api/src/Modules/Library.Lending/Infrastructure/Holds/**", result.Stdout);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Domain/Copies/**", result.Stdout);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Domain/Holds/**", result.Stdout);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Domain/Loans/**", result.Stdout);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/Copies/**", result.Stdout);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/Holds/**", result.Stdout);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/Loans/**", result.Stdout);
 
         var globs = result.Stdout
             .Split('\n')
@@ -50,6 +56,71 @@ public sealed class PlanWavesCommandTests
 
         Assert.True(globs.Count > 0, "plan-waves prints path globs");
         Assert.Equal(globs.Count, globs.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    /// <summary>Plan-waves prints an aggregate slice Domain glob first, then Application, WebApi, Persistence and Infrastructure globs.</summary>
+    [Fact]
+    public void PlanWavesAggregateSlicePathsCoverDomainAndPersistenceInOrder()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        var result = TestCli.Run("plan-waves", "--root", temp.Path, "--format", "json");
+
+        Assert.Equal(0, result.Status);
+        var report = JsonNode.Parse(result.Stdout) as JsonObject;
+        Assert.NotNull(report);
+        var slices = report["slices"] as JsonArray;
+        Assert.NotNull(slices);
+        var slice = slices.OfType<JsonObject>()
+            .Single(candidate => candidate["id"]!.GetValue<string>() == "aggregate/lending.copy");
+        var paths = (slice["paths"] as JsonArray)!.Select(entry => entry!.GetValue<string>()).ToList();
+
+        List<string> expected =
+        [
+            ".litespec/behavior/modules/lending/aggregates/copies/**",
+            "apps/api/src/Modules/Library.Lending/Domain/Copies/**",
+            "apps/api/src/Modules/Library.Lending/Application/Copies/**",
+            "apps/api/src/Modules/Library.Lending/WebApi/Copies/**",
+            "apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/Copies/**",
+            "apps/api/src/Modules/Library.Lending/Infrastructure/Copies/**",
+        ];
+        Assert.Equal(expected, paths);
+    }
+
+    /// <summary>Plan-waves prints no Domain glob on a module-level slice and keeps its other code globs.</summary>
+    [Fact]
+    public void PlanWavesModuleSliceHasNoDomainGlob()
+    {
+        using var temp = ModelFixture.Prepare("large");
+
+        var result = TestCli.Run("plan-waves", "--root", temp.Path, "--format", "json");
+
+        Assert.Equal(0, result.Status);
+        var report = JsonNode.Parse(result.Stdout) as JsonObject;
+        Assert.NotNull(report);
+        var slices = report["slices"] as JsonArray;
+        Assert.NotNull(slices);
+
+        var moduleSlice = slices.OfType<JsonObject>()
+            .Single(candidate => candidate["id"]!.GetValue<string>() == "module/lending");
+        var modulePaths = (moduleSlice["paths"] as JsonArray)!.Select(entry => entry!.GetValue<string>()).ToList();
+
+        Assert.NotEmpty(modulePaths);
+        Assert.DoesNotContain(modulePaths, path => path.Contains("/Domain/", StringComparison.Ordinal));
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Application/NightlyDueScan/**", modulePaths);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/NightlyDueScan/**", modulePaths);
+        Assert.Contains(
+            "apps/api/src/Modules/Library.Lending/Application/SendDueNoticeOnLoanBorrowed/**",
+            modulePaths);
+        Assert.Contains(
+            "apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/SendDueNoticeOnLoanBorrowed/**",
+            modulePaths);
+
+        var aggregateSlice = slices.OfType<JsonObject>()
+            .Single(candidate => candidate["id"]!.GetValue<string>() == "aggregate/lending.copy");
+        var aggregatePaths = (aggregateSlice["paths"] as JsonArray)!.Select(entry => entry!.GetValue<string>()).ToList();
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Domain/Copies/**", aggregatePaths);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/Copies/**", aggregatePaths);
     }
 
     /// <summary>Plan-waves orders the waves by dependency: copies print on an earlier wave than loans.</summary>

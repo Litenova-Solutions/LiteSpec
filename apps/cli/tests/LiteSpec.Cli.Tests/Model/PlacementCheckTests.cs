@@ -401,7 +401,7 @@ public sealed class PlacementCheckTests
 
         // The response model is also a transport model outside its use case folder.
         Assert.Equal(2, placed.Count);
-        Assert.Contains(placed, finding => finding.Message == "Folder 'apps/api/src/Library.Modules/Lending/Domain/Loans/WebApi' names no Domain grouping folder; an aggregate holds States/, Entities/, Values/, Events/, Exceptions/ and UseCases/.");
+        Assert.Contains(placed, finding => finding.Message == "Folder 'apps/api/src/Library.Modules/Lending/Domain/Loans/WebApi' names no Domain grouping folder; an aggregate holds States/, Entities/, Values/, Identifiers/, Events/, Exceptions/ and UseCases/.");
         Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/Domain/Loans/WebApi/LoanResponse.cs' holds a message, result or transport model outside a use case folder.");
     }
 

@@ -25,6 +25,8 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
     private static readonly string[] AllowedBclNamespaces =
     [
         "System",
+        "System.Buffers",
+        "System.Buffers.Text",
         "System.Collections",
         "System.Collections.Generic",
         "System.Collections.Immutable",

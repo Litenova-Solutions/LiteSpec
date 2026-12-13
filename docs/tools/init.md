@@ -14,7 +14,7 @@ litespec init --preset <name> --size <small|large> [--install <tool|standalone>]
 
 Run this command once in an empty folder, then validate the new project with `litespec model check`.
 
-It writes `.litespec/project.yaml` into the consumer root: it reads the consumer template and the named preset from the release the tool carries, overlays the preset's shape, stacks, and frontends, writes the `layers` the preset declares, then writes the project size, the name, and `reviewedLiteSpecVersion`.
+It writes `.litespec/project.yaml` into the consumer root: it reads the consumer template and the named preset from the release the tool carries, overlays the preset's shape, stacks, frontends, and `sync:` targets when the preset declares them, writes the `layers` the preset declares, then writes the project size, the name, and `reviewedLiteSpecVersion`.
 
 When a preset lists no stacks or no frontends, the project file has neither: a server project without a frontend omits `frontends`. The command refuses to overwrite an existing project file.
 
@@ -48,7 +48,9 @@ When the root holds a `CLAUDE.md` that does not import `AGENTS.md`, the command 
 
 With `--bootstrap`, valid only with `--preset dotnet-svelte`, the command also copies the runnable starter from `templates/bootstrap/dotnet-svelte/` in the carried release into the root after writing the project file. It fills four tokens in file contents and in path segments: `__PROJECT__` with the project name, `__NAMESPACE__` with the PascalCase name with letters and digits only (`Team Expenses` becomes `TeamExpenses`), `__SCOPE__` with the lowercase package scope (`team-expenses`), and `__GAP_EXPIRES_ON__` with the date 90 days after the run. The starter's gap waiver for the runs a fresh project has not made yet expires on that date, so a new project has 90 days to run its gates and record the first passing proofs.
 
-Binary files are copied unchanged. The template file `.litespec/project.bootstrap.yaml` is not copied: its top-level keys (such as `verify`) are merged into the written project file after filling the tokens. The command checks every bootstrap target before writing anything and refuses with exit code 1 when any target file already exists; `--bootstrap` with another preset is a usage error.
+Binary files are copied unchanged. The template file `.litespec/project.bootstrap.yaml` is not copied: its top-level keys (such as `verify` and `sync`) are merged into the written project file after filling the tokens. The command checks every bootstrap target before writing anything and refuses with exit code 1 when any target file already exists; `--bootstrap` with another preset is a usage error.
+
+The dotnet-svelte starter overlay declares five baseline `sync:` targets: `refusal-codes`, `permissions`, and `typed-ids` for `dotnet` into `apps/api/src/Modules/<Namespace>.{Module}` with namespace `<Namespace>.{Module}`, `cast` for `dotnet` into `deploy/<Namespace>.AppHost/Development` with namespace `<Namespace>.AppHost.Development`, and `cast` for `svelte` into `apps/web/src/lib/app/dev`. A newly bootstrapped project runs `litespec sync` to write the files those targets name, and `litespec sync --check` with `litespec model check` then pass with no drift. A preset may also declare `sync:` targets: a bare `litespec init` writes them with `__NAMESPACE__` and `__SCOPE__` filled from the project name, a preset that declares none writes a project with no `sync:` targets, and a bootstrap overlay replaces the preset targets when it declares its own.
 
 ## Arguments
 

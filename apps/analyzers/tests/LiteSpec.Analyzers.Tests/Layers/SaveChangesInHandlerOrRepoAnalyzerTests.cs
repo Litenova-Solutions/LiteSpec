@@ -388,4 +388,140 @@ public sealed class SaveChangesInHandlerOrRepoAnalyzerTests
                 }
             }
             """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS2062 accepts a store implementing IXmlRepository calling SaveChanges on a database context.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 accepts a store implementing IXmlRepository calling SaveChanges on a database context")]
+    public Task AcceptsAStoreImplementingXmlRepositoryCallingSaveChangesOnADbContext() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            namespace Microsoft.AspNetCore.DataProtection.Repositories
+            {
+                public interface IXmlRepository
+                {
+                    string Retrieve();
+                }
+            }
+
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public class DbContext
+                {
+                    public int SaveChanges() => 0;
+                }
+            }
+
+            namespace Shop.Spending.Infrastructure
+            {
+                public sealed class ShopDb : Microsoft.EntityFrameworkCore.DbContext { }
+
+                internal sealed class XmlKeyStore(ShopDb db) : Microsoft.AspNetCore.DataProtection.Repositories.IXmlRepository
+                {
+                    public string Retrieve()
+                    {
+                        db.SaveChanges();
+                        return string.Empty;
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Infrastructure/Source.cs");
+
+    /// <summary>LS2062 accepts a store implementing a framework handler contract calling SaveChanges on a database context.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 accepts a store implementing a framework handler contract calling SaveChanges on a database context")]
+    public Task AcceptsAStoreImplementingAFrameworkHandlerCallingSaveChangesOnADbContext() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            namespace System.Net.Http
+            {
+                public interface ITextHandler
+                {
+                    void Handle();
+                }
+            }
+
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public class DbContext
+                {
+                    public int SaveChanges() => 0;
+                }
+            }
+
+            namespace Shop.Spending.Infrastructure
+            {
+                public sealed class ShopDb : Microsoft.EntityFrameworkCore.DbContext { }
+
+                internal sealed class TextStore(ShopDb db) : System.Net.Http.ITextHandler
+                {
+                    public void Handle() => db.SaveChanges();
+                }
+            }
+            """, path: "Shop.Spending/Infrastructure/Source.cs");
+
+    /// <summary>LS2062 reports a store implementing IOrderRepository calling SaveChanges on a database context.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 reports a store implementing IOrderRepository calling SaveChanges on a database context")]
+    public Task ReportsAStoreImplementingOrderRepositoryCallingSaveChangesOnADbContext() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public class DbContext
+                {
+                    public int SaveChanges() => 0;
+                }
+            }
+
+            namespace Shop.Orders
+            {
+                public interface IOrderRepository
+                {
+                    void Add(object order);
+                }
+            }
+
+            namespace Shop.Spending.Infrastructure
+            {
+                using Shop.Orders;
+
+                public sealed class ShopDb : Microsoft.EntityFrameworkCore.DbContext { }
+
+                internal sealed class OrderStore(ShopDb db) : IOrderRepository
+                {
+                    public void Add(object order) => db.{|LS2062:SaveChanges|}();
+                }
+            }
+            """, path: "Shop.Spending/Infrastructure/Source.cs");
+
+    /// <summary>LS2062 reports SubmitOrderCommandHandler calling SaveChangesAsync on a document session.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 reports SubmitOrderCommandHandler calling SaveChangesAsync on a document session")]
+    public Task ReportsSubmitOrderCommandHandlerCallingSaveChangesAsyncOnASession() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            using System.Threading.Tasks;
+            using Marten;
+
+            namespace Marten
+            {
+                public interface IDocumentSession
+                {
+                    Task SaveChangesAsync();
+                }
+            }
+
+            namespace Shop.Orders
+            {
+                public sealed record SubmitOrderCommand(int Quantity);
+
+                internal sealed class SubmitOrderCommandHandler(IDocumentSession session)
+                {
+                    public async Task HandleAsync(SubmitOrderCommand command)
+                    {
+                        await session.{|LS2062:SaveChangesAsync|}();
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
 }

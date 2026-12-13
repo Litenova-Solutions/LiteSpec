@@ -4,7 +4,7 @@
 
 **Concern:** records
 
-LiteSpec is a system for building software from written records: the records state the behavior the project builds, and people and agents build, verify, and operate against them. It covers one bounded-context business application, the parts the system combines, and the rules joining intent to code. Read this page first when starting a project, so every later choice lands in one shared model.
+LiteSpec is a system for building one bounded-context business application from typed specification records (`Record-Driven Engineering`), deterministic compilation of fixed boundaries and locked UI shells (`Compiled Structural Seams`), parallel agent execution within bounded vertical slices (`Agent-Driven Delivery`), and mechanical static, runtime, and visual proof (`Automated Proof Gates`). People and agents author the records and execute inside stated scope, while accountable people hold decision authority for outcomes, terms, policies, and criteria. Read this page first when starting a project, so every later choice lands in one shared model.
 
 ## Concepts
 
@@ -37,10 +37,12 @@ The system holds one delivery approach and one operating model:
 | Part | Meaning | Concrete Example |
 |:---|:---|:---|
 | LiteSpec | The complete product specification: standards, records, implementation, verification, and the operating behavior the application performs. | The repository structure, provision IDs, templates, tests, runbooks, and release records. |
-| Record-Driven Engineering | Records select work and define completion. | `use-case/spending.submit-expense` defines behavior before its handler, endpoint, and tests are accepted. |
-| Agent-Driven Delivery | Agents perform large engineering execution inside stated scope and report decisions needing an accountable person. | An agent loads the submission record, implements it, runs its checks, and reports an unknown access rule. |
+| Record-Driven Engineering | Typed specification records select work and define completion. | `use-case/spending.submit-expense` defines behavior before its handler, endpoint, and tests are accepted. |
+| Compiled Structural Seams | Deterministic compilation of fixed boundaries and locked UI shells from the records. | `litespec sync` generates the Claimwick submit-expense pipeline definitions, typed identifiers, refusal codes, and transport models, and `litespec scaffold` writes its locked handler and screen shells. |
+| Agent-Driven Delivery | Parallel agents execute bounded vertical slices inside stated scope and report decisions needing an accountable person. | An agent loads the submission record, implements it, runs its checks, and reports an unknown access rule. |
+| Automated Proof Gates | Mechanical static, runtime, and visual proof for each slice. | `litespec model check` blocks on missing marks and broken links, `litespec verify` probes the running Claimwick API, and the route health sweep renders the filmstrip for visual review. |
 
-`Driven` means engineering work starts from a record, and completion is judged against that record. A record outlives one agent session in the workspace, which makes it more than a prompt. `Agent-driven` describes who performs the execution. It transfers no business decision authority to the agent.
+`Record-Driven Engineering` means work starts from a typed record and completion is judged against that record. `Compiled Structural Seams` means deterministic commands generate the fixed boundaries and locked UI shells every slice shares. `Agent-Driven Delivery` means parallel agents execute bounded vertical slices inside stated scope, and `Automated Proof Gates` means static checks, runtime probes, and visual review prove each slice before it ships. A record outlives one agent session in the workspace, which makes it more than a prompt, and it transfers no business decision authority to the agent because accountable people decide outcomes, terms, policies, and criteria.
 
 ### What the System Combines
 
