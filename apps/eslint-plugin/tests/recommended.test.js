@@ -70,12 +70,17 @@ describe("configs.recommended", () => {
     ]);
   });
 
-  it("enables the layout rules at warn and leaves route-template out until its templates exist", () => {
+  it("enables the layout rules and the route template rule at warn", () => {
     const enabled = Object.assign({}, ...litespec.configs.recommended.map((entry) => entry.rules ?? {}));
     expect(enabled["@litespec/route-layout-vocabulary"]).toBe("warn");
     expect(enabled["@litespec/no-block-outer-margin"]).toBe("warn");
     expect(enabled["@litespec/block-chrome"]).toBe("warn");
-    expect(enabled).not.toHaveProperty("@litespec/route-template");
+    expect(enabled["@litespec/route-template"]).toBe("warn");
+  });
+
+  it("scopes the route template rule to route page files", () => {
+    const entry = litespec.configs.recommended.find((config) => config.rules?.["@litespec/route-template"]);
+    expect(entry.files).toEqual(["src/routes/**/+page.svelte"]);
   });
 
   it("reports a route class that sets spacing as a warning", async () => {

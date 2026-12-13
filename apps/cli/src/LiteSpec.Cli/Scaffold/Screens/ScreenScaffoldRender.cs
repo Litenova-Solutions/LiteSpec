@@ -1,64 +1,33 @@
-using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Scaffold.Screens.Templates;
 
 namespace LiteSpec.Cli.Scaffold.Screens;
 
 /// <summary>
-///     Renders the starting route stub of a screen: a hand-owned page file a person
-///     finishes by hand, composing the block frame with the screen contract the sync
-///     emits. The file carries no generated header, so <c>litespec sync</c> never
-///     owns it and never overwrites it.
+///     Renders the starting route of a screen: a hand-owned page file that composes the page template its
+///     archetype maps to, filled from the record. The file carries no generated header, so <c>litespec sync</c>
+///     never owns it and never overwrites it.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenScaffoldRender
 {
-    /// <summary>The frame the stub composes: the single heading with the shared state branches.</summary>
-    private const string FrameImport = "#lib/components/blocks/PageFrame.svelte";
-
-    /// <summary>The generated glue the stub reads its identity and navigation from.</summary>
-    private const string ContractsImport = "#lib/app/screen-contracts.generated.ts";
-
-    /// <summary>Renders the starting page file of one screen.</summary>
-    /// <param name="screen">The screen record holding the title and archetype.</param>
+    /// <summary>Renders the page file of one screen with the renderer its archetype names.</summary>
+    /// <param name="context">The route inputs: the screen, its contract and the template its archetype maps to.</param>
     /// <returns>The page file text with LF line endings.</returns>
-    internal static string Render(Record screen)
-    {
-        var title = Sync.SyncNaming.EscapeLiteral(screen.Title);
-        var identity = Sync.SyncNaming.EscapeLiteral(screen.Id);
-        var archetype = screen.Field("archetype") ?? "custom";
-        var lines = new List<string>();
-        lines.AddRange(MarkLines(screen.Id));
-        lines.Add("<script lang=\"ts\">");
-        lines.Add($"  import PageFrame from \"{FrameImport}\";");
-        lines.Add($"  import {{ screens }} from \"{ContractsImport}\";");
-        lines.Add("");
-        lines.Add($"  const contract = screens[\"{identity}\"];");
-        lines.Add("</script>");
-        lines.Add("");
-        lines.Add("<svelte:head>");
-        lines.Add($"  <title>{title}</title>");
-        lines.Add("</svelte:head>");
-        lines.Add("");
-        lines.Add($"<!-- archetype: {archetype} -->");
-        lines.Add("");
-        lines.Add($"<PageFrame title=\"{title}\" state=\"ready\">");
-        lines.Add("  {#snippet children()}");
-        lines.Add("    <p>{contract.id} is a starting point: replace this with the screen content.</p>");
-        lines.Add("  {/snippet}");
-        lines.Add("</PageFrame>");
-
-        return string.Join('\n', lines) + "\n";
-    }
-
-    /// <summary>The module script marking the route file with the screen record it implements.</summary>
-    /// <param name="screenId">The screen identifier.</param>
-    /// <returns>The module script lines with a trailing blank line.</returns>
-    private static List<string> MarkLines(string screenId) =>
-    [
-        "<script module lang=\"ts\">",
-        "  import type { LiteSpecMark } from \"#lib/app/litespec-records.ts\";",
-        "",
-        $"  export const litespec = {{ implements: \"{screenId}\" }} as const satisfies LiteSpecMark;",
-        "</script>",
-        "",
-    ];
+    /// <exception cref="ScreenRouteException">The record holds too little to draw the screen's template.</exception>
+    internal static string Render(RouteContext context) =>
+        context.Contract.Archetype switch
+        {
+            "list" => ListRoute.Render(context),
+            "home" => HomeRoute.Render(context),
+            "detail" => DetailRoute.Render(context),
+            "form" => FormRoute.Render(context),
+            "wizard" => WizardRoute.Render(context),
+            "settings" => SettingsRoute.Render(context),
+            "workbench" => WorkbenchRoute.Render(context),
+            "report" => ReportRoute.Render(context),
+            "auth" => AuthRoute.Render(context),
+            "outcome" => OutcomeRoute.Render(context),
+            "landing" => LandingRoute.Render(context),
+            _ => CustomRoute.Render(context),
+        };
 }

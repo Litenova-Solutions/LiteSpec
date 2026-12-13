@@ -2,7 +2,8 @@
 // route files import only components, domain pieces, app glue, module entry
 // points, and generated contracts, assertions stay const, blocks carry no
 // style element, scroll sideways only as keyboard regions, switch layout at
-// the medium or large container width, direction classes stay logical, dates
+// the medium or large container width, a route renders the page template its
+// screen names, direction classes stay logical, dates
 // never come from a date-only literal, and blocks never import module
 // internals or routes, so the
 // recommended flat config applies each rule to the app files it covers. A
@@ -154,6 +155,13 @@ const recommended = [
     rules: {
       "@litespec/no-block-outer-margin": "warn",
       "@litespec/block-chrome": "warn",
+    },
+  },
+  {
+    files: ["src/routes/**/+page.svelte"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/route-template": "warn",
     },
   },
 ];

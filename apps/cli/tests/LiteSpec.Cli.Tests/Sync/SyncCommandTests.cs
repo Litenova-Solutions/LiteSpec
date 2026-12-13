@@ -193,6 +193,78 @@ public sealed class SyncCommandTests
         Assert.Contains("\"/loans\": [\"permission/read-loans\"],", capabilityText);
     }
 
+    /// <summary>Sync writes the default page template of each screen's archetype beside it, and a screen with no archetype gets the page frame.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncWritesTheDefaultTemplateOfEachScreen()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        ReplaceFrontends(temp.Path);
+        MakeBrowserEntryPoint(temp.Path);
+        WriteScreen(temp.Path);
+        WriteAuthScreen(temp.Path);
+
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
+
+        var text = File.ReadAllText(ScreenContractsFile(temp.Path));
+        Assert.Contains("    archetype: \"auth\",\n    template: \"AuthPage\",\n", text, StringComparison.Ordinal);
+        Assert.Contains("    archetype: \"\",\n    template: \"PageFrame\",\n", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>Sync --check exits 1 naming the contract file when a template line names another template than the UI Registry maps, and a resync clears it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncCheckReportsAStaleTemplateLine()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        ReplaceFrontends(temp.Path);
+        MakeBrowserEntryPoint(temp.Path);
+        WriteAuthScreen(temp.Path);
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
+
+        var file = ScreenContractsFile(temp.Path);
+        File.WriteAllText(file, File.ReadAllText(file).Replace("template: \"AuthPage\"", "template: \"DetailPage\"", StringComparison.Ordinal));
+
+        var drifted = TestCli.Run("sync", "--root", temp.Path, "--check");
+        Assert.Equal(1, drifted.Status);
+        Assert.Contains("screen-contracts.generated.ts", drifted.Stdout);
+
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>The generated screen contract file of the web frontend the fixture declares.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <returns>The absolute path of the file.</returns>
+    static string ScreenContractsFile(string root) =>
+        Path.Combine(root, "apps", "web", "src", "lib", "app", "screen-contracts.generated.ts");
+
+    /// <summary>Makes the fixture entry point a browser entry point, so the web frontend serves its screens and writes their contract.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    static void MakeBrowserEntryPoint(string root)
+    {
+        var file = Path.Combine(root, ".litespec", "behavior", "entry-points", "library-app", "entry-point.yaml");
+        File.WriteAllText(file, File.ReadAllText(file).Replace("  kind: api", "  kind: browser", StringComparison.Ordinal));
+    }
+
+    /// <summary>Writes a sign-in screen with the auth archetype and no offered use case.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    static void WriteAuthScreen(string root)
+    {
+        var folder = Path.Combine(root, ".litespec", "behavior", "entry-points", "library-app", "screens", "sign-in");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "sign-in.yaml"),
+            """
+            type: screen
+            id: screen/library-app.sign-in
+            title: Sign In
+            summary: A reader signs in to the library.
+            route: /sign-in
+            archetype: auth
+            """);
+    }
+
     /// <summary>
     ///     The capabilities table holds permission ids only: a self() grant reads through to its
     ///     permission, and a signed-in grant names none.

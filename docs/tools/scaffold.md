@@ -20,7 +20,11 @@ For the use case the command writes the command or query message, its handler, a
 
 With `process/<module>.<name>`, the command writes the orchestrator of one process under the driving module's `Application/Processes/` folder: the orchestrator class driving the record steps through the saga contract, with one saga step per record step. Each step sends its participant public command and reports done, and the orchestrator sends the completion command last. The driving module needs a project under `stackConfig.dotnet.modules`; without one the command names the module and writes nothing, as it does for a use case without a project. When a step, the completion, the trigger, or the correlation key names nothing the records hold, the command names it and writes nothing.
 
-With `screen/<id>`, the command writes the starting route of one screen from its record: the route file wired to the screen's contract in `screen-contracts.generated.ts`, with its navigation entry and state branches. It never overwrites an existing file.
+With `screen/<id>`, the command writes the page template that the screen's archetype maps to, filled from the screen's record. The template is the `template` the screen's contract in `screen-contracts.generated.ts` names: `ListPage` for `list`, `FormPage` for `form`, and `PageFrame` for `custom` or for a screen with no archetype. The command prints the template name as `Template: <name>` and writes the route file at `src/routes/<route>/+page.svelte`.
+
+The route imports only that template, reads its contract from `screens["<screen id>"]`, and passes the entry point formats when the template takes them. The labels hold the screen title, the column, filter, fact, field, section and step names written as words (`submittedAt` becomes `Submitted at`), the state copy for each state the screen declares, and the page commands labelled by their use case titles. The data the page draws stays as typed empty constants, with a comment that names the query that fills it, so the route holds no sample data. A Claimwick expense list therefore starts with `ListPage`, its six columns and its `Submit Expense` command, and an empty row list.
+
+The command refuses a screen whose route it cannot draw. It names the gap and writes nothing when the screen states no route, when its entry point declares no money and moment formats, or when its archetype needs a query or command the record does not offer: a list without a row identity, a detail or workbench without a read of one record, a form or wizard without a submitted command, or a report without a report query. It never overwrites an existing file.
 
 The bodies are minimal: a command handler loads the aggregate, calls the act named after the use case verb, and stages it per [Application Layer](../packs/dotnet/application.md), and the command prints the aggregate act it expects. The files compile once that act exists.
 
@@ -49,7 +53,7 @@ When a record file does not parse, the command writes nothing, names each invali
 | Code | Meaning |
 |:--|:--|
 | `0` | The files are written, or `--diff` printed the files it would create. A second run skips every file and exits 0. |
-| `1` | The target names no use case, process or screen, the consumer declares no module project for the module, a step names no command use case, or a file cannot be written. |
+| `1` | The target names no use case, process or screen, the consumer declares no module project for the module, a step names no command use case, a screen cannot be drawn from its record, or a file cannot be written. |
 | `2` | The arguments are wrong, the root holds no project file, or a record file does not parse. |
 
 ## Examples

@@ -18,7 +18,8 @@
     "test:unit": "vitest run",
     "test:stress": "playwright test tests/component-stress.spec.ts",
     "test:goldens": "playwright test tests/pages-golden.spec.ts",
-    "test:goldens:update": "playwright test tests/pages-golden.spec.ts --update-snapshots"
+    "test:goldens:update": "playwright test tests/pages-golden.spec.ts --update-snapshots",
+    "test:pages": "playwright test tests/page-contracts.spec.ts"
   },
   "dependencies": {
     "@internationalized/date": "3.12.0",

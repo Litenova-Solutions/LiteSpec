@@ -1,9 +1,9 @@
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders one typed contract per screen as TypeScript: the screen id, route and
-///     advisory archetype, the typed href builder of the route, the offered use-case
-///     ids, the required permission ids, and the typed href builder of each screen
+///     Renders one typed contract per screen as TypeScript: the screen id, route, advisory
+///     archetype and its default page template, the typed href builder of the route, the offered
+///     use-case ids, the required permission ids, and the typed href builder of each screen
 ///     the screen leads to, so a changed route parameter fails svelte-check.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -97,6 +97,7 @@ static class ScreenContractsRenderer
     /// <param name="Id">The screen record id.</param>
     /// <param name="Route">The screen route, with {parameter} segments.</param>
     /// <param name="Archetype">The advisory intent family, or empty when the screen names none.</param>
+    /// <param name="Template">The component name of the default page template the archetype maps to in the UI Registry.</param>
     /// <param name="Offers">The offered use-case ids in identifier order.</param>
     /// <param name="Permissions">The required permission ids in identifier order.</param>
     /// <param name="LeadsTo">The screens reached in one step with their routes, in identifier order.</param>
@@ -112,6 +113,7 @@ static class ScreenContractsRenderer
         string Id,
         string Route,
         string Archetype,
+        string Template,
         IReadOnlyList<string> Offers,
         IReadOnlyList<string> Permissions,
         IReadOnlyList<LeadsToTarget> LeadsTo,
@@ -178,6 +180,7 @@ static class ScreenContractsRenderer
             lines.Add($"    id: \"{SyncNaming.EscapeLiteral(screen.Id)}\",");
             lines.Add($"    route: \"{SyncNaming.EscapeLiteral(screen.Route)}\",");
             lines.Add($"    archetype: \"{SyncNaming.EscapeLiteral(screen.Archetype)}\",");
+            lines.Add($"    template: \"{SyncNaming.EscapeLiteral(screen.Template)}\",");
             lines.Add($"    href: {HrefBuilder(screen.Route)},");
             lines.Add($"    offers: [{OffersList(screen.Offers)}] as const,");
             lines.Add($"    permissions: [{OffersList(screen.Permissions)}] as const,");

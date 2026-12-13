@@ -15468,6 +15468,24 @@
       "example": "In Claimwick\u0027s new expense form, submitting an amount above the receipt threshold with no receipt moves focus to the summary \u0022There is a problem with this expense\u0022, and its link focuses the Receipt field."
     },
     {
+      "id": "litespec/packs/svelte/ui-package#name-one-default-page-template-for-each-archetype",
+      "heading": "Name One Default Page Template for Each Archetype",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "name-one-default-page-template-for-each-archetype",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec-maintain validate\u0060 reports \u0060SCHEMA_INVALID\u0060 for an archetype that no item names or that more than one item names, for a value outside the twelve archetypes, and for an item that names an archetype its own \u0060archetypes\u0060 list leaves out, scoped to \u0060registry/registry.json\u0060.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "The UI Registry MUST name the default page template of each of the twelve screen archetypes in the \u0060defaultTemplateFor\u0060 field of the \u0060meta\u0060 of exactly one \u0060registry:block\u0060 item.",
+      "rationale": "\u0060litespec sync\u0060, \u0060litespec scaffold\u0060, the task packet and the route template rule each need the same answer to which template draws a screen. One field on the item holds it, so no tool keeps a copy that can drift, and an archetype with no template or with two leaves every tool to guess.",
+      "example": "\u0060litespec-list-page\u0060 carries \u0060defaultTemplateFor: \u0022list\u0022\u0060 and \u0060litespec-page-frame\u0060 carries \u0060defaultTemplateFor: \u0022custom\u0022\u0060, so \u0060litespec sync\u0060 writes \u0060template: \u0022ListPage\u0022\u0060 for the Claimwick expense list and \u0060template: \u0022PageFrame\u0022\u0060 for a \u0060custom\u0060 screen, reading both from the registry."
+    },
+    {
       "id": "litespec/packs/svelte/ui-package#name-rows-from-readable-text",
       "heading": "Name Rows from Readable Text",
       "page": "docs/packs/svelte/ui-package.md",
@@ -15520,6 +15538,24 @@
       "statement": "A UI Registry item MUST NOT use \u0060overflow-x-auto\u0060 without \u0060overflow-y-hidden\u0060 unless the element is an intentional keyboard-focusable scroll container with \u0060role=\u0022region\u0022\u0060 and \u0060tabindex=\u00220\u0022\u0060, and short toolbars and chip rows MUST wrap instead of scrolling sideways.",
       "rationale": "Unpaired horizontal scrolling lets vertical overflow, focus rings, and popovers leak onto the page around the item. A named focusable scroll region stays reachable by keyboard, and a wrapped toolbar keeps every control visible without a sideways scroll.",
       "example": "The Claimwick expense table scroll container pairs its horizontal scrolling with hidden vertical overflow, and its filter chips wrap onto a second line instead of scrolling off the edge."
+    },
+    {
+      "id": "litespec/packs/svelte/ui-package#pass-the-page-contracts-on-every-page-template",
+      "heading": "Pass the Page Contracts on Every Page Template",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "pass-the-page-contracts-on-every-page-template",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060pnpm --dir apps/registry test:pages\u0060 fails for a gallery page, state, width or theme that breaks a contract, over every page of the Pages gallery.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "Every page template MUST pass the page contracts of the UI Registry Preview in each state, at 390 and 1280 px, in the light and dark themes: one visible \u0060h1\u0060 inside the one \u0060main\u0060 landmark, a skip link that is the first Tab stop and moves focus into \u0060main\u0060, a name on each repeated landmark, and a Tab order that follows the document with no stop hidden or covered.",
+      "rationale": "A keyboard or screen reader user meets the page as a sequence, so a second \u0060h1\u0060, a missing skip target, an unnamed landmark or a Tab stop behind another element breaks the page for them while every screenshot looks right. A page that opens with an error summary moves focus to it so the refusal is heard first, and the skip link stays reachable backwards from the summary.",
+      "example": "The Claimwick sign-in page in its refused state opens with focus on the error summary, and Shift\u002BTab reaches the skip link, which Enter then moves into \u0060main\u0060; the same page in its ready state reaches the skip link on the first Tab."
     },
     {
       "id": "litespec/packs/svelte/ui-package#place-pagination-outside-the-scroll-container",
@@ -15664,6 +15700,24 @@
       "statement": "A page template MUST render each command it is given as one control in the one command zone of the template, carrying \u0060data-command\u0060 with the use case identifier.",
       "rationale": "The route health sweep checks that every command a screen record offers has a visible control, and an identifier on the control is what ties the control to the record. One zone keeps the page from offering the same job in two places, and the single-primary rule has its own standard.",
       "example": "\u0060ListPage\u0060 draws \u0022New expense\u0022 in its header with \u0060data-command=\u0022use-case/spending.submit-expense\u0022\u0060, and draws no other control for that use case."
+    },
+    {
+      "id": "litespec/packs/svelte/ui-package#scaffold-the-mapped-page-template-filled-from-the-record",
+      "heading": "Scaffold the Mapped Page Template Filled from the Record",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "scaffold-the-mapped-page-template-filled-from-the-record",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Scaffold each screen of Claimwick and of the library product in a copy, checking that each route renders the template its contract names, holds no placeholder paragraph, and passes \u0060svelte-check\u0060.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "route",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "\u0060litespec scaffold screen/\u003Cid\u003E\u0060 MUST write a route that renders the page template named in the screen\u0027s contract, filled from that contract and the records it names, with no placeholder text and no sample data.",
+      "rationale": "A scaffold that writes an empty frame leaves each author to compose the page from parts, which is where layout drift starts. A scaffold that writes the template leaves only the data to fill. When a record cannot fill the template, such as a list whose query returns no row identity, the scaffold writes nothing and names the missing record fact, so the gap is fixed in the record and not hidden in the route.",
+      "example": "Scaffolding \u0060screen/claimwick-app.expense-list\u0060 writes \u0060ListPage\u0060 with the six columns of the contract, the Submit Expense command, and \u0060const rows: ListRow[] = [];\u0060 beside a comment naming \u0060use-case/spending.list-expenses\u0060 as the query to read."
     },
     {
       "id": "litespec/packs/svelte/ui-package#set-row-height-by-density",

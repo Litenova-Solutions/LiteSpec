@@ -33,7 +33,7 @@ static class UiRegistryCommand
     /// <summary>One file of a UI Registry item: its bundled path and its consumer target.</summary>
     /// <param name="Path">The path inside this release, with forward slashes.</param>
     /// <param name="Target">The path inside the consumer folder, with forward slashes.</param>
-    sealed record RegistryFile(string Path, string Target);
+    internal sealed record RegistryFile(string Path, string Target);
 
     /// <summary>One UI Registry item: an item this release carries.</summary>
     /// <param name="Name">The registry name of the UI Registry item.</param>
@@ -42,7 +42,7 @@ static class UiRegistryCommand
     /// <param name="Description">What the UI Registry item is.</param>
     /// <param name="Files">The files the UI Registry item copies.</param>
     /// <param name="Meta">The meta object: pattern provenance and the usage contract, or null when the item carries none.</param>
-    sealed record RegistryItem(string Name, string Type, string Title, string Description, IReadOnlyList<RegistryFile> Files, JsonObject? Meta);
+    internal sealed record RegistryItem(string Name, string Type, string Title, string Description, IReadOnlyList<RegistryFile> Files, JsonObject? Meta);
 
     /// <summary>Runs the registry subcommand its first argument names.</summary>
     /// <param name="args">The command arguments after registry, the operation first.</param>
@@ -225,7 +225,7 @@ static class UiRegistryCommand
     /// <param name="meta">The meta object, or null.</param>
     /// <param name="key">The list field.</param>
     /// <returns>The entries separated by commas, or "-" when the field is absent or empty.</returns>
-    static string Words(JsonObject? meta, string key) =>
+    internal static string Words(JsonObject? meta, string key) =>
         meta?[key] is JsonArray values && values.Count > 0
             ? string.Join(", ", values.Select(value => value?.GetValue<string>() ?? "-"))
             : "-";
@@ -233,7 +233,7 @@ static class UiRegistryCommand
     /// <summary>Shows a value, or "-" when it is empty.</summary>
     /// <param name="value">The value, or null.</param>
     /// <returns>The value, or "-".</returns>
-    static string Or(string? value) => string.IsNullOrEmpty(value) ? "-" : value;
+    internal static string Or(string? value) => string.IsNullOrEmpty(value) ? "-" : value;
 
     /// <summary>Copies one UI Registry item of this release into the consumer folder.</summary>
     /// <param name="args">The arguments after add: the UI Registry item name, then the options.</param>
@@ -429,22 +429,6 @@ static class UiRegistryCommand
     static RegistryItem? Find(IReadOnlyList<RegistryItem> items, string name) =>
         items.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.Ordinal));
 
-    /// <summary>The UI Registry items whose usage contract serves one archetype, one task packet line each.</summary>
-    /// <param name="archetype">The archetype the screen declares.</param>
-    /// <returns>One line per item in registry order: its name, its regions and its when-to-use sentence; empty when this release carries no readable UI Registry.</returns>
-    internal static IReadOnlyList<string> ItemsServing(string archetype)
-    {
-        if (Load(out var items) is not null)
-        {
-            return [];
-        }
-
-        return items
-            .Where(item => item.Meta?["archetypes"] is JsonArray serves && serves.Any(value => value?.GetValue<string>() == archetype))
-            .Select(item => $"{item.Name}: regions {Words(item.Meta, "regions")}. {Or(Text(item.Meta, "whenToUse"))}")
-            .ToList();
-    }
-
     /// <summary>The consumer folder the operation reads or writes.</summary>
     /// <param name="parsed">The parsed arguments.</param>
     /// <returns>The full consumer root.</returns>
@@ -467,21 +451,33 @@ static class UiRegistryCommand
         return full.StartsWith(prefix, StringComparison.Ordinal) ? full : null;
     }
 
-    /// <summary>Reads the UI Registry this release carries.</summary>
+    /// <summary>Reads the UI Registry this release carries, for the commands that print a failure.</summary>
     /// <param name="items">Every UI Registry item, in registry order.</param>
     /// <returns>A failure writer for an unreadable UI Registry, or null when the UI Registry loaded.</returns>
     static Func<bool, int>? Load(out IReadOnlyList<RegistryItem> items)
     {
+        var error = ReadItems(out items);
+        return error is null ? null : json => CommandFailure.Fail(error, json, 1);
+    }
+
+    /// <summary>
+    ///     Reads the UI Registry this release carries. This is the one lookup of the registry file: every reader of
+    ///     the UI Registry in the tool, such as the page template mapping, reads it here.
+    /// </summary>
+    /// <param name="items">Every UI Registry item, in registry order; empty when the registry cannot be read.</param>
+    /// <returns>The reason the UI Registry cannot be read, or null when it loaded.</returns>
+    internal static string? ReadItems(out IReadOnlyList<RegistryItem> items)
+    {
         items = [];
         if (LiteSpecHome.Root is not { } home)
         {
-            return json => CommandFailure.Fail("No LiteSpec release was found for this tool; the UI Registry cannot be read.", json, 1);
+            return "No LiteSpec release was found for this tool; the UI Registry cannot be read.";
         }
 
         var file = Path.Combine(home, "registry", "registry.json");
         if (!File.Exists(file))
         {
-            return json => CommandFailure.Fail($"This LiteSpec release carries no UI Registry at '{file}'.", json, 1);
+            return $"This LiteSpec release carries no UI Registry at '{file}'.";
         }
 
         JsonNode? root;
@@ -491,7 +487,7 @@ static class UiRegistryCommand
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
-            return json => CommandFailure.Fail($"The UI Registry '{file}' cannot be read: {exception.Message}", json, 1);
+            return $"The UI Registry '{file}' cannot be read: {exception.Message}";
         }
 
         var parsed = new List<RegistryItem>();
@@ -536,6 +532,6 @@ static class UiRegistryCommand
     /// <param name="entry">The UI Registry entry, or null.</param>
     /// <param name="key">The property name.</param>
     /// <returns>The string value, or null.</returns>
-    static string? Text(JsonObject? entry, string key) =>
+    internal static string? Text(JsonObject? entry, string key) =>
         entry?[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 }

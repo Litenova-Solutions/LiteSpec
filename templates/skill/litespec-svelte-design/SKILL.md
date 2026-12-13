@@ -138,13 +138,13 @@ Design each screen with one clear next step, honest defaults, readable tables, h
 6. Localized selects for closed sets. Render each closed set enum through `Select` or `RadioGroup` with dictionary labels in the trigger and a muted placeholder when empty, not a free text `Input` or raw wire code. The Claimwick business form shows the matched Legal form label in the trigger.
 7. Explicit filter axes and server projections. Pass every filter axis into the query factory and the `queryKey`, read no page address inside the factory, and read open items, totals, balances, and roles from server projections. The Claimwick expense list keys `listExpensesQueryOptions` by view, search, from, and to.
 
-## Follow the Golden Blueprint Before New Routes
+## Start Each Route from Its Page Template
 
-Never start a route from a blank file. Clone the closest Golden Blueprint archetype and keep its state branches, guard order, and component choices: home with anonymous landing, list with detail and form, workbench, multi-tab hub, report with chart, and settings with auth and error.
+Never start a route from a blank file. Run `litespec scaffold screen/<id>`: it writes the route that renders the page template named in the screen's contract (`template` in `screen-contracts.generated.ts`), filled from the contract and the records it names. Then replace the empty data constants with the query, and leave the template to draw the page.
 
-The Claimwick expense form starts from the form blueprint, keeps the `PageFrame` branches, the Zod plus refusal binding, and the dictionary shape, and changes only the fields, the contract import, and the words.
+The Claimwick expense list renders `ListPage`, the expense form renders `FormPage`, and sign-in renders `AuthPage`; each route holds the contract binding, the labels, the data and the commands, and no layout class. A `custom` screen renders `PageFrame` and arranges its regions with the layout primitives.
 
-When the blueprint and the new screen disagree, change the screen to match the blueprint. When the blueprint itself needs a better structure, an authorized redesign or a UX finding upgrades the blueprint or the shared UI Registry block in the same change instead of shipping weaker UX on the current blueprint.
+When a template cannot express the screen, change the screen record or the template, not the route: an authorized redesign or a UX finding upgrades the shared UI Registry item in the same change, so every route that renders the template gains the fix. `@litespec/route-template` reports a route that renders another template than its contract names.
 
 ## Refuse Six Shortcuts
 

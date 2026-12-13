@@ -38,7 +38,7 @@ public static class ScaffoldCommand
         never overwritten: it is skipped and listed.
 
         With screen/<id> it writes the starting route stub of one screen under the
-        frontend's routes folder: a hand-owned +page.svelte composing PageFrame with
+        frontend's routes folder: a hand-owned +page.svelte composing the page template its archetype maps to, with
         the screen contract from screen-contracts.generated.ts. An existing file is
         never overwritten: it is skipped and listed.
 
@@ -161,7 +161,7 @@ public static class ScaffoldCommand
         return WriteFiles(config.Root, plan.Files, stdout, stderr);
     }
 
-    /// <summary>Runs the scaffold of one screen: the starting route stub composing PageFrame with the screen contract.</summary>
+    /// <summary>Runs the scaffold of one screen: the starting route composing the page template its archetype maps to.</summary>
     /// <param name="config">The consumer configuration holding the root the files resolve under.</param>
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="rawId">The screen id, with or without the screen prefix.</param>
@@ -176,6 +176,8 @@ public static class ScaffoldCommand
             stderr.WriteLine(planError ?? $"Screen '{rawId}' not found.");
             return 1;
         }
+
+        stdout.WriteLine($"Template: {plan.Template}");
 
         if (diff)
         {

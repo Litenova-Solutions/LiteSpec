@@ -66,7 +66,7 @@ Claimwick reviews the computed period figures and locks the period from that sin
 
 ### Screen Contracts, Not Rendering
 
-`litespec sync` can emit typed screen-contract data and contract glue, including `screen-contracts.generated.ts`. A screen contract carries `id`, `route`, `archetype`, typed route-parameter href builders for `route` and `leadsTo`, offered use-case identifiers, permissions attached to the screen, and the `states` the screen declares, in record order, from the nine display state tokens of the [UI Information Architecture page](ui-ia.md).
+`litespec sync` can emit typed screen-contract data and contract glue, including `screen-contracts.generated.ts`. A screen contract carries `id`, `route`, `archetype`, `template`, typed route-parameter href builders for `route` and `leadsTo`, offered use-case identifiers, permissions attached to the screen, and the `states` the screen declares, in record order, from the nine display state tokens of the [UI Information Architecture page](ui-ia.md).
 
 A list screen also carries `columns`, one per field of its list query, with the table column kind its record type gives: `money`, `quantity`, `date`, `date-time`, `status`, `id` or `text`. Its `list` holds the `filters` (each caller choice input with its choices), the row `identity` (the id field the rows list as unique), `rowOpens` (the detail screen whose route takes that identity, or null) and the query's `defaultLimit`. The `defaultLimit` is the query's page size, or `null` when the query is not paged (paging mode `none`), so the list shows every row it returns.
 
@@ -84,7 +84,7 @@ Claimwick's reimbursement report reads `use-case/reporting.list-reimbursed-expen
 
 A workbench screen carries `workbench`: the `read`, `identity` and `facts` of its record read, by the rules a detail screen uses, and its `decisions`, one for each command the screen offers, in record order, each with its `fields`. A workbench that offers no such read carries no `workbench` block. Claimwick's expense decision reads `use-case/spending.read-expense` by `expenseId`, and decides with `use-case/spending.approve-expense` and `use-case/spending.refuse-expense`.
 
-The contract is read by the route that binds it and by the page template for its archetype. `ListPage` draws the states, columns and filters from it, `DetailPage` draws the facts from `detail`, `FormPage` draws the controls from `form`, `WizardPage` draws the controls of its step from `form`, `SettingsPage` draws its sections from `settings.sections`, `ReportPage` draws its query, parameters, columns and exports from `report`, and `WorkbenchPage` draws the facts from `workbench` and the decisions from `workbench.decisions`.
+The `template` line names the default page template of the archetype: the UI Registry item whose `defaultTemplateFor` names it, such as `ListPage` for `list`. That mapping is data in `registry/registry.json`. The contract is read by the route that binds it and by the page template for its archetype. `ListPage` draws the states, columns and filters from it, `DetailPage` draws the facts from `detail`, `FormPage` draws the controls from `form`, `WizardPage` draws the controls of its step from `form`, `SettingsPage` draws its sections from `settings.sections`, `ReportPage` draws its query, parameters, columns and exports from `report`, and `WorkbenchPage` draws the facts from `workbench` and the decisions from `workbench.decisions`.
 
 ### Open Record Gaps
 

@@ -1,12 +1,12 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LiteSpec.Cli.Audit;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Links;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Rules;
+using LiteSpec.Cli.Ui;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -211,12 +211,23 @@ static class ServeTools
             }
 
             var archetype = ArchetypeOf(screen);
-            var items = UiRegistryCommand.ItemsServing(archetype);
+            if (!PageTemplates.TryTemplateOf(archetype, out var template, out var templateError))
+            {
+                return (templateError!, true);
+            }
+
+            lines.AppendLine($"Page template: {template!.Component} ({template.Item}).");
+
+            if (!PageTemplates.TryAllowedItems(archetype, out var items, out var itemsError))
+            {
+                return (itemsError!, true);
+            }
+
             lines.AppendLine($"UI Registry items for archetype {archetype} ({items.Count}):");
 
             foreach (var item in items)
             {
-                lines.AppendLine($"- {item}");
+                lines.AppendLine($"- {item.Name}: regions {item.Regions}. {item.WhenToUse}");
             }
         }
         else
@@ -265,7 +276,7 @@ static class ServeTools
     /// <param name="screen">The screen record.</param>
     /// <returns>The declared archetype, or custom.</returns>
     static string ArchetypeOf(Record screen) =>
-        screen.Raw.TryGetProperty("archetype", out var node) && node.ValueKind == JsonValueKind.String ? node.GetString()! : "custom";
+        PageTemplates.ArchetypeOf(screen.Raw.TryGetProperty("archetype", out var node) && node.ValueKind == JsonValueKind.String ? node.GetString() : null);
 
     /// <summary>The open findings text for the paths, or for every path when none are named.</summary>
     /// <param name="state">The warm model the findings are read from.</param>

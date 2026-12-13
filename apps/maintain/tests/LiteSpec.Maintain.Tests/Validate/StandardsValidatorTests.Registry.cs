@@ -43,7 +43,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}], "meta": {"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
+            WriteRegistry(root, """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}], "meta": {"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
         },
         []);
 
@@ -51,14 +51,14 @@ public sealed partial class StandardsValidatorTests
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
     [Fact(DisplayName = "registry item naming a block file the checkout lacks")]
     public void RegistryItemNamingABlockFileTheCheckoutLacks() => Check(
-        root => StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Missing.svelte", "target": "src/lib/components/blocks/Missing.svelte"}], "meta": {"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}"""),
+        root => WriteRegistry(root, """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Missing.svelte", "target": "src/lib/components/blocks/Missing.svelte"}], "meta": {"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}"""),
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
     /// <summary>Registry payload that is not valid JSON.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
     [Fact(DisplayName = "registry payload that is not valid JSON")]
     public void RegistryPayloadThatIsNotValidJson() => Check(
-        root => StandardsFixture.Write(root, "registry/registry.json", "{broken\n"),
+        root => WriteRegistry(root, "{broken\n"),
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
     /// <summary>Synced Svelte skill carrying its release markers.</summary>
@@ -83,7 +83,7 @@ public sealed partial class StandardsValidatorTests
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
             StandardsFixture.Write(root, "registry/blocks/Orphan.svelte", "<div>Orphan block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -94,7 +94,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(
+            WriteRegistry(root, RegistryDocument(
                 RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]"),
                 RegistryItem("litespec-sample-copy", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
@@ -108,7 +108,7 @@ public sealed partial class StandardsValidatorTests
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
             StandardsFixture.Write(root, "registry/blocks/Other.svelte", "<div>Other block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(
+            WriteRegistry(root, RegistryDocument(
                 RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]"),
                 RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Other.svelte", "src/lib/components/blocks/Other.svelte") + "]")));
         },
@@ -118,7 +118,7 @@ public sealed partial class StandardsValidatorTests
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
     [Fact(DisplayName = "registry item naming no files")]
     public void RegistryItemNamingNoFiles() => Check(
-        root => StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[]"))),
+        root => WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[]"))),
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
     /// <summary>Registry item with no name.</summary>
@@ -128,7 +128,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}], "meta": {"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
+            WriteRegistry(root, """{"name": "litespec", "items": [{"type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}], "meta": {"pattern": "sample pattern", "source": "Sample source, read 2026-12-12", "departures": [], "regions": ["results"], "minContainerWidth": "sm", "ownsChrome": false, "headingPolicy": "none", "states": ["ready"], "archetypes": ["list"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -136,7 +136,7 @@ public sealed partial class StandardsValidatorTests
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
     [Fact(DisplayName = "registry payload with no items array")]
     public void RegistryPayloadWithNoItemsArray() => Check(
-        root => StandardsFixture.Write(root, "registry/registry.json", "{}\n"),
+        root => WriteRegistry(root, "{}\n"),
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
     /// <summary>Registry item whose dependencies are no string array.</summary>
@@ -146,7 +146,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", dependencies: "\"left-pad\"")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", dependencies: "\"left-pad\"")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -158,7 +158,7 @@ public sealed partial class StandardsValidatorTests
         {
             StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport {\ncreateTable,\n} from '@tanstack/table-core';\nimport SampleIcon from '@lucide/svelte/icons/sample';\nimport { Button } from '#lib/components/ui/button/index.js';\nimport { cn } from '#lib/utils.js';\nimport type { Snippet } from 'svelte';\nimport { helperText } from './helper.js';\n</script>\n\n<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem(
+            WriteRegistry(root, RegistryDocument(RegistryItem(
                 "litespec-sample",
                 "[" + RegistryFile("registry/blocks/helper.ts", "src/lib/components/blocks/helper.ts") + ", " + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]",
                 dependencies: """["@tanstack/table-core", "@lucide/svelte"]""",
@@ -173,7 +173,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport leftPad from 'left-pad';\n</script>\n\n<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -184,7 +184,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", dependencies: """["@lucide/svelte"]""")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", dependencies: """["@lucide/svelte"]""")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -195,7 +195,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport { Button } from '#lib/components/ui/button/index.js';\n</script>\n\n<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -206,7 +206,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", registryDependencies: """["button"]""")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", registryDependencies: """["button"]""")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -218,7 +218,7 @@ public sealed partial class StandardsValidatorTests
         {
             StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport type { helperText } from './helper.js';\n</script>\n\n<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(
+            WriteRegistry(root, RegistryDocument(
                 RegistryItem("litespec-helper", "[" + RegistryFile("registry/blocks/helper.ts", "src/lib/components/blocks/helper.ts") + "]"),
                 RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", registryDependencies: """["litespec-helper"]""")));
         },
@@ -233,7 +233,7 @@ public sealed partial class StandardsValidatorTests
             StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
             StandardsFixture.Write(root, "registry/blocks/Widget.svelte", "<div>Sample widget.</div>\n");
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport type { helperText } from './Widget.svelte';\n</script>\n\n<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(
+            WriteRegistry(root, RegistryDocument(
                 RegistryItem("litespec-helper", "[" + RegistryFile("registry/blocks/helper.ts", "src/lib/components/blocks/helper.ts") + ", " + RegistryFile("registry/blocks/Widget.svelte", "src/lib/components/blocks/Widget.svelte") + "]"),
                 RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", registryDependencies: """["litespec-helper"]""")));
         },
@@ -247,7 +247,7 @@ public sealed partial class StandardsValidatorTests
         {
             StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport type { helperText } from './helper.js';\n</script>\n\n<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(
+            WriteRegistry(root, RegistryDocument(
                 RegistryItem("litespec-helper", "[" + RegistryFile("registry/blocks/helper.ts", "src/lib/components/blocks/helper.ts") + "]"),
                 RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
@@ -260,7 +260,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport { ghostText } from './ghost.js';\n</script>\n\n<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -271,7 +271,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<script lang=\"ts\">\nimport { Widget } from '@acme/widgets/button';\n</script>\n\n<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", dependencies: """["@acme/widgets"]""")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", dependencies: """["@acme/widgets"]""")));
         },
         []);
 
@@ -284,7 +284,7 @@ public sealed partial class StandardsValidatorTests
             // Spelled in two parts so this file names no consumer product itself.
             var consumer = "Lite" + "Count";
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>" + consumer + " sales.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -295,7 +295,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>box " + "5" + "g" + " total.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -307,7 +307,7 @@ public sealed partial class StandardsValidatorTests
         {
             var consumer = "Lite" + "Count";
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>" + consumer + "s and 15g widgets.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         []);
 
@@ -319,7 +319,7 @@ public sealed partial class StandardsValidatorTests
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
             StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/Sample.svelte", "<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         []);
 
@@ -331,7 +331,7 @@ public sealed partial class StandardsValidatorTests
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
             StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/Sample.svelte", "<div>Stale sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -343,7 +343,7 @@ public sealed partial class StandardsValidatorTests
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
             StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/Orphan.svelte", "<div>Orphan block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -357,7 +357,7 @@ public sealed partial class StandardsValidatorTests
             var starterDirectory = Path.Combine(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks");
             Directory.CreateDirectory(starterDirectory);
             File.WriteAllText(Path.Combine(starterDirectory, "Sample.svelte"), "<div>Sample block.</div>\r\n");
-            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
+            WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]")));
         },
         []);
 
@@ -400,7 +400,7 @@ public sealed partial class StandardsValidatorTests
     static Action<string> BlockItemWithMeta(string meta) => root =>
     {
         StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
-        StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", meta: meta)));
+        WriteRegistry(root, RegistryDocument(RegistryItem("litespec-sample", "[" + RegistryFile("registry/blocks/Sample.svelte", "src/lib/components/blocks/Sample.svelte") + "]", meta: meta)));
     };
 
     /// <summary>Block item whose complete usage contract holds empty states and departures lists.</summary>
@@ -417,7 +417,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
-            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}]}]}""");
+            WriteRegistry(root, """{"name": "litespec", "items": [{"name": "litespec-sample", "type": "registry:block", "files": [{"path": "registry/blocks/Sample.svelte", "target": "src/lib/components/blocks/Sample.svelte"}]}]}""");
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -498,7 +498,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
-            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-helper", "type": "registry:lib", "files": [{"path": "registry/blocks/helper.ts", "target": "src/lib/components/blocks/helper.ts"}], "meta": {"pattern": "pure helpers", "source": "LiteSpec convention, read 2026-12-12", "departures": [], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
+            WriteRegistry(root, """{"name": "litespec", "items": [{"name": "litespec-helper", "type": "registry:lib", "files": [{"path": "registry/blocks/helper.ts", "target": "src/lib/components/blocks/helper.ts"}], "meta": {"pattern": "pure helpers", "source": "LiteSpec convention, read 2026-12-12", "departures": [], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
         },
         []);
 
@@ -509,7 +509,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
-            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-helper", "type": "registry:lib", "files": [{"path": "registry/blocks/helper.ts", "target": "src/lib/components/blocks/helper.ts"}], "meta": {"pattern": "pure helpers", "source": "LiteSpec convention, read 2026-12-12", "departures": [], "regions": ["results"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
+            WriteRegistry(root, """{"name": "litespec", "items": [{"name": "litespec-helper", "type": "registry:lib", "files": [{"path": "registry/blocks/helper.ts", "target": "src/lib/components/blocks/helper.ts"}], "meta": {"pattern": "pure helpers", "source": "LiteSpec convention, read 2026-12-12", "departures": [], "regions": ["results"], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal."}}]}""");
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 
@@ -520,7 +520,141 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
-            StandardsFixture.Write(root, "registry/registry.json", """{"name": "litespec", "items": [{"name": "litespec-helper", "type": "registry:lib", "files": [{"path": "registry/blocks/helper.ts", "target": "src/lib/components/blocks/helper.ts"}], "meta": {"pattern": "pure helpers", "source": "LiteSpec convention, read 2026-12-12", "departures": [], "whenToUse": "Sample use."}}]}""");
+            WriteRegistry(root, """{"name": "litespec", "items": [{"name": "litespec-helper", "type": "registry:lib", "files": [{"path": "registry/blocks/helper.ts", "target": "src/lib/components/blocks/helper.ts"}], "meta": {"pattern": "pure helpers", "source": "LiteSpec convention, read 2026-12-12", "departures": [], "whenToUse": "Sample use."}}]}""");
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Writes a registry document with the sample page templates added to its items.</summary>
+    /// <param name="root">The fixture folder.</param>
+    /// <param name="document">The registry document; written unchanged when it is not an object holding an items array.</param>
+    static void WriteRegistry(string root, string document)
+    {
+        WriteSchema(root);
+        StandardsFixture.Write(root, "registry/registry.json", WithTemplates(root, document));
+    }
+
+    /// <summary>Writes a registry document exactly as given, with the record schema its archetype vocabulary reads.</summary>
+    /// <param name="root">The fixture folder.</param>
+    /// <param name="document">The registry document.</param>
+    static void WriteRegistryAsIs(string root, string document)
+    {
+        WriteSchema(root);
+        StandardsFixture.Write(root, "registry/registry.json", document);
+    }
+
+    /// <summary>Writes the minimal record schema whose screen archetype enum is the archetype vocabulary.</summary>
+    /// <param name="root">The fixture folder.</param>
+    static void WriteSchema(string root) => StandardsFixture.Write(root, "schemas/record.schema.yaml", StandardsFixture.ArchetypeSchema);
+
+    /// <summary>Adds the sample page templates to the items of a registry document, so each archetype has its default.</summary>
+    /// <param name="root">The fixture folder.</param>
+    /// <param name="document">The registry document.</param>
+    /// <returns>The document with the templates appended to its items.</returns>
+    static string WithTemplates(string root, string document)
+    {
+        System.Text.Json.Nodes.JsonNode? parsed;
+        try
+        {
+            parsed = System.Text.Json.Nodes.JsonNode.Parse(document);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return document;
+        }
+
+        if (parsed is not System.Text.Json.Nodes.JsonObject registry || registry["items"] is not System.Text.Json.Nodes.JsonArray items)
+        {
+            return document;
+        }
+
+        foreach (var (archetype, component) in SampleTemplates)
+        {
+            items.Add(System.Text.Json.Nodes.JsonNode.Parse(TemplateItem(root, archetype, component, archetype)));
+        }
+
+        return registry.ToJsonString();
+    }
+
+    /// <summary>The page template of each archetype of the record schema, with the component its block file names.</summary>
+    static readonly (string Archetype, string Component)[] SampleTemplates =
+    [
+        ("home", "HomePage"), ("list", "ListPage"), ("detail", "DetailPage"), ("form", "FormPage"),
+        ("wizard", "WizardPage"), ("settings", "SettingsPage"), ("workbench", "WorkbenchPage"),
+        ("report", "ReportPage"), ("auth", "AuthPage"), ("outcome", "OutcomePage"), ("landing", "LandingPage"),
+        ("custom", "PageFrame"),
+    ];
+
+    /// <summary>Writes the block file of one page template and returns the registry item that names it.</summary>
+    /// <param name="root">The fixture folder.</param>
+    /// <param name="defaultFor">The archetype the item names in defaultTemplateFor.</param>
+    /// <param name="component">The component name, the base name of the block file.</param>
+    /// <param name="serves">The archetype the item lists in its archetypes.</param>
+    /// <returns>The item JSON.</returns>
+    static string TemplateItem(string root, string defaultFor, string component, string serves)
+    {
+        StandardsFixture.Write(root, "registry/blocks/" + component + ".svelte", "<div>Sample page.</div>\n");
+        return RegistryItem(
+            "litespec-" + component.ToLowerInvariant(),
+            "[" + RegistryFile("registry/blocks/" + component + ".svelte", "src/lib/components/blocks/" + component + ".svelte") + "]",
+            meta: "{\"pattern\": \"sample pattern\", \"source\": \"Sample source, read 2026-12-12\", \"departures\": [], \"regions\": [\"results\"], \"minContainerWidth\": \"sm\", \"ownsChrome\": false, \"headingPolicy\": \"none\", \"states\": [\"ready\"], \"archetypes\": [\"" + serves + "\"], \"whenToUse\": \"Sample use.\", \"whenNotToUse\": \"Sample refusal.\", \"defaultTemplateFor\": \"" + defaultFor + "\"}");
+    }
+
+    /// <summary>Writes the page templates of the sample set, except the one of the omitted archetype.</summary>
+    /// <param name="root">The fixture folder.</param>
+    /// <param name="omit">The archetype whose template is left out, or empty for none.</param>
+    /// <returns>The item JSON of the templates, comma separated.</returns>
+    static string Templates(string root, string omit = "") =>
+        string.Join(", ", SampleTemplates.Where(template => template.Archetype != omit).Select(template => TemplateItem(root, template.Archetype, template.Component, template.Archetype)));
+
+    /// <summary>Registry in which every archetype of the record schema has exactly one default page template.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry in which every archetype has exactly one default page template")]
+    public void EveryArchetypeHasOneDefaultTemplate() => Check(
+        root => WriteRegistryAsIs(root, RegistryDocument(Templates(root))),
+        []);
+
+    /// <summary>Registry in which the list archetype has no default page template.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry in which one archetype has no default page template")]
+    public void ArchetypeWithoutDefaultTemplate() => Check(
+        root => WriteRegistryAsIs(root, RegistryDocument(Templates(root, "list"))),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry in which two items are the default page template of the list archetype.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry in which two items are the default page template of one archetype")]
+    public void ArchetypeWithTwoDefaultTemplates() => Check(
+        root => WriteRegistryAsIs(root, RegistryDocument(Templates(root), TemplateItem(root, "list", "ListPageCopy", "list"))),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Page template that names an archetype its archetypes list does not serve.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "page template that names an archetype its archetypes do not list")]
+    public void TemplateNamesArchetypeItDoesNotServe() => Check(
+        root => WriteRegistryAsIs(root, RegistryDocument(Templates(root, "list"), TemplateItem(root, "list", "ListPageCopy", "detail"))),
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Registry library helper that names a default page template.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "registry library helper that names a default page template")]
+    public void LibraryItemNamesDefaultTemplate() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "registry/blocks/helper.ts", "export const helperText = \"Sample helper.\";\n");
+            WriteRegistryAsIs(root, RegistryDocument(
+                Templates(root),
+                """{"name": "litespec-helper", "type": "registry:lib", "files": [{"path": "registry/blocks/helper.ts", "target": "src/lib/components/blocks/helper.ts"}], "meta": {"pattern": "pure helpers", "source": "Sample source, read 2026-12-12", "departures": [], "whenToUse": "Sample use.", "whenNotToUse": "Sample refusal.", "defaultTemplateFor": "custom"}}"""));
+        },
+        [MaintainerDiagnostics.Codes.SchemaInvalid]);
+
+    /// <summary>Record schema that adds an archetype no registry item is the default page template for.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "record schema archetype with no default page template")]
+    public void SchemaArchetypeWithoutDefaultTemplate() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "schemas/record.schema.yaml", StandardsFixture.ArchetypeSchema.Replace("- custom", "- custom\n        - gallery", StringComparison.Ordinal));
+            StandardsFixture.Write(root, "registry/registry.json", RegistryDocument(Templates(root)));
         },
         [MaintainerDiagnostics.Codes.SchemaInvalid]);
 }

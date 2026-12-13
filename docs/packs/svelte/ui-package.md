@@ -150,9 +150,9 @@ export default [...litespec.configs.recommended];
 | `@litespec/route-layout-vocabulary` | A spacing, sizing, typography, color, border, radius, or shadow utility, an arbitrary value, or an inline style in route markup | `src/routes/**/*.svelte` |
 | `@litespec/no-block-outer-margin` | An outer margin, `mx-auto`, or a fixed width on the root of a UI Registry item | `src/lib/components/blocks/**` and `registry/blocks/**` |
 | `@litespec/block-chrome` | A frame on the root of an item whose usage contract says it owns no chrome | `src/lib/components/blocks/**` and `registry/blocks/**` |
-| `@litespec/route-template` | A route that does not render the template its screen's archetype maps to; a project enables it with its archetype-to-template mapping as options | `src/routes/**/+page.svelte` |
+| `@litespec/route-template` | A route that does not render the template its screen's contract names in `template` | `src/routes/**/+page.svelte` |
 
-The table above names each of the thirteen rules with what it fails on and the files it covers. The recommended config applies the first twelve with strict file scoping so installed primitives under `ui/**` and generated files never false-positive, and `route-template` stays out of it until a project supplies the mapping. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
+The table above names each of the thirteen rules with what it fails on and the files it covers. The recommended config applies all thirteen with strict file scoping so installed primitives under `ui/**` and generated files never false-positive; `route-template` takes no options because it reads the route's `litespec` mark and the `template` line of that screen in `screen-contracts.generated.ts`. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
 
 ### How a Page Template Draws a Page
 
@@ -725,6 +725,54 @@ The template draws the state token it is given, and marks its root `data-state` 
 **Example:** The `litespec-data-table` entry names the region `results`, sets `ownsChrome` to true because the table owns its scroll container, and lists the `list`, `report`, and `workbench` archetypes.
 
 **Checked by:** `litespec-maintain validate` reports `SCHEMA_INVALID` for each UI Registry item with a missing or blank field, a value outside its vocabulary, an undated source, or a departure without `what`, `why`, and `evidence`, scoped to `registry/registry.json`.
+
+### Name One Default Page Template for Each Archetype
+
+**ID:** `litespec/packs/svelte/ui-package#name-one-default-page-template-for-each-archetype`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** The UI Registry MUST name the default page template of each of the twelve screen archetypes in the `defaultTemplateFor` field of the `meta` of exactly one `registry:block` item.
+
+**Rationale:** `litespec sync`, `litespec scaffold`, the task packet and the route template rule each need the same answer to which template draws a screen. One field on the item holds it, so no tool keeps a copy that can drift, and an archetype with no template or with two leaves every tool to guess.
+
+**Example:** `litespec-list-page` carries `defaultTemplateFor: "list"` and `litespec-page-frame` carries `defaultTemplateFor: "custom"`, so `litespec sync` writes `template: "ListPage"` for the Claimwick expense list and `template: "PageFrame"` for a `custom` screen, reading both from the registry.
+
+**Checked by:** `litespec-maintain validate` reports `SCHEMA_INVALID` for an archetype that no item names or that more than one item names, for a value outside the twelve archetypes, and for an item that names an archetype its own `archetypes` list leaves out, scoped to `registry/registry.json`.
+
+### Scaffold the Mapped Page Template Filled from the Record
+
+**ID:** `litespec/packs/svelte/ui-package#scaffold-the-mapped-page-template-filled-from-the-record`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** `litespec scaffold screen/<id>` MUST write a route that renders the page template named in the screen's contract, filled from that contract and the records it names, with no placeholder text and no sample data.
+
+**Rationale:** A scaffold that writes an empty frame leaves each author to compose the page from parts, which is where layout drift starts. A scaffold that writes the template leaves only the data to fill. When a record cannot fill the template, such as a list whose query returns no row identity, the scaffold writes nothing and names the missing record fact, so the gap is fixed in the record and not hidden in the route.
+
+**Example:** Scaffolding `screen/claimwick-app.expense-list` writes `ListPage` with the six columns of the contract, the Submit Expense command, and `const rows: ListRow[] = [];` beside a comment naming `use-case/spending.list-expenses` as the query to read.
+
+**Reviewed for:** Scaffold each screen of Claimwick and of the library product in a copy, checking that each route renders the template its contract names, holds no placeholder paragraph, and passes `svelte-check`.
+
+### Pass the Page Contracts on Every Page Template
+
+**ID:** `litespec/packs/svelte/ui-package#pass-the-page-contracts-on-every-page-template`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Every page template MUST pass the page contracts of the UI Registry Preview in each state, at 390 and 1280 px, in the light and dark themes: one visible `h1` inside the one `main` landmark, a skip link that is the first Tab stop and moves focus into `main`, a name on each repeated landmark, and a Tab order that follows the document with no stop hidden or covered.
+
+**Rationale:** A keyboard or screen reader user meets the page as a sequence, so a second `h1`, a missing skip target, an unnamed landmark or a Tab stop behind another element breaks the page for them while every screenshot looks right. A page that opens with an error summary moves focus to it so the refusal is heard first, and the skip link stays reachable backwards from the summary.
+
+**Example:** The Claimwick sign-in page in its refused state opens with focus on the error summary, and Shift+Tab reaches the skip link, which Enter then moves into `main`; the same page in its ready state reaches the skip link on the first Tab.
+
+**Checked by:** `pnpm --dir apps/registry test:pages` fails for a gallery page, state, width or theme that breaks a contract, over every page of the Pages gallery.
 
 ### Mark Each Region and Primitive with Its Data Region
 

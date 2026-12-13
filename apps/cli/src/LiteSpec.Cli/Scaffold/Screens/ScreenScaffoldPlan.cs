@@ -2,6 +2,9 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
+using LiteSpec.Cli.Scaffold.Screens.Templates;
+using LiteSpec.Cli.Sync;
+using LiteSpec.Cli.Ui;
 using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Scaffold.Screens;
@@ -16,12 +19,14 @@ static class ScreenScaffoldPlan
     /// <summary>The resolved screen scaffold: the screen identity with the rendered files in write order.</summary>
     /// <param name="ScreenId">The screen identifier.</param>
     /// <param name="Archetype">The screen archetype, or custom when the record states none.</param>
+    /// <param name="Template">The page template the archetype maps to, by component name.</param>
     /// <param name="Route">The screen route the files render under.</param>
     /// <param name="Title">The screen title the starting route shows.</param>
     /// <param name="Files">The rendered files in write order, relative to the consumer root.</param>
     internal sealed record ScaffoldedScreen(
         string ScreenId,
         string Archetype,
+        string Template,
         string Route,
         string Title,
         IReadOnlyList<ScaffoldPlan.ScaffoldFile> Files);
@@ -57,7 +62,14 @@ static class ScreenScaffoldPlan
             return false;
         }
 
-        var archetype = record.Field("archetype") ?? "custom";
+        var archetype = PageTemplates.ArchetypeOf(record.Field("archetype"));
+
+        if (!PageTemplates.TryTemplateOf(archetype, out var template, out var templateError) || template is null)
+        {
+            error = templateError;
+            return false;
+        }
+
         var frontends = ServingFrontends(model, record);
 
         if (frontends.Count == 0)
@@ -70,13 +82,36 @@ static class ScreenScaffoldPlan
 
         foreach (var frontend in frontends)
         {
-            var rendered = ScreenScaffoldRender.Render(record);
-            files.Add(new ScaffoldPlan.ScaffoldFile(
-                ConsumerRelative(model.Config.Root, frontend.Path, RouteFile(route, "+page.svelte")),
-                rendered));
+            if (SyncPlan.EntryPointFormatsOf(model, frontend) is null)
+            {
+                error = $"Screen '{id}' is served by frontend '{frontend.Name}', whose entry point declares no money and moment formats; the page template formats its tables with them.";
+                return false;
+            }
+
+            var contractErrors = new List<string>();
+            var contract = SyncPlan.ScreenContracts(model, frontend, contractErrors).FirstOrDefault(candidate => candidate.Id == id);
+
+            if (contract is null)
+            {
+                error = contractErrors.FirstOrDefault() ?? $"Screen '{id}' has no contract in frontend '{frontend.Name}'.";
+                return false;
+            }
+
+            try
+            {
+                var rendered = ScreenScaffoldRender.Render(new RouteContext(model, record, contract, template.Component));
+                files.Add(new ScaffoldPlan.ScaffoldFile(
+                    ConsumerRelative(model.Config.Root, frontend.Path, RouteFile(route, "+page.svelte")),
+                    rendered));
+            }
+            catch (ScreenRouteException exception)
+            {
+                error = exception.Message;
+                return false;
+            }
         }
 
-        plan = new ScaffoldedScreen(id, archetype, route, record.Title, files);
+        plan = new ScaffoldedScreen(id, archetype, template.Component, route, record.Title, files);
         return true;
     }
 

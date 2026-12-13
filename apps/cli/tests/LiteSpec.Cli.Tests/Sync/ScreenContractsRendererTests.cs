@@ -16,6 +16,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/library-app.loan-record",
                 "/loans/{loanId}",
                 "detail",
+                "DetailPage",
                 ["use-case/lending.list-loans"],
                 ["permission/read-loans"],
                 [new ScreenContractsRenderer.LeadsToTarget("screen/library-app.loan-review", "/loans/{loanId}/review")],
@@ -24,6 +25,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/library-app.loan-list",
                 "/loans",
                 "list",
+                "ListPage",
                 ["use-case/lending.borrow-copy", "use-case/lending.list-loans"],
                 ["permission/borrow-copy"],
                 [],
@@ -64,6 +66,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/library-app.loan-list",
                 "/loans",
                 "list",
+                "ListPage",
                 [],
                 [],
                 [
@@ -96,6 +99,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/library-app.shelf",
                 "/shelf/{shelf-id}",
                 "custom",
+                "PageFrame",
                 [],
                 [],
                 [],
@@ -138,8 +142,8 @@ public sealed class ScreenContractsRendererTests
     {
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/library-app.loan-list", "/loans", "list", [], [], [], ["first-use", "no-results", "error"]),
-            new("screen/library-app.start", "/", "landing", [], [], [], []),
+            new("screen/library-app.loan-list", "/loans", "list", "ListPage", [], [], [], ["first-use", "no-results", "error"]),
+            new("screen/library-app.start", "/", "landing", "LandingPage", [], [], [], []),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -161,8 +165,8 @@ public sealed class ScreenContractsRendererTests
         var withoutTarget = new ScreenContractsRenderer.ScreenList([], "expenseId", null, 10);
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/claimwick-app.expense-list", "/expenses", "list", [], [], [], ["first-use"], [], list),
-            new("screen/library-app.loan-list", "/loans", "list", [], [], [], ["first-use"], [], withoutTarget),
+            new("screen/claimwick-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], [], list),
+            new("screen/library-app.loan-list", "/loans", "list", "ListPage", [], [], [], ["first-use"], [], withoutTarget),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -195,8 +199,8 @@ public sealed class ScreenContractsRendererTests
         var paged = new ScreenContractsRenderer.ScreenList([], "expenseId", null, 25);
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/library-app.check-in-list", "/check-ins", "list", [], [], [], ["first-use"], [], unpaged),
-            new("screen/claimwick-app.expense-list", "/expenses", "list", [], [], [], ["first-use"], [], paged),
+            new("screen/library-app.check-in-list", "/check-ins", "list", "ListPage", [], [], [], ["first-use"], [], unpaged),
+            new("screen/claimwick-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], [], paged),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -213,7 +217,7 @@ public sealed class ScreenContractsRendererTests
     {
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/claimwick-app.home", "/", "home", [], [], [], ["empty"]),
+            new("screen/claimwick-app.home", "/", "home", "HomePage", [], [], [], ["empty"]),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -256,8 +260,8 @@ public sealed class ScreenContractsRendererTests
         };
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/claimwick-app.expense-list", "/expenses", "list", [], [], [], ["first-use"], columns),
-            new("screen/claimwick-app.home", "/", "home", [], [], [], ["loading"]),
+            new("screen/claimwick-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], columns),
+            new("screen/claimwick-app.home", "/", "home", "HomePage", [], [], [], ["loading"]),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -280,7 +284,7 @@ public sealed class ScreenContractsRendererTests
     {
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/library-app.loan-list", "/loans", "list", [], [], [], ["first-use"], []),
+            new("screen/library-app.loan-list", "/loans", "list", "ListPage", [], [], [], ["first-use"], []),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -336,6 +340,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/claimwick-app.expense-record",
                 "/expenses/{expenseId}",
                 "detail",
+                "DetailPage",
                 ["use-case/spending.read-expense"],
                 ["permission/read-expense"],
                 [],
@@ -367,6 +372,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/library-app.loan",
                 "/loans/{loan}",
                 "detail",
+                "DetailPage",
                 ["use-case/lending.read-loan"],
                 [],
                 [],
@@ -376,6 +382,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/library-app.loans",
                 "/loans",
                 "list",
+                "ListPage",
                 [],
                 [],
                 [],
@@ -399,6 +406,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/claimwick-app.new-expense",
                 "/expenses/new",
                 "form",
+                "FormPage",
                 ["use-case/spending.list-expenses", "use-case/spending.submit-expense"],
                 [],
                 [],
@@ -443,6 +451,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/claimwick-app.settle",
                 "/settle",
                 "form",
+                "FormPage",
                 ["use-case/spending.settle"],
                 [],
                 [],
@@ -452,6 +461,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/claimwick-app.expense-list",
                 "/expenses",
                 "list",
+                "ListPage",
                 [],
                 [],
                 [],
@@ -484,6 +494,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/library-app.order",
                 "/orders/new",
                 "form",
+                "FormPage",
                 ["use-case/shop.place-order"],
                 [],
                 [],
@@ -530,6 +541,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/claimwick-app.settings",
                 "/settings",
                 "settings",
+                "SettingsPage",
                 ["use-case/spending.change-receipt-threshold", "use-case/spending.change-reminder-preference"],
                 [],
                 [],
@@ -545,6 +557,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/library-app.preferences",
                 "/preferences",
                 "settings",
+                "SettingsPage",
                 [],
                 [],
                 [],
@@ -575,6 +588,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/claimwick-app.report",
                 "/reports",
                 "report",
+                "ReportPage",
                 ["use-case/reporting.list-reimbursed-expenses", "use-case/spending.export-expenses"],
                 [],
                 [],
@@ -591,6 +605,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/claimwick-app.expense-decision",
                 "/expenses/{expenseId}/decision",
                 "workbench",
+                "WorkbenchPage",
                 ["use-case/spending.approve-expense", "use-case/spending.read-expense", "use-case/spending.refuse-expense"],
                 [],
                 [],
@@ -633,6 +648,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/library-app.place-hold",
                 "/holds/new",
                 "wizard",
+                "WizardPage",
                 ["use-case/lending.place-hold"],
                 [],
                 [],
@@ -644,6 +660,7 @@ public sealed class ScreenContractsRendererTests
                 "screen/library-app.loans",
                 "/loans",
                 "list",
+                "ListPage",
                 ["use-case/lending.list-loans"],
                 [],
                 [],

@@ -103,6 +103,7 @@ public sealed class ScreenPacketTests
         var (text, isError) = CallPacket(Serve(Request(1, "tools/call", $"{{\"name\":\"litespec_task_packet\",\"arguments\":{{\"target\":\"{ScreenId}\"}}}}")));
 
         Assert.False(isError);
+        Assert.Contains("Page template: ListPage (litespec-list-page).", text, StringComparison.Ordinal);
         Assert.Contains("UI Registry items for archetype list (", text, StringComparison.Ordinal);
         Assert.Contains("- litespec-data-table: regions results.", text, StringComparison.Ordinal);
     }
@@ -114,6 +115,7 @@ public sealed class ScreenPacketTests
         var (text, isError) = CallPacket(Serve(Request(1, "tools/call", $"{{\"name\":\"litespec_task_packet\",\"arguments\":{{\"target\":\"{AuthScreenId}\"}}}}")));
 
         Assert.False(isError);
+        Assert.Contains("Page template: AuthPage (litespec-auth-page).", text, StringComparison.Ordinal);
         Assert.Contains("UI Registry items for archetype auth (", text, StringComparison.Ordinal);
         Assert.Contains("- litespec-auth-page: regions form, recovery.", text, StringComparison.Ordinal);
         Assert.DoesNotContain("litespec-data-table", text, StringComparison.Ordinal);
@@ -126,6 +128,7 @@ public sealed class ScreenPacketTests
         var (text, isError) = CallPacket(Serve(Request(1, "tools/call", $"{{\"name\":\"litespec_task_packet\",\"arguments\":{{\"target\":\"{CustomScreenId}\"}}}}")));
 
         Assert.False(isError);
+        Assert.Contains("Page template: PageFrame (litespec-page-frame).", text, StringComparison.Ordinal);
         Assert.Contains("UI Registry items for archetype custom (", text, StringComparison.Ordinal);
         Assert.Contains("- litespec-page-frame: regions any.", text, StringComparison.Ordinal);
     }

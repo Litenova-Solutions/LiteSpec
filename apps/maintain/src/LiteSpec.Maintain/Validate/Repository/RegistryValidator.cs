@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LiteSpec.Standards;
 using static LiteSpec.Maintain.Validate.RepositoryWalk;
@@ -11,7 +12,8 @@ namespace LiteSpec.Maintain.Validate.Repository;
 ///     copy-in UI Registry item list, every UI Registry item file on disk is registered in it, each
 ///     item's declared dependencies and registryDependencies match the imports
 ///     of its files, no UI Registry item file names a consumer product, and each starter
-///     template copy of a UI Registry item matches the UI Registry item.
+///     template copy of a UI Registry item matches the UI Registry item, and each archetype of the
+///     record schema has exactly one default page template.
 /// </summary>
 /// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal sealed class RegistryValidator
@@ -76,9 +78,11 @@ internal sealed class RegistryValidator
     /// <summary>The states a UI Registry item may draw itself (plan 5.5 rule 7).</summary>
     private static readonly string[] StateTokens = ["ready", "empty", "loading", "error", "forbidden", "first-use", "no-results", "not-found", "submitting", "refused"];
 
-    /// <summary>The archetypes a UI Registry item may serve (plan 5.4).</summary>
-    private static readonly string[] ArchetypeTokens =
-        ["home", "list", "detail", "form", "workbench", "wizard", "report", "settings", "auth", "outcome", "landing", "custom"];
+    /// <summary>The record schema whose screen archetype enum is the archetype vocabulary, relative to the repository root.</summary>
+    private const string RecordSchemaRelative = "schemas/record.schema.yaml";
+
+    /// <summary>Gets or sets the archetype vocabulary the record schema declares, read once per check run.</summary>
+    private string[] ArchetypeVocabulary { get; set; } = [];
 
     /// <summary>The usage contract fields a registry:lib helper item does not carry.</summary>
     private static readonly string[] UsageFields = ["regions", "minContainerWidth", "ownsChrome", "headingPolicy", "states", "archetypes"];
@@ -124,6 +128,8 @@ internal sealed class RegistryValidator
         {
             return;
         }
+
+        ArchetypeVocabulary = ReadArchetypeVocabulary();
 
         string text;
         try
@@ -177,6 +183,7 @@ internal sealed class RegistryValidator
             }
 
             CheckCompleteness(registeredPaths);
+            CheckTemplateMapping(parsedItems);
             CheckItemImports(parsedItems);
             CheckStarterCopies(parsedItems);
             CheckShowcaseCoverage(parsedItems);
@@ -212,13 +219,14 @@ internal sealed class RegistryValidator
         }
 
         CheckItemMeta(item, name);
+        var defaultTemplateFor = ReadDefaultTemplate(item, name);
         var dependencies = ReadStringArray(item, "dependencies", name);
         var registryDependencies = ReadStringArray(item, "registryDependencies", name);
         var files = new List<RegistryFileRecord>();
         if (!item.TryGetProperty("files", out var fileArray) || fileArray.ValueKind != JsonValueKind.Array || fileArray.GetArrayLength() == 0)
         {
             add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names no files");
-            return new RegistryItemRecord(name, files, dependencies, registryDependencies);
+            return new RegistryItemRecord(name, files, dependencies, registryDependencies, defaultTemplateFor);
         }
 
         foreach (var entry in fileArray.EnumerateArray())
@@ -252,7 +260,125 @@ internal sealed class RegistryValidator
             }
         }
 
-        return new RegistryItemRecord(name, files, dependencies, registryDependencies);
+        return new RegistryItemRecord(name, files, dependencies, registryDependencies, defaultTemplateFor);
+    }
+
+    /// <summary>Reads the archetype a page template item is the default for (plan 5.4, the archetype-to-template mapping).</summary>
+    /// <param name="item">The registry item.</param>
+    /// <param name="name">The item name, for the diagnostic.</param>
+    /// <returns>The archetype the item names in defaultTemplateFor, or null when it names none or names none validly.</returns>
+    private string? ReadDefaultTemplate(JsonElement item, string name)
+    {
+        var add = Context.Add;
+        if (!item.TryGetProperty("meta", out var meta) || meta.ValueKind != JsonValueKind.Object || !meta.TryGetProperty("defaultTemplateFor", out var node))
+        {
+            return null;
+        }
+
+        var type = item.TryGetProperty("type", out var typeNode) && typeNode.ValueKind == JsonValueKind.String ? typeNode.GetString() : null;
+        if (type != "registry:block")
+        {
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds `defaultTemplateFor`, which only a registry:block page template may hold");
+            return null;
+        }
+
+        if (node.ValueKind != JsonValueKind.String || Array.IndexOf(ArchetypeVocabulary, node.GetString()) < 0)
+        {
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` holds `defaultTemplateFor` {node.GetRawText()}, which is no accepted archetype");
+            return null;
+        }
+
+        var archetype = node.GetString()!;
+        var serves = meta.TryGetProperty("archetypes", out var archetypes)
+            && archetypes.ValueKind == JsonValueKind.Array
+            && archetypes.EnumerateArray().Any(entry => entry.ValueKind == JsonValueKind.String && entry.GetString() == archetype);
+        if (!serves)
+        {
+            add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names `{archetype}` in `defaultTemplateFor`, but its `archetypes` do not list `{archetype}`");
+        }
+
+        return archetype;
+    }
+
+    /// <summary>Reads the screen archetype vocabulary from the record schema's archetype enum.</summary>
+    /// <returns>The accepted archetypes in schema order; empty when the schema cannot be read or declares none.</returns>
+    private string[] ReadArchetypeVocabulary()
+    {
+        var file = JoinRoot(Context.Root, RecordSchemaRelative);
+        JsonNode? schema;
+        try
+        {
+            schema = RecordText.Read(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or LiteSpec.Model.JsonTextException or JsonException)
+        {
+            Context.Add(RecordSchemaRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "record schema cannot be read, so the archetype vocabulary of the UI Registry cannot be checked");
+            return [];
+        }
+
+        var values = FindArchetypeEnum(schema);
+        if (values is null)
+        {
+            Context.Add(RecordSchemaRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, "record schema declares no archetype enum, so the archetype vocabulary of the UI Registry cannot be checked");
+            return [];
+        }
+
+        return values.Select(value => value?.GetValue<string>() ?? string.Empty).Where(value => value.Length > 0).ToArray();
+    }
+
+    /// <summary>Finds the enum of the first property named archetype in a record schema.</summary>
+    /// <param name="node">The schema node to search.</param>
+    /// <returns>The enum values, or null when no archetype property declares one.</returns>
+    private static JsonArray? FindArchetypeEnum(JsonNode? node)
+    {
+        if (node is JsonObject obj)
+        {
+            if (obj["archetype"] is JsonObject field && field["enum"] is JsonArray values)
+            {
+                return values;
+            }
+
+            foreach (var child in obj)
+            {
+                var found = FindArchetypeEnum(child.Value);
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+        }
+        else if (node is JsonArray array)
+        {
+            foreach (var child in array)
+            {
+                var found = FindArchetypeEnum(child);
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Reports each archetype of the record schema that no page template item is the default for, or that more than one is.</summary>
+    /// <param name="items">The parsed registry items.</param>
+    private void CheckTemplateMapping(List<RegistryItemRecord> items)
+    {
+        var add = Context.Add;
+        foreach (var archetype in ArchetypeVocabulary)
+        {
+            var named = items.Where(item => item.DefaultTemplateFor == archetype).Select(item => item.Name).ToList();
+            if (named.Count == 0)
+            {
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"archetype `{archetype}` has no default page template; name it in `defaultTemplateFor` of one registry:block item");
+            }
+            else if (named.Count > 1)
+            {
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"archetype `{archetype}` has more than one default page template: {string.Join(", ", named.Select(name => "`" + name + "`"))}");
+            }
+        }
     }
 
     /// <summary>Reads one declared string array of a registry item, reporting a malformed array once.</summary>
@@ -330,7 +456,7 @@ internal sealed class RegistryValidator
             CheckBoolean(meta, name, "ownsChrome");
             CheckToken(meta, name, "headingPolicy", HeadingPolicyTokens);
             CheckTokenList(meta, name, "states", StateTokens, minimum: 0);
-            CheckTokenList(meta, name, "archetypes", ArchetypeTokens, minimum: 1);
+            CheckTokenList(meta, name, "archetypes", ArchetypeVocabulary, minimum: 1);
         }
 
         ReadText(meta, name, "whenToUse");
@@ -949,5 +1075,6 @@ internal sealed class RegistryValidator
     /// <param name="Files">The files the item names.</param>
     /// <param name="Dependencies">The declared package dependencies, as written.</param>
     /// <param name="RegistryDependencies">The declared registry dependencies, as written.</param>
-    private sealed record RegistryItemRecord(string Name, List<RegistryFileRecord> Files, List<string> Dependencies, List<string> RegistryDependencies);
+    /// <param name="DefaultTemplateFor">The archetype the item is the default page template for, or null.</param>
+    private sealed record RegistryItemRecord(string Name, List<RegistryFileRecord> Files, List<string> Dependencies, List<string> RegistryDependencies, string? DefaultTemplateFor);
 }

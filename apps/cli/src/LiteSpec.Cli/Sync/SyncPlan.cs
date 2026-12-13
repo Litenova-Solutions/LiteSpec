@@ -5,6 +5,7 @@ using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
+using LiteSpec.Cli.Ui;
 using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Sync;
@@ -61,7 +62,7 @@ static class SyncPlan
         }
 
         files.AddRange(RenderFrontends(model));
-        files.AddRange(RenderBrowserFrontends(model));
+        files.AddRange(RenderBrowserFrontends(model, errors));
 
         return new Plan(files, DeletionsOf(files), errors);
     }
@@ -176,8 +177,9 @@ static class SyncPlan
 
     /// <summary>Renders the navigation of every Svelte frontend: the groups, levels and storage of its entry points.</summary>
     /// <param name="model">The built project model holding the screens and entry points.</param>
+    /// <param name="errors">The target errors the rendering adds to, such as a screen with no default page template.</param>
     /// <returns>The rendered files in frontend order.</returns>
-    private static List<SyncedFile> RenderBrowserFrontends(ProjectModel model)
+    private static List<SyncedFile> RenderBrowserFrontends(ProjectModel model, List<string> errors)
     {
         var files = new List<SyncedFile>();
 
@@ -192,7 +194,7 @@ static class SyncPlan
                 Path.Combine(frontend.FrameRoot, "navigation.generated.ts"),
                 RenderNavigation(model, frontend)));
 
-            var contracts = ScreenContracts(model, frontend);
+            var contracts = ScreenContracts(model, frontend, errors);
 
             if (contracts.Count > 0)
             {
@@ -208,8 +210,9 @@ static class SyncPlan
     /// <summary>Every screen contract of one frontend: the screens of its entry points with their offers, permissions and targets.</summary>
     /// <param name="model">The built project model holding the screen and use case records.</param>
     /// <param name="frontend">The frontend whose screens the contracts cover.</param>
+    /// <param name="errors">The target errors the contracts add to; a screen whose archetype has no default page template is left out.</param>
     /// <returns>The contracts in route then identifier order.</returns>
-    private static List<ScreenContractsRenderer.ScreenContract> ScreenContracts(ProjectModel model, FrontendConfig frontend)
+    internal static List<ScreenContractsRenderer.ScreenContract> ScreenContracts(ProjectModel model, FrontendConfig frontend, List<string> errors)
     {
         var contracts = new List<ScreenContractsRenderer.ScreenContract>();
         var entryPoints = new HashSet<string>(FrontendRecords.EntryPointsOf(model, frontend), StringComparer.Ordinal);
@@ -268,6 +271,13 @@ static class SyncPlan
                 .Where(name => name.Length > 0)
                 .ToList();
             var archetype = screen.Field(ArchetypeField) ?? "";
+
+            if (!PageTemplates.TryTemplateOf(PageTemplates.ArchetypeOf(archetype), out var template, out var templateError))
+            {
+                errors.Add($"Screen '{screen.Id}': {templateError}");
+                continue;
+            }
+
             var listFacts = archetype == ListArchetype ? ListFactsOf(model, offers) : null;
             ScreenContractsRenderer.ScreenList? list = null;
 
@@ -294,6 +304,7 @@ static class SyncPlan
                 screen.Id,
                 route,
                 archetype,
+                template!.Component,
                 offers,
                 [.. permissions],
                 leadsTo,
@@ -780,7 +791,7 @@ static class SyncPlan
     /// <param name="model">The built project model holding the entry point records.</param>
     /// <param name="frontend">The frontend whose entry points are read.</param>
     /// <returns>The formats, or null when no entry point of the frontend declares both patterns.</returns>
-    private static ScreenContractsRenderer.EntryPointFormats? EntryPointFormatsOf(ProjectModel model, FrontendConfig frontend)
+    internal static ScreenContractsRenderer.EntryPointFormats? EntryPointFormatsOf(ProjectModel model, FrontendConfig frontend)
     {
         foreach (var point in FrontendRecords.EntryPointsOf(model, frontend))
         {

@@ -478,6 +478,29 @@ static class StandardsFixture
         }
     }
 
+    /// <summary>A minimal record schema whose screen archetype enum is the archetype vocabulary of the UI Registry.</summary>
+    public const string ArchetypeSchema = """
+        $defs:
+          screen:
+            type: object
+            properties:
+              archetype:
+                type: string
+                enum:
+                - home
+                - list
+                - detail
+                - form
+                - workbench
+                - wizard
+                - report
+                - settings
+                - auth
+                - outcome
+                - landing
+                - custom
+        """;
+
     /// <summary>
     ///     Writes the minimal repository every case mutates. Checkable evidence
     ///     names <c>litespec-maintain validate</c>, which needs no stub file, so this tree

@@ -26,7 +26,11 @@ For each frontend whose project file entry names a `client`, the command also wr
 - `permissions.ts` holds every declared permission id as a const object with its `PermissionId` type.
 - `capabilities.ts` maps each screen route to the permissions the use cases the screen offers need, typed against `PermissionId`.
 
-For each frontend whose project file entry names a `client`, the command also writes `screen-contracts.generated.ts` beside the client at `<client package>/src/litespec/`: one typed contract object per screen binding its `id`, `route`, and `archetype`, with typed route-parameter href builders for `route` and `leadsTo`, the identifiers of the use cases the screen offers, the permissions those use cases need, and the display states the screen declares.
+For each frontend whose project file entry names a `client`, the command also writes `screen-contracts.generated.ts` beside the client at `<client package>/src/litespec/`: one typed contract object per screen binding its `id`, `route`, `archetype`, and `template`, with typed route-parameter href builders for `route` and `leadsTo`, the identifiers of the use cases the screen offers, the permissions those use cases need, and the display states the screen declares.
+
+The `template` line holds the component name of the default page template of the screen's archetype. The command reads the mapping from the UI Registry in the release's `registry/registry.json`, where each page template item names its archetype in `defaultTemplateFor` (`ListPage` for `list`, `PageFrame` for `custom`). A screen that declares no archetype gets `PageFrame`. The command stops with an error when no item serves the archetype, and `--check` reports a contract whose `template` names another component than the registry does.
+
+The `template` line is read by the task packet (`litespec_task_packet`), by the scaffold (`litespec scaffold screen/<id>`), and by the route template rule (`@litespec/route-template`).
 
 A list screen also gets its `columns`, the table column kind of each field of its list query, and its `list`: the choice filters the caller sets, the row identity, the detail screen a row opens, and the default page size, which is `null` when the query is not paged. A detail screen gets its `detail`: the read query, the route parameter that names the record, and the query's scalar output fields with their kinds.
 

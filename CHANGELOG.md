@@ -154,6 +154,11 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - `WizardPage` replaces `WizardPageLayout` and `SettingsPage` replaces `SettingsPageLayout`. `WizardPage` draws the step list, the current step's fields, the answers with a change link back to each step, and the one final command; Next validates only its step. `SettingsPage` draws a section rail and one form for each section with its own draft, Save and refusal; a Save is primary only while its section is changed.
 - `WorkbenchPage` draws one record with the evidence beside the decision: the facts (through `FactList`), an optional document and modes, and one decision at a time with its fields and one primary button. `ReportPage` draws the parameters, the results table with an exact totals row and negative money in the destructive colour with a true minus, the sections a route passes, and the export commands.
 - `AuthPage` replaces `ShellAuth`, `OutcomePage` draws what happened and the next step, and `LandingPage` draws the one next job. `FactList` draws record facts as a description list formatted by column kind, and `DetailPage` draws its facts through it.
+- `litespec sync` writes `template` into each screen contract: the component name of the default page template of the screen's archetype, read from `defaultTemplateFor` in `registry/registry.json`, where exactly one item names each of the twelve archetypes (`litespec-maintain validate` checks it). The task packet prints it as `Page template`.
+- `litespec scaffold screen/<id>` writes the route for that template, filled from the contract and the records it names: labels, columns, commands, state tokens and the leave guard where the template has one, with empty typed data constants that name the query to read and no placeholder text. A record that cannot fill the template, such as a list whose query returns no row identity, makes the command refuse the screen and write nothing.
+- `@litespec/route-template` takes no options. It reads the route's `litespec` mark and the `template` line of that screen in `screen-contracts.generated.ts`, reports a route that does not render that template, and joins the recommended config.
+- `pnpm --dir apps/registry test:pages` runs the page contracts over every Pages gallery page, state, width and theme: one visible `h1` in the one `main` landmark, a skip link as the first Tab stop that moves focus into `main`, a name on each repeated landmark, and a Tab order that follows the document with no stop hidden or covered.
+- The `frame-left-edge-drift` sensor measures each region against the nearest `data-frame` element above it, so a page that draws its own content column, such as the centered sign-in card, marks it.
 - `PageFrame` names its body region `body`, so `content` names only the home page's rest region. `QueueList` draws a lone section as a captioned group instead of a one-tab list. The `refusal` region joins the region vocabulary of the usage contract.
 - `EmptyState` draws no border of its own, because the region it sits in supplies the frame.
 - `litespec init --bootstrap` stamps the running LiteSpec package version (including release candidate suffixes) into `apps/api/Directory.Packages.props` and `apps/web/package.json` via `__LITESPEC_VERSION__` alongside `.config/dotnet-tools.json` and `.litespec/project.yaml`, preventing `toolchain-drift` on prerelease starters.
@@ -161,7 +166,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (631):
+Added (634):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -758,9 +763,11 @@ Added (631):
 - `litespec/packs/svelte/ui-package#mark-destructive-single-row-actions`
 - `litespec/packs/svelte/ui-package#mark-each-region-and-primitive-with-its-data-region`
 - `litespec/packs/svelte/ui-package#move-focus-to-an-error-summary-that-links-each-field-error`
+- `litespec/packs/svelte/ui-package#name-one-default-page-template-for-each-archetype`
 - `litespec/packs/svelte/ui-package#name-rows-from-readable-text`
 - `litespec/packs/svelte/ui-package#one-primary-cta-per-screen-view`
 - `litespec/packs/svelte/ui-package#pair-horizontal-overflow-with-hidden-vertical-overflow`
+- `litespec/packs/svelte/ui-package#pass-the-page-contracts-on-every-page-template`
 - `litespec/packs/svelte/ui-package#place-pagination-outside-the-scroll-container`
 - `litespec/packs/svelte/ui-package#prioritize-table-columns-and-outer-pagination`
 - `litespec/packs/svelte/ui-package#reach-44-pixels-at-phone-width-through-the-touch-rule`
@@ -769,6 +776,7 @@ Added (631):
 - `litespec/packs/svelte/ui-package#refuse-raw-colors-outside-the-stylesheet`
 - `litespec/packs/svelte/ui-package#refuse-thin-wrappers-around-upstream-primitives`
 - `litespec/packs/svelte/ui-package#render-each-offered-command-with-its-use-case-marker`
+- `litespec/packs/svelte/ui-package#scaffold-the-mapped-page-template-filled-from-the-record`
 - `litespec/packs/svelte/ui-package#set-row-height-by-density`
 - `litespec/packs/svelte/ui-package#show-each-fact-once-with-one-command-zone`
 - `litespec/packs/svelte/ui-package#show-progress-through-the-progress-primitive`
