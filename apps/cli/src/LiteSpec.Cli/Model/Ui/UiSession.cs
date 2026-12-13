@@ -48,7 +48,7 @@ sealed class UiSession
     /// <summary>The LiteSpec pages the UI checks own waivers against.</summary>
     static readonly HashSet<string> UiWaiverPages = new(StringComparer.Ordinal)
     {
-        "core/ui-ia", "core/ui-page-types", "core/ui-content", "core/ui-verification", "packs/svelte/ui-package", "packs/android/ui-primitives",
+        "core/ui-ia", "core/ui-page-types", "core/ui-content", "core/ui-verification", "packs/svelte/ui-package",
     };
 
     /// <summary>An ISO calendar date.</summary>

@@ -8,4 +8,3 @@ Read the [Core Overview](../core/README.md) first for the shared rules, then loa
 
 - [dotnet](dotnet/README.md): the .NET backend stack, from domain types to the HTTP API, tests, and workspace layout.
 - [svelte](svelte/README.md): the Svelte web frontend stack, from routes and structure to shared UI primitives and tests.
-- [android](android/README.md): the native Android stack, from screens and navigation to resource tokens and tests.

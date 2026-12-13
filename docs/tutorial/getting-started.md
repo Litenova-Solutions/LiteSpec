@@ -11,7 +11,7 @@ Each step names the standard it satisfies or the command page that states it; th
 - Install the .NET SDK and Node.js releases the adopted release pins under `stack` in its `litespec.manifest.yaml`.
 - Install the LiteSpec CLI for the adopted release as the [CLI overview](../tools/README.md) shows, then check that `dotnet litespec --help` prints the command list from the consumer root. This satisfies [Workspace Structure](../workspace/structure.md).
 - Read nothing in advance. Each step links the standard it satisfies, so open each linked page when you reach its step.
-- This tutorial uses the `dotnet` backend with a Svelte frontend, the pair from the `dotnet-svelte` preset, so every reader sees the same result. When the product ships another frontend, finish this tutorial first, then declare that frontend with its own how-to, [Add a Svelte Frontend](../guide/add-a-svelte-frontend.md) or [Add an Android Frontend](../guide/add-an-android-frontend.md).
+- This tutorial uses the `dotnet` backend with a Svelte frontend, the pair from the `dotnet-svelte` preset, so every reader sees the same result. When the product ships another frontend, finish this tutorial first, then declare that frontend with its own how-to, [Add a Svelte Frontend](../guide/add-a-svelte-frontend.md).
 - When the project starts with records only and no stack, follow [Start with Records Only](../guide/start-with-records-only.md) instead of this tutorial.
 
 ## Lesson
@@ -34,4 +34,4 @@ The starter arrives complete: records, code, tests, and probes with no placehold
 - A built and booted stack: the API builds with 0 warnings and 0 errors, the generated files are current, and every scenario probe passes.
 - One more use case specified from Intent to Behavior, scaffolded into code, and checked.
 - When you specify the use case after that, follow [Write Code for a Use Case](../guide/write-code-for-a-use-case.md) to place each of its code elements with its mark, then check.
-- When the product ships another frontend, [Add a Svelte Frontend](../guide/add-a-svelte-frontend.md) and [Add an Android Frontend](../guide/add-an-android-frontend.md) declare it. The checks are documented on [Model Builder](../tools/model.md), and all commands are listed on the [command index](../tools/README.md).
+- When the product ships another frontend, [Add a Svelte Frontend](../guide/add-a-svelte-frontend.md) declares it. The checks are documented on [Model Builder](../tools/model.md), and all commands are listed on the [command index](../tools/README.md).

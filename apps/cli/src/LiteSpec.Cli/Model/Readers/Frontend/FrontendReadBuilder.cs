@@ -386,13 +386,12 @@ static class FrontendReadBuilder
 
     /// <summary>
     ///     The style the route mark was written in: the typed constant on a TypeScript
-    ///     frontend, the style the .NET reader saw on an Android frontend,
-    ///     and the declared style when the reader recorded none.
+    ///     frontend, the recorded style when a reader saw one, and the declared style otherwise.
     /// </summary>
     /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
     /// <param name="frontend">The frontend whose files are read.</param>
-    /// <param name="route">The route entry whose mark style is wanted.</param>
-    /// <param name="index">The position of the mark within the route marks, matching its recorded style.</param>
+    /// <param name="route">The route fact holding optional recorded styles.</param>
+    /// <param name="index">The zero-based mark index.</param>
     /// <returns>The mark style that applies to this route mark.</returns>
     private static MarkStyle RouteStyle(ConsumerConfig config, FrontendConfig frontend, RouteFact route, int index)
     {

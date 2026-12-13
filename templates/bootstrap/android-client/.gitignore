@@ -1,7 +1,0 @@
-bin/
-obj/
-out/
-TestResults/
-.vs/
-.idea/
-*.user

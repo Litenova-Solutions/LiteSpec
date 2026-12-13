@@ -120,7 +120,7 @@ public sealed partial class ConsumerValidatorTests
         ConsumerFixture.MutateProject(folder.Path, project =>
         {
             project["frontends"] = new JsonArray(
-                new JsonObject { ["name"] = "web", ["path"] = "apps/missing", ["platform"] = "android" });
+                new JsonObject { ["name"] = "web", ["path"] = "apps/missing", ["platform"] = "svelte" });
         });
         AssertProblem(RunConsumer(folder.Path), "frontend 'web' path 'apps/missing' does not exist");
     }

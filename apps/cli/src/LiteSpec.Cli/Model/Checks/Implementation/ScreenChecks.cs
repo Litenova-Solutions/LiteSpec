@@ -244,7 +244,7 @@ internal static class ScreenChecks
         }
     }
 
-    /// <summary>Reports each route entry outside its stack's routes root: the web routes root or the Android Screens folder. A route in no declared frontend states no root, so it is left out.</summary>
+    /// <summary>Reports each route entry outside its stack's routes root: the web routes root. A route in no declared frontend states no root, so it is left out.</summary>
     /// <param name="model">The loaded project model that holds each frontend and route element.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckRoutePlaced(ProjectModel model, List<Finding> findings)
@@ -282,14 +282,13 @@ internal static class ScreenChecks
         }
     }
 
-    /// <summary>The routes root of one frontend: the web routes root or the Android Screens folder.</summary>
+    /// <summary>The routes root of one frontend: the web routes root.</summary>
     /// <param name="frontend">The frontend whose routes root is wanted.</param>
     /// <returns>The absolute routes root, or null when the platform states none.</returns>
     private static string? RoutesRootOf(FrontendConfig frontend) =>
         frontend.Platform.ToLowerInvariant() switch
         {
             "svelte" => frontend.RoutesRoot,
-            "android" => Path.Combine(frontend.Path, "Screens"),
             _ => null,
         };
 
@@ -711,7 +710,7 @@ internal static class ScreenChecks
         return declared;
     }
 
-    /// <summary>Every authored frontend source that can name a permission: the Svelte, TypeScript and JavaScript sources beside the generated records file and client, and the .NET and Kotlin sources.</summary>
+    /// <summary>Every authored frontend source that can name a permission: the Svelte, TypeScript and JavaScript sources beside the generated records file and client, and the .NET sources.</summary>
     /// <param name="model">The loaded project model that supplies the consumer root.</param>
     /// <param name="frontend">The frontend whose sources are wanted.</param>
     /// <returns>The absolute source file paths.</returns>
@@ -732,8 +731,7 @@ internal static class ScreenChecks
                     && !string.Equals(extension, ".ts", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(extension, ".js", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(extension, ".cs", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(extension, ".razor", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(extension, ".kt", StringComparison.OrdinalIgnoreCase))
+                    && !string.Equals(extension, ".razor", StringComparison.OrdinalIgnoreCase))
                 {
                     return false;
                 }

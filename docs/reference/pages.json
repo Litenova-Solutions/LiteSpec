@@ -2013,19 +2013,6 @@
       ]
     },
     {
-      "file": "docs/guide/add-an-android-frontend.md",
-      "path": "guide/add-an-android-frontend",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Add an Android Frontend",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
       "file": "docs/guide/agent-hooks-and-mcp.md",
       "path": "guide/agent-hooks-and-mcp",
       "style": "how-to",
@@ -4605,121 +4592,6 @@
       ]
     },
     {
-      "file": "docs/packs/android/README.md",
-      "path": "packs/android/README",
-      "style": "index",
-      "area": "packs",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "Reading Order"
-      ]
-    },
-    {
-      "file": "docs/packs/android/data.md",
-      "path": "packs/android/data",
-      "style": "standard",
-      "area": "packs",
-      "title": "Mobile Data and State",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/android/device.md",
-      "path": "packs/android/device",
-      "style": "standard",
-      "area": "packs",
-      "title": "Mobile Device Capabilities",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/android/golden-slice.md",
-      "path": "packs/android/golden-slice",
-      "style": "standard",
-      "area": "packs",
-      "title": "Android Golden Slice",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/android/screens.md",
-      "path": "packs/android/screens",
-      "style": "standard",
-      "area": "packs",
-      "title": "Mobile Screens and Navigation",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/android/stack.md",
-      "path": "packs/android/stack",
-      "style": "stack",
-      "area": "packs",
-      "title": "Android Stack",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/android/structure.md",
-      "path": "packs/android/structure",
-      "style": "standard",
-      "area": "packs",
-      "title": "Mobile Structure",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/android/testing.md",
-      "path": "packs/android/testing",
-      "style": "standard",
-      "area": "packs",
-      "title": "Mobile Testing",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/android/ui-primitives.md",
-      "path": "packs/android/ui-primitives",
-      "style": "standard",
-      "area": "packs",
-      "title": "Android UI Primitives",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
       "file": "docs/packs/dotnet/README.md",
       "path": "packs/dotnet/README",
       "style": "index",
@@ -5774,11 +5646,6 @@
       "id": "svelte",
       "folder": "docs/packs/svelte",
       "kind": "frontend"
-    },
-    {
-      "id": "android",
-      "folder": "docs/packs/android",
-      "kind": "frontend"
     }
   ],
   "extensions": [
@@ -5909,20 +5776,6 @@
         "docs/packs/svelte/structure.md",
         "docs/packs/svelte/testing.md",
         "docs/packs/svelte/ui-package.md"
-      ]
-    },
-    {
-      "key": "packs/android",
-      "title": "Android Stack",
-      "files": [
-        "docs/packs/android/data.md",
-        "docs/packs/android/device.md",
-        "docs/packs/android/golden-slice.md",
-        "docs/packs/android/screens.md",
-        "docs/packs/android/stack.md",
-        "docs/packs/android/structure.md",
-        "docs/packs/android/testing.md",
-        "docs/packs/android/ui-primitives.md"
       ]
     },
     {
@@ -6145,95 +5998,6 @@
       ]
     },
     {
-      "key": "server.dotnet.android",
-      "shape": "server",
-      "stacks": [
-        "dotnet",
-        "android"
-      ],
-      "pages": [
-        "docs/core/access.md",
-        "docs/core/agent.md",
-        "docs/core/audit.md",
-        "docs/core/authoring.md",
-        "docs/core/automation.md",
-        "docs/core/backend-api.md",
-        "docs/core/backend-application.md",
-        "docs/core/backend-architecture.md",
-        "docs/core/backend-domain.md",
-        "docs/core/backend-persistence.md",
-        "docs/core/behavior.md",
-        "docs/core/concurrency.md",
-        "docs/core/designing.md",
-        "docs/core/domain-model.md",
-        "docs/core/edges.md",
-        "docs/core/evolution.md",
-        "docs/core/integrations.md",
-        "docs/core/intent.md",
-        "docs/core/jobs.md",
-        "docs/core/language.md",
-        "docs/core/layers.md",
-        "docs/core/lifecycle.md",
-        "docs/core/locale.md",
-        "docs/core/maintaining.md",
-        "docs/core/model.md",
-        "docs/core/outbox.md",
-        "docs/core/principles.md",
-        "docs/core/privacy.md",
-        "docs/core/release.md",
-        "docs/core/rulebooks.md",
-        "docs/core/scope.md",
-        "docs/core/scopes.md",
-        "docs/core/stacks.md",
-        "docs/core/system.md",
-        "docs/core/tenancy.md",
-        "docs/core/testing.md",
-        "docs/core/ui-content.md",
-        "docs/core/ui-ia.md",
-        "docs/core/ui-page-types.md",
-        "docs/core/ui-patterns.md",
-        "docs/core/ui-verification.md",
-        "docs/core/use-cases.md",
-        "docs/core/waivers.md",
-        "docs/core/writing.md",
-        "docs/packs/android/data.md",
-        "docs/packs/android/device.md",
-        "docs/packs/android/golden-slice.md",
-        "docs/packs/android/screens.md",
-        "docs/packs/android/stack.md",
-        "docs/packs/android/structure.md",
-        "docs/packs/android/testing.md",
-        "docs/packs/android/ui-primitives.md",
-        "docs/packs/dotnet/api.md",
-        "docs/packs/dotnet/application.md",
-        "docs/packs/dotnet/architecture.md",
-        "docs/packs/dotnet/config.md",
-        "docs/packs/dotnet/domain.md",
-        "docs/packs/dotnet/golden-slice.md",
-        "docs/packs/dotnet/naming.md",
-        "docs/packs/dotnet/packages.md",
-        "docs/packs/dotnet/persistence.md",
-        "docs/packs/dotnet/stack.md",
-        "docs/packs/dotnet/testing.md",
-        "docs/packs/dotnet/workspace.md",
-        "docs/quality/ci.md",
-        "docs/quality/development.md",
-        "docs/quality/operations.md",
-        "docs/quality/security.md",
-        "docs/quality/testing.md",
-        "docs/workspace/config.md",
-        "docs/workspace/dependencies.md",
-        "docs/workspace/design.md",
-        "docs/workspace/naming.md",
-        "docs/workspace/structure.md"
-      ],
-      "layers": [
-        "core",
-        "packs/dotnet",
-        "packs/android"
-      ]
-    },
-    {
       "key": "client-only.svelte",
       "shape": "client-only",
       "stacks": [
@@ -6306,81 +6070,6 @@
       "layers": [
         "core",
         "packs/svelte"
-      ]
-    },
-    {
-      "key": "client-only.android",
-      "shape": "client-only",
-      "stacks": [
-        "android"
-      ],
-      "pages": [
-        "docs/core/access.md",
-        "docs/core/agent.md",
-        "docs/core/audit.md",
-        "docs/core/authoring.md",
-        "docs/core/automation.md",
-        "docs/core/backend-api.md",
-        "docs/core/backend-application.md",
-        "docs/core/backend-architecture.md",
-        "docs/core/backend-domain.md",
-        "docs/core/backend-persistence.md",
-        "docs/core/behavior.md",
-        "docs/core/concurrency.md",
-        "docs/core/designing.md",
-        "docs/core/domain-model.md",
-        "docs/core/edges.md",
-        "docs/core/evolution.md",
-        "docs/core/integrations.md",
-        "docs/core/intent.md",
-        "docs/core/jobs.md",
-        "docs/core/language.md",
-        "docs/core/layers.md",
-        "docs/core/lifecycle.md",
-        "docs/core/locale.md",
-        "docs/core/maintaining.md",
-        "docs/core/model.md",
-        "docs/core/outbox.md",
-        "docs/core/principles.md",
-        "docs/core/privacy.md",
-        "docs/core/release.md",
-        "docs/core/rulebooks.md",
-        "docs/core/scope.md",
-        "docs/core/scopes.md",
-        "docs/core/stacks.md",
-        "docs/core/system.md",
-        "docs/core/tenancy.md",
-        "docs/core/testing.md",
-        "docs/core/ui-content.md",
-        "docs/core/ui-ia.md",
-        "docs/core/ui-page-types.md",
-        "docs/core/ui-patterns.md",
-        "docs/core/ui-verification.md",
-        "docs/core/use-cases.md",
-        "docs/core/waivers.md",
-        "docs/core/writing.md",
-        "docs/packs/android/data.md",
-        "docs/packs/android/device.md",
-        "docs/packs/android/golden-slice.md",
-        "docs/packs/android/screens.md",
-        "docs/packs/android/stack.md",
-        "docs/packs/android/structure.md",
-        "docs/packs/android/testing.md",
-        "docs/packs/android/ui-primitives.md",
-        "docs/quality/ci.md",
-        "docs/quality/development.md",
-        "docs/quality/operations.md",
-        "docs/quality/security.md",
-        "docs/quality/testing.md",
-        "docs/workspace/config.md",
-        "docs/workspace/dependencies.md",
-        "docs/workspace/design.md",
-        "docs/workspace/naming.md",
-        "docs/workspace/structure.md"
-      ],
-      "layers": [
-        "core",
-        "packs/android"
       ]
     }
   ]

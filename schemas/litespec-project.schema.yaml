@@ -85,7 +85,7 @@ properties:
     - client-only
     default: server
   stacks:
-    description: 'The stacks this project builds with: dotnet for the backend, and one per frontend from its platform (svelte or android). Required when the project claims implementation or proof; otherwise a stack is informational.'
+    description: 'The stacks this project builds with: dotnet for the backend, and one per frontend from its platform (svelte). Required when the project claims implementation or proof; otherwise a stack is informational.'
     type: array
     uniqueItems: true
     items:
@@ -93,7 +93,6 @@ properties:
       enum:
       - dotnet
       - svelte
-      - android
   stackConfig:
     description: Per-stack configuration, keyed by stack id. Each stack documents its own keys beside this schema.
     type: object
@@ -150,7 +149,6 @@ properties:
       enum:
       - dotnet
       - svelte
-      - android
     additionalProperties:
       type: object
   sync:
@@ -186,12 +184,11 @@ properties:
           - webapi-transport
           - svelte-use-case-hooks
         stack:
-          description: 'The stack the target writes for: dotnet or android write C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks supports svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
+          description: 'The stack the target writes for: dotnet writes C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks supports svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
           type: string
           enum:
           - dotnet
           - svelte
-          - android
         path:
           description: 'The folder the target writes into, relative to the consumer root. For a .NET stack the path may hold {module} for the record module name or {Module} for the same name in PascalCase, and each module writes its file into its own resolved folder; without a placeholder each module writes into <path>/<Module>/. For a TypeScript stack the target writes one file into the folder.'
           $ref: '#/$defs/projectPath'
@@ -209,7 +206,6 @@ properties:
             stack:
               enum:
               - dotnet
-              - android
           required:
           - stack
         then:
@@ -235,7 +231,6 @@ properties:
           type: string
           enum:
           - svelte
-          - android
         client:
           description: The generated API client this frontend calls. Both paths are relative to the consumer root.
           type: object
@@ -251,7 +246,7 @@ properties:
               description: The generated client folder holding contract.sha256.
               $ref: '#/$defs/projectPath'
         entryPoint:
-          description: The browser or device entry point this frontend serves. Screens it drafts and use cases it reaches are read through this entry point.
+          description: The browser entry point this frontend serves. Screens it drafts and use cases it reaches are read through this entry point.
           type: string
           pattern: '^entry-point/[a-z0-9][a-z0-9-]*$'
         routeSuite:

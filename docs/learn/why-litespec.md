@@ -26,7 +26,7 @@ It has three parts.
 
 ### A Standard: How You Build
 
-The standard defines the rules for building one [bounded-context business application](../core/scope.md). It covers how you describe product intent and behavior, with rules for code, tests, security, operations, and releases. The `dotnet` pack states the backend shape, the `svelte` and `android` packs state the frontend shapes, and each screen passes its checks before it ships.
+The standard defines the rules for building one [bounded-context business application](../core/scope.md). It covers how you describe product intent and behavior, with rules for code, tests, security, operations, and releases. The `dotnet` pack states the backend shape, the `svelte` pack states the frontend shape, and each screen passes its checks before it ships.
 
 Each rule, called a provision, carries a stable ID and states whether it binds you, offers a default you may replace, or advises you. People, agents, and tools cite the same rule instead of guessing how strictly it applies.
 
@@ -54,7 +54,7 @@ That split is deliberate. Intent and Behavior records hold the persistent specif
 
 ## Why the Scope Is Narrow
 
-LiteSpec covers one bounded-context business application: one domain, one API, and one database, with one or more frontends built from the `dotnet` backend pack and the `svelte` and `android` frontend packs.
+LiteSpec covers one bounded-context business application: one domain, one API, and one database, with one or more frontends built from the `dotnet` backend pack and the `svelte` frontend pack.
 
 That limit is deliberate. A standard for every kind of software would have to leave the big architectural choices open. LiteSpec fixes enough of the application structure to give specific guidance: how you organize code by module, aggregate, and use case, how you model a lifecycle, and how you report a refused command. Those choices leave developers and agents fewer gaps to fill and fewer reasons to invent competing patterns.
 

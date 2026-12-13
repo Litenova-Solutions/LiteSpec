@@ -150,7 +150,6 @@ public sealed class InitBootstrapTests
     /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
     [Theory(DisplayName = "init with bootstrap and another preset is a usage error")]
     [InlineData("records")]
-    [InlineData("android-client")]
     public void RefusesAnotherPresetAsAUsageError(string preset)
     {
         using var home = TestCli.Temp("init-bootstrap-home");
@@ -348,7 +347,7 @@ public sealed class InitBootstrapTests
 
         var presetDir = Path.Combine(home, "templates", "presets");
         Directory.CreateDirectory(presetDir);
-        foreach (var name in new[] { "dotnet-svelte", "android-client", "records" })
+        foreach (var name in new[] { "dotnet-svelte", "records" })
         {
             File.Copy(
                 Path.Combine(TestCli.Repository, "templates", "presets", $"{name}.yaml"),

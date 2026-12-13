@@ -6,11 +6,11 @@ namespace LiteSpec.Cli.Tests.Consumer;
 /// <summary>Consumer validator cases for project shape and stack selection.</summary>
 public sealed partial class ConsumerValidatorTests
 {
-    static TempFolder HomeRequiringAndroidForSvelte() =>
+    static TempFolder HomeRequiringDotnetForSvelte() =>
         ConsumerFixture.CreateHome(manifest =>
         {
             var svelte = (JsonObject)((JsonObject)manifest["stacks"]!)["svelte"]!;
-            svelte["requires"] = new JsonArray("android");
+            svelte["requires"] = new JsonArray("dotnet");
         });
 
     static TempFolder HomePairingSvelteWith(params string[] backends) =>
@@ -65,16 +65,16 @@ public sealed partial class ConsumerValidatorTests
         AssertClean(RunConsumer(folder.Path));
     }
 
-    /// <summary>Client-only project with android and no backend.</summary>
+    /// <summary>Client-only project with svelte and no backend.</summary>
     /// <proves>litespec/core/scope#declare-a-consumer-that-has-no-backend</proves>
-    [Fact(DisplayName = "client-only project with android and no backend")]
-    public void ClientOnlyProjectWithAndroidAndNoBackend()
+    [Fact(DisplayName = "client-only project with svelte and no backend")]
+    public void ClientOnlyProjectWithSvelteAndNoBackend()
     {
         using var folder = ConsumerFixture.Create();
         ConsumerFixture.MutateProject(folder.Path, project =>
         {
             project["shape"] = "client-only";
-            project["stacks"] = new JsonArray("android");
+            project["stacks"] = new JsonArray("svelte");
         });
         AssertClean(RunConsumer(folder.Path));
     }
@@ -88,7 +88,7 @@ public sealed partial class ConsumerValidatorTests
         ConsumerFixture.MutateProject(folder.Path, project =>
         {
             project["shape"] = "client-only";
-            project["stacks"] = new JsonArray("android", "dotnet");
+            project["stacks"] = new JsonArray("svelte", "dotnet");
         });
         AssertProblem(RunConsumer(folder.Path), "shape 'client-only' names backend stack 'dotnet'");
     }
@@ -115,12 +115,12 @@ public sealed partial class ConsumerValidatorTests
         using var folder = ConsumerFixture.Create();
         ConsumerFixture.MutateProject(folder.Path, project =>
         {
-            project["stacks"] = new JsonArray("dotnet", "android");
+            project["stacks"] = new JsonArray("dotnet", "svelte");
             project["frontends"] = new JsonArray(
-                new JsonObject { ["name"] = "desk", ["path"] = "apps/desk", ["platform"] = "android" });
+                new JsonObject { ["name"] = "web", ["path"] = "apps/web", ["platform"] = "svelte" });
         });
-        Directory.CreateDirectory(Path.Combine(folder.Path, "apps", "desk"));
-        AssertClean(RunConsumer(folder.Path));
+        Directory.CreateDirectory(Path.Combine(folder.Path, "apps", "web"));
+        AssertAbsent(RunConsumer(folder.Path), "platform 'svelte' is not a stack the project names in stacks");
     }
 
     /// <summary>Stack whose requires the project does not name.</summary>
@@ -129,9 +129,9 @@ public sealed partial class ConsumerValidatorTests
     public void StackWhoseRequiresTheProjectDoesNotName()
     {
         using var folder = ConsumerFixture.Create();
-        using var home = HomeRequiringAndroidForSvelte();
-        ConsumerFixture.MutateProject(folder.Path, project => project["stacks"] = new JsonArray("dotnet", "svelte"));
-        AssertProblem(RunConsumer(folder.Path, home), "stack 'svelte' requires 'android'");
+        using var home = HomeRequiringDotnetForSvelte();
+        ConsumerFixture.MutateProject(folder.Path, project => project["stacks"] = new JsonArray("svelte"));
+        AssertProblem(RunConsumer(folder.Path, home), "stack 'svelte' requires 'dotnet'");
     }
 
     /// <summary>Stack whose requires the project names.</summary>
@@ -140,9 +140,9 @@ public sealed partial class ConsumerValidatorTests
     public void StackWhoseRequiresTheProjectNames()
     {
         using var folder = ConsumerFixture.Create();
-        using var home = HomeRequiringAndroidForSvelte();
-        ConsumerFixture.MutateProject(folder.Path, project => project["stacks"] = new JsonArray("dotnet", "svelte", "android"));
-        AssertAbsent(RunConsumer(folder.Path, home), "requires 'android'");
+        using var home = HomeRequiringDotnetForSvelte();
+        ConsumerFixture.MutateProject(folder.Path, project => project["stacks"] = new JsonArray("dotnet", "svelte"));
+        AssertAbsent(RunConsumer(folder.Path, home), "requires 'dotnet'");
     }
 
     /// <summary>Frontend stack whose pairsWith excludes the backend.</summary>

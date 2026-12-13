@@ -29,7 +29,7 @@ Size is the record set the project carries. A small project carries the core rec
 
 Shape is the deployment boundary. A server project names one backend stack. A client-only project names none and records a decision naming the surfaces left without coverage: persistence, the HTTP API, and API testing have no target without a server, while the domain model and the backend architecture, domain, and application pages the manifest lists under shapes still apply.
 
-A stack is the technology choice for the backend or for one frontend. A project names one stack per frontend, such as svelte or android. Each stack decides which technology pages and checks apply, covering its folder and every folder above it, as the [stacks page](stacks.md) states. A preset fills in a common combination of these choices; the project record holds the result either way.
+A stack is the technology choice for the backend or for one frontend. A project names one stack per frontend, such as svelte. Each stack decides which technology pages and checks apply, covering its folder and every folder above it, as the [stacks page](stacks.md) states. A preset fills in a common combination of these choices; the project record holds the result either way.
 
 ### Layer Claims
 

@@ -25,8 +25,8 @@ An aggregate or module name is no reason for a route.
 
 Claimwick's expense list serves "Find one expense among many and open it." Its expense form serves "Submit one expense with its receipt." The list leaves workspace settings alone, and the form leaves reports alone. A patron's borrow screen serves "Borrow one book with a hold," and the holds screen serves "Find a waiting hold and collect it."
 
-On a phone the same discipline holds.
-Each Android screen serves one job, and a settings hub list opens one focused drill-down screen per configuration facet.
+On a phone the same discipline holds, and each screen serves one job.
+A settings hub list opens one focused drill-down screen per configuration facet.
 
 ### The Sitemap and Jobs Table
 

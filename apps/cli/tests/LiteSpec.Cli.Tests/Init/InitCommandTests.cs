@@ -37,7 +37,6 @@ public sealed class InitCommandTests
     /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
     [Theory(DisplayName = "init writes the frontend UI block only for a controlled web frontend")]
     [InlineData("dotnet-svelte", true)]
-    [InlineData("android-client", false)]
     [InlineData("records", false)]
     public void InitKeepsTheUiPackageOnlyForControlledFrontends(string preset, bool expected)
     {
@@ -53,47 +52,11 @@ public sealed class InitCommandTests
         Assert.False(project.ContainsKey("ui"));
     }
 
-    /// <summary>Init with the Android preset writes no requirement naming the route suite.</summary>
-    /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
-    [Fact(DisplayName = "init with the Android preset writes no requirement naming the route suite")]
-    public void AndroidClientWritesNoRouteSuiteRequirement()
-    {
-        using var consumer = TestCli.Temp("init-android-ui");
-
-        var result = TestCli.Run("init", "--preset", "android-client", "--size", "small", "--root", consumer.Path);
-
-        Assert.Equal(0, result.Status);
-        var folder = Path.Combine(consumer.Path, ".litespec", "intent", "requirements");
-        var namingRouteSuite = Directory.GetFiles(folder, "*.yaml", SearchOption.AllDirectories)
-            .Where(file => File.ReadAllText(file).Contains("route-suite", StringComparison.Ordinal))
-            .ToList();
-        Assert.Empty(namingRouteSuite);
-    }
-
-    /// <summary>Init with the Android preset writes the four token limit requirements.</summary>
-    /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
-    [Fact(DisplayName = "init with the Android preset writes the four token limit requirements")]
-    public void AndroidClientWritesTheTokenLimitRequirements()
-    {
-        using var consumer = TestCli.Temp("init-android-ui");
-
-        var result = TestCli.Run("init", "--preset", "android-client", "--size", "small", "--root", consumer.Path);
-
-        Assert.Equal(0, result.Status);
-        var folder = Path.Combine(consumer.Path, ".litespec", "intent", "requirements");
-        var stems = Directory.GetDirectories(folder)
-            .Select(Path.GetFileName)
-            .Order(StringComparer.Ordinal)
-            .ToList();
-        Assert.Equal(["ui-chart-series", "ui-control-boundary", "ui-focus-indicator", "ui-text-contrast"], stems);
-    }
-
     /// <summary>Init writes a project file that validates against the project schema for each preset.</summary>
     /// <param name="preset">The preset name that selects the stack combination.</param>
     /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
     /// <proves>litespec/core/scope#claim-the-record-layers-the-project-uses</proves>
     [Theory(DisplayName = "init writes a project file that validates against the project schema for each preset")]
-    [InlineData("android-client")]
     [InlineData("dotnet-svelte")]
     [InlineData("records")]
     public void InitOutputValidatesAgainstTheProjectSchema(string preset)
@@ -535,8 +498,6 @@ public sealed class InitCommandTests
     [Theory(DisplayName = "init writes a project file from each preset")]
     [InlineData("dotnet-svelte", "small", "server", "dotnet,svelte", "web", "apps/web", "svelte")]
     [InlineData("dotnet-svelte", "large", "server", "dotnet,svelte", "web", "apps/web", "svelte")]
-    [InlineData("android-client", "small", "client-only", "android", "android", "apps/mobile/src/testshop.Android", "android")]
-    [InlineData("android-client", "large", "client-only", "android", "android", "apps/mobile/src/testshop.Android", "android")]
     public void WritesProjectFileFromPreset(
         string preset, string size, string shape, string stacks, string frontend, string path, string platform)
     {
@@ -625,7 +586,7 @@ public sealed class InitCommandTests
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown preset 'nope'", result.Stderr);
-        Assert.Contains("android-client, dotnet-svelte, records", result.Stderr);
+        Assert.Contains("dotnet-svelte, records", result.Stderr);
         Assert.False(File.Exists(Path.Combine(consumer.Path, ".litespec/project.yaml")));
     }
 
@@ -745,7 +706,7 @@ public sealed class InitCommandTests
 
         var presetDir = Path.Combine(home, "templates", "presets");
         Directory.CreateDirectory(presetDir);
-        foreach (var name in new[] { "dotnet-svelte", "android-client", "records" })
+        foreach (var name in new[] { "dotnet-svelte", "records" })
         {
             File.Copy(
                 Path.Combine(TestCli.Repository, "templates", "presets", $"{name}.yaml"),

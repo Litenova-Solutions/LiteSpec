@@ -29,7 +29,7 @@ A behavioral pattern category names a recurring interface job in stack-agnostic 
 
 **Headless Library** carries pure deterministic query, filter, sort, and paging helpers with no rendering of their own. A stack pack ships those helpers beside its registry items so every list in the product pages through the same tested logic.
 
-The `svelte` pack maps these categories to the items in the [Svelte UI Registry](../packs/svelte/ui-package.md). A future `react` pack or an `android` pack maps the same eight categories to its own idiomatic items and keeps the same invariants. Adding a category to this page adds one mapping obligation to each pack, and removing one removes it from each pack.
+The `svelte` pack maps these categories to the items in the [Svelte UI Registry](../packs/svelte/ui-package.md). A future pack maps the same eight categories to its own idiomatic items and keeps the same invariants. Adding a category to this page adds one mapping obligation to each pack, and removing one removes it from each pack.
 
 ### Multi-Option UX Decision Guides
 

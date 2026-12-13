@@ -2,7 +2,6 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Cli.Model.Readers.Dotnet.Scenarios;
-using LiteSpec.Cli.Model.Readers.Dotnet.Screens;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
 
@@ -74,27 +73,6 @@ public sealed class ReaderProblemsTests
         Assert.Equal("reader-missing", problem.Code);
         Assert.EndsWith("BrokenScenarios.cs", problem.Path);
         Assert.Contains("could not be parsed", problem.Message);
-    }
-
-    /// <summary>An unparsable Android screen file reports one reader-missing finding naming the file.</summary>
-    /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
-    [Fact]
-    public void UnparsableScreenFileReportsReaderMissing()
-    {
-        using var temp = TestCli.Temp("reader-problems");
-        Directory.CreateDirectory(temp.Path);
-        File.WriteAllText(
-            Path.Combine(temp.Path, "BrokenActivity.cs"),
-            "public sealed class BrokenActivity : Activity { public void Open( { }");
-        var frontend = new FrontendConfig("mobile", temp.Path, "android");
-
-        var read = DotnetScreenReader.ReadWithProblems(frontend);
-        var problem = Assert.Single(read.Problems);
-
-        Assert.Equal("reader-missing", problem.Code);
-        Assert.EndsWith("BrokenActivity.cs", problem.Path);
-        Assert.Contains("could not be parsed", problem.Message);
-        Assert.Empty(read.Routes);
     }
 
     /// <summary>A record file that does not parse reports record-invalid naming the file, the parser error and its line.</summary>

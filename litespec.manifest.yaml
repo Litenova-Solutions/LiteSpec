@@ -10,9 +10,6 @@ stacks:
   svelte:
     folder: docs/packs/svelte
     kind: frontend
-  android:
-    folder: docs/packs/android
-    kind: frontend
 shapes:
   server:
     backendStacks: 1
@@ -76,7 +73,6 @@ extensions:
     - litespec-sync-status
 stack:
   dotnet: '11'
-  android: '36'
   postgresql: '18'
   sqlite: '3'
   node: 24.22.0

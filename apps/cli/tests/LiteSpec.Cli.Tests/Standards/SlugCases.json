@@ -308,10 +308,6 @@
         "slug":  "apply-http-version-preconditions"
     },
     {
-        "heading":  "Apply Insets from WindowInsets",
-        "slug":  "apply-insets-from-windowinsets"
-    },
-    {
         "heading":  "Apply Item-Read Authorization",
         "slug":  "apply-item-read-authorization"
     },
@@ -788,10 +784,6 @@
         "slug":  "build-the-server-query-cache-per-request"
     },
     {
-        "heading":  "Build with .NET for Android",
-        "slug":  "build-with-net-for-android"
-    },
-    {
         "heading":  "Building the Model",
         "slug":  "building-the-model"
     },
@@ -838,10 +830,6 @@
     {
         "heading":  "Call the Marked Act from Each Command Handler",
         "slug":  "call-the-marked-act-from-each-command-handler"
-    },
-    {
-        "heading":  "Call the Server Only Through the Generated Client",
-        "slug":  "call-the-server-only-through-the-generated-client"
     },
     {
         "heading":  "Caller",
@@ -1320,10 +1308,6 @@
         "slug":  "copy-only-runtime-files"
     },
     {
-        "heading":  "Copy Picked Media into the App",
-        "slug":  "copy-picked-media-into-the-app"
-    },
-    {
         "heading":  "Core",
         "slug":  "core"
     },
@@ -1492,10 +1476,6 @@
         "slug":  "declare-one-mark-style"
     },
     {
-        "heading":  "Declare Only Used Permissions",
-        "slug":  "declare-only-used-permissions"
-    },
-    {
         "heading":  "Declare Operation Metadata in the Contract",
         "slug":  "declare-operation-metadata-in-the-contract"
     },
@@ -1568,10 +1548,6 @@
         "slug":  "declare-a-smaller-collection-maximum"
     },
     {
-        "heading":  "Declare the Android Stack",
-        "slug":  "declare-the-android-stack"
-    },
-    {
         "heading":  "Declare the Application Tree",
         "slug":  "declare-the-application-tree"
     },
@@ -1598,10 +1574,6 @@
     {
         "heading":  "Declare the Kind of Every Aggregate",
         "slug":  "declare-the-kind-of-every-aggregate"
-    },
-    {
-        "heading":  "Declare the Mobile Solution Tree",
-        "slug":  "declare-the-mobile-solution-tree"
     },
     {
         "heading":  "Declare the Release Stage",
@@ -1954,10 +1926,6 @@
     {
         "heading":  "Domain-Driven Design",
         "slug":  "domain-driven-design"
-    },
-    {
-        "heading":  "Draw Edge to Edge with Insets",
-        "slug":  "draw-edge-to-edge-with-insets"
     },
     {
         "heading":  "Drawer Beside the List",
@@ -2416,10 +2384,6 @@
         "slug":  "follow-the-local-pattern-before-the-model-query"
     },
     {
-        "heading":  "Follow the System Back Gesture",
-        "slug":  "follow-the-system-back-gesture"
-    },
-    {
         "heading":  "Follow the Validation Message Grammar",
         "slug":  "follow-the-validation-message-grammar"
     },
@@ -2680,10 +2644,6 @@
         "slug":  "hold-approval-behind-open-questions"
     },
     {
-        "heading":  "Hold Audio Focus While Playing Sound",
-        "slug":  "hold-audio-focus-while-playing-sound"
-    },
-    {
         "heading":  "Hold Back Example Rows from the Implementing Worker",
         "slug":  "hold-back-example-rows-from-the-implementing-worker"
     },
@@ -2724,16 +2684,8 @@
         "slug":  "honest-opinion"
     },
     {
-        "heading":  "Honor Reduced Motion",
-        "slug":  "honor-reduced-motion"
-    },
-    {
         "heading":  "Honor the Declared Consistency Mode",
         "slug":  "honor-the-declared-consistency-mode"
-    },
-    {
-        "heading":  "Host Screens in One Activity",
-        "slug":  "host-screens-in-one-activity"
     },
     {
         "heading":  "How Intent Reaches Behavior",
@@ -3008,10 +2960,6 @@
         "slug":  "keep-aggregate-names-unique-across-the-project"
     },
     {
-        "heading":  "Keep Android Outside the UI Contract",
-        "slug":  "keep-android-outside-the-ui-contract"
-    },
-    {
         "heading":  "Keep Application Dependencies Narrow",
         "slug":  "keep-application-dependencies-narrow"
     },
@@ -3108,10 +3056,6 @@
         "slug":  "keep-consumer-documentation-at-the-root"
     },
     {
-        "heading":  "Keep Core Projects Platform-Free",
-        "slug":  "keep-core-projects-platform-free"
-    },
-    {
         "heading":  "Keep Cross-Aggregate Rules on a Rule Page",
         "slug":  "keep-cross-aggregate-rules-on-a-rule-page"
     },
@@ -3134,10 +3078,6 @@
     {
         "heading":  "Keep Destructive Commands Out of the Primary Place",
         "slug":  "keep-destructive-commands-out-of-the-primary-place"
-    },
-    {
-        "heading":  "Keep Device Work in the Foreground",
-        "slug":  "keep-device-work-in-the-foreground"
     },
     {
         "heading":  "Keep Documentation Directories Out of Build-Artifact Ignore Rules",
@@ -3366,10 +3306,6 @@
     {
         "heading":  "Keep Permission and Entry Point Sets to Entries",
         "slug":  "keep-permission-and-entry-point-sets-to-entries"
-    },
-    {
-        "heading":  "Keep Persisted State in App-Private Storage",
-        "slug":  "keep-persisted-state-in-app-private-storage"
     },
     {
         "heading":  "Keep Personal Data Out of Logs",
@@ -3828,10 +3764,6 @@
         "slug":  "load-nothing-from-a-third-party-origin"
     },
     {
-        "heading":  "Load Persisted State Once",
-        "slug":  "load-persisted-state-once"
-    },
-    {
         "heading":  "Load Route Data Before Rendering",
         "slug":  "load-route-data-before-rendering"
     },
@@ -4056,10 +3988,6 @@
         "slug":  "meet-release-readiness-gates"
     },
     {
-        "heading":  "Meet Touch and Text Accessibility",
-        "slug":  "meet-touch-and-text-accessibility"
-    },
-    {
         "heading":  "Menu of a Row\u0027s Commands",
         "slug":  "menu-of-a-rows-commands"
     },
@@ -4086,10 +4014,6 @@
     {
         "heading":  "Mirror the Backend Use Case Path in Kebab Case",
         "slug":  "mirror-the-backend-use-case-path-in-kebab-case"
-    },
-    {
-        "heading":  "Mobile Stacks",
-        "slug":  "mobile-stacks"
     },
     {
         "heading":  "Model Child Entities as Sealed Classes",
@@ -4556,10 +4480,6 @@
         "slug":  "organize-features-by-module-and-use-case"
     },
     {
-        "heading":  "Organize Screens by Module",
-        "slug":  "organize-screens-by-module"
-    },
-    {
         "heading":  "Organize a Frontend into Frame, Routes, and Modules",
         "slug":  "organize-a-frontend-into-frame-routes-and-modules"
     },
@@ -4586,10 +4506,6 @@
     {
         "heading":  "Own Each Layer\u0027s Contract Types",
         "slug":  "own-each-layers-contract-types"
-    },
-    {
-        "heading":  "Own Navigation in One Controller",
-        "slug":  "own-navigation-in-one-controller"
     },
     {
         "heading":  "Own Scenario Data",
@@ -4704,10 +4620,6 @@
         "slug":  "patterns-and-page-types"
     },
     {
-        "heading":  "Pause Media in the Background",
-        "slug":  "pause-media-in-the-background"
-    },
-    {
         "heading":  "Permission",
         "slug":  "permission"
     },
@@ -4740,16 +4652,8 @@
         "slug":  "phone-navigation"
     },
     {
-        "heading":  "Pickers, Permissions, and Focus",
-        "slug":  "pickers-permissions-and-focus"
-    },
-    {
         "heading":  "Picking a Period",
         "slug":  "picking-a-period"
-    },
-    {
-        "heading":  "Pin Every Android Binding Package",
-        "slug":  "pin-every-android-binding-package"
     },
     {
         "heading":  "Pin Every Dependency Centrally",
@@ -4810,10 +4714,6 @@
     {
         "heading":  "Place One Component per File",
         "slug":  "place-one-component-per-file"
-    },
-    {
-        "heading":  "Place Platform Adapters in the Platform Project",
-        "slug":  "place-platform-adapters-in-the-platform-project"
     },
     {
         "heading":  "Place Realtime Code at Outer Boundaries",
@@ -4914,10 +4814,6 @@
     {
         "heading":  "Prefer Local Code Until Reuse Is Real",
         "slug":  "prefer-local-code-until-reuse-is-real"
-    },
-    {
-        "heading":  "Prefer Permissionless System Pickers",
-        "slug":  "prefer-permissionless-system-pickers"
     },
     {
         "heading":  "Prefer UTC Schedules",
@@ -5134,10 +5030,6 @@
     {
         "heading":  "Prove Scenarios with Tests",
         "slug":  "prove-scenarios-with-tests"
-    },
-    {
-        "heading":  "Prove Screens on a Device or Emulator",
-        "slug":  "prove-screens-on-a-device-or-emulator"
     },
     {
         "heading":  "Prove UI Behavior and Appearance",
@@ -5808,10 +5700,6 @@
         "slug":  "record-the-classification"
     },
     {
-        "heading":  "Record the Minimum Android Version",
-        "slug":  "record-the-minimum-android-version"
-    },
-    {
         "heading":  "Record the Operation Trace Identity",
         "slug":  "record-the-operation-trace-identity"
     },
@@ -6100,10 +5988,6 @@
         "slug":  "release-indexes"
     },
     {
-        "heading":  "Release Media with Its Screen",
-        "slug":  "release-media-with-its-screen"
-    },
-    {
         "heading":  "Release Model",
         "slug":  "release-model"
     },
@@ -6170,10 +6054,6 @@
     {
         "heading":  "Render on the Client Only",
         "slug":  "render-on-the-client-only"
-    },
-    {
-        "heading":  "Render with the Platform\u0027s Own Views",
-        "slug":  "render-with-the-platforms-own-views"
     },
     {
         "heading":  "Rendering Bindings",
@@ -6254,10 +6134,6 @@
     {
         "heading":  "Represent Route States",
         "slug":  "represent-route-states"
-    },
-    {
-        "heading":  "Request a Permission at the Point of Use",
-        "slug":  "request-a-permission-at-the-point-of-use"
     },
     {
         "heading":  "Requeue Expired Claims",
@@ -7084,10 +6960,6 @@
         "slug":  "share-one-production-faithful-integration-harness"
     },
     {
-        "heading":  "Shared Mobile Pages",
-        "slug":  "shared-mobile-pages"
-    },
-    {
         "heading":  "Shared Web Pages",
         "slug":  "shared-web-pages"
     },
@@ -7756,10 +7628,6 @@
         "slug":  "test-the-core-without-a-browser"
     },
     {
-        "heading":  "Test the Core as Plain .NET",
-        "slug":  "test-the-core-as-plain-net"
-    },
-    {
         "heading":  "Test the Resource Authorization Matrix",
         "slug":  "test-the-resource-authorization-matrix"
     },
@@ -7992,10 +7860,6 @@
         "slug":  "the-litespec-release"
     },
     {
-        "heading":  "The Mobile Tree",
-        "slug":  "the-mobile-tree"
-    },
-    {
         "heading":  "The Model Builder",
         "slug":  "the-model-builder"
     },
@@ -8122,10 +7986,6 @@
     {
         "heading":  "The Short Answer",
         "slug":  "the-short-answer"
-    },
-    {
-        "heading":  "The Single Activity",
-        "slug":  "the-single-activity"
     },
     {
         "heading":  "The Spec Wins Where Intent Has Spoken",
@@ -8712,10 +8572,6 @@
         "slug":  "use-a-shared-layout-for-a-shell"
     },
     {
-        "heading":  "Use the Android Back Dispatcher",
-        "slug":  "use-the-android-back-dispatcher"
-    },
-    {
         "heading":  "Use the Canonical Root Tree",
         "slug":  "use-the-canonical-root-tree"
     },
@@ -8762,10 +8618,6 @@
     {
         "heading":  "Use the Layer Status Vocabulary",
         "slug":  "use-the-layer-status-vocabulary"
-    },
-    {
-        "heading":  "Use the Mobile Solution Tree",
-        "slug":  "use-the-mobile-solution-tree"
     },
     {
         "heading":  "Use the Operation Folder Layout",

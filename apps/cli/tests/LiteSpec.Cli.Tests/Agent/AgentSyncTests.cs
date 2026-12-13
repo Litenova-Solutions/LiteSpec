@@ -50,12 +50,10 @@ public sealed class AgentSyncTests
         Assert.Contains("Before adding, designing, or restructuring an Application use case, handler, reaction, job, read model, endpoint, MCP tool, port, or persistence slice, read `.agents/skills/litespec-application-design/SKILL.md`.", agents, StringComparison.Ordinal);
 
         Assert.False(File.Exists(Path.Combine(temp.Path, ".claude", "rules", "svelte.md")), "no svelte rules");
-        Assert.False(File.Exists(Path.Combine(temp.Path, ".claude", "rules", "android.md")), "no android rules");
 
         foreach (var file in RuleFiles(temp.Path))
         {
             var text = File.ReadAllText(file);
-            Assert.DoesNotContain("litespec/packs/android#", text, StringComparison.Ordinal);
             Assert.DoesNotContain("litespec/packs/svelte#", text, StringComparison.Ordinal);
         }
 

@@ -467,9 +467,7 @@ static partial class AgentSyncCommand
     internal static bool IsFrontendArea(Area area) =>
         string.Equals(area.Kind, "frontend", StringComparison.OrdinalIgnoreCase)
         || string.Equals(area.Id, SvelteStackId, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(area.Id, "android", StringComparison.OrdinalIgnoreCase)
-        || area.Folder.EndsWith("/svelte", StringComparison.OrdinalIgnoreCase)
-        || area.Folder.EndsWith("/android", StringComparison.OrdinalIgnoreCase);
+        || area.Folder.EndsWith("/svelte", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether the entry governs the frontend or a user interface page: a frontend-ui or frontend-data concern, a user interface page, or the locale page.</summary>
     /// <param name="entry">The provision entry.</param>
@@ -495,8 +493,7 @@ static partial class AgentSyncCommand
             }
         }
 
-        if (folder.EndsWith("/svelte", StringComparison.OrdinalIgnoreCase)
-            || folder.EndsWith("/android", StringComparison.OrdinalIgnoreCase))
+        if (folder.EndsWith("/svelte", StringComparison.OrdinalIgnoreCase))
         {
             return page.StartsWith("docs/core/ui-", StringComparison.Ordinal)
                 || string.Equals(page, "docs/core/locale.md", StringComparison.Ordinal);
@@ -583,7 +580,6 @@ static partial class AgentSyncCommand
     {
         "svelte" or "react" => "apps/web/src/**/*",
         "blazor" => "apps/web/**/*",
-        "android" => "apps/android/**/*",
         _ => $"apps/{stack.ToLowerInvariant()}/**/*",
     };
 
@@ -720,10 +716,6 @@ static partial class AgentSyncCommand
             {
                 globs.Add(folder + "/src/routes/**");
             }
-            else if (frontend.Platform == "android")
-            {
-                globs.Add(folder + "/**/Screens/**");
-            }
             else
             {
                 globs.Add(folder + "/**/*");
@@ -733,7 +725,6 @@ static partial class AgentSyncCommand
         if (globs.Count == 0)
         {
             globs.Add("apps/web/src/routes/**");
-            globs.Add("apps/**/Screens/**");
         }
 
         return globs.Distinct(StringComparer.Ordinal).OrderBy(glob => glob, StringComparer.Ordinal).ToList();

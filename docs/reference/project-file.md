@@ -13,7 +13,7 @@ The [supported scope](../core/scope.md) page lists which sizes, shapes, stacks, 
 | Path | `.litespec/project.yaml` at the consumer root |
 | Schema | `schemas/litespec-project.schema.yaml` in the pinned release |
 | Template | `templates/consumer/project.yaml` in the release the tool carries |
-| Presets | `templates/presets/android-client.yaml`, `templates/presets/dotnet-svelte.yaml`, `templates/presets/records.yaml` |
+| Presets | `templates/presets/dotnet-svelte.yaml`, `templates/presets/records.yaml` |
 
 `litespec init` merges the template with one preset, and fills the size, name, and reviewed release. `litespec model check` validates the written file against the schema, then runs the selection checks below. The model builder reads the paths, `stackConfig`, size, shape, and stacks from the same file.
 
@@ -89,7 +89,7 @@ The template names the project as `__PROJECT__` in paths and package names. `lit
 .litespec/project.yaml: template placeholder '__PROJECT__' is not filled [litespec/core/scope#select-a-size-a-shape-and-stacks]
 ```
 
-A preset with no controlled web frontend, such as `android-client`, carries no shared package, so `litespec init` removes `ui` from the written file in that case.
+A preset with no controlled web frontend, such as `records`, carries no shared package, so `litespec init` removes `ui` from the written file in that case.
 
 ### A Complete Example
 
@@ -132,7 +132,7 @@ frontends:
 selectedExtensions: []
 ```
 
-The `android-client` preset differs in shape, stacks, frontends, and the shared package: it selects shape `client-only`, stack `android`, and one `android` frontend `android` at `apps/mobile/src/{name}.Android`, with no `ui` and no `uiPatterns`. The [init](../tools/init.md) page lists each preset; the records preset selects shape `server`, the `intent` and `behavior` layers, and no stacks or frontends.
+The [init](../tools/init.md) page lists each preset; the `records` preset selects shape `server`, the `intent` and `behavior` layers, and no stacks or frontends.
 
 ### Validation Errors
 
@@ -147,8 +147,8 @@ The `android-client` preset differs in shape, stacks, frontends, and the shared 
 | A client-only project names a backend stack | `.litespec/project.yaml: shape 'client-only' names backend stack 'dotnet'; a client-only project names no backend stack [litespec/core/scope#select-a-size-a-shape-and-stacks]` |
 | A server names zero or two backend stacks | `.litespec/project.yaml: stacks name 0 backend stacks; name exactly one of dotnet [litespec/core/scope#select-a-size-a-shape-and-stacks]` |
 | An extension id is unknown | `.litespec/project.yaml: extensions 'search' is not an extension in the pinned LiteSpec release; known ids are ai-mcp, compat, delivery, plans, realtime` |
-| A frontend declares no platform | `.litespec/project.yaml: frontend 'web' declares no 'platform'; one of svelte, android is required [litespec/core/scope#select-a-size-a-shape-and-stacks]` |
-| A frontend names a stack the project does not select | `.litespec/project.yaml: frontend 'web' platform 'android' is not a stack the project names in stacks [litespec/core/scope#select-a-size-a-shape-and-stacks]` |
+| A frontend declares no platform | `.litespec/project.yaml: frontend 'web' declares no 'platform'; one of svelte is required [litespec/core/scope#select-a-size-a-shape-and-stacks]` |
+| A frontend names a stack the project does not select | `.litespec/project.yaml: frontend 'web' platform 'svelte' is not a stack the project names in stacks [litespec/core/scope#select-a-size-a-shape-and-stacks]` |
 | A controlled frontend has no shared package | `.litespec/project.yaml: 1 controlled frontend(s) and no 'ui.package'; the shared UI package every controlled web frontend composes is undeclared` |
 | A configured path does not exist | `.litespec/project.yaml: paths.docs 'docs' does not exist; the page scan finds no record to check` |
 
@@ -156,4 +156,4 @@ The last row stands for every configured path: the message names the field, the 
 
 ## Notes
 
-The fields are stated in `schemas/litespec-project.schema.yaml` and the consumer template. The init behavior follows `apps/cli/src/LiteSpec.Cli/Init/InitCommand.cs`. The validation messages follow `apps/cli/src/LiteSpec.Cli/Model/Consumer/ProjectFileChecks.cs` and `apps/cli/src/LiteSpec.Cli/Model/Consumer/GlossaryChecks.cs`. The path defaults follow `apps/cli/src/LiteSpec.Cli/Model/Configuration/ConsumerConfig.cs`. The presets are `templates/presets/dotnet-svelte.yaml`, `templates/presets/android-client.yaml`, and `templates/presets/records.yaml`, read with `templates/consumer/project.yaml`. Example sections stay within 120 words. The project file carries no setting for that bound.
+The fields are stated in `schemas/litespec-project.schema.yaml` and the consumer template. The init behavior follows `apps/cli/src/LiteSpec.Cli/Init/InitCommand.cs`. The validation messages follow `apps/cli/src/LiteSpec.Cli/Model/Consumer/ProjectFileChecks.cs` and `apps/cli/src/LiteSpec.Cli/Model/Consumer/GlossaryChecks.cs`. The path defaults follow `apps/cli/src/LiteSpec.Cli/Model/Configuration/ConsumerConfig.cs`. The presets are `templates/presets/dotnet-svelte.yaml` and `templates/presets/records.yaml`, read with `templates/consumer/project.yaml`. Example sections stay within 120 words. The project file carries no setting for that bound.

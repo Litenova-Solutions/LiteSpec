@@ -68,11 +68,10 @@ The Standard group holds the `core`, `packs`, `quality`, `workspace`, and `ext` 
 
 ### Packs
 
-Each pack binds one stack to its technology: the .NET pack for the backend, and the Svelte and Android packs for the frontends. A project applies only the packs its stacks select. See the [Packs overview](packs/README.md) for the list.
+Each pack binds one stack to its technology: the .NET pack for the backend, and the Svelte pack for the frontend. A project applies only the packs its stacks select. See the [Packs overview](packs/README.md) for the list.
 
 - [.NET Stack](packs/dotnet/stack.md): what the .NET backend binding covers and what the builder reads.
 - [Svelte Stack](packs/svelte/stack.md): what the Svelte web binding covers and what the builder reads.
-- [Android Stack](packs/android/stack.md): the .NET for Android binding, its version pins, and its checks.
 
 ### Implementation
 
@@ -185,7 +184,6 @@ Tutorials take you to a first working result; how-to guides solve one stated pro
 - [Install the CLI](guide/install-the-cli.md): install the command line for a consumer repository or a machine, by every method a release ships.
 - [Start with Records Only](guide/start-with-records-only.md): claim the Intent and Behavior records alone, and check them with the model check and the book.
 - [Add a Svelte Frontend](guide/add-a-svelte-frontend.md): declare a Svelte frontend on the web stack.
-- [Add an Android Frontend](guide/add-an-android-frontend.md): declare a native Android app built with .NET for Android.
 - [Write a Problem](guide/write-a-problem.md): write one problem with its failure cases, evidence and resolution criteria.
 - [Write a Feature](guide/write-a-feature.md): write one feature with its requirements and the problem it answers.
 - [Write a Constraint](guide/write-a-constraint.md): write one outside rule with its sources, its scope, its rules and the requirements that hold its effect.

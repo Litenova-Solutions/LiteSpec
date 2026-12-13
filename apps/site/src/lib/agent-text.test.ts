@@ -251,10 +251,8 @@ describe("UI Registry links", () => {
   });
 
   it("leaves the UI Registry out of a selection with no svelte stack", () => {
-    for (const key of ["server.dotnet", "client-only.android"]) {
-      const selection = selections().find((entry) => selectionKey(entry) === key)!;
-      assert.ok(!selectionLlmsText(selection).includes("## UI Registry"), key);
-    }
+    const selection = selections().find((entry) => selectionKey(entry) === "server.dotnet")!;
+    assert.ok(!selectionLlmsText(selection).includes("## UI Registry"), "server.dotnet");
   });
 });
 

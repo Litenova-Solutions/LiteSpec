@@ -15,8 +15,7 @@ public sealed class LayoutTests
         {
           "stacks": {
             "dotnet": { "folder": "docs/packs/dotnet", "kind": "backend" },
-            "svelte": { "folder": "docs/packs/svelte", "kind": "frontend" },
-            "android": { "folder": "docs/packs/android", "kind": "frontend" }
+            "svelte": { "folder": "docs/packs/svelte", "kind": "frontend" }
           },
           "shapes": {
             "server": { "backendStacks": 1 },
@@ -42,7 +41,6 @@ public sealed class LayoutTests
         Page(root, "docs/packs/svelte/stack.md");
         Page(root, "docs/packs/svelte/data.md");
         Page(root, "docs/packs/svelte/ext/native.md");
-        Page(root, "docs/packs/android/stack.md");
         Page(root, "docs/ext/delivery.md");
         StandardsFixture.Write(root, "docs/packs/dotnet/notes.txt", "not a page\n");
     }
@@ -85,7 +83,6 @@ public sealed class LayoutTests
     {
         Assert.Equal("backend", StackSelection.KindFor("docs/packs/dotnet"));
         Assert.Equal("frontend", StackSelection.KindFor("docs/packs/svelte"));
-        Assert.Equal("frontend", StackSelection.KindFor("docs/packs/android"));
         Assert.Equal("", StackSelection.KindFor("docs/core"));
         Assert.Equal("", StackSelection.KindFor("docs/packs"));
     }

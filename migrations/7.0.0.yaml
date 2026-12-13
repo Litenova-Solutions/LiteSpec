@@ -292,7 +292,7 @@ extensionsFolded: [audit, tenancy, concurrency, jobs, outbox, integrations, loca
 extensionsRetired: [cache, customer-rules, devices, queues]
 stacksRemoved: [blazor, react]
 packChanges:
-- The Blazor and React stacks are removed; select the dotnet, svelte or android stack.
+- The Blazor and React stacks are removed; select the dotnet or svelte stack.
 - Every module holds Domain, Application, Ports, Infrastructure and WebApi at its top; the slice layout and the layer-projects extension are removed.
 - The knowledge-area record type is now rulebook with id rulebook/<name>, and reference-data is now rule-table with id rule-table/<rulebook>.<table>; the behavior folder knowledge/ is now rulebooks/ and the typed folder reference-data/ is now rule-tables/.
 - Each aggregate holds its root file, its repository interface, and States/, Entities/, Values/, Snapshots/, Policies/, Events/, Exceptions/ and UseCases/{UseCase}/ folders under its Domain/ folder; Parts/ and Facts/ are removed, and an aggregate of 10 or fewer files may omit UseCases/.

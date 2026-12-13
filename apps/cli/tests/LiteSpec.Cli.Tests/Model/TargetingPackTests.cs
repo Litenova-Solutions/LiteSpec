@@ -18,7 +18,6 @@ public sealed class TargetingPackTests
     [InlineData("net8.0", 8, 0)]
     [InlineData("net6.0", 6, 0)]
     [InlineData("net8.0-windows", 8, 0)]
-    [InlineData("net10.0-android", 10, 0)]
     [InlineData("netcoreapp3.1", 3, 1)]
     [InlineData(".NETCoreApp,Version=v8.0", 8, 0)]
     public void ParsesFrameworkVersion(string framework, int major, int minor)

@@ -506,10 +506,10 @@ sealed class ConsumerConfig
 
     /// <summary>Whether the declaration selects a stack whose sources the .NET reader reads.</summary>
     /// <param name="root">The declaration root object.</param>
-    /// <returns>True when the stacks array names dotnet or android.</returns>
+    /// <returns>True when the stacks array names dotnet.</returns>
     private static bool SelectsDotnet(JsonObject root) =>
         root["stacks"] is JsonArray stacks
-        && stacks.Any(entry => JsonValues.AsString(entry) is "dotnet" or "android");
+        && stacks.Any(entry => JsonValues.AsString(entry) is "dotnet");
 
     /// <summary>Reads a string array field, keeping only its string entries.</summary>
     /// <param name="container">The JSON object holding the field.</param>

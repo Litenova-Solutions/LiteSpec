@@ -15,17 +15,14 @@ internal static partial class ClosedFolderChecks
         "shared", "common", "utils", "util", "helpers", "misc", "components", "hooks", "types", "services",
     };
 
-    /// <summary>Reports every module folder under one frontend modules root that names no declared module, every folder under it carrying a refused name, every folder segment outside kebab case, every use case folder outside its command or query shape, every legacy screen folder, and every shared app folder outside its area groupings. An Android frontend keeps no module mirror, so only its module folders are checked.</summary>
+    /// <summary>Reports every module folder under one frontend modules root that names no declared module, every folder under it carrying a refused name, every folder segment outside kebab case, every use case folder outside its command or query shape, every legacy screen folder, and every shared app folder outside its area groupings.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="frontend">The frontend whose modules root is checked.</param>
     /// <param name="modules">The declared module names.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckFrontendRoot(ConsumerConfig config, FrontendConfig frontend, List<string> modules, List<Finding> findings)
     {
-        if (!frontend.Platform.Equals("android", StringComparison.OrdinalIgnoreCase))
-        {
-            CheckAppShared(config, frontend, findings);
-        }
+        CheckAppShared(config, frontend, findings);
 
         if (modules.Count == 0 || !Directory.Exists(frontend.ModulesRoot))
         {
@@ -40,11 +37,6 @@ internal static partial class ClosedFolderChecks
             {
                 findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, module)}' names no declared module.", module, 1, null));
             }
-        }
-
-        if (frontend.Platform.Equals("android", StringComparison.OrdinalIgnoreCase))
-        {
-            return;
         }
 
         foreach (var module in ChildFolders(frontend.ModulesRoot))

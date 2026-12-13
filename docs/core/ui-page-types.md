@@ -166,7 +166,7 @@ The contract names the page template and holds no markup. It emits no generated 
 
 **Rationale:** A record that states no rendering keeps the same intent for a browser, a phone and a terminal. The mapping from archetype to template belongs to the stack, where it can change without touching a record.
 
-**Example:** Claimwick's `list` expense screen states no component. The Svelte pack maps `list` to `ListPage` and an Android pack can map it to its own list screen, and the screen record is the same in both.
+**Example:** Claimwick's `list` expense screen states no component. The Svelte pack maps `list` to `ListPage`, while the record keeps the same `list` intent.
 
 **Reviewed for:** Inspect screen records, checking that no archetype value or field beside it states a component, region map, layout, width, style, token, or rendering contract, and that each stack pack maps every archetype to one default page template.
 

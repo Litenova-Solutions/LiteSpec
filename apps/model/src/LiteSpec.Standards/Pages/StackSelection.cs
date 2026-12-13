@@ -187,7 +187,6 @@ public static class StackSelection
         folder == "docs/packs/dotnet" || folder.StartsWith("docs/packs/dotnet/", StringComparison.Ordinal)
             || folder == "docs/backend" || folder.StartsWith("docs/backend/", StringComparison.Ordinal) ? "backend"
         : folder == "docs/packs/svelte" || folder.StartsWith("docs/packs/svelte/", StringComparison.Ordinal)
-            || folder == "docs/packs/android" || folder.StartsWith("docs/packs/android/", StringComparison.Ordinal)
             || folder == "docs/frontend" || folder.StartsWith("docs/frontend/", StringComparison.Ordinal) ? "frontend"
         : "";
 

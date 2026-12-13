@@ -18,12 +18,11 @@ It writes `.litespec/project.yaml` into the consumer root: it reads the consumer
 
 When a preset lists no stacks or no frontends, the project file has neither: a server project without a frontend omits `frontends`. The command refuses to overwrite an existing project file.
 
-Three presets ship with the release:
+Two presets ship with the release:
 
 | Preset | Shape | Stacks | Frontend | Layers |
 |:---|:---|:---|:---|:---|
 | `dotnet-svelte` | `server` | `dotnet`, `svelte` | `web` at `apps/web` on `svelte` | `intent`, `behavior`, `implementation`, `proof` |
-| `android-client` | `client-only` | `android` | `android` at `apps/mobile/src/{name}.Android` on `android` | `intent`, `behavior`, `implementation`, `proof` |
 | `records` | `server` | none | none | `intent`, `behavior` |
 
 The `records` preset claims `intent` and `behavior` in `layers` and lists no stacks and no frontends. Every other preset keeps the layers of the template, which claims all four. Every written project file validates against `schemas/litespec-project.schema.yaml`.
@@ -31,8 +30,6 @@ The `records` preset claims `intent` and `behavior` in `layers` and lists no sta
 Beyond the project file, the command copies the starting agent context, the glossary at `.litespec/glossary.yaml`, and the cast at `.litespec/cast.yaml`, and writes `.litespec/.gitignore` listing the generated `model/`, `book/`, `verify/`, `audit/` and `explore/` folders. Files that already exist are left alone.
 
 For a preset that writes the consumer scaffold, it also writes the UI quality requirements of the consumer preset, one folder each under `.litespec/intent/requirements/<name>/`: `ui-text-contrast`, `ui-control-boundary`, `ui-focus-indicator`, and `ui-chart-series`, which the token limit checks measure, plus `ui-reflow` and `ui-target-size`, which the rendered-page audit measures. Each names a constraint or goal the project cites, with the measure and target its check proves.
-
-The `android-client` preset writes only the four token limit requirements: a phone client has no browser routes for the audit to visit, so the two route-suite requirements would never gain a run; the device tests beside the screens prove each screen on hardware instead, as the [Mobile Testing](../packs/android/testing.md) page states.
 
 A fresh `AGENTS.md` carries the `agent-protocol` generated region, filled with the release, size, shape, stacks, layers, extensions, and selection index of the new project, and names the command that runs the CLI in the project. When an existing `AGENTS.md` holds no region, the command inserts one after its first heading, or at the end when it holds no heading. Text outside the region is never touched, and a region that is already there is never rewritten; `litespec model render` rewrites the region.
 
@@ -60,7 +57,7 @@ None.
 
 | Option | Default | Effect |
 |:---|:---|:---|
-| `--preset <name>` | required | Selects the preset: `android-client`, `dotnet-svelte`, or `records`. |
+| `--preset <name>` | required | Selects the preset: `dotnet-svelte` or `records`. |
 | `--size <size>` | required | Sets the project size: `small` or `large`. |
 | `--install <install>` | `tool` | States how the project installs the CLI: `tool`, a local .NET tool pinned in `.config/dotnet-tools.json`, or `standalone`, the native binary from the GitHub release. |
 | `--root <path>` | the working directory | Selects the folder to write into. The command uses this folder as written, with no walk-up. |
@@ -84,12 +81,6 @@ Start a small Svelte consumer in a new folder:
 
 ```bash
 litespec init --preset dotnet-svelte --size small --root ./shop
-```
-
-Start a large Android client and name the project:
-
-```bash
-litespec init --preset android-client --size large --name shop
 ```
 
 Start a small Svelte consumer that runs the standalone binary, with no .NET tool manifest:

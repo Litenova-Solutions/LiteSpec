@@ -2,26 +2,26 @@
 
 ## v7.0.0
 
-LiteSpec 7.0.0 moves the record model to explicit records held by checks. Field names read in the context of their record type, one concept keeps one name across types, and `migrations/7.0.0.yaml` lists each rename beside the record types that hold each field. Three isolated Stack Packs replace the five-target tree, the extension set folds into Core plus five optional extensions, and code output splits into `litespec scaffold` for hand-edited files and `litespec sync` for pure data. Screens name a job and a page type, and proof comes from the running product with probes and measured UI requirements.
+LiteSpec 7.0.0 moves the record model to explicit records held by checks. Field names read in the context of their record type, one concept keeps one name across types, and `migrations/7.0.0.yaml` lists each rename beside the record types that hold each field. Two isolated Stack Packs replace the five-target tree, the extension set folds into Core plus five optional extensions, and code output splits into `litespec scaffold` for hand-edited files and `litespec sync` for pure data. Screens name a job and a page type, and proof comes from the running product with probes and measured UI requirements.
 
 It is a major release: record fields, finding codes, analyzer IDs, commands, extensions and stack selection change, as the parts below state. Read the Upgrade Steps first, run the migration script, then run `litespec upgrade --check` until it reports no changes.
 
 ### Upgrade Steps
 
 - Run `scripts/migrate-v7-records.mjs` with `--check` over each records folder, then without the flag to rewrite. The script applies the 28 renames in `migrations/7.0.0.yaml`, writes deterministic two-space YAML, skips `project.yaml`, `glossary.yaml` and `ui-source-lock.yaml` files and `model/` and `book/` subtrees, leaves files that fail to parse unchanged, and leaves a migrated tree byte-identical on a second run.
-- Update `.litespec/project.yaml`: select the `dotnet`, `svelte` or `android` stack, drop `blazor` and `react`, select only from `delivery`, `ai-mcp`, `compat`, `realtime` and `plans`, and set `reviewedLiteSpecVersion` to `7.0.0`. Run `litespec upgrade --check --root <consumer>`; it exits 1 while changes apply and 0 when none do.
+- Update `.litespec/project.yaml`: select the `dotnet` or `svelte` stack, drop `blazor` and `react`, select only from `delivery`, `ai-mcp`, `compat`, `realtime` and `plans`, and set `reviewedLiteSpecVersion` to `7.0.0`. Run `litespec upgrade --check --root <consumer>`; it exits 1 while changes apply and 0 when none do.
 - Replace `litespec generate` with `litespec scaffold` for hand-edited files and `litespec sync` for pure data, and delete the `exposure` and `background` fields. Rename `carries` and `payload` to `fields`, `input` and `output` to `inputs` and `outputs`, `settles` to `tracksState`, the four preposition variants (`through`, `arrivesThrough`, `reachedThrough`, `deliveredThrough`) to `via`, `binds` to `governs`, `pageFrame` to `pageType` with `job`, and `view` to `read-model`.
 - Move analyzer suppressions naming `LS2017` or a removed code into waivers: `analyzer-lowering-unrecorded` reports a rule lowered with no live waiver covering the provision it enforces. Part E lists the added, changed and removed analyzer IDs.
 - Rerun `litespec model format`, `litespec sync`, `litespec agent sync` and `litespec model check` until the run reports no findings.
 
 ### Part A: Stack Packs and Extensions
 
-- LiteSpec ships three Stack Packs: `dotnet` for the backend, `svelte` for the web frontend, and `android` for the mobile client. Selecting a stack applies its folder with the shared folders above it. `blazor` and `react` leave the tree with their templates, guides and checks.
+- LiteSpec ships two Stack Packs: `dotnet` for the backend and `svelte` for the web frontend. Selecting a stack applies its folder with the shared folders above it. `blazor` and `react` leave the tree with their templates, guides and checks.
 - Seven optional extensions remain: `delivery`, `ai-mcp`, `compat`, `realtime` and `plans` for any stack, and `public-surfaces` and `check-in` for the Svelte stack. Eight extensions fold into Core (`audit`, `tenancy`, `concurrency`, `jobs`, `outbox`, `integrations`, `locale`, `lifecycle`) and four retire (`cache`, `customer-rules`, `devices`, `queues`).
 - A use case declaring an MCP tool mounts it from a declared MCP server; `mcp-tool-unmounted` reports one no server exposes.
 - Rulebooks replace the knowledge layer: the `knowledge-area` record type is now `rulebook` with id `rulebook/<name>`, `reference-data` is now `rule-table` with id `rule-table/<rulebook>.<table>`, behavior folders move from `knowledge/` to `rulebooks/`, and typed folders move from `reference-data/` to `rule-tables/`.
 - Rules and reference values live in one of four homes: universal structural primitives stay in `Kernel`, rules people edit while the product runs live on the owning aggregate root, tables read by one module live in that module's `Domain/Rulebooks/`, and compiled rules read by two or more modules live in `src/Rulebooks/` with one variant set project per variant, wired through `Platform/Rulebooks/` and the hosts. A rulebook model references only the base class library and the Kernel, and `LS1001` reports any other reference. Claimwick's travel rules ship as the `Claimwick.Travel` model with a `Germany` set and a `Netherlands` set. `LS2038` reports a module naming a variant set type, `LS2039` reports logic in a variant set, and `LS2040` reports a rulebook key built from a string literal.
-- Decision 0122, Isolate Three Stack Packs and Retire Blazor React, and Decision 0126, Consolidate Everyday Capabilities into Core, record why.
+- Decision 0122 and Decision 0126 record why.
 
 ### Part B: Contextual Field Names and the Migration Script
 
@@ -81,7 +81,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 
 ### Part I: Presets, the Book and Publishing
 
-- `litespec init` starts a consumer from a preset: `dotnet-svelte` for a server project with a Svelte web client, `android-client` for a client-only project, and `records` for Intent and Behavior only. `--bootstrap` copies the runnable starter for `dotnet-svelte` or `android-client` from the carried release archive.
+- `litespec init` starts a consumer from a preset: `dotnet-svelte` for a server project with a Svelte web client, and `records` for Intent and Behavior only. `--bootstrap` copies the runnable starter for `dotnet-svelte` from the carried release archive.
 - `litespec book` serves the book live on localhost, or writes the static book with `--out`. `litespec rules` lists the provisions governing a path or record grouped by strength. `litespec model` checks, reviews, formats, renders and queries the project model; `litespec context` writes the specification as one text file; `litespec api` walks a running API from its OpenAPI document and reports server faults.
 - `litespec-maintain publish-local` hands the checkout's CLI and analyzers to a consumer through a local feed, building the frontend reader bundle from its sources first and stopping before the first pack when that build fails; `--fast` packs the analyzers and the framework-dependent tool only, and `--from-ci <run>` builds nothing and pins the consumer to the `release/*` build published to GitHub Packages.
 - `litespec-maintain changelog`, `litespec-maintain provisions` and `litespec-maintain validate` keep this file, the provision index and the standard itself consistent; the generated provision list below enumerates every provision change since v6.0.0.
@@ -186,7 +186,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (663):
+Added (614):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -556,55 +556,6 @@ Added (663):
 - `litespec/ext/ai-mcp#mark-untrusted-content-and-bound-mcp-writes`
 - `litespec/ext/delivery#link-each-operations-file-to-its-decision`
 - `litespec/ext/delivery#link-every-runbook-to-its-caller`
-- `litespec/packs/android/data#call-the-server-only-through-the-generated-client`
-- `litespec/packs/android/data#copy-picked-media-into-the-app`
-- `litespec/packs/android/data#keep-persisted-state-in-app-private-storage`
-- `litespec/packs/android/data#load-persisted-state-once`
-- `litespec/packs/android/data#refuse-commands-while-offline`
-- `litespec/packs/android/data#return-every-refusal-in-a-typed-result`
-- `litespec/packs/android/device#declare-only-used-permissions`
-- `litespec/packs/android/device#hold-audio-focus-while-playing-sound`
-- `litespec/packs/android/device#keep-device-work-in-the-foreground`
-- `litespec/packs/android/device#pause-media-in-the-background`
-- `litespec/packs/android/device#pick-media-through-permissionless-system-pickers`
-- `litespec/packs/android/device#request-a-permission-at-the-point-of-use`
-- `litespec/packs/android/screens#draw-edge-to-edge-with-insets`
-- `litespec/packs/android/screens#follow-the-system-back-gesture`
-- `litespec/packs/android/screens#honor-reduced-motion`
-- `litespec/packs/android/screens#meet-touch-and-text-accessibility`
-- `litespec/packs/android/screens#own-navigation-in-one-controller`
-- `litespec/packs/android/screens#release-media-with-its-screen`
-- `litespec/packs/android/screens#render-with-the-platforms-own-views`
-- `litespec/packs/android/screens#restore-the-users-place`
-- `litespec/packs/android/screens#route-app-links-to-flow-entry-screens`
-- `litespec/packs/android/stack#accept-app-links-in-the-host-activity`
-- `litespec/packs/android/stack#apply-system-insets-to-each-screen`
-- `litespec/packs/android/stack#declare-android-outside-the-controlled-ui-contract`
-- `litespec/packs/android/stack#hold-one-navigation-controller-in-the-platform-project`
-- `litespec/packs/android/stack#keep-android-core-test-mocks-to-the-owned-boundaries`
-- `litespec/packs/android/stack#keep-hosts-and-failure-views-unmarked`
-- `litespec/packs/android/stack#keep-screen-styles-in-resources`
-- `litespec/packs/android/stack#keep-the-android-frame-routes-and-modules`
-- `litespec/packs/android/stack#mark-each-android-screen-with-its-screen-record`
-- `litespec/packs/android/stack#read-android-copy-through-the-generated-resource-class`
-- `litespec/packs/android/stack#request-audio-focus-before-playing-sound`
-- `litespec/packs/android/stack#request-permissions-at-the-point-of-use`
-- `litespec/packs/android/stack#route-the-back-gesture-through-the-activity-dispatcher`
-- `litespec/packs/android/stack#run-android-core-tests-on-xunitv3`
-- `litespec/packs/android/stack#store-navigation-state-in-the-activity-bundle`
-- `litespec/packs/android/stack#store-persisted-state-in-app-private-storage`
-- `litespec/packs/android/stack#use-the-system-pickers-for-media`
-- `litespec/packs/android/structure#keep-core-projects-platform-free`
-- `litespec/packs/android/structure#match-core-projects-to-the-product-shape`
-- `litespec/packs/android/structure#organize-screens-by-module`
-- `litespec/packs/android/structure#place-platform-adapters-in-the-platform-project`
-- `litespec/packs/android/structure#use-the-mobile-solution-tree`
-- `litespec/packs/android/testing#prove-screens-on-a-device-or-emulator`
-- `litespec/packs/android/testing#prove-touch-and-text-accessibility-on-a-device`
-- `litespec/packs/android/testing#test-the-core-as-plain-net`
-- `litespec/packs/android/testing#try-the-release-build-on-hardware-before-publishing`
-- `litespec/packs/android/ui-primitives#name-one-screen-archetype-on-each-android-screen`
-- `litespec/packs/android/ui-primitives#refuse-inline-sizing-in-screens`
 - `litespec/packs/dotnet/api#bind-session-and-workspace-with-a-shared-parameter-binder`
 - `litespec/packs/dotnet/api#bind-typed-identifiers-with-parsable-routes`
 - `litespec/packs/dotnet/api#convert-money-with-the-platform-converter`
@@ -852,7 +803,7 @@ Added (663):
 - `litespec/workspace/naming#name-every-result-after-its-use-case-and-message-kind`
 - `litespec/workspace/naming#place-each-trigger-with-what-it-runs`
 
-Removed (1407):
+Removed (1390):
 
 - `litespec/backend/api#apply-only-coarse-policies-at-the-endpoint`
 - `litespec/backend/api#apply-patch-to-a-partial-update`
@@ -1828,23 +1779,6 @@ Removed (1407):
 - `litespec/frontend/data#update-the-cache-a-command-changed`
 - `litespec/frontend/data#use-one-configured-client-per-application`
 - `litespec/frontend/data#validate-a-form-with-the-generated-schema`
-- `litespec/frontend/mobile/android/stack#accept-app-links-in-the-host-activity`
-- `litespec/frontend/mobile/android/stack#apply-system-insets-to-each-screen`
-- `litespec/frontend/mobile/android/stack#declare-android-outside-the-controlled-ui-contract`
-- `litespec/frontend/mobile/android/stack#hold-one-navigation-controller-in-the-platform-project`
-- `litespec/frontend/mobile/android/stack#keep-android-core-test-mocks-to-the-owned-boundaries`
-- `litespec/frontend/mobile/android/stack#keep-hosts-and-failure-views-unmarked`
-- `litespec/frontend/mobile/android/stack#keep-screen-styles-in-resources`
-- `litespec/frontend/mobile/android/stack#keep-the-android-frame-routes-and-modules`
-- `litespec/frontend/mobile/android/stack#mark-each-android-screen-with-its-screen-record`
-- `litespec/frontend/mobile/android/stack#read-android-copy-through-the-generated-resource-class`
-- `litespec/frontend/mobile/android/stack#request-audio-focus-before-playing-sound`
-- `litespec/frontend/mobile/android/stack#request-permissions-at-the-point-of-use`
-- `litespec/frontend/mobile/android/stack#route-the-back-gesture-through-the-activity-dispatcher`
-- `litespec/frontend/mobile/android/stack#run-android-core-tests-on-xunitv3`
-- `litespec/frontend/mobile/android/stack#store-navigation-state-in-the-activity-bundle`
-- `litespec/frontend/mobile/android/stack#store-persisted-state-in-app-private-storage`
-- `litespec/frontend/mobile/android/stack#use-the-system-pickers-for-media`
 - `litespec/frontend/mobile/data#call-the-server-only-through-the-generated-client`
 - `litespec/frontend/mobile/data#copy-picked-media-into-the-app`
 - `litespec/frontend/mobile/data#keep-persisted-state-in-app-private-storage`
@@ -2929,7 +2863,7 @@ LiteSpec 5.0.0 lets a project claim only the record layers it uses, writes every
 <!-- generated:provision-diff -->
 ### Provision Changes Since v4.0.0
 
-Added (162):
+Added (145):
 
 - `litespec/backend/domain#raise-the-past-tense-of-a-methods-own-verb`
 - `litespec/backend/dotnet/domain#keep-clock-reads-and-random-values-out-of-domain`
@@ -3025,23 +2959,6 @@ Added (162):
 - `litespec/frontend/blazor/stack#show-route-failure-in-the-frames-route-error-component`
 - `litespec/frontend/blazor/stack#use-a-layout-for-the-blazor-shell`
 - `litespec/frontend/blazor/stack#validate-blazor-route-parameters-before-loading`
-- `litespec/frontend/mobile/android/stack#accept-app-links-in-the-host-activity`
-- `litespec/frontend/mobile/android/stack#apply-system-insets-to-each-screen`
-- `litespec/frontend/mobile/android/stack#declare-android-outside-the-controlled-ui-contract`
-- `litespec/frontend/mobile/android/stack#hold-one-navigation-controller-in-the-platform-project`
-- `litespec/frontend/mobile/android/stack#keep-android-core-test-mocks-to-the-owned-boundaries`
-- `litespec/frontend/mobile/android/stack#keep-hosts-and-failure-views-unmarked`
-- `litespec/frontend/mobile/android/stack#keep-screen-styles-in-resources`
-- `litespec/frontend/mobile/android/stack#keep-the-android-frame-routes-and-modules`
-- `litespec/frontend/mobile/android/stack#mark-each-android-screen-with-its-screen-record`
-- `litespec/frontend/mobile/android/stack#read-android-copy-through-the-generated-resource-class`
-- `litespec/frontend/mobile/android/stack#request-audio-focus-before-playing-sound`
-- `litespec/frontend/mobile/android/stack#request-permissions-at-the-point-of-use`
-- `litespec/frontend/mobile/android/stack#route-the-back-gesture-through-the-activity-dispatcher`
-- `litespec/frontend/mobile/android/stack#run-android-core-tests-on-xunitv3`
-- `litespec/frontend/mobile/android/stack#store-navigation-state-in-the-activity-bundle`
-- `litespec/frontend/mobile/android/stack#store-persisted-state-in-app-private-storage`
-- `litespec/frontend/mobile/android/stack#use-the-system-pickers-for-media`
 - `litespec/frontend/web/react/stack#add-the-tanstack-query-plugin-to-the-client-generator`
 - `litespec/frontend/web/react/stack#apply-the-page-code-lint-to-route-and-module-code`
 - `litespec/frontend/web/react/stack#declare-route-search-parameters-in-validatesearch`
@@ -3366,7 +3283,7 @@ LiteSpec 4.0.0 is a standard for specification-driven development of one bounded
 <!-- generated:provision-diff -->
 ### Provision Changes Since v3.0.0
 
-Added (238):
+Added (223):
 
 - `litespec/backend/architecture#organize-code-by-module-aggregate-and-use-case`
 - `litespec/backend/architecture#read-another-module-only-through-its-contracts`
@@ -3937,21 +3854,6 @@ Removed (439):
 - `litespec/frontend/blazor/testing#test-the-core-without-a-browser`
 - `litespec/frontend/blazor/testing#use-the-four-client-test-projects`
 - `litespec/frontend/blazor/testing#verify-real-browser-behavior-end-to-end`
-- `litespec/frontend/mobile/android/stack#build-with-net-for-android`
-- `litespec/frontend/mobile/android/stack#keep-android-outside-the-ui-contract`
-- `litespec/frontend/mobile/android/stack#pin-every-android-binding-package`
-- `litespec/frontend/mobile/android/stack#record-a-package-size-budget`
-- `litespec/frontend/mobile/android/stack#record-the-minimum-android-version`
-- `litespec/frontend/mobile/android/stack#store-streamed-media-uncompressed`
-- `litespec/frontend/mobile/android/stack#verify-with-the-net-toolchain`
-- `litespec/frontend/mobile/android/views#apply-insets-from-windowinsets`
-- `litespec/frontend/mobile/android/views#avoid-platform-names-that-collide-with-the-app-namespace`
-- `litespec/frontend/mobile/android/views#build-views-in-code-or-layout-resources-not-both`
-- `litespec/frontend/mobile/android/views#deliver-app-links-to-the-controller`
-- `litespec/frontend/mobile/android/views#host-screens-in-one-activity`
-- `litespec/frontend/mobile/android/views#keep-text-colors-and-icons-in-resources`
-- `litespec/frontend/mobile/android/views#persist-navigation-state-in-the-activity-bundle`
-- `litespec/frontend/mobile/android/views#use-the-android-back-dispatcher`
 - `litespec/frontend/mobile/data#classify-state`
 - `litespec/frontend/mobile/data#route-use-cases-through-application`
 - `litespec/frontend/mobile/data#update-the-store-from-command-results`
@@ -4133,12 +4035,6 @@ LiteSpec 3.0.0 is a top-down specification standard for one bounded-context busi
 - Query handlers take no repository and never write. Work over many records is a job issuing one command per record, each in its own unit of work.
 - Result parts are named `{UseCase}QueryResult{Part}` or `{UseCase}CommandResult{Part}`, event handlers are `{Action}On{Fact}Handler` in an `On{Fact}` folder of the subscriber's aggregate, and repository variables are named after their interface.
 
-### Mobile
-
-- An `android` stack builds a native Android app with .NET for Android and plain Android views: no MAUI, no WebView screens. It sits at `docs/frontend/mobile/android/` under shared mobile pages for structure, screens and navigation, data and state, device capabilities, and testing, so a later mobile stack reuses them.
-- The mobile solution lives at `apps/mobile/` with platform-free core projects beside one app project per platform; a `client-only` app holds Domain, Application and Infrastructure, a `server` app holds the generated API client.
-- The `android-client` preset starts a client-only Android consumer, and the manifest pins the Android API level in `stack.android`.
-
 ### Tools
 
 - `litespec model diff` has `--intent` and `--behavior` views with a security queue, and `litespec book` renders journey chapters and a ballots page.
@@ -4158,7 +4054,7 @@ LiteSpec 3.0.0 is a top-down specification standard for one bounded-context busi
 - The book links only `http`, `https`, `mailto`, in-page fragments, relative paths, record identifiers and the configured editor scheme, and renders any other link target as text. `litespec book` exits with code 2 when the carried release is missing.
 - A project that opts out of the analyzers with `LiteSpecLayer=None` gets no diagnostics and no generated code from the analyzer package.
 - The navigation and page-frame patterns draw their wireframes on the Claimwick cast. Their option ids follow the option names: `cost-centre-sections-as-tabs-on-the-cost-centre-page`, `no-switcher-back-to-the-cost-centre-list`, `the-count-the-cost-centres-the-exceptions`, `per-cost-centre-cards-with-a-rate`, `payouts-as-a-timeline`, `split-payouts-left-incidents-right`, `month-grid-with-trips-marked`, `week-lanes-per-cost-centre` and `receipt-scanner-is-offline`.
-- Provisions cover file uploads and the `429` status on the API, and offline commands, saved navigation state, app links and touch and text accessibility on Android. The shared frontend data rules live on the frontend data page for every stack, and the `jobs` extension runs scheduled jobs in a Worker. FsCheck is pinned for property-based Domain tests.
+- Provisions cover file uploads and the `429` status on the API. The shared frontend data rules live on the frontend data page for every stack, and the `jobs` extension runs scheduled jobs in a Worker. FsCheck is pinned for property-based Domain tests.
 - Record files use a strict YAML subset in canonical key order with two-space indentation; `litespec model format` owns the layout.
 - The YAML block at the top of a document is called frontmatter throughout the standard.
 

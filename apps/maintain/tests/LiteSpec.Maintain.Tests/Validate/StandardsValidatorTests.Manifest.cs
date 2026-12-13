@@ -225,8 +225,8 @@ public sealed partial class StandardsValidatorTests
         var codes = LayerCodes(root =>
         {
             LayerPage(root, "docs/packs/svelte/stack.md");
-            LayerPage(root, "docs/packs/android/stack.md");
-            StandardsFixture.Write(root, "litespec.manifest.yaml", "{\"stacks\":{\"svelte\":{\"folder\":\"docs/packs/svelte\",\"kind\":\"frontend\",\"pairsWith\":[\"android\"]},\"android\":{\"folder\":\"docs/packs/android\",\"kind\":\"frontend\"}}}");
+            LayerPage(root, "docs/packs/sample/stack.md");
+            StandardsFixture.Write(root, "litespec.manifest.yaml", "{\"stacks\":{\"svelte\":{\"folder\":\"docs/packs/svelte\",\"kind\":\"frontend\",\"pairsWith\":[\"sample\"]},\"sample\":{\"folder\":\"docs/packs/sample\",\"kind\":\"frontend\"}}}");
         });
 
         Assert.Contains(MaintainerDiagnostics.Codes.StackReference, codes);

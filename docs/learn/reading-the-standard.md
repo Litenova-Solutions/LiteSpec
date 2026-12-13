@@ -1,6 +1,6 @@
 # Read the Standard
 
-A project applies only the part of LiteSpec its selection names. An Android client follows different pages than a Svelte frontend, and a project with no backend has no use for the API rules. Your project records its selection in `.litespec/project.yaml`: its size, shape, technology stacks, the record layers it claims, and the extensions it selects. That selection decides which pages apply.
+A project applies only the part of LiteSpec its selection names. A client-only project follows different pages than a server project, and a project with no backend has no use for the API rules. Your project records its selection in `.litespec/project.yaml`: its size, shape, technology stacks, the record layers it claims, and the extensions it selects. That selection decides which pages apply.
 
 ## A Project's Selection
 
@@ -10,7 +10,7 @@ The selection is four choices, plus any extensions your project selects:
 |:---|:---|:---|
 | Size | `small` or `large` | Which record types the project keeps. A large project adds goals, problems, features, flows, and scenarios. |
 | Shape | `server` or `client-only` | Whether the project has its own backend. A client-only project lists no backend stack: the architecture, domain, and application pages still apply to its domain model, while the persistence, HTTP API, and API testing pages have no target. |
-| Stacks | One backend stack for a server project, and one stack per frontend | Which technology pages apply: `dotnet` for the backend, and `svelte` or `android` for a frontend. |
+| Stacks | One backend stack for a server project, and one stack per frontend | Which technology pages apply: `dotnet` for the backend, and `svelte` for a frontend. |
 | Extensions | Any of the listed extensions, or none | Extra capabilities with their own rules, such as audit, multitenancy, an outbox, or realtime updates. |
 | Layers | `intent`, `behavior`, `implementation`, `proof` | Which record layers the project claims, as [Supported Scope](../core/scope.md#layer-claims) states. |
 
@@ -32,7 +32,7 @@ layers:
   proof: litespec
 ```
 
-That selection names size large, shape server, the dotnet and svelte stacks, no extensions, and every record layer under LiteSpec practice. It applies `packs/dotnet/` and `packs/svelte/`, and it does not apply `packs/android/`.
+That selection names size large, shape server, the dotnet and svelte stacks, no extensions, and every record layer under LiteSpec practice. It applies `packs/dotnet/` and `packs/svelte/`.
 
 The project file holds more than the selection. `paths` points at the folders the tools read, `refusals` names the codes the two derived generic results carry, and `reviewedLiteSpecVersion` records the release the team reviewed. The [project file page](../reference/project-file.md) lists every field.
 
@@ -46,11 +46,10 @@ docs/
   packs/
     dotnet/                     projects that select the dotnet stack
     svelte/                     projects that select the svelte stack
-    android/                    projects that select the android stack
   ext/                          only the extensions a project selects
 ```
 
-Selecting a stack applies its pack folder beside the Core pages. A server project with the dotnet and svelte stacks applies `core/`, `workspace/`, `quality/`, `packs/dotnet/`, and `packs/svelte/`, plus the extensions it selects, and never `packs/android/`. The Core pages state the principle, for example that pages compose shared components only. A pack page states how one stack follows it, for example which component library and which test runner.
+Selecting a stack applies its pack folder beside the Core pages. A server project with the dotnet and svelte stacks applies `core/`, `workspace/`, `quality/`, `packs/dotnet/`, and `packs/svelte/`, plus the extensions it selects. The Core pages state the principle, for example that pages compose shared components only. A pack page states how one stack follows it, for example which component library and which test runner.
 
 The folders outside that map explain rather than govern. `learn/` holds these pages, `tutorial/` and `guide/` walk through tasks, `reference/` lists exact values, and `tools/` describes each command. The remaining folders serve those pages: the analyzer rules, the maintainer commands, LiteSpec's own records under `intent/`, and the diagrams under `assets/`.
 

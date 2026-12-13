@@ -53,9 +53,8 @@ What each field means and what reads it. The list below covers every top-level f
 |:---|:---|:---|
 | `dotnet` | `docs/packs/dotnet` | backend |
 | `svelte` | `docs/packs/svelte` | frontend |
-| `android` | `docs/packs/android` | frontend |
 
-Each entry holds `folder` with the stack kind, `backend` or `frontend`. The folder is the stack folder, and it holds a `stack.md` page: the [.NET stack](../packs/dotnet/stack.md), the [Svelte stack](../packs/svelte/stack.md), and the [Android stack](../packs/android/stack.md).
+Each entry holds `folder` with the stack kind, `backend` or `frontend`. The folder is the stack folder, and it holds a `stack.md` page: the [.NET stack](../packs/dotnet/stack.md) and the [Svelte stack](../packs/svelte/stack.md).
 
 What the field drives:
 
@@ -74,7 +73,7 @@ Each entry holds `backendStacks` with the optional `backendPages` list. The `ser
 What the field drives:
 
 - Selection: the shape decides how many backend stacks the `stacks` list holds and which backend pages apply without one.
-- Init: each preset selects the shape. `dotnet-svelte` selects `server`, and `android-client` selects `client-only`.
+- Init: each preset selects the shape. `dotnet-svelte` selects `server`.
 - Validation: `litespec model check` refuses a `client-only` project that names a backend stack and a `server` project whose backend count differs from one.
 
 ### Extensions
@@ -104,7 +103,6 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | Kind | Name | Version |
 |:---|:---|:---|
 | toolchain | `dotnet` | `11` |
-| toolchain | `android` | `36` |
 | toolchain | `postgresql` | `18` |
 | toolchain | `sqlite` | `3` |
 | toolchain | `node` | `24.22.0` |

@@ -6,7 +6,7 @@ Read this file before you change the LiteSpec repository or a consumer applicati
 
 LiteSpec 7.0.0 is the contract for one bounded-context business application. A project names one size (small or large), one shape (server or client-only), and its stacks. A server project names one backend stack, and each frontend names one stack. The project claims its record layers in `layers`: intent and behavior, and implementation and proof, which each take `litespec` or `own`.
 
-A stack is a folder with a `stack.md` page: `docs/packs/dotnet/`, `docs/packs/svelte/` and `docs/packs/android/`. Selecting a stack applies its folder, every folder above it, and their subfolders that hold no stack. An extension applies only when the project selects it.
+A stack is a folder with a `stack.md` page: `docs/packs/dotnet/` and `docs/packs/svelte/`. Selecting a stack applies its folder, every folder above it, and their subfolders that hold no stack. An extension applies only when the project selects it.
 
 `litespec.manifest.yaml` lists the stacks, shapes, extensions and pinned versions. Structured LiteSpec data is YAML, and so is every record file a consumer writes; explanation files are Markdown. `docs/README.md` is the human index. A provision ID is `litespec/<page>#<slug>` as its `**ID:**` line states it, and `docs/reference/provisions.md` lists them all.
 

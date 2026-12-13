@@ -79,7 +79,7 @@ litespec init --preset dotnet-svelte --size small --install standalone
 
 On Windows, the install command is `irm https://github.com/Litenova-Solutions/LiteSpec/releases/latest/download/install.ps1 | iex`. The [CLI overview](docs/tools/README.md#install-the-cli) covers each install method, how it pins the release, and the platform requirements.
 
-`init` writes `.litespec/project.yaml` for the project, and it needs both `--preset` and `--size`. The `--preset` flag selects the shape, stacks, frontends, and layer claims, and `--size` selects `small` or `large`. The presets are `android-client`, `dotnet-svelte`, and `records`. See [Initialize Consumer](docs/tools/init.md) for every option.
+`init` writes `.litespec/project.yaml` for the project, and it needs both `--preset` and `--size`. The `--preset` flag selects the shape, stacks, frontends, and layer claims, and `--size` selects `small` or `large`. The presets are `dotnet-svelte` and `records`. See [Initialize Consumer](docs/tools/init.md) for every option.
 
 ## First Check
 
@@ -134,7 +134,6 @@ A project names one size (`small` or `large`), one shape (`server` or `client-on
 |:---|:---|:---|
 | `dotnet` | `docs/packs/dotnet/` | Backend |
 | `svelte` | `docs/packs/svelte/` | Web frontend |
-| `android` | `docs/packs/android/` | Mobile frontend |
 
 Selecting a stack applies its folder, every folder above it, and their subfolders that hold no stack. The [release manifest](litespec.manifest.yaml) lists the stacks, shapes, extensions, and pinned versions for the release.
 

@@ -23,7 +23,7 @@ namespace LiteSpec.Cli.Init;
 static class InitCommand
 {
     /// <summary>The preset names <c>litespec init</c> accepts, in list order.</summary>
-    static readonly string[] Presets = ["android-client", "dotnet-svelte", "records"];
+    static readonly string[] Presets = ["dotnet-svelte", "records"];
 
     /// <summary>
     ///     The ways a project installs the LiteSpec command line, with the command that runs it:
@@ -49,13 +49,6 @@ static class InitCommand
     [
         "ui-text-contrast", "ui-control-boundary", "ui-focus-indicator",
         "ui-chart-series", "ui-reflow", "ui-target-size",
-    ];
-
-    /// <summary>The UI quality requirements <c>litespec init</c> writes for the Android preset: the token limit ones, with no browser route suite.</summary>
-    static readonly string[] AndroidUiRequirements =
-    [
-        "ui-text-contrast", "ui-control-boundary", "ui-focus-indicator",
-        "ui-chart-series",
     ];
 
     /// <summary>The command's usage text.</summary>
@@ -92,7 +85,7 @@ static class InitCommand
         skill add command as its last line instead of installing. When the root holds
         a CLAUDE.md that does not import AGENTS.md, the command prints a line saying so.
         With --bootstrap, valid only with a preset that carries a runnable starter
-        (android-client, dotnet-svelte), the command also copies
+        (dotnet-svelte), the command also copies
         templates/bootstrap/<preset>/ from the carried release into the root after
         writing the project file, filling __PROJECT__, __NAMESPACE__ (the PascalCase name
         with letters and digits only) and __SCOPE__ (the lowercase package scope) in file
@@ -102,7 +95,7 @@ static class InitCommand
         refuses with exit 1 before writing anything when any bootstrap target file already
         exists; --bootstrap with a preset with no starter is a usage error.
 
-          --preset   One of: android-client, dotnet-svelte, records.
+          --preset   One of: dotnet-svelte, records.
           --size     The project size: small or large.
           --install  How the project installs the CLI: tool, a local .NET tool (the default), or standalone, the native binary.
           --root     The consumer repository to write into. Defaults to the working directory.
@@ -285,16 +278,14 @@ static class InitCommand
             }
 
             // The UI quality requirements are read the same way. A release without
-            // the requirements folder writes no requirements. The Android preset
-            // has no browser routes, so its requirements stop at the token limits.
+            // the requirements folder writes no requirements.
             requirements = [];
 
-            var wanted = preset == "android-client" ? AndroidUiRequirements : UiRequirements;
             var requirementsDir = Path.Combine(home, "templates", "consumer", "requirements");
 
             if (Directory.Exists(requirementsDir))
             {
-                foreach (var stem in wanted)
+                foreach (var stem in UiRequirements)
                 {
                     var yamlSource = Path.Combine(requirementsDir, stem + ".yaml");
 

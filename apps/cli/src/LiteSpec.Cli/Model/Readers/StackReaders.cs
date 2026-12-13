@@ -12,10 +12,9 @@ namespace LiteSpec.Cli.Model.Readers;
 
 /// <summary>
 ///     Picks the readers for a consumer: the .NET backend and scenario readers when the
-///     project names a stack with .NET sources (dotnet or android), one frontend
-///     reader per declared frontend from its platform (the TypeScript reader through
-///     Node for Svelte, the .NET screen reader for Android), and a
-///     test-run reader across every supported result format.
+///     project names the dotnet stack, one frontend reader per declared frontend from
+///     its platform (the TypeScript reader through Node for Svelte), and a test-run
+///     reader across every supported result format.
 /// </summary>
 /// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class StackReaders
@@ -25,8 +24,7 @@ static class StackReaders
     /// <returns>The reader set chosen for the consumer, with any selection problems.</returns>
     public static StackSet For(ConsumerConfig config)
     {
-        var dotnet = config.Stacks.Contains("dotnet", StringComparer.Ordinal)
-            || config.Stacks.Contains("android", StringComparer.Ordinal);
+        var dotnet = config.Stacks.Contains("dotnet", StringComparer.Ordinal);
 
         IBackendReader backend = dotnet ? new DotnetBackendReader() : new EmptyBackendReader();
         IScenarioReader scenarios = dotnet ? new DotnetScenarioReader() : new EmptyScenarioReader();
@@ -42,10 +40,6 @@ static class StackReaders
             if (frontend.Platform is "svelte")
             {
                 frontends.Add(new TypeScriptFrontendReader(frontend, webRun));
-            }
-            else if (frontend.Platform is "android")
-            {
-                frontends.Add(new DotnetFrontendReader(frontend));
             }
         }
 

@@ -4,13 +4,13 @@
 
 **Concern:** workspace
 
-A stack binds the specification to one technology: the backend stack lives under `packs/dotnet/`, and a frontend stack under `packs/svelte/` or `packs/android/`. Selecting a stack applies exactly the pages, version pins, and checks that technology needs. This page states what a stack folder holds, where versions come from, and what each selection covers. It is for the team choosing its technologies, and for the agent resolving which pages apply.
+A stack binds the specification to one technology: the backend stack lives under `packs/dotnet/`, and the frontend stack under `packs/svelte/`. Selecting a stack applies exactly the pages, version pins, and checks that technology needs. This page states what a stack folder holds, where versions come from, and what each selection covers. It is for the team choosing its technologies, and for the agent resolving which pages apply.
 
 ## Concepts
 
 ### What a Stack Folder Holds
 
-A stack is one folder with a `stack.md` page. That page states what the stack adds: its provisions, its version pins, and its checks. The standard ships three stacks: `docs/packs/dotnet/`, `docs/packs/svelte/`, and `docs/packs/android/`.
+A stack is one folder with a `stack.md` page. That page states what the stack adds: its provisions, its version pins, and its checks. The standard ships two stacks: `docs/packs/dotnet/` and `docs/packs/svelte/`.
 
 ```yaml
 stacks:

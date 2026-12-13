@@ -115,7 +115,6 @@ describe("folderOrder", () => {
     assert.deepStrictEqual(folderOrder("docs/packs"), [
       "docs/packs/dotnet",
       "docs/packs/svelte",
-      "docs/packs/android",
     ]);
   });
 

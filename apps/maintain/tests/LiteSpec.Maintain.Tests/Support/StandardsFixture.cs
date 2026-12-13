@@ -128,7 +128,7 @@ static class StandardsFixture
 
         | Field | Answers | Values |
         |:---|:---|:---|
-        | `stack` | Which technology | `any`, `dotnet`, `svelte`, `android` |
+        | `stack` | Which technology | `any`, `dotnet`, `svelte` |
         | `concern` | Which part of the system | `records`, `domain`, `application`, `operations`, `frontend-ui`, `tests` |
         | `artifact` | Which kind of thing is made | `aggregate`, `test`, `record:<type>` |
         | `layer` | Which record layer | `any`, `intent`, `behavior`, `implementation`, `proof` |
@@ -142,7 +142,6 @@ static class StandardsFixture
         | `any` | No technology; the provision applies to every stack. |
         | `dotnet` | The .NET backend stack. |
         | `svelte` | The Svelte web stack. |
-        | `android` | The Android mobile stack. |
 
         ### Concern Values
 

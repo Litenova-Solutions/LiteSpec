@@ -20,7 +20,7 @@ The project record above points at one Behavior tree, the same way each provisio
 
 | Field | Answers | Values |
 |:---|:---|:---|
-| `stack` | Which technology | `dotnet`, `svelte`, `android`, `any` |
+| `stack` | Which technology | `dotnet`, `svelte`, `any` |
 | `concern` | Which part of the system | `domain`, `application`, `infrastructure`, `web-api`, `frontend-ui`, `frontend-data`, `tests`, `records`, `workspace`, `operations` |
 | `artifact` | Which kind of thing is made | `any`, one code kind, several code kinds separated by a comma, or `record:<type>` for one record of that type |
 | `layer` | Which record layer the provision governs | `any`, `intent`, `behavior`, `implementation`, `proof` |
@@ -35,7 +35,6 @@ The `stack` field names the technology a provision governs:
 |:---|:---|
 | `dotnet` | The .NET backend stack |
 | `svelte` | The Svelte web stack |
-| `android` | The Android mobile stack |
 | `any` | No technology; the provision applies to every stack |
 
 ### Concern Values

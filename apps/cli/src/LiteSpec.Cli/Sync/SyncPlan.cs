@@ -46,7 +46,7 @@ static partial class SyncPlan
 
         foreach (var target in model.Config.Sync)
         {
-            if (target.Stack is not ("dotnet" or "android")
+            if (target.Stack is not "dotnet"
                 && !((target.Kind is "cast" or "svelte-use-case-hooks") && target.Stack == "svelte"))
             {
                 continue;
@@ -130,9 +130,9 @@ static partial class SyncPlan
             return true;
         }
 
-        if (target.Stack is not ("dotnet" or "android"))
+        if (target.Stack is not "dotnet")
         {
-            error = $"Sync target stack '{target.Stack}' is unknown; use dotnet or android.";
+            error = $"Sync target stack '{target.Stack}' is unknown; use dotnet.";
             return false;
         }
 

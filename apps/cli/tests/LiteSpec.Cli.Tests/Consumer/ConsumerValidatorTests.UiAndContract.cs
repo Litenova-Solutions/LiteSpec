@@ -20,21 +20,6 @@ public sealed partial class ConsumerValidatorTests
         AssertProblem(RunConsumer(folder.Path), "missing required property 'ui'");
     }
 
-    /// <summary>Frontend outside the controlled contract stays quiet.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
-    [Fact(DisplayName = "frontend outside the controlled contract stays quiet")]
-    public void FrontendOutsideTheControlledContractStaysQuiet()
-    {
-        using var folder = ConsumerFixture.Create();
-        ConsumerFixture.MutateProject(folder.Path, project =>
-        {
-            project["stacks"] = new JsonArray("dotnet", "android");
-            project["frontends"] = new JsonArray(
-                new JsonObject { ["name"] = "desk", ["path"] = "apps/desk", ["platform"] = "android" });
-        });
-        AssertAbsent(RunConsumer(folder.Path), "controlled UI");
-    }
-
     /// <summary>Child validator findings merge with their prefix.</summary>
     /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
     [Fact(DisplayName = "child validator findings merge with their prefix")]

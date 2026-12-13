@@ -132,7 +132,7 @@ public sealed partial class StandardsValidatorTests
         root =>
         {
             var page = StandardsFixture.TopicPage.Replace("core/topic", "packs/svelte/sample");
-            page = StandardsFixture.ReplaceFirst(page, "## Standards", "## Svelte\n\n- Svelte names the binding the rule below forbids.\n\n## Android\n\n- Android names the binding the rule below forbids.\n\n## Standards");
+            page = StandardsFixture.ReplaceFirst(page, "## Standards", "## Svelte\n\n- Svelte names the binding the rule below forbids.\n\n## Dotnet\n\n- Dotnet names the binding the rule below forbids.\n\n## Standards");
             StandardsFixture.Write(root, "docs/packs/svelte/sample.md", page);
             StandardsFixture.RebuildIndex(root);
         },

@@ -31,7 +31,7 @@ It moves `paths.frontends` to `frontends` and `paths.uiPackage` to `ui.package`.
 
 The pattern catalog loses `registry`, `decision.record`, and `option.reference`. The design contract loses `kind` and `shell`. The release manifest loses its `$schema` key, its `profiles` enum, and the duplicated baseline fields.
 
-The manifest keeps its `stack` pins, which the Blazor, Android, and guide pages cite. The repository's own Node and pnpm versions must equal those pins.
+The manifest keeps its `stack` pins, which the stack and guide pages cite. The repository's own Node and pnpm versions must equal those pins.
 
 ## Revisit Conditions
 
