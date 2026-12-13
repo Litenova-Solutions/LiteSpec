@@ -339,7 +339,7 @@ static class PlanWavesPlan
 
             if (Identifiers.TrySplit(aggregate.Id, out _, out var home, out var name) && home is not null)
             {
-                paths.AddRange(CodeGlobs(config, home, Naming.PluralPascal(name), includeDomain: true));
+                paths.AddRange(CodeGlobs(config, home, Naming.PluralPascal(name), includeDomain: true, moduleLevel: false));
             }
 
             foreach (var frontend in config.Frontends)
@@ -366,7 +366,7 @@ static class PlanWavesPlan
 
                 if (Identifiers.TrySplit(member.Id, out _, out var home, out var name) && home is not null)
                 {
-                    foreach (var glob in CodeGlobs(config, home, Naming.Pascal(name), includeDomain: false))
+                    foreach (var glob in CodeGlobs(config, home, Naming.Pascal(name), includeDomain: false, moduleLevel: true))
                     {
                         if (!paths.Contains(glob, StringComparer.Ordinal))
                         {
@@ -385,11 +385,12 @@ static class PlanWavesPlan
     /// <param name="moduleName">The record module name.</param>
     /// <param name="folder">The PascalCase code folder.</param>
     /// <param name="includeDomain">Whether the slice is an aggregate slice that owns a Domain folder.</param>
+    /// <param name="moduleLevel">Whether the folder is a module-level use case stem under the Module folder.</param>
     /// <returns>
     ///     The Domain, Application, WebApi, Infrastructure/Persistence and Infrastructure globs, or none outside
     ///     the root.
     /// </returns>
-    static List<string> CodeGlobs(ConsumerConfig config, string moduleName, string folder, bool includeDomain)
+    static List<string> CodeGlobs(ConsumerConfig config, string moduleName, string folder, bool includeDomain, bool moduleLevel)
     {
         var root = ModuleRootFor(config, moduleName);
 
@@ -412,8 +413,12 @@ static class PlanWavesPlan
             globs.Add($"{relative}/Domain/{folder}/**");
         }
 
-        globs.Add($"{relative}/Application/{folder}/**");
-        globs.Add($"{relative}/WebApi/{folder}/**");
+        globs.Add(moduleLevel
+            ? $"{relative}/Application/UseCases/Module/{folder}/**"
+            : $"{relative}/Application/UseCases/{folder}/**");
+        globs.Add(moduleLevel
+            ? $"{relative}/WebApi/Module/{folder}/**"
+            : $"{relative}/WebApi/{folder}/**");
         globs.Add($"{relative}/Infrastructure/Persistence/{folder}/**");
         globs.Add($"{relative}/Infrastructure/{folder}/**");
         return globs;

@@ -1,11 +1,10 @@
 <script lang="ts">
   import { book, hoverState, stripStep } from "$lib/frame";
-  import type { BookRecord, PageRegion, ReachClaim, RecordFields } from "$lib/frame";
+  import type { BookRecord, ReachClaim, RecordFields } from "$lib/frame";
   import { Hover, RecordIcon, RecordLink, TypeTag } from "$lib/record";
-  import { Slots } from "$lib/slots";
   import PageSection from "../blocks/PageSection.svelte";
   import Note from "../blocks/Note.svelte";
-  import { flowFields, objectField, objectList, serverLineInfo, stringField } from "../page-values";
+  import { flowFields, objectList, serverLineInfo, stringField } from "../page-values";
 
   // A flow: when it starts, each step with what serves it and the branches it
   // leaves from, the storyboard of its steps' screens, and when it finishes.
@@ -15,15 +14,11 @@
   const jf = $derived(flowFields(f));
   const srv: Record<string, string[]> = $derived(r.stepServers ?? {});
   const screens: Record<string, string[]> = $derived(r.stepScreens ?? {});
-  // The steps' screens in step order, with the page drawing each carries.
+  // The steps' screens in step order, with the archetype each carries.
   const story = $derived.by(() => {
     const cells: {
       screen: string;
-      title: string;
-      pageType: string;
-      why?: string;
-      regions: PageRegion[];
-      slots: RecordFields;
+      archetype: string;
       n: number;
       stepTitle: string;
       statement: string;
@@ -36,11 +31,7 @@
         const fields = target?.fields ?? {};
         cells.push({
           screen: x,
-          title: target?.title ?? stripStep(x),
-          pageType: stringField(fields, "pageType") ?? "",
-          why: stringField(fields, "why"),
-          regions: target?.regions ?? [],
-          slots: objectField(fields, "slots") ?? {},
+          archetype: stringField(fields, "archetype") ?? "",
           n: i + 1,
           stepTitle,
           statement,
@@ -266,8 +257,10 @@
     {#each story as cell, i (cell.screen + "#" + i)}
       <div class="mt-6 first:mt-0">
         <h3 class="mb-2 text-sm font-semibold">Step {cell.n} · {cell.stepTitle ? cell.stepTitle : cell.statement}</h3>
-        {#if cell.pageType}
-          <Slots title={cell.title} pageType={cell.pageType} why={cell.why} regions={cell.regions} slots={cell.slots} />
+        {#if cell.archetype}
+          <div class="mb-2 text-xs tracking-[0.32px] text-text-secondary">
+            archetype <span class="font-mono">{cell.archetype}</span>
+          </div>
         {/if}
       </div>
     {/each}

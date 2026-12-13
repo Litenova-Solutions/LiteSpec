@@ -1240,10 +1240,10 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 	],
 	'litespec-hold-timer': [
 		prop('expiresAt', 'string', true, 'The expiry of the hold as an ISO instant with an offset.'),
-		prop('labels', 'HoldTimerLabels', true, 'Every visible word: the title, the remaining and warning texts (each given the clock), the expired text, and the extend and extending texts.'),
+		prop('labels', 'HoldTimerLabels', true, 'Every visible word: the title, the remaining and warning texts (each given the clock), the expired text, the extend and extending texts, and the cannot-extend text. The cannot-extend text is optional and defaults to a fixed sentence.'),
 		prop('warnAtSeconds', 'number', false, 'Seconds before expiry at which the warning window opens. A whole number of one or more. Defaults to sixty.'),
 		prop('onExpire', '() => void', false, 'Runs once when the hold expires. It runs again only after a new expiry is given.'),
-		prop('onExtend', '() => void | Promise<void>', false, 'Asks for more time. Draws the extend button in the warning window only. The item never extends the hold by itself.'),
+		prop('onExtend', '() => void | Promise<void>', false, 'Asks for more time. Draws the extend button in the warning window only, or the cannot-extend text when omitted. The item never extends the hold by itself.'),
 		prop('extendError', 'string', false, 'Text beside the extend button when the extension was refused.'),
 		prop('now', '() => number', false, 'The current instant in milliseconds. Defaults to the clock; a test or demo drives time through it.'),
 		classProp
@@ -1253,7 +1253,10 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('nav', '{ href, label, current? }[]', false, 'Header links. The current one is marked aria-current="page". Wraps into a second row below 40rem.'),
 		prop('brand', 'Snippet', false, 'The brand at the start of the header.'),
 		prop('actions', 'Snippet', false, 'Controls at the end of the header.'),
+		prop('banner', 'Snippet', false, 'A band above the header, such as a sandbox notice. Drawn only when given.'),
+		prop('locale', 'Snippet', false, 'A locale switch at the end of the header. Drawn only when given.'),
 		prop('footer', 'Snippet', false, 'Legal and help links supplied by the consumer. The footer is drawn only when given.'),
+		prop('embedded', 'boolean', false, 'Draws the main region for an iframe embed: no skip link and no header, and no full-height frame, so the shell fills the host frame. A banner and footer the route supplies are still drawn. Defaults to false.'),
 		prop('children', 'Snippet', true, 'Page content inside the one main landmark.'),
 		prop('maxWidth', "'frame' | 'form-body'", false, 'The content width: the frame token (80rem) or the form body token (40rem). Defaults to frame.'),
 		classProp
@@ -1670,7 +1673,12 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('failedIds', 'string[]', false, 'The ids of the entries the last sync refused. Any id makes the sync state failed. Defaults to none.'),
 		prop('labels', 'CheckInPanelLabels', true, 'Every visible word: the field, the buttons, the camera messages, the recent list, the word and the text of each result kind, and the sync labels.'),
 		prop('now', '() => number', false, 'The current instant in epoch milliseconds, for the queued instant and the recent ids. Defaults to Date.now.'),
-		prop('scanEnv', '{ BarcodeDetector?: unknown }', false, 'The global object the barcode detector is read from. Defaults to globalThis; the Scan button is drawn only when it holds a barcode detector.'),
+		prop('scanSupported', 'boolean', false, 'Asserts that scanning works, so the Scan button is drawn even where the browser names no barcode detector. Pair it with onScan for a custom decoder.'),
+		prop('onScan', '() => Promise<string | null>', false, 'Scans one code with a decoder the caller owns, such as a QR decoder over the camera stream. A resolved code is checked as a scanned code. Its presence draws the Scan button.'),
+		prop('offlineMode', "'queue' | 'manifest'", false, 'How checks made while offline read. Queue draws every offline check as Queued. Manifest draws the verdict of offlineVerdict, and Queued when it gives none. Defaults to queue.'),
+		prop('offlineVerdict', '(code) => verdict | null', false, 'The verdict of the verified local manifest for one normalized code: offline-admitted or offline-duplicate. Read only in manifest mode. An offline-admitted code waits for sync and never reads as admitted.'),
+		prop('outcomeTone', 'Record<string, tone>', false, 'The tone family of a result kind or a custom outcome id: admitted, refused, decision or queued. Overrides the default tone; a custom outcome without an entry reads as a decision.'),
+		prop('scanEnv', '{ BarcodeDetector?: unknown }', false, 'The global object the barcode detector is read from. Defaults to globalThis; the Scan button is drawn when it holds a barcode detector, when scanSupported is true, or when onScan is given.'),
 		classProp
 	],
 	'litespec-sync-status': [
@@ -1685,7 +1693,10 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('enqueueEntry', '(queue, entry) => PendingEntry[]', false, 'Adds an entry at the end. A code already pending in its normalized form is refused and the same queue comes back.'),
 		prop('dropEntry', '(queue, id) => PendingEntry[]', false, 'Removes the entry with the id and keeps the order of the others.'),
 		prop('syncSummaryOf', '(queue, online, syncing, failedIds) => { state, pending }', false, 'The sync state by precedence: failed, then syncing, then offline, then online; and the number of pending entries.'),
-		prop('isScanSupported', '(env) => boolean', false, 'Whether the global object names a barcode detector that is a function.')
+		prop('isScanSupported', '(env) => boolean', false, 'Whether the global object names a barcode detector that is a function.'),
+		prop('isScanAvailable', '(env, options?) => boolean', false, 'Whether the panel draws the Scan button: a barcode detector, an assertion of scan support, or a custom scanner.'),
+		prop('offlineResultOf', '(mode, verdict, code) => result', false, 'The result of one offline check: queued in queue mode, the manifest verdict in manifest mode, and queued when the manifest gives none.'),
+		prop('statusToneOfOutcomeTone', '(tone) => StatusTone', false, 'The status tone of one outcome tone family: admitted positive, refused destructive, decision caution, queued informational.')
 	]
 };
 

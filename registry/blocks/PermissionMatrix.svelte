@@ -133,6 +133,7 @@
 	{:else}
 		<!-- Wide: the grid. A role with its capabilities in a row each, the capability column stays at the start while the grid scrolls. -->
 		<div class="hidden @md:block min-w-0">
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable region is focusable so keyboard users can scroll it -->
 			<div role="region" tabindex="0" aria-labelledby={captionId} class="relative min-w-0 scroll-ps-56 overflow-x-auto overflow-y-hidden">
 				<table class="w-max min-w-full border-collapse text-sm">
 					<caption id={captionId} class="pb-2 text-start font-medium">{labels.caption}</caption>

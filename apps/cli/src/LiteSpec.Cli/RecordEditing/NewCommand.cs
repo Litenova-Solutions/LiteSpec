@@ -28,6 +28,7 @@ static class NewCommand
                litespec new rule <home>.<name> [--root <path>]
                litespec new setting <module>.<name> [--root <path>]
                litespec new domain-event <aggregate>.<name> [--root <path>]
+               litespec new process <module>.<name> [--root <path>]
                litespec new result <use-case-id> <name> --outcome success|refusal [--code <code>] [--root <path>]
                litespec new use-case <id> --kind command|query [--root <path>]
                litespec new scenario <use-case-id> <name> --result <result-id> [--root <path>]
@@ -41,8 +42,10 @@ static class NewCommand
         lending.notify-reader; the full identifier is <type>/<id>. The file is
         written at the home its type owns, under behavior/: a reaction under
         modules/<module>/reactions/, a job under modules/<module>/jobs/,
-        a notification under modules/<module>/notifications/, a view under
-        modules/<module>/views/, a decision under the decisions folder. A named record is written in its own folder:
+        a notification under modules/<module>/notifications/,
+        a read-model under modules/<module>/read-models/,
+        a process under modules/<module>/processes/, a decision under the
+        decisions folder. A named record is written in its own folder:
         modules/<module>/reactions/<name>/<name>.yaml. A module file is
         modules/<module>/module.yaml; an aggregate file is
         modules/<module>/aggregates/<aggregates>/aggregate.yaml. A use-case file starts

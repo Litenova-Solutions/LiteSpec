@@ -468,4 +468,205 @@ static class PublishLocal
 
         return edits;
     }
+
+    /// <summary>Takes every <c>--consumer</c> value out of the command arguments, in order.</summary>
+    /// <param name="args">The raw command arguments.</param>
+    /// <returns>
+    ///     The consumer values in the order given, either <c>--consumer value</c> or <c>--consumer=value</c>; the arguments that remain for the shared parser, with the value of <c>--feed</c> and <c>--from-ci</c> kept beside its option; and the usage error when a <c>--consumer</c> holds no value, or null when every <c>--consumer</c> holds one.
+    /// </returns>
+    internal static (List<string> Consumers, List<string> Remaining, string? Error) ExtractConsumers(IReadOnlyList<string> args)
+    {
+        var consumers = new List<string>();
+        var remaining = new List<string>();
+        string? error = null;
+
+        for (var index = 0; index < args.Count; index++)
+        {
+            var arg = args[index];
+
+            if (arg == "--consumer")
+            {
+                if (index + 1 < args.Count && !args[index + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    consumers.Add(args[++index]);
+                }
+                else
+                {
+                    error ??= "Option --consumer needs a value.";
+                }
+            }
+            else if (arg.StartsWith("--consumer=", StringComparison.Ordinal))
+            {
+                consumers.Add(arg["--consumer=".Length..]);
+            }
+            else if (arg is "--feed" or "--from-ci")
+            {
+                remaining.Add(arg);
+
+                if (index + 1 < args.Count && !args[index + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    remaining.Add(args[++index]);
+                }
+            }
+            else
+            {
+                remaining.Add(arg);
+            }
+        }
+
+        return (consumers, remaining, error);
+    }
+
+    /// <summary>The folders a PATH value names, in order.</summary>
+    /// <param name="pathVariable">The PATH value, or null when the variable is not set.</param>
+    /// <returns>The folder names with surrounding quotes removed; empty entries are left out.</returns>
+    internal static List<string> PathFolders(string? pathVariable)
+    {
+        return (pathVariable ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(folder => folder.Trim('"'))
+            .ToList();
+    }
+
+    /// <summary>Whether a program file stands in one of the folders.</summary>
+    /// <param name="name">The program name, such as <c>pnpm</c> or <c>corepack</c>.</param>
+    /// <param name="folders">The folders to search, in order.</param>
+    /// <returns>True when a folder holds the program, with a Windows shim extension on Windows; otherwise false.</returns>
+    internal static bool IsOnPath(string name, IEnumerable<string> folders)
+    {
+        foreach (var folder in folders)
+        {
+            if (folder.Length == 0)
+            {
+                continue;
+            }
+
+            if (IsExecutableFile(Path.Combine(folder, name)))
+            {
+                return true;
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                foreach (var extension in new[] { ".exe", ".cmd", ".bat", ".com" })
+                {
+                    if (File.Exists(Path.Combine(folder, name + extension)))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a file can run as a program: it exists, and on Unix it carries an execute permission bit.</summary>
+    /// <param name="candidate">The absolute candidate file path.</param>
+    /// <returns>True when the file exists and, off Windows, holds the user, group or other execute bit; otherwise false.</returns>
+    static bool IsExecutableFile(string candidate)
+    {
+        if (!File.Exists(candidate))
+        {
+            return false;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            return true;
+        }
+
+        try
+        {
+            var mode = File.GetUnixFileMode(candidate);
+
+            return (mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The program that runs pnpm, and the arguments that stand before the pnpm arguments.</summary>
+    /// <param name="pnpmOnPath">Whether <c>pnpm</c> is on the PATH.</param>
+    /// <param name="corepackOnPath">Whether <c>corepack</c> is on the PATH.</param>
+    /// <returns>
+    ///     The <c>pnpm</c> program with no leading arguments when pnpm is on the PATH; the <c>corepack</c> program with <c>pnpm</c> leading when only corepack is there; and <c>pnpm</c> with no leading arguments when neither is there, so the run reports pnpm missing as it always has.
+    /// </returns>
+    internal static PnpmLaunch PnpmLaunch(bool pnpmOnPath, bool corepackOnPath)
+    {
+        if (pnpmOnPath)
+        {
+            return new PnpmLaunch("pnpm", []);
+        }
+
+        if (corepackOnPath)
+        {
+            return new PnpmLaunch("corepack", ["pnpm"]);
+        }
+
+        return new PnpmLaunch("pnpm", []);
+    }
+
+    /// <summary>Copies packed packages from one feed to another, so every consumer restores from its own feed.</summary>
+    /// <param name="sourceFeed">The absolute feed folder the pack wrote to.</param>
+    /// <param name="targetFeed">The absolute feed folder that takes the copies.</param>
+    /// <param name="nugetPackages">The NuGet package file names the pack wrote.</param>
+    /// <param name="npmPackages">The npm tarball file names the pack wrote.</param>
+    /// <returns>The package file names copied, in copy order; empty when both feeds are the same folder.</returns>
+    internal static List<string> CopyFeedPackages(string sourceFeed, string targetFeed, IReadOnlyList<string> nugetPackages, IReadOnlyList<string> npmPackages)
+    {
+        var copied = new List<string>();
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        if (string.Equals(Path.GetFullPath(sourceFeed), Path.GetFullPath(targetFeed), comparison))
+        {
+            return copied;
+        }
+
+        Directory.CreateDirectory(targetFeed);
+
+        foreach (var package in nugetPackages)
+        {
+            File.Copy(Path.Combine(sourceFeed, package), Path.Combine(targetFeed, package), overwrite: true);
+            copied.Add(package);
+        }
+
+        if (npmPackages.Count > 0)
+        {
+            var sourceNpm = PublishNpm.NpmFeedFor(sourceFeed);
+            var targetNpm = PublishNpm.NpmFeedFor(targetFeed);
+            Directory.CreateDirectory(targetNpm);
+
+            foreach (var package in npmPackages)
+            {
+                File.Copy(Path.Combine(sourceNpm, package), Path.Combine(targetNpm, package), overwrite: true);
+                copied.Add(package);
+            }
+        }
+
+        return copied;
+    }
+
+    /// <summary>The elapsed milliseconds of one publish-local run, one phase per line.</summary>
+    /// <param name="feReaderMs">The milliseconds the frontend reader build took; 0 when the run built no reader.</param>
+    /// <param name="nugetPackMs">The milliseconds the NuGet packs took; 0 when the run packed no NuGet package.</param>
+    /// <param name="npmPackMs">The milliseconds the npm pack took; 0 when the run packed no npm package.</param>
+    /// <param name="consumerRestoreMs">The milliseconds pinning the consumers and restoring them took.</param>
+    /// <param name="totalMs">The milliseconds the whole run took so far.</param>
+    /// <returns>The timings text, with the phases in run order and the total last.</returns>
+    internal static string FormatTimings(long feReaderMs, long nugetPackMs, long npmPackMs, long consumerRestoreMs, long totalMs)
+    {
+        return string.Join(
+            Environment.NewLine,
+            [
+                "Timings:",
+                $"fe-reader: {feReaderMs} ms",
+                $"nuget-pack: {nugetPackMs} ms",
+                $"npm-pack: {npmPackMs} ms",
+                $"consumer-restore: {consumerRestoreMs} ms",
+                $"total: {totalMs} ms",
+            ]);
+    }
 }

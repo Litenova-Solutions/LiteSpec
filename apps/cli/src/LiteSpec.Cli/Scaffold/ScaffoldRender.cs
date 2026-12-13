@@ -20,8 +20,9 @@ static class ScaffoldRender
     {
         var names = NamesOf(plan);
         var moduleDir = Path.GetRelativePath(root, plan.ModuleProject);
-        var layers = plan.AggregateName is null ? [] : new[] { names.Aggregates };
-        var appDir = Path.Combine([moduleDir, "Application", .. layers, plan.Stem]);
+        string[] appLayers = plan.AggregateName is null ? ["UseCases", "Module"] : ["UseCases", names.Aggregates];
+        string[] webLayers = plan.AggregateName is null ? ["Module"] : [names.Aggregates];
+        var appDir = Path.Combine([moduleDir, "Application", .. appLayers, plan.Stem]);
         var inputsDir = Path.Combine(appDir, "Inputs");
         var outputsDir = Path.Combine(appDir, "Outputs");
         var definitionsDir = Path.Combine(appDir, "Definitions");
@@ -77,7 +78,7 @@ static class ScaffoldRender
 
         if (plan.WriteEndpoint)
         {
-            var webDir = Path.Combine([moduleDir, "WebApi", .. layers, plan.Stem]);
+            var webDir = Path.Combine([moduleDir, "WebApi", .. webLayers, plan.Stem]);
             var requestsDir = Path.Combine(webDir, "Requests");
             var responsesDir = Path.Combine(webDir, "Responses");
             files.Add(new(At(webDir, plan.Stem + "Endpoint.cs"), Endpoint(plan, names)));
@@ -107,7 +108,7 @@ static class ScaffoldRender
     /// <param name="Requests">The WebApi Requests folder namespace.</param>
     /// <param name="Responses">The WebApi Responses folder namespace.</param>
     /// <param name="Domain">The aggregate Domain namespace.</param>
-    /// <param name="Aggregates">The plural aggregate folder name.</param>
+    /// <param name="Aggregates">The plural aggregate folder name, or empty for a module-level use case.</param>
     /// <param name="Aggregate">The aggregate type name.</param>
     /// <param name="Message">The message type name.</param>
     /// <param name="Result">The result type name.</param>
@@ -131,11 +132,12 @@ static class ScaffoldRender
     {
         var aggregates = plan.AggregateName is null ? "" : LiteSpec.Model.Naming.PluralPascal(plan.AggregateName);
         var aggregate = plan.AggregateName is null ? "" : LiteSpec.Model.Naming.Pascal(plan.AggregateName);
-        var segment = plan.AggregateName is null ? "" : "." + aggregates;
+        var segment = plan.AggregateName is null ? "Module" : aggregates;
         var message = plan.Stem + (plan.Kind == "command" ? "Command" : "Query");
         var result = plan.Stem + (plan.Kind == "command" ? "CommandResult" : "QueryResult");
-        var app = $"{plan.NamespaceBase}.Application{segment}.{plan.Stem}";
-        var web = $"{plan.NamespaceBase}.WebApi{segment}.{plan.Stem}";
+        var app = $"{plan.NamespaceBase}.Application.UseCases.{segment}.{plan.Stem}";
+        var web = $"{plan.NamespaceBase}.WebApi.{segment}.{plan.Stem}";
+        var domain = aggregates.Length == 0 ? $"{plan.NamespaceBase}.Domain" : $"{plan.NamespaceBase}.Domain.{aggregates}";
 
         return new ScaffoldNames(
             app,
@@ -144,7 +146,7 @@ static class ScaffoldRender
             web,
             $"{web}.Requests",
             $"{web}.Responses",
-            $"{plan.NamespaceBase}.Domain.{aggregates}",
+            domain,
             aggregates,
             aggregate,
             message,

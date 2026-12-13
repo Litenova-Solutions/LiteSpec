@@ -25,7 +25,7 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 |:---|:---|:---|:---|
 | Application Shells | AppShell | `litespec-shell-sidebar` | Sidebar shell with one main landmark, breadcrumbs, current path, palette trigger, theme toggle, skip link, and navigation badges |
 | Application Shells | ShellTopbar | `litespec-shell-topbar` | Topbar shell with horizontal navigation, skip link, and theme toggle |
-| Application Shells | PublicShell | `litespec-public-shell` | Shell of an anonymous or customer-facing page: a skip link, a header with brand, navigation with the current link marked, and actions, one main region at the frame or form-body width, and a footer of legal links, with no sidebar. Navigation wraps below 40rem and never sits behind a menu button. Owned by the public-surfaces extension |
+| Application Shells | PublicShell | `litespec-public-shell` | Shell of an anonymous or customer-facing page: a skip link, a header with brand, navigation with the current link marked, and actions, one main region at the frame or form-body width, and a footer of legal links, with no sidebar. Navigation wraps below 40rem and never sits behind a menu button. Optional `banner`, `locale` and `footer` snippets supply top notices, locale controls and legal links. Setting `embedded` omits the outer chrome for an iframe embed while keeping inherited theme tokens, and the shell holds no hardcoded colors, so tenant theme variables flow by inheritance from the nearest ancestor. Owned by the public-surfaces extension |
 | Application Shells | AuthPage | `litespec-auth-page` | Auth page template: one centered card with one h1, the sign-in fields with their autocomplete values and a password reveal toggle, an error summary that takes focus, a refusal sentence, and a recovery link; states ready, submitting, refused, error and forbidden |
 | Page Layouts | PageFrame | `litespec-page-frame` | Page header with one heading, description, back link, badge, actions, and tabs, plus a state surface for ready, loading, empty, error, signed out, no business, and forbidden; no width option |
 | Page Layouts | FormPage | `litespec-form-page` | Form page template: a header, an error summary that takes focus, field groups whose controls come from each record type, an optional review, one submit with secondary commands, and an unsaved-changes guard; states ready, submitting, refused, error, and forbidden; the body is capped at the form width |
@@ -52,7 +52,7 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Data Display | MetricStrip | `litespec-metric-strip` | Figure list of any count with an optional typed comparison, badges, help text, and a truncate or wrap label mode |
 | Data Display | BreakdownList | `litespec-breakdown-list` | Amount breakdown with a share bar per row and an optional prior value with a change badge |
 | Data Display | CapacityMeter | `litespec-capacity-meter` | Capacity per entry as a bar of used and held counts, each with its count, room left and a state word beside the bar, grouped under headings with an optional total row, and loading, empty and error states in one frame that keeps its height |
-| Input Controls | CheckInPanel | `litespec-check-in-panel` | Door check-in on one phone screen: a manual search field, a camera scan where the browser offers a barcode detector, the last result as a word with an icon, the recent checks and the sync line. Owned by the check-in extension |
+| Input Controls | CheckInPanel | `litespec-check-in-panel` | Door check-in on one phone screen: a manual search field, a camera scan where the browser offers a barcode detector or the route supplies a camera decoder, the last result as a word with an icon, the recent checks and the sync line; a check made offline reads queued in `queue` mode and as a manifest verdict in `offlineMode: 'manifest'` mode. Owned by the check-in extension |
 | Workflow and Feedback | SyncStatus | `litespec-sync-status` | Sync state as a word with an icon (online, offline, syncing, failed), the pending count as text, and a Retry button in the failed state. Owned by the check-in extension |
 | Data Display | QueueList | `litespec-queue-list` | Work queue in sections shown as tabs, each row with one inline action and the rest in a menu, with per-section loading, empty, and error states |
 | Data Display | EmptyState | `litespec-empty-state` | Empty state with a first-use or no-results kind, density variants, an optional icon and description, and an actions slot, built on the stock Empty parts |
@@ -91,7 +91,7 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Workflow and Feedback | ReviewAndConfirm | `litespec-review-and-confirm` | Check answers before a final command: each section's answers with a change link per answer, a declaration the reader accepts by confirming, one primary confirm command, a refusal or failed-check alert before the heading, and a pending state that holds a second press |
 | Workflow and Feedback | UnsavedChangesGuard | `litespec-unsaved-changes-guard` | Unsaved-changes guard: while the draft differs from its saved value, leaving asks to stay or leave in a dialog, and the browser asks before the tab closes |
 | Workflow and Feedback | ActionBannerStrip | `litespec-action-banner-strip` | Tonal banner, as an inline alert or a call-to-action bar, with a title, description, attention-chip pills, and actions |
-| Workflow and Feedback | HoldTimer | `litespec-hold-timer` | Countdown of a resource held for the person: the clock as text in a timer that is not live, a phase word, an extend action in the warning window that the item never runs by itself, an expired state that reports once, and a status region that speaks at the warning threshold, at thirty and at ten seconds, and at expiry. Owned by the public-surfaces extension |
+| Workflow and Feedback | HoldTimer | `litespec-hold-timer` | Countdown of a resource held for the person: the clock as text in a timer that is not live, a phase word, an extend action in the warning window that the item never runs by itself, non-extendable text in words when the route supplies no `onExtend`, an expired state that reports once, and a status region that speaks at the warning threshold, at thirty and at ten seconds, and at expiry. Owned by the public-surfaces extension |
 | Headless Library | Hold Timer Helpers | `litespec-hold-timer-helpers` | Pure helpers of the hold timer: the whole seconds left from an expiry and an instant, the phase, the m:ss or h:mm:ss clock, and the four moments a screen reader is told about. Owned by the public-surfaces extension |
 | Headless Library | Capacity Helpers | `litespec-capacity-helpers` | Pure helpers of the capacity meter: the state of an entry against its capacity, the room left, whole-percent bar widths, the meter value and the grouping of entries |
 | Headless Library | Check-In Helpers | `litespec-check-in-helpers` | Pure helpers of the check-in panel: the normalized code, the queue of checks made offline, the sync summary and the scan support test. Owned by the check-in extension |
@@ -212,7 +212,7 @@ export default [...litespec.configs.recommended];
 | Rule | Fails on | Scope |
 |:---|:---|:---|
 | `@litespec/no-raw-color` | A raw color literal outside the application stylesheet | `src/**/*.{svelte,ts}` except `app.css` |
-| `@litespec/route-imports` | A route import outside the boundary the provision below states | `src/routes/**` |
+| `@litespec/route-imports` | A route import outside the boundary the provision below states and outside every `allow` entry, where an `allow` entry is an exact path or a wildcard prefix ending in `/*` or `*` | `src/routes/**` |
 | `@litespec/no-non-const-assertions` | An `as` assertion other than `as const` | `src/routes/**`, `src/lib/modules/**`, and `src/lib/domain/**`, except `*.generated.ts` and `src/lib/app/api/**` |
 | `@litespec/no-style-element` | A `<style>` element in route or UI Registry item code | `src/routes/**` and `src/lib/components/blocks/**` |
 | `@litespec/no-unpaired-overflow-x` | `overflow-x-auto` without `overflow-y-hidden` | `src/lib/components/blocks/**`, except an element with `role="region"` and `tabindex` |
@@ -220,7 +220,7 @@ export default [...litespec.configs.recommended];
 | `@litespec/no-iso-date-constructor` | A `new Date("YYYY-MM-DD")` literal call, which parses as UTC midnight and shifts the calendar day by timezone | `src/**/*.{svelte,ts}` |
 | `@litespec/block-imports` | A UI Registry item importing `#lib/modules/*` or `src/routes/*` | `src/lib/components/blocks/**` |
 | `@litespec/logical-direction` | A physical direction class, such as `pl-4` or `text-left`, where a logical class exists, such as `ps-4` or `text-start` | `src/lib/components/blocks/**` and `registry/blocks/**` |
-| `@litespec/route-layout-vocabulary` | A spacing, sizing, typography, color, border, radius, or shadow utility, an arbitrary value, or an inline style in route markup | `src/routes/**/*.svelte` |
+| `@litespec/route-layout-vocabulary` | A spacing, sizing, typography, color, border, radius, or shadow utility, an arbitrary value, or an inline style in route markup under `src/routes/**/*.svelte` only | `src/routes/**/*.svelte` |
 | `@litespec/no-block-outer-margin` | An outer margin, `mx-auto`, or a fixed width on the root of a UI Registry item | `src/lib/components/blocks/**` and `registry/blocks/**` |
 | `@litespec/block-chrome` | A frame on the root of an item whose usage contract says it owns no chrome | `src/lib/components/blocks/**` and `registry/blocks/**` |
 | `@litespec/route-template` | A route that does not render the template its screen's contract names in `template` | `src/routes/**/+page.svelte` |
@@ -327,7 +327,7 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Applies to:** artifact: component
 
-**Statement:** A team that reuses a LiteSpec UI Registry item MUST copy its source from the UI Registry into its own tree and own the copy after the copy lands. `litespec ui registry add` and `litespec ui registry upgrade` record the SHA-256 hash of this release's copy of each file they write in `.litespec/ui-registry.lock.yaml`, and `upgrade` overwrites only a copied file whose on-disk hash still equals its recorded hash.
+**Statement:** A team that reuses a LiteSpec UI Registry item MUST copy its source from the UI Registry into its own tree and own the copy after the copy lands, with `litespec ui registry add` and `litespec ui registry upgrade` recording the SHA-256 hash of this release's copy of each file they write in `.litespec/ui-registry.lock.yaml` and `upgrade` overwriting only a copied file whose on-disk hash still equals its recorded hash.
 
 **Rationale:** Copied source stays editable beside the routes it serves while the UI Registry stays a starting point, so a team adapts an item without waiting on a package release and later improvements arrive as a fresh copy.
 
@@ -383,7 +383,7 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Reviewed for:** Do all in-shell routes share one stable left-aligned container width and header alignment, with standalone forms capping only their inner body or card? Check `PageFrame` and the standalone form routes.
 
-### One Primary CTA per Screen View
+### Keep One Primary CTA per Screen View
 
 **ID:** `litespec/packs/svelte/ui-package#one-primary-cta-per-screen-view`
 
@@ -399,7 +399,7 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Reviewed for:** Does any screen view render more than one `variant="default"` button outside dialogs and row actions, a destructive confirmation without `variant="destructive"`, or a restorable removal that confirms instead of offering Undo? Check the route sources and the ConfirmDialog callers.
 
-### Smart Default Workbench Mode and Honest Controls
+### Open Each Workbench in the Mode That Can Act on the Selected Row
 
 **ID:** `litespec/packs/svelte/ui-package#smart-default-workbench-mode-and-honest-controls`
 
@@ -599,7 +599,7 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Applies to:** artifact: component
 
-**Statement:** A reusable UI Registry item MUST put `@container` on its outer wrapper and MUST switch its mobile single-column stack at `@md:` or `@lg:`, never at `@sm:`.
+**Statement:** A reusable UI Registry item MUST put `@container` on its outer wrapper and switch its mobile single-column stack at `@md:` or `@lg:`, never at `@sm:`.
 
 **Rationale:** A UI Registry item copied into pages of different widths reads its own container, so the same markup stacks in a sidebar panel and spreads in a full page. Switching at `@sm:` unfolds the item at a phone-width panel where the stacked form is still the readable one, and viewport breakpoints cannot tell the two placements apart.
 
@@ -615,7 +615,7 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Applies to:** artifact: component
 
-**Statement:** A UI Registry item MUST NOT use `overflow-x-auto` without `overflow-y-hidden` unless the element is an intentional keyboard-focusable scroll container with `role="region"` and `tabindex="0"`, and short toolbars and chip rows MUST wrap instead of scrolling sideways.
+**Statement:** A UI Registry item MUST NOT use `overflow-x-auto` without `overflow-y-hidden` unless the element is an intentional keyboard-focusable scroll container with `role="region"` and `tabindex="0"`, with short toolbars and chip rows wrapping instead of scrolling sideways.
 
 **Rationale:** Unpaired horizontal scrolling lets vertical overflow, focus rings, and popovers leak onto the page around the item. A named focusable scroll region stays reachable by keyboard, and a wrapped toolbar keeps every control visible without a sideways scroll.
 
@@ -791,7 +791,7 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Applies to:** artifact: component
 
-**Statement:** Each UI Registry item MUST carry the usage contract fields in its `registry.json` `meta`, taking every value from the closed vocabulary the usage table states, and each helper module MUST carry `whenToUse` and `whenNotToUse`.
+**Statement:** Each UI Registry item MUST carry the usage contract fields in its `registry.json` `meta`, taking every value from the closed vocabulary the usage table states, and each helper module carries `whenToUse` and `whenNotToUse`.
 
 **Rationale:** A template and an agent choose an item from its contract, so a field left out or a value outside the vocabulary makes the choice a guess. A closed vocabulary lets a tool list the items for a region or an archetype and lets the lint rules read whether an item owns chrome.
 

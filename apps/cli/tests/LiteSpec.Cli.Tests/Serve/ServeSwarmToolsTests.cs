@@ -333,6 +333,12 @@ public sealed class ServeSwarmToolsTests
     public void TaskPacketListsSyncedGeneratedFilesWhenSyncTargetMatches()
     {
         using var prepared = Model.ModelFixture.Prepare("small");
+        var handWrittenCommand = Path.Combine(prepared.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.cs");
+        if (File.Exists(handWrittenCommand))
+        {
+            File.Delete(handWrittenCommand);
+        }
+
         File.AppendAllText(
             Path.Combine(prepared.Path, ".litespec", "project.yaml"),
             "\nsync:\n- kind: use-case-messages\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n");
@@ -341,8 +347,8 @@ public sealed class ServeSwarmToolsTests
         var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
 
         Assert.False(isError);
-        Assert.Contains("- synced: apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/Inputs/BorrowCopyCommand.generated.cs", text, StringComparison.Ordinal);
-        Assert.Contains("- synced: apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/Outputs/BorrowCopyCommandResult.generated.cs", text, StringComparison.Ordinal);
+        Assert.Contains("- synced: apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/Inputs/BorrowCopyCommand.generated.cs", text, StringComparison.Ordinal);
+        Assert.Contains("- synced: apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/Outputs/BorrowCopyCommandResult.generated.cs", text, StringComparison.Ordinal);
         Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs", text, StringComparison.Ordinal);
     }
 

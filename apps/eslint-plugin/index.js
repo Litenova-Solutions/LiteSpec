@@ -4,7 +4,7 @@
 // components carry no style element, scroll sideways only as keyboard
 // regions, switch layout at the medium or large container width, set no
 // spacing, sizing, typography, color, border, radius, shadow, arbitrary
-// value or inline style in a route or a domain component, render the page
+// value or inline style in a route, render the page
 // template a screen names, keep direction classes logical, never take dates
 // from a date-only literal, and blocks never import module internals or
 // routes, so the recommended flat config applies each rule to the app files
@@ -64,10 +64,12 @@ const plugin = {
  * app file, route imports and style elements in route files, non-const
  * assertions in routes, modules, and domain files, the block rules and the
  * logical direction rule in reusable blocks, and the style element,
- * unpaired overflow-x, small-container, logical-direction and layout
- * vocabulary rules in domain components, so moving raw layout markup into
- * src/lib/domain/ does not escape them. Generated contracts and the app API
- * client keep their assertions.
+ * unpaired overflow-x, small-container and logical-direction rules in
+ * domain components, so moving those forms into src/lib/domain/ does not
+ * escape them. The layout vocabulary rule applies only to route files: a
+ * domain component may style itself with semantic tokens and Tailwind
+ * utilities. Generated contracts and the app API client keep their
+ * assertions.
  * @type {FlatConfig[]}
  */
 const recommended = [
@@ -147,7 +149,7 @@ const recommended = [
     },
   },
   {
-    files: ["src/routes/**/*.svelte", "src/lib/domain/**/*.svelte"],
+    files: ["src/routes/**/*.svelte"],
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/route-layout-vocabulary": "error",

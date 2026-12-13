@@ -262,6 +262,7 @@
 		<div class="grid gap-4 @md:grid-cols-2">
 			<section class={cn('grid min-w-0 gap-2', phoneView !== 'lines' && 'hidden @md:grid')}>
 				<p id={`${uid}-lines-title`} class="font-medium">{labels.lines}</p>
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable region is focusable so keyboard users can scroll it -->
 				<div role="region" tabindex="0" aria-labelledby={`${uid}-lines-title`} class="max-h-[28rem] overflow-y-auto rounded-md border p-1">
 					{#if lines.length === 0}
 						<p class="p-2 text-sm text-muted-foreground">{labels.empty}</p>
@@ -297,6 +298,7 @@
 
 			<section class={cn('grid min-w-0 gap-2', phoneView !== 'entries' && 'hidden @md:grid')}>
 				<p id={`${uid}-entries-title`} class="font-medium">{labels.entries}</p>
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable region is focusable so keyboard users can scroll it -->
 				<div role="region" tabindex="0" aria-labelledby={`${uid}-entries-title`} class="max-h-[28rem] overflow-y-auto rounded-md border p-1">
 					{#if entries.length === 0}
 						<p class="p-2 text-sm text-muted-foreground">{labels.empty}</p>

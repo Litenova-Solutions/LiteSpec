@@ -541,9 +541,9 @@ public sealed class PlacementDriftModuleLayoutTests
 
         var placed = Run(model);
 
-        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyLineModel.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'Requests/' and 'Responses/'.");
-        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyRow.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'Requests/' and 'Responses/'.");
-        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyCommandHandler.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'Requests/' and 'Responses/'.");
+        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyLineModel.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'BorrowCopyEndpointContract.generated.cs', 'Requests/' and 'Responses/'.");
+        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyRow.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'BorrowCopyEndpointContract.generated.cs', 'Requests/' and 'Responses/'.");
+        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyCommandHandler.cs' sits in use case 'BorrowCopy', which holds only 'BorrowCopyEndpoint.cs', 'BorrowCopyEndpointContract.generated.cs', 'Requests/' and 'Responses/'.");
         Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/WebApi/Loans/BorrowCopy/BorrowCopyMcpTool.cs' holds an Mcp tool, which sits in Mcp/, not WebApi/.");
         Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyResultRow.cs' sits flat in use case 'BorrowCopy'; its sub-type moves into 'Inputs/' or 'Outputs/' under its use case name.");
     }

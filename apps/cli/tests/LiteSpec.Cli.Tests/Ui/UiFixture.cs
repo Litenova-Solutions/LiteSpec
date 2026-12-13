@@ -197,7 +197,7 @@ sealed class UiFixture : IDisposable
                 ["name"] = "web",
                 ["path"] = "apps/web",
                 ["platform"] = "svelte",
-                ["ui"] = new JsonObject { ["profile"] = "application-balanced", ["globalCss"] = "apps/web/src/styles.css" },
+                ["ui"] = new JsonObject { ["profile"] = "application-balanced", ["globalCss"] = "apps/web/src/app.css" },
             });
         });
     }
@@ -240,7 +240,7 @@ sealed class UiFixture : IDisposable
         WriteJson(ProjectFile, project);
 
         // The Svelte frontend declares a global stylesheet, so the fixture carries the file it names.
-        File.WriteAllText(Join("apps/web/src/styles.css"), "/* Fixture global stylesheet. */\n");
+        File.WriteAllText(Join("apps/web/src/app.css"), "/* Fixture global stylesheet. */\n");
         File.WriteAllText(AppCase, DefaultAppCase);
         File.WriteAllText(SuiteFile, RouteSuiteSource);
     }

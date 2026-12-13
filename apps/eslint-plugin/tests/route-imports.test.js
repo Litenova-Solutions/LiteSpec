@@ -125,4 +125,64 @@ import { load } from "./$types";`,
       ],
     });
   });
+
+  it("allows import sources that match a wildcard allow entry by prefix", () => {
+    ruleTester.run("route-imports", routeImports, {
+      valid: [
+        {
+          code: `<script>import { Shell } from "@acme/ui/shell";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          options: [{ allow: ["@acme/ui/*"] }],
+          languageOptions: svelte,
+        },
+        {
+          code: `<script>import { Floorplans } from "@acme/ui/floorplans";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          options: [{ allow: ["@acme/ui/*"] }],
+          languageOptions: svelte,
+        },
+        {
+          code: `<script>import { GalleryCard } from "#lib/dev/gallery/gallery-cards.svelte";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          options: [{ allow: ["#lib/dev/gallery/*"] }],
+          languageOptions: svelte,
+        },
+        {
+          code: `<script>import { Shell } from "@acme/ui/shell";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          options: [{ allow: ["@acme/ui*"] }],
+          languageOptions: svelte,
+        },
+        {
+          code: `<script>import { Shell } from "@acme/ui/shell/index.js";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          options: [{ allow: ["@acme/ui/*", "#lib/catalog.js"] }],
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `<script>import { Shell } from "@acme/ui";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          options: [{ allow: ["@acme/ui/*"] }],
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "@acme/ui" } }],
+        },
+        {
+          code: `<script>import { Other } from "@acme/other/shell";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          options: [{ allow: ["@acme/ui/*"] }],
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "@acme/other/shell" } }],
+        },
+        {
+          code: `<script>import { GalleryCard } from "#lib/dev/cards.svelte";</script><p>Catalog</p>`,
+          filename: "src/routes/+page.svelte",
+          options: [{ allow: ["#lib/dev/gallery/*"] }],
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "#lib/dev/cards.svelte" } }],
+        },
+      ],
+    });
+  });
 });

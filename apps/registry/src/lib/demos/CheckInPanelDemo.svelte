@@ -21,10 +21,16 @@
 		}
 	}
 
-	// The URL switch scan=none draws the desk without a barcode detector, so the Scan button is absent.
+	// The URL switch scan=none draws the desk without a barcode detector, so the Scan button is absent. The switch scan=custom draws it with a custom scanner instead: no detector, and the panel reads the code the scanner resolves.
+	const customScan = page.url.searchParams.get('scan') === 'custom';
 	const scanEnv = $derived<{ BarcodeDetector?: unknown }>(
-		page.url.searchParams.get('scan') === 'none' ? {} : { BarcodeDetector: FakeBarcodeDetector }
+		page.url.searchParams.get('scan') === 'none' || customScan ? {} : { BarcodeDetector: FakeBarcodeDetector }
 	);
+
+	async function scanWithCustomDecoder(): Promise<string | null> {
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		return 'LB1042';
+	}
 
 	const english = {
 		caption: 'Door check-in',
@@ -44,7 +50,11 @@
 			'not-found': 'Not found',
 			refused: 'Refused',
 			failed: 'Check failed',
-			queued: 'Queued'
+			queued: 'Queued',
+			'offline-admitted': 'Admitted offline',
+			'offline-duplicate': 'Already on the manifest',
+			'id-check-required': 'ID check required',
+			'wrong-gate': 'Wrong gate'
 		},
 		admitted: (name: string, detail?: string) => (detail === undefined ? `${name}.` : `${name}, ${detail}.`),
 		alreadyAdmitted: (at: string, by?: string) =>
@@ -53,6 +63,9 @@
 		refused: (reason: string) => `Not admitted: ${reason}`,
 		failed: 'The check could not be completed. Try again.',
 		queued: (code: string) => `${code} is saved on this device and is sent when the desk is online. Not admitted yet.`,
+		offlineAdmitted: (code: string) => `${code} is on the verified offline manifest and waits for sync. Not sent to the server yet.`,
+		offlineDuplicate: (code: string) => `${code} is already on the verified offline manifest. It is not checked in twice.`,
+		customOutcome: (_id: string, detail: string | undefined) => detail ?? 'See the desk.',
 		sync: {
 			online: 'Online',
 			offline: 'Offline',
@@ -81,7 +94,11 @@
 			'not-found': 'Niet gevonden',
 			refused: 'Geweigerd',
 			failed: 'Controle mislukt',
-			queued: 'In de wachtrij'
+			queued: 'In de wachtrij',
+			'offline-admitted': 'Offline toegelaten',
+			'offline-duplicate': 'Al op het manifest',
+			'id-check-required': 'Identiteitscontrole nodig',
+			'wrong-gate': 'Verkeerde ingang'
 		},
 		admitted: (name: string, detail?: string) => (detail === undefined ? `${name}.` : `${name}, ${detail}.`),
 		alreadyAdmitted: (at: string, by?: string) =>
@@ -90,6 +107,9 @@
 		refused: (reason: string) => `Niet toegelaten: ${reason}`,
 		failed: 'De controle kon niet worden afgerond. Probeer het opnieuw.',
 		queued: (code: string) => `${code} is op dit apparaat bewaard en wordt verstuurd zodra de balie online is. Nog niet toegelaten.`,
+		offlineAdmitted: (code: string) => `${code} staat op het geverifieerde offline manifest en wacht op synchronisatie. Nog niet naar de server verstuurd.`,
+		offlineDuplicate: (code: string) => `${code} staat al op het geverifieerde offline manifest. De code wordt niet twee keer ingecheckt.`,
+		customOutcome: (_id: string, detail: string | undefined) => detail ?? 'Raadpleeg de balie.',
 		sync: {
 			online: 'Online',
 			offline: 'Offline',
@@ -108,8 +128,8 @@
 
 	const reasons = $derived(
 		locale === 'nl'
-			? { expired: 'het pasje is verlopen op 30-11-2026' }
-			: { expired: 'the card expired on 2026-11-30' }
+			? { expired: 'het pasje is verlopen op 30-11-2026', idCheck: 'Toon een identiteitsbewijs aan de balie.' }
+			: { expired: 'the card expired on 2026-11-30', idCheck: 'Show photo ID at the desk.' }
 	);
 
 	// Members of the library by card code. The long reason is the stress case.
@@ -122,6 +142,10 @@
 				return { kind: 'already-admitted', at: '2026-12-13T08:55:00Z', by: 'Desk 2' };
 			case 'LB3307':
 				return { kind: 'refused', reason: reasons.expired, code: 'card-expired' };
+			case 'LB7000':
+				return { kind: 'custom', id: 'id-check-required', tone: 'decision', detail: reasons.idCheck };
+			case 'LB8000':
+				return { kind: 'custom', id: 'wrong-gate', detail: reasons.idCheck };
 			case 'LB5000':
 				throw new Error('the desk lost the connection');
 			default:
@@ -133,6 +157,14 @@
 	let syncing = $state(false);
 	let failedIds = $state<string[]>([]);
 	let queue = $state<readonly PendingEntry[]>([]);
+	let offlineMode = $state<'queue' | 'manifest'>('queue');
+
+	// The verified local manifest of the demo: one admitted code and one code already held.
+	function manifestVerdict(code: string): 'offline-admitted' | 'offline-duplicate' | null {
+		if (code === 'LB1042') return 'offline-admitted';
+		if (code === 'LB2210') return 'offline-duplicate';
+		return null;
+	}
 
 	// Sends the queued checks. An entry the lookup fails on stays queued and is marked failed for the retry.
 	async function runSync(): Promise<void> {
@@ -161,6 +193,9 @@
 		<Button variant="outline" size="sm" class="min-h-11 md:min-h-8" onclick={() => (online = !online)}>
 			{online ? 'Go offline' : 'Go online'}
 		</Button>
+		<Button variant="outline" size="sm" class="min-h-11 md:min-h-8" onclick={() => (offlineMode = offlineMode === 'queue' ? 'manifest' : 'queue')}>
+			{offlineMode === 'queue' ? (locale === 'nl' ? 'Manifestmodus' : 'Manifest mode') : locale === 'nl' ? 'Wachtrijmodus' : 'Queue mode'}
+		</Button>
 		<Button variant="outline" size="sm" class="min-h-11 md:min-h-8" onclick={runSync}>
 			{locale === 'nl' ? 'Nu synchroniseren' : 'Sync now'}
 		</Button>
@@ -174,6 +209,10 @@
 		{syncing}
 		{failedIds}
 		{scanEnv}
+		scanSupported={customScan ? true : undefined}
+		onScan={customScan ? scanWithCustomDecoder : undefined}
+		{offlineMode}
+		offlineVerdict={manifestVerdict}
 		lookup={lookupMember}
 	/>
 </div>

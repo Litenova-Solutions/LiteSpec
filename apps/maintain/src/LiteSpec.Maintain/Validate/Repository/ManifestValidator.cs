@@ -432,7 +432,7 @@ internal sealed partial class ManifestValidator
     [
         "docs/core/", "docs/workspace/", "docs/quality/", "docs/ext/", "docs/packs/",
         "docs/guide/", "docs/learn/", "docs/reference/", "docs/tools/", "docs/maintain/", "docs/tutorial/",
-        "docs/analyzers/", "docs/example/", "docs/intent/", "docs/implementation/",
+        "docs/analyzers/", "docs/intent/", "docs/implementation/",
     ];
 
     /// <summary>Checks that every page lives in a known documentation area.</summary>

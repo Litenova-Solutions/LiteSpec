@@ -45,9 +45,11 @@ static class WebApiTransportRenderer
     ///     and no hand-written request file stands in its Requests folder, the response
     ///     model when it declares outputs and no hand-written response file stands in
     ///     its Responses folder, and the endpoint contract when no hand-written
-    ///     contract file stands in its WebApi folder. The folder of each file is the
-    ///     WebApi folder of the use case the scaffold renders, under the aggregate
-    ///     plural folder when an aggregate holds the use case.
+    ///     contract file stands in its WebApi folder. An aggregate-scoped use case
+    ///     writes under the aggregate plural folder, WebApi/{Aggregates}/{Stem}/, and
+    ///     a module-level use case writes under the Module folder,
+    ///     WebApi/Module/{Stem}/; the namespace follows the folder,
+    ///     {ModuleNamespace}.WebApi.{Aggregates|Module}.{Stem}.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="target">The validated webapi-transport sync target.</param>
@@ -78,15 +80,11 @@ static class WebApiTransportRenderer
             }
 
             var stem = Naming.Pascal(useCaseName);
-            var segment = AggregateSegmentOf(model, record);
+            var segment = AggregateSegmentOf(model, record) ?? "Module";
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
-            var webNamespace = segment is null
-                ? $"{moduleNamespace}.WebApi.{stem}"
-                : $"{moduleNamespace}.WebApi.{segment}.{stem}";
+            var webNamespace = $"{moduleNamespace}.WebApi.{segment}.{stem}";
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
-            var webFolder = segment is null
-                ? Path.Combine(moduleFolder, "WebApi", stem)
-                : Path.Combine(moduleFolder, "WebApi", segment, stem);
+            var webFolder = Path.Combine(moduleFolder, "WebApi", segment, stem);
             var requestsFolder = Path.Combine(webFolder, "Requests");
             var responsesFolder = Path.Combine(webFolder, "Responses");
 

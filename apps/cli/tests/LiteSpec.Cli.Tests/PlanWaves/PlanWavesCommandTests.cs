@@ -38,7 +38,7 @@ public sealed class PlanWavesCommandTests
         Assert.Contains(".litespec/behavior/modules/lending/aggregates/copies/**", result.Stdout);
         Assert.Contains(".litespec/behavior/modules/lending/aggregates/holds/**", result.Stdout);
         Assert.Contains(".litespec/behavior/modules/lending/aggregates/loans/**", result.Stdout);
-        Assert.Contains("apps/api/src/Modules/Library.Lending/Application/Copies/**", result.Stdout);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Application/UseCases/Copies/**", result.Stdout);
         Assert.Contains("apps/api/src/Modules/Library.Lending/WebApi/Loans/**", result.Stdout);
         Assert.Contains("apps/api/src/Modules/Library.Lending/Infrastructure/Holds/**", result.Stdout);
         Assert.Contains("apps/api/src/Modules/Library.Lending/Domain/Copies/**", result.Stdout);
@@ -79,7 +79,7 @@ public sealed class PlanWavesCommandTests
         [
             ".litespec/behavior/modules/lending/aggregates/copies/**",
             "apps/api/src/Modules/Library.Lending/Domain/Copies/**",
-            "apps/api/src/Modules/Library.Lending/Application/Copies/**",
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Copies/**",
             "apps/api/src/Modules/Library.Lending/WebApi/Copies/**",
             "apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/Copies/**",
             "apps/api/src/Modules/Library.Lending/Infrastructure/Copies/**",
@@ -107,20 +107,29 @@ public sealed class PlanWavesCommandTests
 
         Assert.NotEmpty(modulePaths);
         Assert.DoesNotContain(modulePaths, path => path.Contains("/Domain/", StringComparison.Ordinal));
-        Assert.Contains("apps/api/src/Modules/Library.Lending/Application/NightlyDueScan/**", modulePaths);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Application/UseCases/Module/NightlyDueScan/**", modulePaths);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/WebApi/Module/NightlyDueScan/**", modulePaths);
         Assert.Contains("apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/NightlyDueScan/**", modulePaths);
         Assert.Contains(
-            "apps/api/src/Modules/Library.Lending/Application/SendDueNoticeOnLoanBorrowed/**",
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Module/SendDueNoticeOnLoanBorrowed/**",
+            modulePaths);
+        Assert.Contains(
+            "apps/api/src/Modules/Library.Lending/WebApi/Module/SendDueNoticeOnLoanBorrowed/**",
             modulePaths);
         Assert.Contains(
             "apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/SendDueNoticeOnLoanBorrowed/**",
             modulePaths);
+        Assert.DoesNotContain("apps/api/src/Modules/Library.Lending/Application/NightlyDueScan/**", modulePaths);
+        Assert.DoesNotContain("apps/api/src/Modules/Library.Lending/WebApi/NightlyDueScan/**", modulePaths);
 
         var aggregateSlice = slices.OfType<JsonObject>()
             .Single(candidate => candidate["id"]!.GetValue<string>() == "aggregate/lending.copy");
         var aggregatePaths = (aggregateSlice["paths"] as JsonArray)!.Select(entry => entry!.GetValue<string>()).ToList();
         Assert.Contains("apps/api/src/Modules/Library.Lending/Domain/Copies/**", aggregatePaths);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/Application/UseCases/Copies/**", aggregatePaths);
+        Assert.Contains("apps/api/src/Modules/Library.Lending/WebApi/Copies/**", aggregatePaths);
         Assert.Contains("apps/api/src/Modules/Library.Lending/Infrastructure/Persistence/Copies/**", aggregatePaths);
+        Assert.DoesNotContain("apps/api/src/Modules/Library.Lending/Application/Copies/**", aggregatePaths);
     }
 
     /// <summary>Plan-waves orders the waves by dependency: copies print on an earlier wave than loans.</summary>

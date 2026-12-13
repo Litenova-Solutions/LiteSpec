@@ -23,11 +23,15 @@
 
 	const longDescription = 'Taxi from the airport to the client site, with the waiting fee for the second visit';
 
-	let readyRows = $state<LineItem[]>([
-		{ description: stress ? longDescription : 'Taxi from the airport', category: 'Travel', quantity: '1', unitAmount: '42.00', lineAmount: '42.00' },
-		{ description: 'Dinner with the client', category: 'Meals', quantity: '2', unitAmount: '18.50', lineAmount: '37.00' },
-		{ description: 'Hotel, one night', category: 'Lodging', quantity: '1', unitAmount: '129.90', lineAmount: '129.90' }
-	]);
+	function initialReadyRows(): LineItem[] {
+		return [
+			{ description: stress ? longDescription : 'Taxi from the airport', category: 'Travel', quantity: '1', unitAmount: '42.00', lineAmount: '42.00' },
+			{ description: 'Dinner with the client', category: 'Meals', quantity: '2', unitAmount: '18.50', lineAmount: '37.00' },
+			{ description: 'Hotel, one night', category: 'Lodging', quantity: '1', unitAmount: '129.90', lineAmount: '129.90' }
+		];
+	}
+
+	let readyRows = $state<LineItem[]>(initialReadyRows());
 	let emptyRows = $state<LineItem[]>([]);
 	let errorRows = $state<LineItem[]>([
 		{ description: 'Train ticket', category: 'Travel', quantity: '1', unitAmount: '61.20', lineAmount: '61.20' },

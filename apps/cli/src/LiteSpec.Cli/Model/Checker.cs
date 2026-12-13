@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -212,17 +213,28 @@ static partial class Checker
 
     /// <summary>Runs every check, partitioning findings from waivers.</summary>
     /// <param name="model">The built project model to check.</param>
+    /// <param name="collectTimings">Whether to record the wall-clock milliseconds each check took on the model's timings.</param>
     /// <returns>The findings that stand and the findings waivers cover, each in sorted order.</returns>
-    public static (IReadOnlyList<Finding> Findings, IReadOnlyList<Finding> Covered) Check(ProjectModel model)
+    public static (IReadOnlyList<Finding> Findings, IReadOnlyList<Finding> Covered) Check(ProjectModel model, bool collectTimings = false)
     {
+        var started = collectTimings ? Stopwatch.GetTimestamp() : 0;
+
         // The checks only read the built model, so they run in parallel, each into its
         // own list, taking the next check as a thread frees; the lists join in the order above.
         var raised = new List<Finding>[Checks.Length];
+        var checkMs = collectTimings ? new long[Checks.Length] : null;
 
         WideStack.ForEach(Checks.Length, index =>
         {
             var own = new List<Finding>();
+            var checkStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
             Checks[index](model, own);
+
+            if (checkMs is not null)
+            {
+                checkMs[index] = ModelBuilder.ElapsedMs(checkStart, Stopwatch.GetTimestamp());
+            }
+
             raised[index] = own;
         });
 
@@ -264,8 +276,38 @@ static partial class Checker
             .Select(group => group.First())
             .ToList();
 
-        return Suppress(model, findings);
+        var result = Suppress(model, findings);
+
+        if (collectTimings)
+        {
+            RecordTimings(model, checkMs!, ModelBuilder.ElapsedMs(started, Stopwatch.GetTimestamp()));
+        }
+
+        return result;
     }
+
+    /// <summary>Stores the checks wall-clock total and the eight slowest individual checks on the model's timings.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="checkMs">Each check's elapsed milliseconds, in reporting order.</param>
+    /// <param name="totalMs">The whole checks wall-clock milliseconds.</param>
+    private static void RecordTimings(ProjectModel model, long[] checkMs, long totalMs)
+    {
+        var timings = ModelBuilder.TimingsOf(model);
+        timings.ChecksMs = totalMs;
+        timings.SlowestChecks =
+        [
+            .. Checks.Select((check, index) => new ModelBuilder.CheckTiming(CheckName(check), checkMs[index]))
+                .OrderByDescending(entry => entry.Milliseconds)
+                .ThenBy(entry => entry.Name, StringComparer.Ordinal)
+                .Take(8),
+        ];
+    }
+
+    /// <summary>The printed name of one check: its declaring type and method name.</summary>
+    /// <param name="check">The check delegate.</param>
+    /// <returns>The type and method name of the check.</returns>
+    private static string CheckName(Action<ProjectModel, List<Finding>> check) =>
+        check.Method.DeclaringType is { } type ? $"{type.Name}.{check.Method.Name}" : check.Method.Name;
 
     /// <summary>Partitions findings into the ones that stand and the ones a waiver covers.</summary>
     /// <param name="model">The built project model the findings belong to.</param>

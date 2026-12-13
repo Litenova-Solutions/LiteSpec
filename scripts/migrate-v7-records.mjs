@@ -23,9 +23,13 @@
 // scenarios (refusals, permissions, entryPoints on set pages) with redundant
 // entry type fields removed; domain-event carries and integration-event
 // payload become fields; input/output become inputs/outputs; channel becomes
-// channels; coverage becomes scope; screen displayStates becomes states while
-// pageFrame is removed, task becomes job and pageType is inferred from the
-// old pageFrame pattern or the route; idempotency keyScope becomes scope;
+// channels; coverage becomes scope; screen displayStates becomes states with
+// legacy state names mapped to the closed display-state enum (the ready
+// state names default and ready are dropped), pageFrame and pageType become
+// archetype (inferred from the old pageFrame pattern, pageType, or the route
+// when no archetype source is present), task becomes job, and stale slots
+// and scopedNavigation fields are removed from screens; idempotency
+// keyScope becomes scope;
 // setting valueType plus default/choices/bounds/range/unit/outOfRange move
 // into a value object; schedule timezone becomes timeZone; many plus rowShape
 // become type list plus items; result sentence/sentences become message plus
@@ -49,27 +53,68 @@ import path from "node:path";
 const SCHEMA_VERSION = "7.0.0";
 const SKIP_FILES = new Set(["project.yaml", "glossary.yaml", "ui-source-lock.yaml"]);
 const SKIP_DIRS = new Set(["model", "book", "node_modules", ".git"]);
-const PAGE_TYPES = new Set([
-  "HomePage",
-  "ListPage",
-  "WorkPage",
-  "RecordPage",
-  "SettingsPage",
-  "FormPage",
-  "AuthPage",
-  "OutcomePage",
-  "ReportPage",
+const ARCHETYPES = new Set([
+  "home",
+  "list",
+  "detail",
+  "form",
+  "workbench",
+  "wizard",
+  "report",
+  "settings",
+  "auth",
+  "outcome",
+  "landing",
+  "custom",
 ]);
-const PAGE_FRAME_PAGE_TYPES = {
-  "home-page": "HomePage",
-  "list-page": "ListPage",
-  "work-page": "WorkPage",
-  "record-page": "RecordPage",
-  "settings-page": "SettingsPage",
-  "form-page": "FormPage",
-  "auth-page": "AuthPage",
-  "outcome-page": "OutcomePage",
-  "report-page": "ReportPage",
+const RETIRED_ARCHETYPE_VALUES = {
+  queue: "workbench",
+  schedule: "list",
+  builder: "custom",
+};
+const PAGE_FRAME_ARCHETYPES = {
+  "home-page": "home",
+  "list-page": "list",
+  "work-page": "workbench",
+  "record-page": "detail",
+  "settings-page": "settings",
+  "form-page": "form",
+  "auth-page": "auth",
+  "outcome-page": "outcome",
+  "report-page": "report",
+  "wizard-page": "wizard",
+  "landing-page": "landing",
+};
+const PAGE_TYPE_ARCHETYPES = {
+  HomePage: "home",
+  ListPage: "list",
+  WorkPage: "workbench",
+  RecordPage: "detail",
+  SettingsPage: "settings",
+  FormPage: "form",
+  AuthPage: "auth",
+  OutcomePage: "outcome",
+  ReportPage: "report",
+  WizardPage: "wizard",
+  LandingPage: "landing",
+};
+const READY_STATE_NAMES = new Set(["default", "ready"]);
+const STATE_NAME_MAP = {
+  failed: "error",
+  "load-failed": "error",
+  "load-error": "error",
+  "request-failed": "error",
+  denied: "forbidden",
+  unauthorized: "forbidden",
+  "signed-out": "forbidden",
+  missing: "not-found",
+  saving: "submitting",
+  sending: "submitting",
+  pending: "submitting",
+  rejected: "refused",
+  "validation-error": "refused",
+  "filtered-empty": "no-results",
+  "first-run": "first-use",
 };
 const SETTING_VALUE_KEYS = ["default", "choices", "bounds", "range", "unit", "outOfRange"];
 const FIELD_ITEM_KEYS = ["identifies", "choices", "contentTypes", "maxSize"];
@@ -339,60 +384,104 @@ function migrateRecords(obj, file, stats) {
   return changed;
 }
 
-function pageTypeFromRoute(route) {
+function normalizeArchetypeValue(value) {
+  if (typeof value !== "string" || value.length === 0) return null;
+  if (ARCHETYPES.has(value)) return value;
+  if (Object.hasOwn(RETIRED_ARCHETYPE_VALUES, value)) return RETIRED_ARCHETYPE_VALUES[value];
+  if (Object.hasOwn(PAGE_FRAME_ARCHETYPES, value)) return PAGE_FRAME_ARCHETYPES[value];
+  if (Object.hasOwn(PAGE_TYPE_ARCHETYPES, value)) return PAGE_TYPE_ARCHETYPES[value];
+  const kebab = value.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+  if (ARCHETYPES.has(kebab)) return kebab;
+  if (Object.hasOwn(RETIRED_ARCHETYPE_VALUES, kebab)) return RETIRED_ARCHETYPE_VALUES[kebab];
+  if (Object.hasOwn(PAGE_FRAME_ARCHETYPES, kebab)) return PAGE_FRAME_ARCHETYPES[kebab];
+  const stem = kebab.replace(/-page$/, "");
+  if (Object.hasOwn(RETIRED_ARCHETYPE_VALUES, stem)) return RETIRED_ARCHETYPE_VALUES[stem];
+  if (ARCHETYPES.has(stem)) return stem;
+  return null;
+}
+
+function archetypeFromRoute(route) {
   if (typeof route !== "string" || !route.startsWith("/") || route.includes("<")) return null;
   const lower = route.toLowerCase();
-  if (route === "/") return "HomePage";
-  if (lower.includes("setting")) return "SettingsPage";
-  if (lower.includes("login") || lower.includes("sign-in") || lower.includes("signin") || lower.includes("auth")) return "AuthPage";
-  if (lower.includes("/new") || lower.includes("create") || lower.includes("edit") || lower.includes("add") || lower.includes("form")) return "FormPage";
-  if (route.includes("{")) return "RecordPage";
-  if (lower.includes("report")) return "ReportPage";
-  if (lower.includes("outcome") || lower.includes("result") || lower.includes("success")) return "OutcomePage";
-  return "ListPage";
+  if (route === "/") return "home";
+  if (lower.includes("setting")) return "settings";
+  if (lower.includes("login") || lower.includes("sign-in") || lower.includes("signin") || lower.includes("auth")) return "auth";
+  if (lower.includes("wizard")) return "wizard";
+  if (lower.includes("landing")) return "landing";
+  if (lower.includes("/new") || lower.includes("create") || lower.includes("edit") || lower.includes("add") || lower.includes("form")) return "form";
+  if (route.includes("{")) return "detail";
+  if (lower.includes("report")) return "report";
+  if (lower.includes("outcome") || lower.includes("result") || lower.includes("success")) return "outcome";
+  return "list";
 }
 
-function inferPageType(doc) {
-  const pattern = isPlainMap(doc.pageFrame) && typeof doc.pageFrame.pattern === "string" ? doc.pageFrame.pattern : null;
-  if (pattern !== null && pattern in PAGE_FRAME_PAGE_TYPES) {
-    return { value: PAGE_FRAME_PAGE_TYPES[pattern], from: "pageFrame" };
-  }
+function inferArchetype(doc) {
+  const pattern = typeof doc.pageFrame === "string" ? doc.pageFrame : isPlainMap(doc.pageFrame) && typeof doc.pageFrame.pattern === "string" ? doc.pageFrame.pattern : null;
   if (pattern !== null) {
-    const generic = `${pattern.replace(/-page$/, "").replace(/(^|-)([a-z])/g, (m, dash, ch) => ch.toUpperCase())}Page`;
-    if (PAGE_TYPES.has(generic)) return { value: generic, from: "pageFrame" };
+    const fromPattern = normalizeArchetypeValue(pattern);
+    if (fromPattern !== null) return { value: fromPattern, from: "pageFrame" };
   }
-  const fromRoute = pageTypeFromRoute(doc.route);
+  if (typeof doc.pageType === "string") {
+    const fromPageType = normalizeArchetypeValue(doc.pageType);
+    if (fromPageType !== null) return { value: fromPageType, from: "pageType" };
+  }
+  if (typeof doc.archetype === "string") {
+    const fromArchetype = normalizeArchetypeValue(doc.archetype);
+    if (fromArchetype !== null) return { value: fromArchetype, from: "archetype" };
+  }
+  const fromRoute = archetypeFromRoute(doc.route);
   if (fromRoute !== null) return { value: fromRoute, from: "route" };
-  return { value: "WorkPage", from: "fallback" };
+  return { value: "workbench", from: "fallback" };
 }
 
-// Screen transforms: drop pageFrame, task becomes job, infer pageType.
+// Screen transforms: pageFrame and pageType become archetype, task becomes
+// job, and stale slots and scopedNavigation fields are removed.
 function migrateScreen(doc, file, stats) {
   let changed = false;
-  if ("pageFrame" in doc) {
-    if (!("pageType" in doc)) {
-      const inferred = inferPageType(doc);
+  const hasArchetype = "archetype" in doc;
+  const hasPageType = "pageType" in doc;
+  const hasPageFrame = "pageFrame" in doc;
+  if (hasArchetype || hasPageType || hasPageFrame) {
+    let value = null;
+    let from = null;
+    if (hasArchetype) {
+      const fromArchetype = normalizeArchetypeValue(doc.archetype);
+      if (fromArchetype !== null) {
+        value = fromArchetype;
+        from = "archetype";
+      }
+    }
+    if (value === null) {
+      const inferred = inferArchetype(doc);
+      value = inferred.value;
+      from = inferred.from;
+    }
+    const alreadyMigrated = hasArchetype && !hasPageType && !hasPageFrame && doc.archetype === value;
+    if (!alreadyMigrated) {
       const out = {};
+      let placed = false;
       for (const key of Object.keys(doc)) {
-        if (key === "pageFrame") {
-          out.pageType = inferred.value;
-          count(file, stats, `screen.pageType=${inferred.value}(${inferred.from})`);
+        if (key === "archetype" || key === "pageType" || key === "pageFrame") {
+          if (!placed) {
+            out.archetype = value;
+            placed = true;
+          }
         } else {
           out[key] = doc[key];
         }
       }
+      if (!placed) out.archetype = value;
       for (const key of Object.keys(doc)) delete doc[key];
       for (const key of Object.keys(out)) doc[key] = out[key];
-      changed = true;
-    } else {
-      delete doc.pageFrame;
+      count(file, stats, `screen.archetype=${value}(${from})`);
+      if (hasPageFrame) count(file, stats, "pageFrame>archetype");
+      if (hasPageType) count(file, stats, "pageType>archetype");
       changed = true;
     }
-    count(file, stats, "pageFrame>removed");
-  } else if (!("pageType" in doc)) {
-    const inferred = inferPageType(doc);
-    doc.pageType = inferred.value;
-    count(file, stats, `screen.pageType=${inferred.value}(${inferred.from})`);
+  } else {
+    const inferred = inferArchetype(doc);
+    doc.archetype = inferred.value;
+    count(file, stats, `screen.archetype=${inferred.value}(${inferred.from})`);
     changed = true;
   }
   if ("task" in doc) {
@@ -401,6 +490,63 @@ function migrateScreen(doc, file, stats) {
     count(file, stats, "task>job");
     changed = true;
   }
+  if ("slots" in doc) {
+    delete doc.slots;
+    count(file, stats, "slots>removed");
+    changed = true;
+  }
+  if ("scopedNavigation" in doc) {
+    delete doc.scopedNavigation;
+    count(file, stats, "scopedNavigation>removed");
+    changed = true;
+  }
+  return changed;
+}
+
+// Screen state names: the ready state names default and ready are dropped,
+// legacy names map to the closed display-state enum, and duplicate names
+// keep the first entry. Canonical names stay unchanged, so a second run
+// changes nothing.
+function migrateScreenStates(doc, file, stats) {
+  if (!Array.isArray(doc.states)) return false;
+  let changed = false;
+  const seen = new Set();
+  const outStates = [];
+  for (const entry of doc.states) {
+    let name = null;
+    if (typeof entry === "string") name = entry;
+    else if (isPlainMap(entry) && typeof entry.name === "string") name = entry.name;
+    if (name === null) {
+      outStates.push(entry);
+      continue;
+    }
+    if (READY_STATE_NAMES.has(name)) {
+      count(file, stats, `states.${name}>removed`);
+      changed = true;
+      continue;
+    }
+    const mapped = Object.hasOwn(STATE_NAME_MAP, name) ? STATE_NAME_MAP[name] : name;
+    if (mapped !== name) count(file, stats, `states.${name}>${mapped}`);
+    if (seen.has(mapped)) {
+      count(file, stats, "states.duplicate>removed");
+      changed = true;
+      continue;
+    }
+    seen.add(mapped);
+    if (mapped !== name) {
+      changed = true;
+      if (typeof entry === "string") {
+        outStates.push(mapped);
+      } else {
+        const copy = { ...entry };
+        copy.name = mapped;
+        outStates.push(copy);
+      }
+    } else {
+      outStates.push(entry);
+    }
+  }
+  if (changed) doc.states = outStates;
   return changed;
 }
 
@@ -632,6 +778,7 @@ function migrateDocument(doc, file, stats) {
   migrateTopCites(doc, file, stats);
   migrateScopedDates(doc, file, stats);
   migrateDeep(doc, file, stats, false);
+  if (doc.type === "screen") migrateScreenStates(doc, file, stats);
 }
 
 // ---------------------------------------------------------------------------

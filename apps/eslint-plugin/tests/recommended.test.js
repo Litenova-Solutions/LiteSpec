@@ -201,13 +201,12 @@ describe("configs.recommended", () => {
     expect(uiBlockResult.messages).toEqual([]);
   });
 
-  it("scopes the style, overflow, container, direction and vocabulary rules to domain components", () => {
+  it("scopes the style, overflow, container and direction rules to domain components", () => {
     const domainRules = [
       "@litespec/no-style-element",
       "@litespec/logical-direction",
       "@litespec/no-unpaired-overflow-x",
       "@litespec/no-sm-container-in-blocks",
-      "@litespec/route-layout-vocabulary",
     ];
     const enabled = Object.assign({}, ...litespec.configs.recommended.map((entry) => entry.rules ?? {}));
     for (const ruleId of domainRules) {
@@ -217,6 +216,13 @@ describe("configs.recommended", () => {
       expect(files, ruleId).toContain("src/lib/domain/**/*.svelte");
       expect(enabled[ruleId], ruleId).toBe("error");
     }
+  });
+
+  it("scopes the vocabulary rule to route files only", () => {
+    const entry = litespec.configs.recommended.find(
+      (config) => config.rules?.["@litespec/route-layout-vocabulary"],
+    );
+    expect(entry.files).toEqual(["src/routes/**/*.svelte"]);
   });
 
   it("reports style elements in domain components", async () => {
@@ -274,23 +280,31 @@ describe("configs.recommended", () => {
     expect(uiResult.messages.map((m) => m.ruleId)).not.toContain("@litespec/logical-direction");
   });
 
-  it("reports layout classes and const-held layout classes in domain components and routes", async () => {
+  it("reports layout classes in routes only, not in domain components", async () => {
     const [domainResult] = await lint(
       `<div class="p-4">Amount</div>\n`,
       "src/lib/domain/money.svelte",
     );
-    const domainVocabulary = domainResult.messages.filter(
-      (m) => m.ruleId === "@litespec/route-layout-vocabulary",
+    expect(domainResult.messages.map((m) => m.ruleId)).not.toContain(
+      "@litespec/route-layout-vocabulary",
     );
-    expect(domainVocabulary.map((m) => m.severity)).toEqual([2]);
 
     const [domainConstResult] = await lint(
       `<script>\n  const cls = "p-4";\n</script>\n\n<div class={cls}>Amount</div>\n`,
       "src/lib/domain/money.svelte",
     );
-    expect(domainConstResult.messages.map((m) => m.ruleId)).toContain(
+    expect(domainConstResult.messages.map((m) => m.ruleId)).not.toContain(
       "@litespec/route-layout-vocabulary",
     );
+
+    const [routeResult] = await lint(
+      `<div class="p-4">Amount</div>\n`,
+      "src/routes/expenses/+page.svelte",
+    );
+    const routeVocabulary = routeResult.messages.filter(
+      (m) => m.ruleId === "@litespec/route-layout-vocabulary",
+    );
+    expect(routeVocabulary.map((m) => m.severity)).toEqual([2]);
 
     const [routeConstResult] = await lint(
       `<script>\n  const cls = "text-lg";\n</script>\n\n<div class={cn(cls, "flex")}>Amount</div>\n`,
@@ -311,6 +325,14 @@ describe("configs.recommended", () => {
       "src/lib/components/ui/card/card.svelte",
     );
     expect(uiResult.messages.map((m) => m.ruleId)).not.toContain(
+      "@litespec/route-layout-vocabulary",
+    );
+
+    const [nonColorResult] = await lint(
+      `<div class="text-left bg-cover border-collapse outline-none decoration-wavy">Amount</div>\n`,
+      "src/routes/expenses/+page.svelte",
+    );
+    expect(nonColorResult.messages.map((m) => m.ruleId)).not.toContain(
       "@litespec/route-layout-vocabulary",
     );
   });

@@ -4,7 +4,7 @@
 
 **Concern:** frontend-ui
 
-A screen's `archetype` records an advisory intent taxonomy value, and the record stays stack-neutral. It helps a team choose and review a screen by the kind of behavior it serves; it carries no component, layout, width or style. A stack's UI pack maps each archetype to the page template its routes render through, and `litespec sync` writes that template name into the screen contract. The [information architecture page](ui-ia.md) states navigation, screen jobs, flow links, detail levels, and reachability, while this page explains the screen archetypes.
+A screen's `archetype` is a stack-neutral intent value: it names the kind of behavior the screen serves, and it carries no component, layout, width or style. Each stack pack maps every archetype to its default page template, with `custom` composing the pack's shared frame and layout primitives, and `litespec sync` writes that template name into the screen contract. The [information architecture page](ui-ia.md) states navigation, screen jobs, flow links, detail levels, and reachability, while this page explains the screen archetypes.
 
 ## Concepts
 
@@ -62,7 +62,7 @@ Claimwick reviews the computed period figures and locks the period from that sin
 
 ### Custom
 
-`custom` names a screen whose intent no other listed archetype describes. It has no default page template of its own, so a pack draws it from its shared frame and layout primitives. A library reading-room booking screen can name `custom` when list and form do not match its intent; the record adds no layout, region, component, width, or styling data.
+`custom` names a screen whose intent no other listed archetype describes. Each stack pack maps `custom` to its default page template, composed from the pack's shared frame and layout primitives; the Svelte pack maps `custom` to `PageFrame`, composed with layout primitives. A library reading-room booking screen can name `custom` when list and form do not match its intent; the record adds no layout, region, component, width, or styling data.
 
 ### Screen Contracts
 
@@ -88,7 +88,7 @@ Claimwick's reimbursement report reads `use-case/reporting.list-reimbursed-expen
 
 A workbench screen carries `workbench`: the `read`, `identity` and `facts` of its record read, by the rules a detail screen uses, and its `decisions`, one for each command the screen offers, in record order, each with its `fields`. A workbench that offers no such read carries no `workbench` block. Claimwick's expense decision reads `use-case/spending.read-expense` by `expenseId`, and decides with `use-case/spending.approve-expense` and `use-case/spending.refuse-expense`.
 
-The `template` line names the default page template of the archetype: the UI Registry item whose `defaultTemplateFor` names it, such as `ListPage` for `list`. That mapping is data in `registry/registry.json`. The contract is read by the route that binds it and by the page template for its archetype. `ListPage` draws the states, columns and filters from it, `DetailPage` draws the facts from `detail`, `FormPage` draws the controls from `form`, `WizardPage` draws the controls of its step from `form`, `SettingsPage` draws its sections from `settings.sections`, `ReportPage` draws its query, parameters, columns and exports from `report`, and `WorkbenchPage` draws the facts from `workbench` and the decisions from `workbench.decisions`.
+The `template` line names the default page template of the archetype: the UI Registry item whose `defaultTemplateFor` names it, such as `ListPage` for `list`. That mapping is data in `registry/registry.json`. The contract is read by the route that binds it and by the page template for its archetype. `ListPage` draws the states, columns and filters from it, `DetailPage` draws the facts from `detail`, `FormPage` draws the controls from `form`, `WizardPage` draws the controls of its step from `form`, `SettingsPage` draws its sections from `settings.sections`, `ReportPage` draws its query, parameters, columns and exports from `report`, and `WorkbenchPage` draws the facts from `workbench` and the decisions from `workbench.decisions`. `PageFrame`, the default page template for `custom`, draws the shared frame only, and the route composes layout primitives inside it.
 
 ### Open Record Gaps
 
@@ -166,7 +166,7 @@ The contract names the page template and holds no markup. It emits no generated 
 
 **Rationale:** A record that states no rendering keeps the same intent for a browser, a phone and a terminal. The mapping from archetype to template belongs to the stack, where it can change without touching a record.
 
-**Example:** Claimwick's `list` expense screen states no component. The Svelte pack maps `list` to `ListPage`, while the record keeps the same `list` intent.
+**Example:** Claimwick's `list` expense screen states no component. The Svelte pack maps `list` to `ListPage`, while the record keeps the same `list` intent. The Svelte pack maps `custom` to `PageFrame` composed with layout primitives, while the record keeps the same `custom` intent.
 
 **Reviewed for:** Inspect screen records, checking that no archetype value or field beside it states a component, region map, layout, width, style, token, or rendering contract, and that each stack pack maps every archetype to one default page template.
 

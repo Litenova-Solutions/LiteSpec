@@ -142,7 +142,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Reviewed for:** Does the ESLint configuration leave unused-variable checks on, with no suppression in route or module code? Check the configuration and the lint output in CI.
 
-### Never Double Wrap Self Labeled Domain Inputs
+### Avoid Double Wrapping Self Labeled Domain Inputs
 
 **ID:** `litespec/packs/svelte/components#never-double-wrap-self-labeled-domain-inputs`
 
@@ -158,7 +158,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Reviewed for:** Does any route wrap `MoneyInput`, `AccountField`, or `IbanField` in an outer `Field`? Check the form call sites.
 
-### Never Place a Button Link Inside Alert Description
+### Avoid Placing a Button Link Inside Alert Description
 
 **ID:** `litespec/packs/svelte/components#never-place-a-button-link-inside-alert-description`
 
@@ -214,7 +214,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Applies to:** artifact: component, route
 
-**Statement:** A control MUST use tabs with `variant="line"` only when each trigger governs its own tab panel, and a selection that only filters rows or switches one view MUST render as toggle buttons with `aria-pressed` inside a `role="group"`, never as `role="tab"` elements with no panel.
+**Statement:** A control MUST use tabs with `variant="line"` only when each trigger governs its own tab panel, rendering a selection that only filters rows or switches one view as toggle buttons with `aria-pressed` inside a `role="group"` and never as `role="tab"` elements with no panel.
 
 **Rationale:** Tab semantics promise a panel the reader can move to, so a panel-less tab strands keyboard and screen reader users on a control whose panel never arrives. Toggle buttons state the pressed filter honestly, and real tabs keep their arrow-key panel movement for the screens that actually hold panels.
 
@@ -246,7 +246,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Applies to:** artifact: component
 
-**Statement:** A block under `src/lib/components/blocks/**` MUST NOT import `#lib/modules/*` or `src/routes/*`, and MUST reach shared code only through installed primitives, the `cn` utility, the shared table helpers, and per-icon imports.
+**Statement:** A block under `src/lib/components/blocks/**` MUST NOT import `#lib/modules/*` or `src/routes/*`, reaching shared code only through installed primitives, the `cn` utility, the shared table helpers, and per-icon imports.
 
 **Rationale:** A block that imports a module internal or a route couples copied source to one product tree, so the block stops copying cleanly into another frontend and a module rename breaks every screen that copied it. Primitive, utility, and helper imports keep the block movable while the route wires module data into it through props.
 

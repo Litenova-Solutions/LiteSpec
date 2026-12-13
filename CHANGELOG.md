@@ -10,7 +10,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 
 - Run `scripts/migrate-v7-records.mjs` with `--check` over each records folder, then without the flag to rewrite. The script applies the 28 renames in `migrations/7.0.0.yaml`, writes deterministic two-space YAML, skips `project.yaml`, `glossary.yaml` and `ui-source-lock.yaml` files and `model/` and `book/` subtrees, leaves files that fail to parse unchanged, and leaves a migrated tree byte-identical on a second run.
 - Update `.litespec/project.yaml`: select the `dotnet` or `svelte` stack, drop `blazor` and `react`, select only from `delivery`, `ai-mcp`, `compat`, `realtime` and `plans`, and set `reviewedLiteSpecVersion` to `7.0.0`. Run `litespec upgrade --check --root <consumer>`; it exits 1 while changes apply and 0 when none do.
-- Replace `litespec generate` with `litespec scaffold` for hand-edited files and `litespec sync` for pure data, and delete the `exposure` and `background` fields. Rename `carries` and `payload` to `fields`, `input` and `output` to `inputs` and `outputs`, `settles` to `tracksState`, the four preposition variants (`through`, `arrivesThrough`, `reachedThrough`, `deliveredThrough`) to `via`, `binds` to `governs`, `pageFrame` to `pageType` with `job`, and `view` to `read-model`.
+- Replace `litespec generate` with `litespec scaffold` for hand-edited files and `litespec sync` for pure data, and delete the `exposure` and `background` fields. Rename `carries` and `payload` to `fields`, `input` and `output` to `inputs` and `outputs`, `settles` to `tracksState`, the four preposition variants (`through`, `arrivesThrough`, `reachedThrough`, `deliveredThrough`) to `via`, `binds` to `governs`, `pageFrame` to `archetype` with `job`, and `view` to `read-model`.
 - Move analyzer suppressions naming `LS2017` or a removed code into waivers: `analyzer-lowering-unrecorded` reports a rule lowered with no live waiver covering the provision it enforces. Part E lists the added, changed and removed analyzer IDs.
 - Rerun `litespec model format`, `litespec sync`, `litespec agent sync` and `litespec model check` until the run reports no findings.
 
@@ -54,13 +54,13 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - A command handler loads, calls one act and stages; it sends no command, query or event. LS2021 reports a mediator held by a type that is no endpoint, event handler or job, and LS2022 reports an event published by user code: only the pipeline publishes, staging each declared module event and integration event in the same commit.
 - Domain holds state records for each aggregate lifecycle, closed sets as record hierarchies with stable codes, typed version 7 identifiers, domain exceptions for refused rules, and immutable domain facts. LS1018 reports a static helper class in Domain; only a class whose members are all extension methods is allowed. LS1019 reports an asynchronous member in Domain; only a repository interface declares asynchronous members. LS2041 reports a closed-set code compared or held as a string literal; its code fix replaces the literal with the typed case or its `CodeValue` constant so a renamed code fails the build.
 - A result is named after its use case and message kind: the result of a `{UseCase}Command` is `{UseCase}CommandResult`, and of a `{UseCase}Query` is `{UseCase}QueryResult`. LS2042 reports a result named otherwise, including a framework type. The submit expense command returns `SubmitExpenseCommandResult`.
-- The `LiteSpec.Analyzers` package ships 100 active diagnostics. Added: LS1018, LS1019, LS1022, LS1023, LS1024, LS2022, LS2025, LS2028, LS2041 through LS2053, and LS3006 through LS3008. Changed: LS1001, LS1014, LS2007, LS2014, LS2018, LS2019, LS2021, LS2038, LS2039 and LS2040. Removed: LS2017, LS5001, LS5002, LS5007 and LS5008. Code fixes ship beside the rules they correct: closed-set code literals (LS2041), floating point in exact quantities (LS1008), async names (LS3001), cancellation token position (LS3002), internal sealed implementation types (LS2001), unsealed concrete and state types (LS1004, LS3004), partial declarations, mark style, and hand-written runtime values.
+- The `LiteSpec.Analyzers` package ships 102 active diagnostics. Added: LS1014 through LS1024, LS2021 through LS2063, LS3002, LS3003, LS3005 through LS3008, LS5013 and LS5014. Changed: LS1001, LS1014, LS2007, LS2014, LS2018, LS2019, LS2021, LS2038, LS2039 and LS2040. Removed: LS2017, LS5001, LS5002, LS5007 and LS5008. Code fixes ship beside the rules they correct: closed-set code literals (LS2041), floating point in exact quantities (LS1008), async names (LS3001), cancellation token position (LS3002), internal sealed implementation types (LS2001), unsealed concrete and state types (LS1004, LS3004), partial declarations, mark style, and hand-written runtime values.
 - Finding codes merge and move with the model: `generated-drift` is now `sync-drift`; `atomic-group-*` is now `atomicity-*`; `constituent-parent-missing` is now `part-parent-missing`; `notification-sender-missing` is now `notification-effect-missing`; `permission-orphaned` and `role-orphaned` are now `permission-unused` and `role-unused`; `integration-event-field-uncarried` is now `event-field-uncarried`; `knowledge-reference-invalid` is now `rulebook-reference-invalid`; `knowledge-set-missing` is now `variant-set-missing`; `knowledge-variation-undeclared` is now `rulebook-variation-undeclared`; and the six `reference-data-*` codes are now `rule-table-*`. Removed: `decision-decides-duplicate`, `async-settles-missing`, `constraint-effect-unlisted` and `constraint-effect-uncited`.
 - Parity checks compare code and contracts with the records: `audit-missing`, `tenant-reason-missing`, `refusal-catalog-drift`, `policy-undeclared`, `frontend-refusal-unknown`, `frontend-permission-unknown`, `openapi-contract-drift`, `operation-use-case-drift`, `client-drift`, `definition-drift`, `contract-break`, `screen-command-limit`, `screen-section-limit`, `route-line-limit`, `mcp-tool-unmounted`, and `analyzer-lowering-unrecorded`.
 
 ### Part F: Scaffold and Sync
 
-- `litespec scaffold <use-case-id>` writes the normal single-file C# files for one use case: message, handler, validator, result, and one definition file each for authorization, audit, tenancy and idempotency, plus the endpoint with transport models when a web entry point reaches the use case. Existing files are never overwritten; `--diff` prints each file it would write. Names follow the record id, so `use-case/spending.submit-expense` becomes `SubmitExpenseCommand` in `Application/Expenses/SubmitExpense/`.
+- `litespec scaffold <use-case-id>` writes the normal single-file C# files for one use case: message, handler, validator, result, and one definition file each for authorization, audit, tenancy and idempotency, plus the endpoint with transport models when a web entry point reaches the use case. Existing files are never overwritten; `--diff` prints each file it would write. Names follow the record id, so `use-case/spending.submit-expense` becomes `SubmitExpenseCommand` in `Application/UseCases/Expenses/SubmitExpense/`.
 - `litespec sync` writes the pure data the records determine from the `sync` targets: refusal codes, permission lists, event decisions and frontend maps. `litespec sync --check` writes nothing and exits 1 when a file is missing, differs or is replaced. `sync-drift` reports the same in `model check`.
 - A contract field takes `type: object` with `fields:` holding two or more scalar fields, so a query result or a list row groups related values into one nested record.
 - Decision 0120, Scaffold Explicit Files and Sync Pure Data, records why.
@@ -183,10 +183,18 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - `EmptyState` draws no border of its own, because the region it sits in supplies the frame.
 - `litespec init --bootstrap` stamps the running LiteSpec package version (including release candidate suffixes) into `apps/api/Directory.Packages.props` and `apps/web/package.json` via `__LITESPEC_VERSION__` alongside `.config/dotnet-tools.json` and `.litespec/project.yaml`, preventing `toolchain-drift` on prerelease starters.
 
+### Part M: Software Factory Sync Targets, Concurrent Serve IPC, Verification, and Iteration Speed
+
+- `litespec sync` adds five code-generation targets: `efcore-repositories`, `pipeline-definitions`, `use-case-messages`, `webapi-transport`, and `svelte-use-case-hooks`, alongside `typed-ids`, `aggregate-states`, `domain-events`, `domain-exceptions`, `marten-repositories`, and `module-wiring`. Generated and scaffolded use-case files align with `ClosedFolderLayerChecks` under `Application/UseCases/{Aggregates|Module}/{UseCase}/` and `WebApi/{Aggregates|Module}/{UseCase}/`.
+- `litespec serve` adds concurrent IPC (`litespec serve call`) and `litespec_plan_waves` MCP tool support; `litespec verify --full` runs probes, adversarial checks, persistence compatibility, UI audit, and filmstrip in one command; `litespec model review --intent` audits intent provenance transitively through requirements; `litespec new process` scaffolds process records; and `rule-sibling-uncited` exempts tenant-erasure process step commands.
+- `@litespec/eslint-plugin` scopes `route-layout-vocabulary` to `src/routes/**/*.svelte` (leaving product-specific `src/lib/domain/` components free to style themselves), fixes non-color utility false positives, supports trailing wildcard prefix patterns in `route-imports` `allow`, and adds `allowFiles` on `no-raw-color`.
+- `check-in` and `public-surfaces` UI Registry items add route-supplied camera decoder support, optional verified offline-manifest mode (`offlineMode: 'manifest'`), extensible outcome tones, `PublicShell` `embedded` mode with `banner`/`locale`/`footer` snippets, and explicit non-extendable `HoldTimer` copy.
+- `litespec model check --verbose` prints per-phase load and top-8 slowest check timings in milliseconds, and `litespec-maintain publish-local` accepts repeatable `--consumer` flags (packing once and restoring consumers concurrently) with `corepack pnpm` fallback and elapsed phase timings.
+
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (614):
+Added (615):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -426,6 +434,7 @@ Added (614):
 - `litespec/core/model#keep-each-name-unique-in-its-record-type`
 - `litespec/core/model#keep-one-records-own-reason-on-that-record`
 - `litespec/core/model#keep-the-whole-specification-in-the-records`
+- `litespec/core/model#make-explanation-files-optional-human-notes`
 - `litespec/core/model#name-records-in-prose-by-their-identifiers`
 - `litespec/core/model#name-the-field-to-use-instead-in-schema-errors`
 - `litespec/core/model#place-a-record-by-its-content-and-link-it-by-its-reason`
@@ -803,7 +812,7 @@ Added (614):
 - `litespec/workspace/naming#name-every-result-after-its-use-case-and-message-kind`
 - `litespec/workspace/naming#place-each-trigger-with-what-it-runs`
 
-Removed (1390):
+Removed (1408):
 
 - `litespec/backend/api#apply-only-coarse-policies-at-the-endpoint`
 - `litespec/backend/api#apply-patch-to-a-partial-update`
@@ -1199,6 +1208,7 @@ Removed (1390):
 - `litespec/core/model#hold-module-rules-in-rule-sets`
 - `litespec/core/model#keep-each-name-unique-in-the-product`
 - `litespec/core/model#require-an-explanation-file-for-article-types`
+- `litespec/core/model#require-explanation-files-on-the-layers-a-project-names`
 - `litespec/core/model#serve-every-journey-step`
 - `litespec/core/model#start-each-explanation-file-with-its-title`
 - `litespec/core/model#use-one-metadata-carrier`
@@ -1779,6 +1789,23 @@ Removed (1390):
 - `litespec/frontend/data#update-the-cache-a-command-changed`
 - `litespec/frontend/data#use-one-configured-client-per-application`
 - `litespec/frontend/data#validate-a-form-with-the-generated-schema`
+- `litespec/frontend/mobile/android/stack#accept-app-links-in-the-host-activity`
+- `litespec/frontend/mobile/android/stack#apply-system-insets-to-each-screen`
+- `litespec/frontend/mobile/android/stack#declare-android-outside-the-controlled-ui-contract`
+- `litespec/frontend/mobile/android/stack#hold-one-navigation-controller-in-the-platform-project`
+- `litespec/frontend/mobile/android/stack#keep-android-core-test-mocks-to-the-owned-boundaries`
+- `litespec/frontend/mobile/android/stack#keep-hosts-and-failure-views-unmarked`
+- `litespec/frontend/mobile/android/stack#keep-screen-styles-in-resources`
+- `litespec/frontend/mobile/android/stack#keep-the-android-frame-routes-and-modules`
+- `litespec/frontend/mobile/android/stack#mark-each-android-screen-with-its-screen-record`
+- `litespec/frontend/mobile/android/stack#read-android-copy-through-the-generated-resource-class`
+- `litespec/frontend/mobile/android/stack#request-audio-focus-before-playing-sound`
+- `litespec/frontend/mobile/android/stack#request-permissions-at-the-point-of-use`
+- `litespec/frontend/mobile/android/stack#route-the-back-gesture-through-the-activity-dispatcher`
+- `litespec/frontend/mobile/android/stack#run-android-core-tests-on-xunitv3`
+- `litespec/frontend/mobile/android/stack#store-navigation-state-in-the-activity-bundle`
+- `litespec/frontend/mobile/android/stack#store-persisted-state-in-app-private-storage`
+- `litespec/frontend/mobile/android/stack#use-the-system-pickers-for-media`
 - `litespec/frontend/mobile/data#call-the-server-only-through-the-generated-client`
 - `litespec/frontend/mobile/data#copy-picked-media-into-the-app`
 - `litespec/frontend/mobile/data#keep-persisted-state-in-app-private-storage`

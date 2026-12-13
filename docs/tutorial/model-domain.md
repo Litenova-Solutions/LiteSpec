@@ -165,34 +165,32 @@ Intent records say what the product promises; Behavior records say how the produ
     Describe every notification with its audience, channel, delivery, and consent rule, and claim each promise it makes from a requirement. This satisfies `litespec/core/edges#describe-every-notification-with-audience-channel-and-consent` and [Edges and Screens](../core/edges.md). Hold every commercial, legal, or varying setting default to a requirement, and keep model invariants in rules. This satisfies `litespec/core/use-cases#tie-every-setting-default-to-a-requirement` and [Domain Model](../core/domain-model.md).
 15. Name the entry points and the external systems. Claimwick has one entry point: the expenses app, a browser the employee signs into with a session. Give each entry point its kind. This satisfies `litespec/core/edges#give-each-entry-point-a-kind`.
 
-    Write one screen record per route under the entry point's `screens/` folder. Name the page type in `pageType`, fill that page type's regions in `slots`, and list in `offers` every use case a slot names. The expense list is a `ListPage` whose `query` slot names the list query, whose `primary` slot names the submit command, and whose `columns` name the output fields the table shows:
+    Write one screen record per route under the entry point's `screens/` folder. Name the archetype in `archetype`, declare the display states in `states`, and list in `offers` every use case the screen offers. The expense list is a `list` screen that offers the list query and the submit command, leads to the expense record screen, and declares its first-use, no-results, loading, and error states:
 
     ```yaml
     type: screen
     id: screen/claimwick-app.expense-list
     title: Expense List
     route: /expenses
-    pageType: ListPage
+    archetype: list
     job: The employee scans the list for one expense, opens it to read or act on it, or starts a new one.
     offers:
     - use-case/spending.list-expenses
     - use-case/spending.submit-expense
-    slots:
-      query: use-case/spending.list-expenses
-      primary: use-case/spending.submit-expense
-      filters: [state]
-      columns:
-        - field: submittedAt
-          as: date
-        - field: amount
-          as: money
-        - field: state
-          as: stateBadge
-      rowOpens: screen/claimwick-app.expense-record
-      empty: The list is empty. Start a new expense to submit your first receipt.
+    leadsTo:
+    - screen/claimwick-app.expense-record
+    states:
+    - name: first-use
+      shows: The list is empty. Start a new expense to submit your first receipt.
+    - name: no-results
+      shows: No expense matches the filters the employee set.
+    - name: loading
+      shows: The expenses are loading.
+    - name: error
+      shows: The expenses could not be loaded.
     ```
 
-    Each screen record names an advisory `archetype` (`home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`) that matches its `job`, without layout or rendering fields. [User Interface Page Types](../core/ui-page-types.md) defines each archetype and its regions. This satisfies `litespec/core/ui-page-types#select-one-screen-archetype` and `litespec/core/ui-page-types#keep-screen-archetype-stack-neutral`.
+    Each screen record names one `archetype` (`home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`) that matches its `job`, without layout or rendering fields. Each stack pack maps every archetype to its default page template, and `litespec sync` writes the mapped template name into the screen contract in `screen-contracts.generated.ts`. [User Interface Page Types](../core/ui-page-types.md) defines each archetype and the regions its template renders. This satisfies `litespec/core/ui-page-types#select-one-screen-archetype` and `litespec/core/ui-page-types#keep-screen-archetype-stack-neutral`.
 
     Declare every operation on an outside system with its timeout, retries, and response, and route erasure through an operation. The payout bank declares the data it holds, the expense ledger of each expense, in `processes`. This satisfies `litespec/core/edges#describe-every-external-system-operation` and `litespec/core/access#declare-erasure-for-every-external-system`.
 

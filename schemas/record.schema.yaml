@@ -5246,7 +5246,7 @@ $defs:
         description: The single user job the screen serves, in one plain sentence.
         $ref: '#/$defs/nonEmptyString'
       archetype:
-        description: The intent family the screen belongs to, such as list for a collection or form for an edit. Advisory only and never coupled to a generated wrapper.
+        description: The intent family the screen belongs to, such as list for a collection or form for an edit. The archetype maps to the stack pack default page template for that family; custom composes PageFrame and layout primitives instead of a named template.
         type: string
         enum:
         - home

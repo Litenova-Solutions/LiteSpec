@@ -4,8 +4,10 @@
 // sources, the query cache library, the SvelteKit app helpers and
 // generated route types, the generated contract files, the i18n
 // dictionary, and stylesheets. A project may name further import sources in
-// the `allow` option, matched exactly, when its own route depends on a module
-// the rule cannot classify by path.
+// the `allow` option when its own route depends on a module the rule cannot
+// classify by path. An entry without a wildcard matches one source exactly.
+// An entry that ends in `/*` or `*` matches by prefix: each `*` stands for
+// any text, so `@acme/ui/*` allows every source under `@acme/ui/`.
 
 /**
  * The file name the rule runs on, with separators normalized.
@@ -79,6 +81,36 @@ function isRouteFile(fileName) {
   return fileName.includes("src/routes/");
 }
 
+/**
+ * Whether an import source matches one `allow` entry. An entry without a
+ * wildcard must equal the source. An entry with a wildcard matches when
+ * each `*` stands for any text, so an entry that ends in `/*` or `*` matches
+ * every source with the text before the wildcard as its prefix.
+ * @param {string} source the import source as written.
+ * @param {string} allowEntry the allow entry as written.
+ * @returns {boolean} true when the entry allows the source.
+ */
+function matchesAllowEntry(source, allowEntry) {
+  if (!allowEntry.includes("*")) {
+    return source === allowEntry;
+  }
+  const pattern = allowEntry
+    .split("*")
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join(".*");
+  return new RegExp(`^${pattern}$`).test(source);
+}
+
+/**
+ * Whether an import source is named in the `allow` option.
+ * @param {string} source the import source as written.
+ * @param {string[]} allow the allow entries as written.
+ * @returns {boolean} true when an entry allows the source.
+ */
+function isAllowedByOption(source, allow) {
+  return allow.some((allowEntry) => matchesAllowEntry(source, String(allowEntry)));
+}
+
 /** @type {import("eslint").Rule.RuleModule} */
 const routeImports = {
   meta: {
@@ -106,13 +138,17 @@ const routeImports = {
     if (!isRouteFile(fileName)) {
       return {};
     }
-    const allowed = new Set(context.options[0]?.allow ?? []);
+    const allowed = context.options[0]?.allow ?? [];
     /**
      * @param {object} node the import or export node carrying a source.
      */
     function checkSource(node) {
       const source = node.source && node.source.value;
-      if (typeof source !== "string" || allowed.has(source) || isAllowedRouteImport(source)) {
+      if (
+        typeof source !== "string" ||
+        isAllowedByOption(source, allowed) ||
+        isAllowedRouteImport(source)
+      ) {
         return;
       }
       context.report({ node: node.source, messageId: "disallowedImport", data: { source } });

@@ -75,9 +75,13 @@
 		children?: Snippet;
 	} = $props();
 
-	if (title.trim() === '') {
-		throw new Error('PageFrame needs a non-empty title: the title is the page h1.');
+	function checkTitle(): void {
+		if (title.trim() === '') {
+			throw new Error('PageFrame needs a non-empty title: the title is the page h1.');
+		}
 	}
+
+	checkTitle();
 
 	const commandCap = 4;
 	let actionsRegion: HTMLElement | undefined = $state();

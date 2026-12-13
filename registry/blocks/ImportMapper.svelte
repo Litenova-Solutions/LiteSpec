@@ -226,6 +226,7 @@
 			</section>
 		{/if}
 
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable region is focusable so keyboard users can scroll it -->
 		<div
 			role="region"
 			tabindex="0"

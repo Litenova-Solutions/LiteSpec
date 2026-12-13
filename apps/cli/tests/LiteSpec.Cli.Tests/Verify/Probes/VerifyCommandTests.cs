@@ -415,6 +415,24 @@ public sealed class VerifyCommandTests
         Assert.Contains("[probe-cleanup-failed]", result.Stdout, StringComparison.Ordinal);
     }
 
+    /// <summary>Verify help lists the full, adversarial, persistence-compat and production-smoke forms and every full option.</summary>
+    [Fact]
+    public void HelpListsEveryVerifyFormAndFullOption()
+    {
+        var result = TestCli.Run("verify", "--help");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("--full", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("--adversarial", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("--ui-url", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("--concurrency", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("--skip-ui", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("--skip-filmstrip", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("--format json", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("persistence-compat", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("production-smoke", result.Stdout, StringComparison.Ordinal);
+    }
+
     /// <summary>Runs the verify command and captures its output without the command dispatch.</summary>
     /// <param name="root">The consumer root.</param>
     /// <param name="baseUrl">The base address.</param>

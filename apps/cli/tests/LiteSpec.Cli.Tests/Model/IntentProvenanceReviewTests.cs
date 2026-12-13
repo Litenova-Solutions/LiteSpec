@@ -161,6 +161,79 @@ public sealed class IntentProvenanceReviewTests
         Assert.Empty(IntentProvenanceReview.Evaluate(linked, temp.Path));
     }
 
+    /// <summary>Problem And Goal Grounded Transitively Through Feature And Requirement To A Use Case Pass.</summary>
+    [Fact]
+    public void ProblemAndGoalGroundedTransitivelyThroughFeatureAndRequirementToUseCasePass()
+    {
+        using var temp = TestCli.Temp("intent-provenance");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("problem", "problem/reader-delay", FileOf(temp.Path, "problem.yaml"), """{}"""),
+            TestModel.Record("goal", "goal/open-access", FileOf(temp.Path, "goal.yaml"), """{}"""),
+            TestModel.Record("feature", "feature/renew-online", FileOf(temp.Path, "feature.yaml"), """{"solves": ["problem/reader-delay"], "advances": ["goal/open-access"]}"""),
+            TestModel.Record("requirement", "requirement/lending.renew-online", FileOf(temp.Path, "requirement.yaml"), """{"basedOn": ["feature/renew-online"]}"""),
+            TestModel.Record("use-case", "use-case/lending.renew-loan", FileOf(temp.Path, "case.yaml"), """{"kind": "command", "fulfills": ["requirement/lending.renew-online"]}"""));
+
+        Assert.Empty(IntentProvenanceReview.Evaluate(model, temp.Path));
+    }
+
+    /// <summary>Feature Grounded Transitively Through A Requirement To A Process Passes.</summary>
+    [Fact]
+    public void FeatureGroundedTransitivelyThroughRequirementToProcessPasses()
+    {
+        using var temp = TestCli.Temp("intent-provenance");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("feature", "feature/renew-online", FileOf(temp.Path, "feature.yaml"), """{}"""),
+            TestModel.Record("requirement", "requirement/lending.renew-online", FileOf(temp.Path, "requirement.yaml"), """{"basedOn": ["feature/renew-online"]}"""),
+            TestModel.Record("process", "process/lending.return-process", FileOf(temp.Path, "process.yaml"), """{"basedOn": ["requirement/lending.renew-online"]}"""));
+
+        Assert.Empty(IntentProvenanceReview.Evaluate(model, temp.Path));
+    }
+
+    /// <summary>Problem Grounded Through Its Folder Feature And Held Requirement To A Screen Passes.</summary>
+    [Fact]
+    public void ProblemGroundedThroughFolderFeatureAndHeldRequirementToScreenPasses()
+    {
+        using var temp = TestCli.Temp("intent-provenance");
+        var featureFile = Path.Combine(temp.Path, "problems", "reader-delay", "features", "renew-online", "renew-online.yaml");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("problem", "problem/reader-delay", FileOf(temp.Path, "problem.yaml"), """{}"""),
+            TestModel.Record("feature", "feature/renew-online", featureFile, """{}"""),
+            TestModel.Record("requirement", "requirement/renew-online.loan-period", FileOf(temp.Path, "requirement.yaml"), """{}"""),
+            TestModel.Record("screen", "screen/lending.renew-loan", FileOf(temp.Path, "screen.yaml"), """{"fulfills": ["requirement/renew-online.loan-period"]}"""));
+
+        Assert.Empty(IntentProvenanceReview.Evaluate(model, temp.Path));
+    }
+
+    /// <summary>Intent Chain That Never Reaches A Behavior Record Still Reports.</summary>
+    [Fact]
+    public void IntentChainThatNeverReachesBehaviorRecordStillReports()
+    {
+        using var temp = TestCli.Temp("intent-provenance");
+        var ungrounded = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("problem", "problem/reader-delay", FileOf(temp.Path, "problem.yaml"), """{"basedOn": ["research/loan-periods"]}"""),
+            TestModel.Record("feature", "feature/renew-online", FileOf(temp.Path, "feature.yaml"), """{"solves": ["problem/reader-delay"]}"""),
+            TestModel.Record("requirement", "requirement/lending.renew-online", FileOf(temp.Path, "requirement.yaml"), """{"basedOn": ["feature/renew-online", "research/loan-periods"]}"""),
+            Research(temp.Path, "research/loan-periods", """{"dated": true}"""));
+
+        var advisories = IntentProvenanceReview.Evaluate(ungrounded, temp.Path);
+        Assert.Contains(advisories, advisory => advisory.Id == "problem/reader-delay");
+        Assert.Contains(advisories, advisory => advisory.Id == "feature/renew-online");
+        Assert.DoesNotContain(advisories, advisory => advisory.Id == "research/loan-periods");
+
+        var bridgedOnlyByResearch = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("problem", "problem/reader-delay", FileOf(temp.Path, "problem.yaml"), """{"basedOn": ["research/loan-periods"]}"""),
+            Research(temp.Path, "research/loan-periods", """{"dated": true}"""),
+            TestModel.Record("requirement", "requirement/lending.renew-online", FileOf(temp.Path, "requirement.yaml"), """{"basedOn": ["research/loan-periods"]}"""),
+            TestModel.Record("use-case", "use-case/lending.renew-loan", FileOf(temp.Path, "case.yaml"), """{"kind": "command", "fulfills": ["requirement/lending.renew-online"]}"""));
+
+        Assert.Contains(IntentProvenanceReview.Evaluate(bridgedOnlyByResearch, temp.Path), advisory => advisory.Id == "problem/reader-delay");
+    }
+
     /// <summary>Decision With No Rationale Or Alternatives And No Citation Reports.</summary>
     [Fact]
     public void DecisionWithNoRationaleOrAlternativesAndNoCitationReports()

@@ -27,11 +27,11 @@ Selecting `public-surfaces` switches on no record type.
 
 ### The Hold Timer
 
-A hold timer counts a time limit down for the person it limits. It states its phase in words beside the clock, speaks to a screen reader only at four moments, and offers an extend action only when the route supplies one. The route owns the hold: the item reports expiry and extension requests, and the route decides what each one does.
+A hold timer counts a time limit down for the person it limits. It states its phase in words beside the clock, speaks to a screen reader only at four moments, and offers an extend action only when the route supplies one. When the route supplies no `onExtend`, the timer draws no extend button and its non-extendable text states in words that the hold cannot be extended, so the person never waits for an action that no route offered. The route owns the hold: the item reports expiry and extension requests, and the route decides what each one does.
 
 ### The Public Shell
 
-The public shell is the frame of a page with no signed-in chrome: a skip link, a header with the brand and a navigation row, one main region and a footer. It sets no colors, so the theme follows the nearest ancestor that defines the theme variables.
+The public shell frames a page with no signed-in chrome: a skip link, header with brand and navigation, one main region, and a footer. It holds no hardcoded colors, so tenant theme variables flow by inheritance from the nearest ancestor. Setting `embedded` omits outer chrome for an iframe embed while keeping inherited theme tokens. Optional `banner`, `locale`, and `footer` snippets let the route supply top notices, locale controls, and legal links without shell-owned copy.
 
 ### The Ticket
 
@@ -39,7 +39,7 @@ The ticket view draws a confirmed thing as a printable page: its title, its stat
 
 ### Tenant Colors
 
-The theme contrast helpers compute the WCAG contrast ratio of a color pair and suggest a foreground that reaches the minimum, so a product can refuse a tenant theme before it saves it.
+The theme contrast helpers compute the WCAG contrast ratio of a color pair and suggest a foreground that reaches the minimum, so a product can refuse a tenant theme before it saves it. The public shell adds no color of its own and inherits the tenant theme tokens from the nearest ancestor, on a standalone page and inside an embedded frame alike.
 
 ## Standards
 
@@ -53,11 +53,11 @@ The theme contrast helpers compute the WCAG contrast ratio of a color pair and s
 
 **Statement:** A page that counts down a hold MUST show a warning before the hold expires and state in words when the hold can be extended and when it cannot.
 
-**Rationale:** A time limit that expires without notice takes work away from a person who needs more time to finish, and WCAG 2.2 success criterion 2.2.1, Timing Adjustable, asks for a warning and a way to extend or turn off the limit. Stating the answer in words keeps a person from guessing whether pressing a button is worthwhile.
+**Rationale:** A time limit that expires without notice takes work away from a person who needs more time to finish, and WCAG 2.2 success criterion 2.2.1, Timing Adjustable, asks for a warning and a way to extend or turn off the limit. Stating the answer in words keeps a person from guessing whether pressing a button is worthwhile. An omitted `onExtend` gets the same plain answer in words, with no extend button drawn.
 
-**Example:** A library copy is held at the Riverside branch until 10:00:45. In its last minute the page reads "Time is running out: 0:45" and offers "Extend the hold". When another member has the copy on reserve, the extension is refused and the page says "The hold cannot be extended: another member has it on reserve." beside the clock.
+**Example:** A library copy is held at the Riverside branch until 10:00:45. In its last minute the page reads "Time is running out: 0:45" and offers "Extend the hold". When another member has the copy on reserve, the extension is refused and the page says "The hold cannot be extended: another member has it on reserve." beside the clock. When the route supplies no `onExtend`, the timer draws no extend button and its non-extendable text states that the hold cannot be extended.
 
-**Reviewed for:** Does each route that draws a hold timer show a warning before expiry and state in text when the hold can be extended? Look at the route with the hold set to expire within a minute.
+**Reviewed for:** Does each route that draws a hold timer show a warning before expiry and state in text when the hold can be extended, including the non-extendable text and no extend button when the route supplies no `onExtend`? Look at the route with the hold set to expire within a minute and at a timer whose route supplies no `onExtend`.
 
 ### Announce a Hold Only at Its Thresholds
 
@@ -87,9 +87,9 @@ The theme contrast helpers compute the WCAG contrast ratio of a color pair and s
 
 **Rationale:** A person who uses a keyboard or a screen reader reaches the content in one step when the page names its regions, and the WAI-ARIA Authoring Practices landmark guidance asks for one main region and a labeled navigation. The skip link replaces a long run of tab stops with one.
 
-**Example:** The library start page draws "Skip to main content" first, a header with the library name and a navigation row of "Catalog", "Opening hours", "My loans" and "Events" with "Catalog" as the current page, one main region and a footer.
+**Example:** The library start page draws "Skip to main content" first, a header with the library name and a navigation row of "Catalog", "Opening hours", "My loans" and "Events" with "Catalog" as the current page, one main region and a footer. Embedded in a host page iframe with `embedded` set, the same shell fills the host frame, keeps its one main region, draws the route's `banner` and `footer` snippets when the route supplies them, and sets no color of its own, so the host page's tenant theme tokens apply inside the frame as well.
 
-**Reviewed for:** Does the rendered page hold one main landmark, a first skip link that lands in it, and a navigation landmark that marks the current page? Check the page with the keyboard alone.
+**Reviewed for:** Does the rendered page hold one main landmark, a first skip link that lands in it, and a navigation landmark that marks the current page? Check the page with the keyboard alone. Draw the shell embedded in a host frame and confirm it fills the frame, keeps one main region, and draws no color of its own.
 
 ### Keep Public Navigation Visible on Narrow Screens
 
@@ -149,7 +149,7 @@ The theme contrast helpers compute the WCAG contrast ratio of a color pair and s
 
 **Statement:** A product that accepts tenant brand colors MUST check each text pair at 4.5:1 and each large-text and interface-component pair at 3:1 before it saves the theme, comparing the unrounded ratio.
 
-**Rationale:** A tenant picks colors for how they look in a logo, and a pair that misses the minimum makes the product unreadable for people with low vision. WCAG 2.2 success criterion 1.4.3 sets 4.5:1 for text and 3:1 for large text, and success criterion 1.4.11 sets 3:1 for interface components. WCAG does not round, so a ratio of 4.499 fails 4.5.
+**Rationale:** A tenant picks colors for how they look in a logo, and a pair that misses the minimum makes the product unreadable for people with low vision. WCAG 2.2 success criterion 1.4.3 sets 4.5:1 for text and 3:1 for large text, and success criterion 1.4.11 sets 3:1 for interface components. WCAG does not round, so a ratio of 4.499 fails 4.5. The public shell sets no color of its own and inherits the tenant theme tokens from the nearest ancestor, so a theme that passes this check reads the same on a standalone public page and inside an embedded frame.
 
 **Example:** A tenant sets its foreground to `#777777` on white. The guard shows 4.47:1 against the 4.5:1 minimum, refuses the theme, and offers `#767676` as the nearest passing foreground.
 

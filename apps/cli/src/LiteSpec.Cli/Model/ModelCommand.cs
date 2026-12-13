@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Consumer;
@@ -98,12 +99,16 @@ static partial class ModelCommand
             return CommandFailure.UsageError(error, Usage, json);
         }
 
+        var collectTimings = command == "check" && parsed.Has("--verbose") && !json;
+        var openStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
         var config = ConsumerRoot.Open(parsed.Value("--root"), json, out var openExit);
 
         if (config is null)
         {
             return openExit;
         }
+
+        var configMs = collectTimings ? ModelBuilder.ElapsedMs(openStart, Stopwatch.GetTimestamp()) : 0;
 
         var root = config.Root;
 
@@ -113,17 +118,25 @@ static partial class ModelCommand
             {
                 // A module check reads only that module's backend projects, so a sibling
                 // edit that left another module unparsable does not fail the run.
-                var model = ModelBuilder.Build(config, parsed.Value("--module") is { Length: > 0 } readModule ? readModule : null);
+                var verbose = parsed.Has("--verbose");
+                var model = ModelBuilder.Build(config, parsed.Value("--module") is { Length: > 0 } readModule ? readModule : null, collectTimings);
                 List<Finding> findings;
                 IReadOnlyList<Finding> covered;
 
                 try
                 {
-                    (findings, covered) = Collect(model, root, parsed.Has("--verbose"));
+                    (findings, covered) = Collect(model, root, verbose, collectTimings);
                 }
                 catch (FailFast fail)
                 {
                     return CommandFailure.Fail(fail.Message, json, fail.Code);
+                }
+
+                var timings = collectTimings ? ModelBuilder.TimingsOf(model) : null;
+
+                if (timings is not null)
+                {
+                    timings.ConfigMs = configMs;
                 }
 
                 // Level R findings are prose quality for a person: model review reports them, never the check.
@@ -233,6 +246,13 @@ static partial class ModelCommand
 
                 var incomplete = IncompleteLine(MissingReaders(config, shown), NotBlocking(shown));
 
+                // The total spans the whole check, including any --since base
+                // build and check above, so it is stamped here, not before --since.
+                if (timings is not null)
+                {
+                    timings.TotalMs = ModelBuilder.ElapsedMs(openStart, Stopwatch.GetTimestamp());
+                }
+
                 if (json)
                 {
                     var payload = new JsonObject();
@@ -313,6 +333,14 @@ static partial class ModelCommand
                     if (incomplete is not null)
                     {
                         CliHost.Out.WriteLine(incomplete);
+                    }
+
+                    if (verbose && timings is not null)
+                    {
+                        foreach (var line in TimingLines(timings))
+                        {
+                            CliHost.Out.WriteLine(line);
+                        }
                     }
                 }
 
@@ -636,16 +664,17 @@ static partial class ModelCommand
     /// <param name="model">The built project model to check.</param>
     /// <param name="root">The absolute consumer root the consumer pass reads.</param>
     /// <param name="verbose">Whether schema errors list every rejected shape instead of the selected one.</param>
+    /// <param name="collectTimings">Whether check timings are recorded on the model's timings. Timings are collected only when they will be printed, so every other caller passes false and pays no timing cost.</param>
     /// <returns>The standing findings, consumer findings included, and the covered findings.</returns>
     /// <exception cref="FailFast">The consumer pass stopped the run with its own exit code.</exception>
-    internal static (List<Finding> Findings, IReadOnlyList<Finding> Covered) Collect(ProjectModel model, string root, bool verbose = false)
+    internal static (List<Finding> Findings, IReadOnlyList<Finding> Covered) Collect(ProjectModel model, string root, bool verbose = false, bool collectTimings = false)
     {
         // The consumer pass reads the project from disk and not the model, so it runs beside the checks.
         var consumerRun = new ConsumerRun(root);
         consumerRun.Verbose = verbose;
         var consumerPass = Task.Run(consumerRun.Execute);
 
-        var (modelFindings, covered) = Checker.Check(model);
+        var (modelFindings, covered) = Checker.Check(model, collectTimings);
         var findings = modelFindings.ToList();
 
         consumerPass.GetAwaiter().GetResult();
@@ -828,6 +857,24 @@ static partial class ModelCommand
 
         return trimmed.EndsWith('.') || trimmed.EndsWith('!') || trimmed.EndsWith('?') ? trimmed : trimmed + ".";
     }
+
+    /// <summary>The Timings block lines for a verbose check: each load phase, the compute phase, the checks total, the total, and the eight slowest checks.</summary>
+    /// <param name="timings">The model timings recorded for the run.</param>
+    /// <returns>The lines to print after the findings summary.</returns>
+    static IReadOnlyList<string> TimingLines(ModelBuilder.ModelTimings timings) =>
+    [
+        "Timings:",
+        $"  config: {timings.ConfigMs} ms",
+        $"  records: {timings.RecordsMs} ms",
+        $"  backend: {timings.BackendMs} ms",
+        $"  frontend: {timings.FrontendMs} ms",
+        $"  otherReaders: {timings.OtherReadersMs} ms",
+        $"  compute: {timings.ComputeMs} ms",
+        $"  checks: {timings.ChecksMs} ms",
+        $"  total: {timings.Total} ms",
+        "  slowest checks:",
+        .. timings.SlowestChecks.Select(check => $"    {check.Name}: {check.Milliseconds} ms"),
+    ];
 
     /// <summary>One finding's printed line: its path, line, level, code and message.</summary>
     /// <param name="config">The consumer configuration, for the relative path.</param>

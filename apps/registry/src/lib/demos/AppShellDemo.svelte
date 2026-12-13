@@ -208,7 +208,6 @@
 				</Button>
 			</div>
 			<div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-			<div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
 				<div class="flex items-center gap-2">
 					<Switch id="demo-brand-row" bind:checked={showBrandRow} class="bg-clip-content py-[3px] !h-auto" />
 					<Label for="demo-brand-row" class="cursor-pointer text-sm">Brand row</Label>

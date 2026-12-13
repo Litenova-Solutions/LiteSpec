@@ -7328,7 +7328,7 @@
       "layer": "any",
       "trace": false,
       "strength": "required",
-      "statement": "The YAML records MUST hold the full specification. An explanation file beside a record is an optional human note: no check requires one for any record type, and \u0060litespec new\u0060 writes one only for the article types \u0060research\u0060 and \u0060decision\u0060. When an explanation file is present, it MUST carry the fixed H2 sections of its record type in order and MUST add no fact beyond its record.",
+      "statement": "Every YAML record MUST hold the full specification, and an explanation file beside a record is an optional human note that no check requires for any record type, that \u0060litespec new\u0060 writes only for the article types \u0060research\u0060 and \u0060decision\u0060, and that, when present, carries the fixed H2 sections of its record type in order and adds no fact beyond its record.",
       "rationale": "\u0060litespec book\u0060 renders the human views from the YAML records, so a reader gets the full specification without a second file per record. An explanation file that restates its record helps a person who did not write it, but a required file on every record repeats fields in prose that then drifts from them. The fixed sections keep a present explanation in one shape, and the article types keep the scaffolded file because their reasoning is the record\u0027s main content.",
       "example": "Claimwick\u0027s \u0060problem/expenses-wait-weeks\u0060 states its failure cases and resolution criteria in its YAML record, and the book renders them. The problem may also carry \u0060expenses-wait-weeks.md\u0060 beside the record, restating those fields under Affected Users, Failure Cases, Current Workaround, Cost, Evidence and Resolution Criteria. A new \u0060research\u0060 record is scaffolded with its explanation file from the research template."
     },
@@ -9419,7 +9419,7 @@
       "layer": "any",
       "trace": false,
       "strength": "required",
-      "statement": "Every field and figure MUST format dates, numbers, and amounts through one locale that the frame derives from the reader\u0027s language and the product\u0027s region, never through the browser default, and a shared component MUST take pre-formatted strings or an explicit \u0060locale\u0060 prop rather than formatting from a currency or locale literal it owns.",
+      "statement": "Every field and figure, in a route or a shared component, MUST format dates, numbers, and amounts through one locale that the frame derives from the reader\u0027s language and the product\u0027s region and never through the browser default, taking pre-formatted strings or an explicit \u0060locale\u0060 prop rather than formatting from a currency or locale literal the component owns.",
       "rationale": "The browser default follows the machine, not the reader: a shared workstation formats day-month for one reader and month-day for the next, and one of them misreads the date. One provided locale keeps every date order, decimal mark, and currency with the reader and the product. The [locale page](locale.md) owns the locale decision and the catalogs behind it.",
       "example": "Claimwick derives one locale from the reader\u0027s language and the product\u0027s region, so Cara in finance sees the submitted date in day-month order and the total with its EUR currency whatever browser default the machine carries."
     },
@@ -9443,7 +9443,7 @@
     },
     {
       "id": "litespec/core/ui-content#receive-labels-and-formatted-values-from-the-caller",
-      "heading": "Receive Labels and Formatted Values From the Caller",
+      "heading": "Receive Labels and Formatted Values from the Caller",
       "page": "docs/core/ui-content.md",
       "anchor": "receive-labels-and-formatted-values-from-the-caller",
       "kind": "rule",
@@ -9455,7 +9455,7 @@
       "layer": "any",
       "trace": false,
       "strength": "required",
-      "statement": "A shared component MUST receive its visible chrome text through explicit label props with plain defaults and its amounts, counts, and totals as pre-formatted strings or under an explicit \u0060locale\u0060 prop, and MUST NOT own a translation, a currency literal, or a locale literal for text its caller localizes.",
+      "statement": "A shared component MUST receive its visible chrome text through explicit label props with plain defaults and its amounts, counts, and totals as pre-formatted strings or under an explicit \u0060locale\u0060 prop, owning no translation, currency literal, or locale literal for text its caller localizes.",
       "rationale": "A shared component that owns its wording or its currency formatting breaks every localized caller at once: the caller must edit the component to translate one button or to show its own currency. Labels and formatted values passed by the caller keep one component usable in every language the product declares, and plain defaults keep an unlocalized caller working without extra props.",
       "example": "Claimwick passes its language dictionary labels and its pre-formatted totals, such as the payable total with its currency, into its shared table and frame components; the components own no currency literal and no product wording, so the same components serve its English and Dutch routes."
     },
@@ -9799,7 +9799,7 @@
       "strength": "required",
       "statement": "The \u0060archetype\u0060 field MUST NOT state a component, page region, layout, width, style, token, or rendering contract of any stack; each stack pack maps every archetype to its own default page template.",
       "rationale": "A record that states no rendering keeps the same intent for a browser, a phone and a terminal. The mapping from archetype to template belongs to the stack, where it can change without touching a record.",
-      "example": "Claimwick\u0027s \u0060list\u0060 expense screen states no component. The Svelte pack maps \u0060list\u0060 to \u0060ListPage\u0060, while the record keeps the same \u0060list\u0060 intent."
+      "example": "Claimwick\u0027s \u0060list\u0060 expense screen states no component. The Svelte pack maps \u0060list\u0060 to \u0060ListPage\u0060, while the record keeps the same \u0060list\u0060 intent. The Svelte pack maps \u0060custom\u0060 to \u0060PageFrame\u0060 composed with layout primitives, while the record keeps the same \u0060custom\u0060 intent."
     },
     {
       "id": "litespec/core/ui-page-types#match-archetype-to-behavioral-job",
@@ -12620,7 +12620,7 @@
       "trace": false,
       "strength": "default",
       "statement": "Declare a root whose file passes 500 lines as a partial class with one folder per use case under \u0060UseCases/{UseCase}/\u0060, holding the partial file \u0060{Root}.{UseCase}.cs\u0060 with the action\u0027s inputs and its private rules.",
-      "rationale": "A root grows with every business action it owns, and one file holding every action reads as one long listing. Splitting the root into one folder per use case keeps each action readable on its own while the root stays the single entry point to its aggregate. Each folder name is the declared use case in PascalCase, so \u0060Domain/Expenses/UseCases/ApproveExpense/\u0060 mirrors \u0060Application/Expenses/ApproveExpense/\u0060 and \u0060WebApi/Expenses/ApproveExpense/\u0060, and the action rules stay private to the root.",
+      "rationale": "A root grows with every business action it owns, and one file holding every action reads as one long listing. Splitting the root into one folder per use case keeps each action readable on its own while the root stays the single entry point to its aggregate. Each folder name is the declared use case in PascalCase, so \u0060Domain/Expenses/UseCases/ApproveExpense/\u0060 mirrors \u0060Application/UseCases/Expenses/ApproveExpense/\u0060 and \u0060WebApi/Expenses/ApproveExpense/\u0060, and the action rules stay private to the root.",
       "example": "In the Claimwick product, the expense root keeps its identity and state in \u0060Expense.cs\u0060, its submission factory and allocation rules in \u0060UseCases/SubmitExpense/Expense.SubmitExpense.cs\u0060, and its approval in \u0060UseCases/ApproveExpense/Expense.ApproveExpense.cs\u0060:\n\n\u0060\u0060\u0060csharp\n// UseCases/Submit/Expense.Submit.cs\npublic sealed partial class Expense\n{\n    public static Expense Submit(\n        ExpenseId id,\n        EmployeeId employeeId,\n        IReadOnlyList\u003CExpenseLineInput\u003E lines,\n        DateTimeOffset submittedAt)\n    {\n        // Builds the lines and the cost-center allocation, selects the submitted state,\n        // and records the submitted event.\n        ...\n    }\n}\n\u0060\u0060\u0060"
     },
     {
@@ -13051,7 +13051,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A block under \u0060src/lib/components/blocks/**\u0060 MUST NOT import \u0060#lib/modules/*\u0060 or \u0060src/routes/*\u0060, and MUST reach shared code only through installed primitives, the \u0060cn\u0060 utility, the shared table helpers, and per-icon imports.",
+      "statement": "A block under \u0060src/lib/components/blocks/**\u0060 MUST NOT import \u0060#lib/modules/*\u0060 or \u0060src/routes/*\u0060, reaching shared code only through installed primitives, the \u0060cn\u0060 utility, the shared table helpers, and per-icon imports.",
       "rationale": "A block that imports a module internal or a route couples copied source to one product tree, so the block stops copying cleanly into another frontend and a module rename breaks every screen that copied it. Primitive, utility, and helper imports keep the block movable while the route wires module data into it through props.",
       "example": "The Claimwick expense table block imports its primitives, the \u0060cn\u0060 helper, and the shared table helpers by relative path, and the expense route passes its rows and labels in as props instead of the block reaching into the spending module."
     },
@@ -13111,9 +13111,9 @@
     },
     {
       "id": "litespec/packs/svelte/components#never-double-wrap-self-labeled-domain-inputs",
-      "heading": "Never Double Wrap Self Labeled Domain Inputs",
+      "heading": "Avoid Double Wrapping Self Labeled Domain Inputs",
       "page": "docs/packs/svelte/components.md",
-      "anchor": "never-double-wrap-self-labeled-domain-inputs",
+      "anchor": "avoid-double-wrapping-self-labeled-domain-inputs",
       "kind": "rule",
       "mark": "guidance",
       "evidence": "Does any route wrap \u0060MoneyInput\u0060, \u0060AccountField\u0060, or \u0060IbanField\u0060 in an outer \u0060Field\u0060? Check the form call sites.",
@@ -13129,9 +13129,9 @@
     },
     {
       "id": "litespec/packs/svelte/components#never-place-a-button-link-inside-alert-description",
-      "heading": "Never Place a Button Link Inside Alert Description",
+      "heading": "Avoid Placing a Button Link Inside Alert Description",
       "page": "docs/packs/svelte/components.md",
-      "anchor": "never-place-a-button-link-inside-alert-description",
+      "anchor": "avoid-placing-a-button-link-inside-alert-description",
       "kind": "rule",
       "mark": "guidance",
       "evidence": "Does any \u0060Button\u0060 with \u0060href\u0060 sit inside \u0060Alert.Description\u0060? Check the alert call sites in the routes and components.",
@@ -13249,7 +13249,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A control MUST use tabs with \u0060variant=\u0022line\u0022\u0060 only when each trigger governs its own tab panel, and a selection that only filters rows or switches one view MUST render as toggle buttons with \u0060aria-pressed\u0060 inside a \u0060role=\u0022group\u0022\u0060, never as \u0060role=\u0022tab\u0022\u0060 elements with no panel.",
+      "statement": "A control MUST use tabs with \u0060variant=\u0022line\u0022\u0060 only when each trigger governs its own tab panel, rendering a selection that only filters rows or switches one view as toggle buttons with \u0060aria-pressed\u0060 inside a \u0060role=\u0022group\u0022\u0060 and never as \u0060role=\u0022tab\u0022\u0060 elements with no panel.",
       "rationale": "Tab semantics promise a panel the reader can move to, so a panel-less tab strands keyboard and screen reader users on a control whose panel never arrives. Toggle buttons state the pressed filter honestly, and real tabs keep their arrow-key panel movement for the screens that actually hold panels.",
       "example": "The Claimwick expense list renders its view filter as \u0060aria-pressed\u0060 toggle buttons that re-query the list, while its tabbed queue renders \u0060variant=\u0022line\u0022\u0060 tabs with one content panel per section trigger."
     },
@@ -13483,7 +13483,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A list MUST page on the server when its rows live on the server, binding its page index, page size, total count, and controlled sort to the server answer, and MUST page in the client through \u0060createClientTableQuery\u0060 only when the whole bounded dataset already sits in memory, with no client slicing of a server page presented as a total and no \u0060hasMore\u0060 on the client query.",
+      "statement": "A list MUST page on the server when its rows live on the server, binding its page index, page size, total count, and controlled sort to the server answer, and page in the client through \u0060createClientTableQuery\u0060 only when the whole bounded dataset already sits in memory, with no client slicing of a server page presented as a total and no \u0060hasMore\u0060 on the client query.",
       "rationale": "A server page holds only the rows the server sent, so slicing it client side counts the page instead of the result set and hides every later row behind a wrong total. A held dataset has the opposite shape: its client query derives honest filtered, sorted, and paged rows from rows already present, and asking it for a next server page names a page that does not exist.",
       "example": "The Claimwick expense list pages on the server, keying its query by view, search, from, and to and binding its pagination to the matched total the server returns, while a small held lookup list pages through \u0060createClientTableQuery\u0060 over the rows already loaded, with no load-more props on either side mixed in."
     },
@@ -13620,16 +13620,16 @@
       "anchor": "draw-an-offline-check-as-queued-until-the-server-admits-it",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does a check made offline read as queued and never as admitted, in words? Take the desk offline in the Preview, check a code, and read the result.",
+      "evidence": "Does a check made offline without a verified manifest read as queued and never as admitted, and does a manifest desk label its local admission as offline-verified pending sync? Take the desk offline in the Preview in \u0060queue\u0060 mode and in \u0060manifest\u0060 mode, check a code in each, and read the result.",
       "stack": "svelte",
       "concern": "frontend-ui",
       "artifact": "component",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A check made while the desk is offline MUST be drawn as queued, and never as admitted, until the server admits it.",
-      "rationale": "Admitting a person before the server holds the check lets a refused person in on a code the server would have turned down, such as an expired card. Drawing the check as queued tells the staff member that the decision is still open.",
-      "example": "With the desk offline, a member\u0027s card check reads \u0022Queued\u0022 with the sentence \u0022The card code is saved on this device and is sent when the desk is online. Not admitted yet.\u0022, and the sync line reads \u0022Offline\u0022 with \u00221 pending\u0022. After the connection returns and the server admits the code, the same line of the recent list reads \u0022Admitted\u0022."
+      "statement": "An unverified offline check MUST be drawn as queued and never as admitted, while a check verified against a local offline manifest is drawn as offline-verified pending sync until the server confirms it.",
+      "rationale": "Admitting a person before the server holds the check lets a refused person in on a code the server would have turned down, such as an expired card. Drawing the check as queued tells the staff member that the decision is still open. A desk holding a verified offline manifest already holds the server\u0027s admission list downloaded before the connection dropped, so a local admission in \u0060offlineMode: \u0027manifest\u0027\u0060 is labelled as offline-verified pending sync until the server confirms the entry at the next sync.",
+      "example": "With the desk offline, a member\u0027s card check reads \u0022Queued\u0022 with the sentence \u0022The card code is saved on this device and is sent when the desk is online. Not admitted yet.\u0022, and the sync line reads \u0022Offline\u0022 with \u00221 pending\u0022. After the connection returns and the server admits the code, the same line of the recent list reads \u0022Admitted\u0022. A desk holding a verified offline manifest draws the same offline check as a local admission labelled as offline-verified pending sync, and its sync line still counts the check as pending until the server confirms it."
     },
     {
       "id": "litespec/packs/svelte/ext/check-in#offer-manual-entry-beside-scan",
@@ -13638,16 +13638,16 @@
       "anchor": "offer-manual-entry-beside-scan",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does the panel offer the code field in every browser and draw Scan only when the detector exists? Open the Preview with the detector switched off.",
+      "evidence": "Does the panel offer the code field in every browser and draw Scan only when the browser provides \u0060BarcodeDetector\u0060 or the route supplies a camera decoder? Open the Preview with the detector switched off, with a route decoder supplied, and with neither.",
       "stack": "svelte",
       "concern": "frontend-ui",
       "artifact": "component",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A check-in panel MUST offer manual code entry in every browser, with the Scan button drawn only where the browser offers a barcode detector.",
-      "rationale": "The barcode detector API is experimental and absent in many browsers, so a desk that depends on scanning stops when the browser lacks it, and a Scan button that does nothing sends staff in circles. Typing a code works on every device.",
-      "example": "On a desk browser with no detector the panel shows the code field and no Scan button. On a phone with a detector it shows both, and a denied camera shows \u0022The camera is not available. Type the code instead.\u0022 and keeps the field."
+      "statement": "A check-in panel MUST offer manual code entry in every browser, and draw the Scan button whenever the browser provides \u0060BarcodeDetector\u0060 or the route supplies a camera decoder such as \u0060jsQR\u0060 over \u0060getUserMedia\u0060.",
+      "rationale": "The barcode detector API is experimental and absent in many browsers, including iOS Safari and Firefox, so a desk that depends on scanning stops when the browser lacks it, and a Scan button that does nothing sends staff in circles. Typing a code works on every device. A route enables scanning without \u0060BarcodeDetector\u0060 by supplying \u0060scanSupported: true\u0060 with a camera decoder callback, such as \u0060jsQR\u0060 over \u0060getUserMedia\u0060, and the panel draws the Scan button for that route as well.",
+      "example": "On a desk browser with no detector and no route decoder the panel shows the code field and no Scan button. On a phone with \u0060BarcodeDetector\u0060 it shows both, and on a phone without one whose route supplies \u0060jsQR\u0060 over \u0060getUserMedia\u0060 it shows both as well. A denied camera shows \u0022The camera is not available. Type the code instead.\u0022 and keeps the field."
     },
     {
       "id": "litespec/packs/svelte/ext/check-in#state-each-outcome-in-words-and-an-icon",
@@ -13664,8 +13664,8 @@
       "trace": false,
       "strength": "required",
       "statement": "A check-in panel MUST draw each outcome with its own word and its own icon, so that an admitted person is never shown by color alone.",
-      "rationale": "A desk lit by a window or viewed by a person who cannot tell green from red loses a color-only result, and admitting the wrong person is the costly mistake. A word is read by a screen reader and an icon is seen at a glance.",
-      "example": "\u0022Admitted\u0022, \u0022Already admitted\u0022 and \u0022Refused\u0022 each draw their own icon beside the word, and a refusal adds its reason, such as \u0022Not admitted: the card expired on 2026-11-30\u0022."
+      "rationale": "A desk lit by a window or viewed by a person who cannot tell green from red loses a color-only result, and admitting the wrong person is the costly mistake. A word is read by a screen reader and an icon is seen at a glance. The tone each outcome draws with is extensible alongside the five default outcome kinds, and a changed tone never replaces the word or the icon.",
+      "example": "\u0022Admitted\u0022, \u0022Already admitted\u0022 and \u0022Refused\u0022 each draw their own icon beside the word, and a refusal adds its reason, such as \u0022Not admitted: the card expired on 2026-11-30\u0022. A route that supplies extensible outcome tones (\u0060admitted\u0060, \u0060refused\u0060, \u0060decision\u0060 and \u0060queued\u0060) keeps the same word and icon for each outcome and changes only the tone it draws with."
     },
     {
       "id": "litespec/packs/svelte/ext/check-in#supply-the-online-flag-from-the-routes-own-probe",
@@ -13736,7 +13736,7 @@
       "trace": false,
       "strength": "required",
       "statement": "A product that accepts tenant brand colors MUST check each text pair at 4.5:1 and each large-text and interface-component pair at 3:1 before it saves the theme, comparing the unrounded ratio.",
-      "rationale": "A tenant picks colors for how they look in a logo, and a pair that misses the minimum makes the product unreadable for people with low vision. WCAG 2.2 success criterion 1.4.3 sets 4.5:1 for text and 3:1 for large text, and success criterion 1.4.11 sets 3:1 for interface components. WCAG does not round, so a ratio of 4.499 fails 4.5.",
+      "rationale": "A tenant picks colors for how they look in a logo, and a pair that misses the minimum makes the product unreadable for people with low vision. WCAG 2.2 success criterion 1.4.3 sets 4.5:1 for text and 3:1 for large text, and success criterion 1.4.11 sets 3:1 for interface components. WCAG does not round, so a ratio of 4.499 fails 4.5. The public shell sets no color of its own and inherits the tenant theme tokens from the nearest ancestor, so a theme that passes this check reads the same on a standalone public page and inside an embedded frame.",
       "example": "A tenant sets its foreground to \u0060#777777\u0060 on white. The guard shows 4.47:1 against the 4.5:1 minimum, refuses the theme, and offers \u0060#767676\u0060 as the nearest passing foreground."
     },
     {
@@ -13746,7 +13746,7 @@
       "anchor": "draw-one-main-region-and-a-skip-link-in-a-public-shell",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does the rendered page hold one main landmark, a first skip link that lands in it, and a navigation landmark that marks the current page? Check the page with the keyboard alone.",
+      "evidence": "Does the rendered page hold one main landmark, a first skip link that lands in it, and a navigation landmark that marks the current page? Check the page with the keyboard alone. Draw the shell embedded in a host frame and confirm it fills the frame, keeps one main region, and draws no color of its own.",
       "stack": "svelte",
       "concern": "frontend-ui",
       "artifact": "route",
@@ -13755,7 +13755,7 @@
       "strength": "required",
       "statement": "A public page MUST hold exactly one main landmark, a skip link that moves focus into it, and a navigation landmark whose current link carries \u0060aria-current=\u0022page\u0022\u0060.",
       "rationale": "A person who uses a keyboard or a screen reader reaches the content in one step when the page names its regions, and the WAI-ARIA Authoring Practices landmark guidance asks for one main region and a labeled navigation. The skip link replaces a long run of tab stops with one.",
-      "example": "The library start page draws \u0022Skip to main content\u0022 first, a header with the library name and a navigation row of \u0022Catalog\u0022, \u0022Opening hours\u0022, \u0022My loans\u0022 and \u0022Events\u0022 with \u0022Catalog\u0022 as the current page, one main region and a footer."
+      "example": "The library start page draws \u0022Skip to main content\u0022 first, a header with the library name and a navigation row of \u0022Catalog\u0022, \u0022Opening hours\u0022, \u0022My loans\u0022 and \u0022Events\u0022 with \u0022Catalog\u0022 as the current page, one main region and a footer. Embedded in a host page iframe with \u0060embedded\u0060 set, the same shell fills the host frame, keeps its one main region, draws the route\u0027s \u0060banner\u0060 and \u0060footer\u0060 snippets when the route supplies them, and sets no color of its own, so the host page\u0027s tenant theme tokens apply inside the frame as well."
     },
     {
       "id": "litespec/packs/svelte/ext/public-surfaces#draw-the-reference-code-as-selectable-text",
@@ -13854,7 +13854,7 @@
       "anchor": "show-a-warning-before-a-hold-expires",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does each route that draws a hold timer show a warning before expiry and state in text when the hold can be extended? Look at the route with the hold set to expire within a minute.",
+      "evidence": "Does each route that draws a hold timer show a warning before expiry and state in text when the hold can be extended, including the non-extendable text and no extend button when the route supplies no \u0060onExtend\u0060? Look at the route with the hold set to expire within a minute and at a timer whose route supplies no \u0060onExtend\u0060.",
       "stack": "svelte",
       "concern": "frontend-ui",
       "artifact": "route",
@@ -13862,8 +13862,8 @@
       "trace": false,
       "strength": "required",
       "statement": "A page that counts down a hold MUST show a warning before the hold expires and state in words when the hold can be extended and when it cannot.",
-      "rationale": "A time limit that expires without notice takes work away from a person who needs more time to finish, and WCAG 2.2 success criterion 2.2.1, Timing Adjustable, asks for a warning and a way to extend or turn off the limit. Stating the answer in words keeps a person from guessing whether pressing a button is worthwhile.",
-      "example": "A library copy is held at the Riverside branch until 10:00:45. In its last minute the page reads \u0022Time is running out: 0:45\u0022 and offers \u0022Extend the hold\u0022. When another member has the copy on reserve, the extension is refused and the page says \u0022The hold cannot be extended: another member has it on reserve.\u0022 beside the clock."
+      "rationale": "A time limit that expires without notice takes work away from a person who needs more time to finish, and WCAG 2.2 success criterion 2.2.1, Timing Adjustable, asks for a warning and a way to extend or turn off the limit. Stating the answer in words keeps a person from guessing whether pressing a button is worthwhile. An omitted \u0060onExtend\u0060 gets the same plain answer in words, with no extend button drawn.",
+      "example": "A library copy is held at the Riverside branch until 10:00:45. In its last minute the page reads \u0022Time is running out: 0:45\u0022 and offers \u0022Extend the hold\u0022. When another member has the copy on reserve, the extension is refused and the page says \u0022The hold cannot be extended: another member has it on reserve.\u0022 beside the clock. When the route supplies no \u0060onExtend\u0060, the timer draws no extend button and its non-extendable text states that the hold cannot be extended."
     },
     {
       "id": "litespec/packs/svelte/ext/public-surfaces#use-the-frame-width-tokens-in-a-public-shell",
@@ -14563,7 +14563,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "Each UI Registry item MUST carry the usage contract fields in its \u0060registry.json\u0060 \u0060meta\u0060, taking every value from the closed vocabulary the usage table states, and each helper module MUST carry \u0060whenToUse\u0060 and \u0060whenNotToUse\u0060.",
+      "statement": "Each UI Registry item MUST carry the usage contract fields in its \u0060registry.json\u0060 \u0060meta\u0060, taking every value from the closed vocabulary the usage table states, and each helper module carries \u0060whenToUse\u0060 and \u0060whenNotToUse\u0060.",
       "rationale": "A template and an agent choose an item from its contract, so a field left out or a value outside the vocabulary makes the choice a guess. A closed vocabulary lets a tool list the items for a region or an archetype and lets the lint rules read whether an item owns chrome.",
       "example": "The \u0060litespec-data-table\u0060 entry names the region \u0060results\u0060, sets \u0060ownsChrome\u0060 to true because the table owns its scroll container, and lists the \u0060list\u0060, \u0060report\u0060, and \u0060workbench\u0060 archetypes."
     },
@@ -14797,7 +14797,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A team that reuses a LiteSpec UI Registry item MUST copy its source from the UI Registry into its own tree and own the copy after the copy lands. \u0060litespec ui registry add\u0060 and \u0060litespec ui registry upgrade\u0060 record the SHA-256 hash of this release\u0027s copy of each file they write in \u0060.litespec/ui-registry.lock.yaml\u0060, and \u0060upgrade\u0060 overwrites only a copied file whose on-disk hash still equals its recorded hash.",
+      "statement": "A team that reuses a LiteSpec UI Registry item MUST copy its source from the UI Registry into its own tree and own the copy after the copy lands, with \u0060litespec ui registry add\u0060 and \u0060litespec ui registry upgrade\u0060 recording the SHA-256 hash of this release\u0027s copy of each file they write in \u0060.litespec/ui-registry.lock.yaml\u0060 and \u0060upgrade\u0060 overwriting only a copied file whose on-disk hash still equals its recorded hash.",
       "rationale": "Copied source stays editable beside the routes it serves while the UI Registry stays a starting point, so a team adapts an item without waiting on a package release and later improvements arrive as a fresh copy.",
       "example": "The Claimwick console copies the page frame source from the UI Registry and adjusts its header copy in its own tree, so the shared starting point stays clean and the product keeps its own words."
     },
@@ -15109,9 +15109,9 @@
     },
     {
       "id": "litespec/packs/svelte/ui-package#one-primary-cta-per-screen-view",
-      "heading": "One Primary CTA per Screen View",
+      "heading": "Keep One Primary CTA per Screen View",
       "page": "docs/packs/svelte/ui-package.md",
-      "anchor": "one-primary-cta-per-screen-view",
+      "anchor": "keep-one-primary-cta-per-screen-view",
       "kind": "rule",
       "mark": "guidance",
       "evidence": "Does any screen view render more than one \u0060variant=\u0022default\u0022\u0060 button outside dialogs and row actions, a destructive confirmation without \u0060variant=\u0022destructive\u0022\u0060, or a restorable removal that confirms instead of offering Undo? Check the route sources and the ConfirmDialog callers.",
@@ -15139,7 +15139,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A UI Registry item MUST NOT use \u0060overflow-x-auto\u0060 without \u0060overflow-y-hidden\u0060 unless the element is an intentional keyboard-focusable scroll container with \u0060role=\u0022region\u0022\u0060 and \u0060tabindex=\u00220\u0022\u0060, and short toolbars and chip rows MUST wrap instead of scrolling sideways.",
+      "statement": "A UI Registry item MUST NOT use \u0060overflow-x-auto\u0060 without \u0060overflow-y-hidden\u0060 unless the element is an intentional keyboard-focusable scroll container with \u0060role=\u0022region\u0022\u0060 and \u0060tabindex=\u00220\u0022\u0060, with short toolbars and chip rows wrapping instead of scrolling sideways.",
       "rationale": "Unpaired horizontal scrolling lets vertical overflow, focus rings, and popovers leak onto the page around the item. A named focusable scroll region stays reachable by keyboard, and a wrapped toolbar keeps every control visible without a sideways scroll.",
       "example": "The Claimwick expense table scroll container pairs its horizontal scrolling with hidden vertical overflow, and its filter chips wrap onto a second line instead of scrolling off the edge."
     },
@@ -15433,9 +15433,9 @@
     },
     {
       "id": "litespec/packs/svelte/ui-package#smart-default-workbench-mode-and-honest-controls",
-      "heading": "Smart Default Workbench Mode and Honest Controls",
+      "heading": "Open Each Workbench in the Mode That Can Act on the Selected Row",
       "page": "docs/packs/svelte/ui-package.md",
-      "anchor": "smart-default-workbench-mode-and-honest-controls",
+      "anchor": "open-each-workbench-in-the-mode-that-can-act-on-the-selected-row",
       "kind": "rule",
       "mark": "guidance",
       "evidence": "Does any workbench open on a mode with no actionable target for the selected row? Check the workbench state modules.",
@@ -15481,7 +15481,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A reusable UI Registry item MUST put \u0060@container\u0060 on its outer wrapper and MUST switch its mobile single-column stack at \u0060@md:\u0060 or \u0060@lg:\u0060, never at \u0060@sm:\u0060.",
+      "statement": "A reusable UI Registry item MUST put \u0060@container\u0060 on its outer wrapper and switch its mobile single-column stack at \u0060@md:\u0060 or \u0060@lg:\u0060, never at \u0060@sm:\u0060.",
       "rationale": "A UI Registry item copied into pages of different widths reads its own container, so the same markup stacks in a sidebar panel and spreads in a full page. Switching at \u0060@sm:\u0060 unfolds the item at a phone-width panel where the stacked form is still the readable one, and viewport breakpoints cannot tell the two placements apart.",
       "example": "The Claimwick expense table puts \u0060@container\u0060 on its outer wrapper, keeps Description, Amount, and Status visible in a narrow container, and brings secondary columns back at \u0060@md:\u0060 and \u0060@lg:\u0060."
     },

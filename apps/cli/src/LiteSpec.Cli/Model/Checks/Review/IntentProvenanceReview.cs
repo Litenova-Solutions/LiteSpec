@@ -10,8 +10,9 @@ namespace LiteSpec.Cli.Model.Checks.Review
     ///     The intent provenance review: an advisory pass (check level A, never blocking) over the
     ///     Intent records, so a reader can tell grounded intent from agent-drafted placeholder prose.
     ///     It flags research with neither a date nor a source citation, problem, goal and feature
-    ///     records with no link to or from any behavior record, and decisions with no rationale or
-    ///     alternatives that no code follows mark and no record cites. It reads only what records,
+    ///     records that reach no behavior record, directly or through feature and requirement
+    ///     records, and decisions with no rationale or alternatives that no code follows mark
+    ///     and no record cites. It reads only what records,
     ///     code marks and the computed follows links already state; it requires no new field.
     /// </summary>
     /// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
@@ -21,6 +22,13 @@ namespace LiteSpec.Cli.Model.Checks.Review
         private static readonly HashSet<string> BehaviorTypes = new(StringComparer.Ordinal)
         {
             RecordTypes.UseCase, RecordTypes.Screen, RecordTypes.Rule, RecordTypes.Aggregate, RecordTypes.Flow,
+            RecordTypes.Process,
+        };
+
+        /// <summary>The record types an intent record may reach behavior through, transitively.</summary>
+        private static readonly HashSet<string> IntermediateTypes = new(StringComparer.Ordinal)
+        {
+            RecordTypes.Feature, RecordTypes.Requirement,
         };
 
         /// <summary>The intent record types that must reach a behavior record to count as grounded.</summary>
@@ -60,6 +68,29 @@ namespace LiteSpec.Cli.Model.Checks.Review
                 }
             }
 
+            // A feature holds its requirements by folder or identifier home, and stands under
+            // its problem by folder, as the intent reach check reads them; no field states
+            // those links, so the walk takes them from placement.
+            foreach (var feature in written.Where(record => record.Type == RecordTypes.Feature))
+            {
+                foreach (var requirementId in RequirementsOf(feature.Id, written))
+                {
+                    AddEdge(outgoing, citedBy, feature.Id, requirementId);
+                    AddEdge(outgoing, citedBy, requirementId, feature.Id);
+                }
+
+                if (RecordPlacement.ProblemOf(feature.File) is { } problemName)
+                {
+                    var problemId = $"problem/{problemName}";
+
+                    if (byId.ContainsKey(problemId))
+                    {
+                        AddEdge(outgoing, citedBy, feature.Id, problemId);
+                        AddEdge(outgoing, citedBy, problemId, feature.Id);
+                    }
+                }
+            }
+
             var followsTargets = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var element in model.Code.Elements)
@@ -87,7 +118,7 @@ namespace LiteSpec.Cli.Model.Checks.Review
                 {
                     RecordTypes.Research => ResearchReason(record),
                     RecordTypes.Decision => DecisionReason(record, citedBy, followsTargets),
-                    _ when LinkedIntentTypes.Contains(record.Type) => OrphanReason(record, outgoing, citedBy, behaviorIds),
+                    _ when LinkedIntentTypes.Contains(record.Type) => OrphanReason(record, outgoing, citedBy, behaviorIds, byId),
                     _ => null,
                 };
 
@@ -137,30 +168,138 @@ namespace LiteSpec.Cli.Model.Checks.Review
             return $"Decision '{decision.Id}' carries no rationale or alternatives and is cited by no code follows mark and no record; add the options weighed or cite it where it applies.";
         }
 
-        /// <summary>Why an intent record reaches no behavior record, or null when one links to or from it.</summary>
+        /// <summary>Why an intent record reaches no behavior record, or null when it reaches one.</summary>
         /// <param name="record">The problem, goal or feature record under review.</param>
         /// <param name="outgoing">Every record identifier by the identifiers it names.</param>
         /// <param name="citedBy">Every record identifier by target identifier.</param>
         /// <param name="behaviorIds">The identifiers of every behavior record.</param>
-        /// <returns>The advisory reason, or null when the record links to a behavior record.</returns>
+        /// <param name="byId">The model records by identifier.</param>
+        /// <returns>The advisory reason, or null when the record reaches a behavior record.</returns>
         private static string? OrphanReason(
             Record record,
             Dictionary<string, HashSet<string>> outgoing,
             Dictionary<string, HashSet<string>> citedBy,
-            HashSet<string> behaviorIds)
+            HashSet<string> behaviorIds,
+            IReadOnlyDictionary<string, Record> byId)
         {
-            var linksToBehavior = outgoing.TryGetValue(record.Id, out var targets)
-                && targets.Any(target => behaviorIds.Contains(target));
-
-            var linkedFromBehavior = citedBy.TryGetValue(record.Id, out var sources)
-                && sources.Any(source => behaviorIds.Contains(source));
-
-            if (linksToBehavior || linkedFromBehavior)
+            if (ReachesBehavior(record.Id, outgoing, citedBy, behaviorIds, byId))
             {
                 return null;
             }
 
-            return $"Intent record '{record.Id}' has no link to or from any behavior record (use-case, screen, rule, aggregate, flow); link it to the behavior it grounds or remove it.";
+            return $"Intent record '{record.Id}' has no link to or from any behavior record (use-case, screen, rule, aggregate, flow, process); link it to the behavior it grounds or remove it.";
+        }
+
+        /// <summary>Whether an intent record reaches a behavior record, directly or through feature and requirement records.</summary>
+        /// <param name="startId">The intent record identifier the walk starts from.</param>
+        /// <param name="outgoing">Every record identifier by the identifiers it names.</param>
+        /// <param name="citedBy">Every record identifier by target identifier.</param>
+        /// <param name="behaviorIds">The identifiers of every behavior record.</param>
+        /// <param name="byId">The model records by identifier.</param>
+        /// <returns>True when a behavior record is a neighbor, or sits beyond feature and requirement records alone.</returns>
+        private static bool ReachesBehavior(
+            string startId,
+            Dictionary<string, HashSet<string>> outgoing,
+            Dictionary<string, HashSet<string>> citedBy,
+            HashSet<string> behaviorIds,
+            IReadOnlyDictionary<string, Record> byId)
+        {
+            var visited = new HashSet<string>(StringComparer.Ordinal) { startId };
+            var pending = new Queue<string>();
+            pending.Enqueue(startId);
+
+            while (pending.Count > 0)
+            {
+                var current = pending.Dequeue();
+                var neighbors = new HashSet<string>(StringComparer.Ordinal);
+
+                if (outgoing.TryGetValue(current, out var targets))
+                {
+                    neighbors.UnionWith(targets);
+                }
+
+                if (citedBy.TryGetValue(current, out var sources))
+                {
+                    neighbors.UnionWith(sources);
+                }
+
+                foreach (var neighbor in neighbors)
+                {
+                    if (!visited.Add(neighbor))
+                    {
+                        continue;
+                    }
+
+                    if (behaviorIds.Contains(neighbor))
+                    {
+                        return true;
+                    }
+
+                    if (byId.TryGetValue(neighbor, out var next) && IntermediateTypes.Contains(next.Type))
+                    {
+                        pending.Enqueue(neighbor);
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Adds one directed edge between two records to the outgoing and cited-by maps.</summary>
+        /// <param name="outgoing">Every record identifier by the identifiers it names.</param>
+        /// <param name="citedBy">Every record identifier by target identifier.</param>
+        /// <param name="from">The record identifier the edge starts from.</param>
+        /// <param name="to">The record identifier the edge ends at.</param>
+        private static void AddEdge(
+            Dictionary<string, HashSet<string>> outgoing,
+            Dictionary<string, HashSet<string>> citedBy,
+            string from,
+            string to)
+        {
+            if (!outgoing.TryGetValue(from, out var targets))
+            {
+                targets = new HashSet<string>(StringComparer.Ordinal);
+                outgoing[from] = targets;
+            }
+
+            targets.Add(to);
+
+            if (!citedBy.TryGetValue(to, out var sources))
+            {
+                sources = new HashSet<string>(StringComparer.Ordinal);
+                citedBy[to] = sources;
+            }
+
+            sources.Add(from);
+        }
+
+        /// <summary>The requirements a feature holds, by the feature folder that holds them or by identifier home.</summary>
+        /// <param name="featureId">The feature identifier.</param>
+        /// <param name="records">The written records of the model.</param>
+        /// <returns>The identifiers of the requirements the feature holds.</returns>
+        private static List<string> RequirementsOf(string featureId, IReadOnlyList<Record> records)
+        {
+            if (!Identifiers.TrySplit(featureId, out _, out _, out var featureName))
+            {
+                return [];
+            }
+
+            var found = new List<string>();
+
+            foreach (var requirement in records.Where(record => record.Type == RecordTypes.Requirement))
+            {
+                // The feature whose folder holds the requirement's folder, or the identifier home when no folder names it.
+                var folder = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(requirement.File)) ?? "");
+
+                if (string.Equals(folder, featureName, StringComparison.Ordinal)
+                    || (Identifiers.TrySplit(requirement.Id, out _, out var home, out _)
+                        && string.Equals(home, featureName, StringComparison.Ordinal)))
+                {
+                    found.Add(requirement.Id);
+                }
+            }
+
+            return found;
         }
 
         /// <summary>Whether the record states a date: a true <c>dated</c> flag, a <c>dated</c> text, or a <c>date</c> value.</summary>

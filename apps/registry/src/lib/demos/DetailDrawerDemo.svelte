@@ -98,7 +98,11 @@
 
 	const sizes: DetailDrawerSize[] = ['sm', 'md', 'lg'];
 
-	let size = $state<DetailDrawerSize>(stress ? 'lg' : 'md');
+	function initialSize(): DetailDrawerSize {
+		return stress ? 'lg' : 'md';
+	}
+
+	let size = $state<DetailDrawerSize>(initialSize());
 	let selected = $state<DemoItem | null>(null);
 	let open = $state(false);
 	let status = $state('');

@@ -18,44 +18,60 @@ static class PublishLocalCommand
 {
     /// <summary>The command's usage text.</summary>
     public const string Usage = """
-        Usage: litespec-maintain publish-local --consumer <path> [--feed <dir>] [--from-ci <run>] [--fast] [--help]
+        Usage: litespec-maintain publish-local --consumer <path> [--consumer <path> ...] [--feed <dir>] [--from-ci <run>] [--fast] [--help]
 
-        Hands the current checkout's CLI and analyzers to a consumer without waiting for
+        Hands the current checkout's CLI and analyzers to one or more consumers without waiting for
         NuGet: it builds the frontend reader bundle the tool embeds, then packs
         LiteSpec.Cli and LiteSpec.Analyzers at one dev version, the manifest
-        release with a -dev.<yyyyMMddHHmmss> suffix in UTC, into the feed, points the
-        consumer's nuget.config at the feed, moves the tool manifest and every central
+        release with a -dev.<yyyyMMddHHmmss> suffix in UTC, into the feed, points each
+        consumer's nuget.config at its feed, moves the tool manifest and every central
         package file declaring LiteSpec.Analyzers to that version, and runs
-        dotnet tool restore in the consumer. The CLI packs are the top-level tool
+        dotnet tool restore in each consumer. The CLI packs are the top-level tool
         package, the framework-dependent package, and the native package of the
         machine the command runs on, which is what the restore installs. It also packs
         @litespec/eslint-plugin with pnpm pack at the same dev
         version into <feed>/npm, rewrites every consumer package.json naming it to a
         file: tarball path relative to that package, and runs
-        pnpm install --no-frozen-lockfile in the consumer. Building the reader first
+        pnpm install --no-frozen-lockfile in each consumer that names it. Building the reader first
         keeps a stale bundle out of the tool package; a failed reader build stops
         the run before the first pack.
+
+        --consumer repeats. One pack serves every consumer named: the command packs once
+        into the first consumer's feed, or into the one feed --feed names, copies the
+        packed packages to each additional consumer's own feed, pins every consumer to
+        the one version, and restores the consumers together, in parallel when two or
+        more are named. Naming the same consumer twice publishes to it once.
+
+        When pnpm is not on the PATH and corepack is, the command runs pnpm through
+        corepack instead. At the end of a run the command prints the elapsed
+        milliseconds of each phase: fe-reader, nuget-pack, npm-pack, consumer-restore,
+        and total.
 
         With --fast, the command still builds the frontend reader, then packs the
         analyzers, the top-level tool package
         pointing at the framework-dependent runtime only, and the framework-dependent
         tool package, skipping the native package of the machine. A fast run still packs
-        the npm package and pins the consumer exactly as a full run does, and dotnet
+        the npm package and pins every consumer exactly as a full run does, and dotnet
         tool restore installs the framework-dependent package without needing a native
         package in the feed.
 
-        With --from-ci <run>, the command builds and packs nothing: it pins the consumer to the
+        With --from-ci <run>, the command builds and packs nothing: it pins every consumer to the
         manifest release with a -dev.<run> suffix, the build the dev-feed workflow
         published to GitHub Packages, leaving the feed and the NuGet config alone,
-        and runs dotnet tool restore in the consumer. The restore needs the
+        and runs dotnet tool restore in each consumer. The restore needs the
         repository's GitHub Packages source, which the consumer's CI carries in a
         CI-only NuGet config.
 
-          --consumer    The consumer folder holding .litespec/project.yaml. Required.
+          --consumer    The consumer folder holding .litespec/project.yaml. Repeatable:
+                        name several folders, each with its own --consumer, to publish
+                        to all of them with one pack. Required.
           --feed        The package feed folder. Defaults to .agents/local-feed under
-                        the consumer; a relative path resolves under the consumer.
-                        Cannot be combined with --from-ci.
-          --from-ci     The CI run number whose published build the consumer takes,
+                        the first consumer; a relative path resolves under the first
+                        consumer. One --feed serves every consumer named. With no
+                        --feed and several consumers, each additional consumer takes
+                        its packed packages in its own .agents/local-feed. Cannot be
+                        combined with --from-ci.
+          --from-ci     The CI run number whose published build the consumers take,
                         instead of a locally packed one.
           --fast        Pack only the framework-dependent tool package and the
                         analyzers, skipping the native package of the machine.
@@ -85,13 +101,11 @@ static class PublishLocalCommand
     /// <returns>The exit code: 0 published, 1 a publish step failed, 2 usage error or unreadable input.</returns>
     public static int Run(string[] args)
     {
-        var parsed = CliArgs.Parse(args, ["--fast"], ["--consumer", "--feed", "--from-ci"]);
+        var totalWatch = Stopwatch.StartNew();
 
-        if (parsed.Help)
-        {
-            Console.WriteLine(Usage);
-            return 0;
-        }
+        // --consumer repeats: one pack serves every consumer named, so the values come out here and the shared parser never sees a repeat.
+        var (consumerOptions, remainingArgs, consumerError) = PublishLocal.ExtractConsumers(args);
+        var parsed = CliArgs.Parse([.. remainingArgs], ["--fast"], ["--feed", "--from-ci"]);
 
         if (parsed.Error is not null)
         {
@@ -100,16 +114,27 @@ static class PublishLocalCommand
             return 2;
         }
 
-        var consumerOption = parsed.Value("--consumer");
+        if (consumerError is not null)
+        {
+            Console.Error.WriteLine(consumerError);
+            Console.Error.WriteLine(Usage);
+            return 2;
+        }
 
-        if (consumerOption is null)
+        if (parsed.Help)
+        {
+            Console.WriteLine(Usage);
+            return 0;
+        }
+
+        if (consumerOptions.Count == 0)
         {
             Console.Error.WriteLine("Missing --consumer; name the consumer folder holding .litespec/project.yaml.");
             Console.Error.WriteLine(Usage);
             return 2;
         }
 
-        if (consumerOption.Length == 0)
+        if (consumerOptions.Any(option => option.Length == 0))
         {
             Console.Error.WriteLine("Option --consumer needs a value.");
             Console.Error.WriteLine(Usage);
@@ -158,44 +183,53 @@ static class PublishLocalCommand
         }
 
         var fromCi = runOption is not null;
+        var consumers = new List<string>();
+        var seenConsumers = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
-        string consumer;
-
-        try
+        foreach (var consumerOption in consumerOptions)
         {
-            consumer = Path.GetFullPath(consumerOption);
-        }
-        catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
-        {
-            Console.Error.WriteLine($"Invalid consumer '{consumerOption}'.");
-            Console.Error.WriteLine(Usage);
-            return 2;
+            string consumer;
+
+            try
+            {
+                consumer = Path.GetFullPath(consumerOption);
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
+            {
+                Console.Error.WriteLine($"Invalid consumer '{consumerOption}'.");
+                Console.Error.WriteLine(Usage);
+                return 2;
+            }
+
+            if (!Directory.Exists(consumer))
+            {
+                Console.Error.WriteLine($"Consumer '{consumer}' does not exist.");
+                Console.Error.WriteLine(Usage);
+                return 2;
+            }
+
+            if (!File.Exists(Path.Combine(consumer, ".litespec", "project.yaml")))
+            {
+                Console.Error.WriteLine($"Consumer '{consumer}' holds no .litespec/project.yaml.");
+                Console.Error.WriteLine(Usage);
+                return 2;
+            }
+
+            // Naming the same consumer twice publishes to it once.
+            if (seenConsumers.Add(consumer))
+            {
+                consumers.Add(consumer);
+            }
         }
 
-        if (!Directory.Exists(consumer))
-        {
-            Console.Error.WriteLine($"Consumer '{consumer}' does not exist.");
-            Console.Error.WriteLine(Usage);
-            return 2;
-        }
+        // A CI build restores from GitHub Packages, so --from-ci names no feed. One explicit feed serves every consumer; with none, each consumer keeps its own default feed and the pack lands in the first one.
+        string? sharedFeed = null;
 
-        if (!File.Exists(Path.Combine(consumer, ".litespec", "project.yaml")))
-        {
-            Console.Error.WriteLine($"Consumer '{consumer}' holds no .litespec/project.yaml.");
-            Console.Error.WriteLine(Usage);
-            return 2;
-        }
-
-        // A CI build restores from GitHub Packages, so --from-ci names no feed.
-        string feed = "";
-
-        if (!fromCi)
+        if (!fromCi && feedOption is not null)
         {
             try
             {
-                feed = feedOption is null
-                    ? Path.Combine(consumer, ".agents", "local-feed")
-                    : Path.GetFullPath(Path.IsPathRooted(feedOption) ? feedOption : Path.Combine(consumer, feedOption));
+                sharedFeed = Path.GetFullPath(Path.IsPathRooted(feedOption) ? feedOption : Path.Combine(consumers[0], feedOption));
             }
             catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
             {
@@ -204,6 +238,9 @@ static class PublishLocalCommand
                 return 2;
             }
         }
+
+        var feeds = consumers.Select(consumer => fromCi ? "" : sharedFeed ?? Path.Combine(consumer, ".agents", "local-feed")).ToList();
+        var feed = feeds[0];
 
         string root;
 
@@ -252,118 +289,35 @@ static class PublishLocalCommand
 
         // Every consumer file is read and rewritten in memory before the first pack runs,
         // so a broken manifest or config fails fast instead of after minutes of packing.
-        string? toolsText;
-        string? configText;
-        string toolsNew;
-        string configNew;
-        bool toolsChanged;
-        bool configChanged;
+        var plans = new List<ConsumerPlan>();
 
-        try
+        for (var index = 0; index < consumers.Count; index++)
         {
-            toolsText = ReadIfExists(Path.Combine(consumer, ".config", "dotnet-tools.json"));
-            (toolsNew, toolsChanged) = PublishLocal.SetToolVersion(toolsText, version);
-
-            if (fromCi)
-            {
-                configText = null;
-                configNew = "";
-                configChanged = false;
-            }
-            else
-            {
-                configText = ReadIfExists(NuGetConfig(consumer));
-                (configNew, configChanged) = PublishLocal.EnsureFeedSource(configText, PublishLocal.FeedValueFor(feed, consumer));
-            }
-        }
-        catch (InvalidOperationException exception)
-        {
-            Console.Error.WriteLine(exception.Message);
-            return 2;
-        }
-
-        var centralFiles = CentralFiles(consumer);
-        var centralNew = new Dictionary<string, string>(StringComparer.Ordinal);
-        var centralCurrent = new List<string>();
-
-        foreach (var file in centralFiles)
-        {
-            string text;
+            var consumer = consumers[index];
+            var consumerFeed = feeds[index];
+            var plan = new ConsumerPlan { Consumer = consumer, Feed = consumerFeed };
+            string? toolsText;
+            string? configText;
+            string toolsNew;
+            string configNew;
+            bool toolsChanged;
+            bool configChanged;
 
             try
             {
-                text = File.ReadAllText(file);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                Console.Error.WriteLine($"Cannot read '{file}': {exception.Message}");
-                return 2;
-            }
+                toolsText = ReadIfExists(Path.Combine(consumer, ".config", "dotnet-tools.json"));
+                (toolsNew, toolsChanged) = PublishLocal.SetToolVersion(toolsText, version);
 
-            if (PublishLocal.AnalyzerVersionIn(text) is null)
-            {
-                continue;
-            }
-
-            var (updated, changed) = PublishLocal.SetAnalyzerVersion(text, version);
-
-            if (changed > 0)
-            {
-                centralNew[file] = updated;
-            }
-            else
-            {
-                centralCurrent.Add(file);
-            }
-        }
-
-        // The npm tarball paths are known before the first pack runs, so a broken
-        // package.json fails fast instead of after minutes of packing.
-        Dictionary<string, string> tarballsByPackage = new(StringComparer.Ordinal);
-        var npmNew = new Dictionary<string, string>(StringComparer.Ordinal);
-        var npmCurrent = new List<string>();
-
-        if (!fromCi)
-        {
-            var npmFeed = PublishNpm.NpmFeedFor(feed);
-
-            foreach (var package in PublishNpm.PackageNames)
-            {
-                tarballsByPackage[package] = PublishNpm.TarballPath(npmFeed, package, version);
-            }
-
-            try
-            {
-                foreach (var file in PublishNpm.NpmPackageFiles(consumer))
+                if (fromCi)
                 {
-                    string text;
-
-                    try
-                    {
-                        text = File.ReadAllText(file);
-                    }
-                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                    {
-                        Console.Error.WriteLine($"Cannot read '{file}': {exception.Message}");
-                        return 2;
-                    }
-
-                    if (!PublishNpm.NamesNpmPackage(text))
-                    {
-                        continue;
-                    }
-
-                    var packageDir = Path.GetDirectoryName(file)!;
-                    var (npmUpdated, npmChanged) = PublishNpm.SetNpmReferences(text, packageDir, tarballsByPackage);
-
-                    if (npmChanged)
-                    {
-                        npmNew[file] = npmUpdated;
-                    }
-                    else
-                    {
-                        npmCurrent.Add(file);
-                    }
+                    configText = null;
+                    configNew = "";
+                    configChanged = false;
+                }
+                else
+                {
+                    configText = ReadIfExists(NuGetConfig(consumer));
+                    (configNew, configChanged) = PublishLocal.EnsureFeedSource(configText, PublishLocal.FeedValueFor(consumerFeed, consumer));
                 }
             }
             catch (InvalidOperationException exception)
@@ -371,11 +325,140 @@ static class PublishLocalCommand
                 Console.Error.WriteLine(exception.Message);
                 return 2;
             }
+
+            plan.ToolsText = toolsText;
+            plan.ConfigText = configText;
+            plan.ToolsNew = toolsNew;
+            plan.ConfigNew = configNew;
+            plan.ToolsChanged = toolsChanged;
+            plan.ConfigChanged = configChanged;
+
+            foreach (var file in CentralFiles(consumer))
+            {
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    Console.Error.WriteLine($"Cannot read '{file}': {exception.Message}");
+                    return 2;
+                }
+
+                if (PublishLocal.AnalyzerVersionIn(text) is null)
+                {
+                    continue;
+                }
+
+                var (updated, changed) = PublishLocal.SetAnalyzerVersion(text, version);
+
+                if (changed > 0)
+                {
+                    plan.CentralNew[file] = updated;
+                }
+                else
+                {
+                    plan.CentralCurrent.Add(file);
+                }
+            }
+
+            // The npm tarball paths are known before the first pack runs, so a broken
+            // package.json fails fast instead of after minutes of packing.
+            if (!fromCi)
+            {
+                var npmFeed = PublishNpm.NpmFeedFor(consumerFeed);
+                var tarballsByPackage = new Dictionary<string, string>(StringComparer.Ordinal);
+
+                foreach (var package in PublishNpm.PackageNames)
+                {
+                    tarballsByPackage[package] = PublishNpm.TarballPath(npmFeed, package, version);
+                }
+
+                try
+                {
+                    foreach (var file in PublishNpm.NpmPackageFiles(consumer))
+                    {
+                        string text;
+
+                        try
+                        {
+                            text = File.ReadAllText(file);
+                        }
+                        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                        {
+                            Console.Error.WriteLine($"Cannot read '{file}': {exception.Message}");
+                            return 2;
+                        }
+
+                        if (!PublishNpm.NamesNpmPackage(text))
+                        {
+                            continue;
+                        }
+
+                        var packageDir = Path.GetDirectoryName(file)!;
+                        var (npmUpdated, npmChanged) = PublishNpm.SetNpmReferences(text, packageDir, tarballsByPackage);
+
+                        if (npmChanged)
+                        {
+                            plan.NpmNew[file] = npmUpdated;
+                        }
+                        else
+                        {
+                            plan.NpmCurrent.Add(file);
+                        }
+                    }
+                }
+                catch (InvalidOperationException exception)
+                {
+                    Console.Error.WriteLine(exception.Message);
+                    return 2;
+                }
+            }
+
+            plans.Add(plan);
         }
 
-        Console.WriteLine($"Consumer: {consumer}");
+        var pnpmLaunch = ResolvePnpm();
+        long feReaderMs = 0;
+        long nugetPackMs = 0;
+        long npmPackMs = 0;
+        long consumerRestoreMs = 0;
+        var phaseWatch = new Stopwatch();
+        var restoreWatch = new Stopwatch();
+        var currentPhase = "";
 
-        // A CI build is already packed and published; the command only pins the consumer to it.
+        void PrintTimings()
+        {
+            if (currentPhase == "fe-reader")
+            {
+                feReaderMs = phaseWatch.ElapsedMilliseconds;
+            }
+            else if (currentPhase == "nuget-pack")
+            {
+                nugetPackMs = phaseWatch.ElapsedMilliseconds;
+            }
+            else if (currentPhase == "npm-pack")
+            {
+                npmPackMs = phaseWatch.ElapsedMilliseconds;
+            }
+            else if (currentPhase == "consumer-restore")
+            {
+                consumerRestoreMs = restoreWatch.ElapsedMilliseconds;
+            }
+
+            Console.WriteLine(PublishLocal.FormatTimings(feReaderMs, nugetPackMs, npmPackMs, consumerRestoreMs, totalWatch.ElapsedMilliseconds));
+        }
+        var packedNuget = new List<string>();
+        var packedNpm = new List<string>();
+
+        foreach (var plan in plans)
+        {
+            Console.WriteLine($"Consumer: {plan.Consumer}");
+        }
+
+        // A CI build is already packed and published; the command only pins the consumers to it.
         if (fromCi)
         {
             Console.WriteLine($"Version: {version}");
@@ -383,7 +466,16 @@ static class PublishLocalCommand
         }
         else
         {
-            Console.WriteLine($"Feed: {feed}");
+            var shownFeeds = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var plan in plans)
+            {
+                if (shownFeeds.Add(plan.Feed))
+                {
+                    Console.WriteLine($"Feed: {plan.Feed}");
+                }
+            }
+
             Console.WriteLine($"Version: {version}");
 
             if (fast)
@@ -394,13 +486,19 @@ static class PublishLocalCommand
 
         if (!fromCi)
         {
+            phaseWatch.Start();
+            currentPhase = "fe-reader";
+
             // The tool package embeds the reader bundle, so the reader builds from its
             // sources before the first pack: a stale bundle never reaches the feed.
-            if (BuildReader(root) is { } readerFailure)
+            if (BuildReader(root, pnpmLaunch) is { } readerFailure)
             {
                 Console.Error.WriteLine(readerFailure);
+                PrintTimings();
                 return 1;
             }
+
+            feReaderMs = phaseWatch.ElapsedMilliseconds;
 
             try
             {
@@ -409,10 +507,10 @@ static class PublishLocalCommand
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 Console.Error.WriteLine($"Cannot create the feed '{feed}': {exception.Message}");
+                PrintTimings();
                 return 1;
             }
 
-            var before = FeedPackages(feed);
             var packs = PublishLocal.Packs(fast, RuntimeInformation.RuntimeIdentifier);
 
             // The restore installs the native package of its own machine, so a full run holds this machine's build too.
@@ -420,6 +518,8 @@ static class PublishLocalCommand
             // committed lock files. Their bytes are held aside and written back after the packs, leaving the checkout
             // exactly as it was.
             var locks = SnapshotLockFiles(root);
+            phaseWatch.Restart();
+            currentPhase = "nuget-pack";
 
             try
             {
@@ -430,6 +530,7 @@ static class PublishLocalCommand
                     if (Pack(root, project, version, feed, pack.Extra) is { } failure)
                     {
                         Console.Error.WriteLine(failure);
+                        PrintTimings();
                         return 1;
                     }
                 }
@@ -439,12 +540,18 @@ static class PublishLocalCommand
                 RestoreLockFiles(locks);
             }
 
-            foreach (var package in FeedPackages(feed).Except(before, StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal))
+            nugetPackMs = phaseWatch.ElapsedMilliseconds;
+            // The packed names carry this run's version, so a repack over a feed holding the same version still copies to the other consumers.
+            packedNuget = FeedPackages(feed).Where(name => name.Contains(version, StringComparison.Ordinal)).OrderBy(name => name, StringComparer.Ordinal).ToList();
+
+            foreach (var package in packedNuget)
             {
                 Console.WriteLine($"Packed {package}.");
             }
 
             // A fast run still packs the npm package at the same dev version.
+            phaseWatch.Restart();
+            currentPhase = "npm-pack";
             var npmFeedDir = PublishNpm.NpmFeedFor(feed);
 
             try
@@ -454,10 +561,10 @@ static class PublishLocalCommand
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 Console.Error.WriteLine($"Cannot create the npm feed '{npmFeedDir}': {exception.Message}");
+                PrintTimings();
                 return 1;
             }
 
-            var npmBefore = NpmPackages(npmFeedDir);
             var npmSnapshots = SnapshotNpmPackageFiles(root);
 
             try
@@ -475,6 +582,7 @@ static class PublishLocalCommand
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                     {
                         Console.Error.WriteLine($"Cannot read '{packageFile}': {exception.Message}");
+                        PrintTimings();
                         return 1;
                     }
 
@@ -487,6 +595,7 @@ static class PublishLocalCommand
                     catch (InvalidOperationException exception)
                     {
                         Console.Error.WriteLine(exception.Message);
+                        PrintTimings();
                         return 1;
                     }
 
@@ -497,12 +606,14 @@ static class PublishLocalCommand
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                     {
                         Console.Error.WriteLine($"Cannot write '{packageFile}': {exception.Message}");
+                        PrintTimings();
                         return 1;
                     }
 
-                    if (PackNpm(packageDir, npmFeedDir) is { } npmFailure)
+                    if (PackNpm(packageDir, npmFeedDir, pnpmLaunch) is { } npmFailure)
                     {
                         Console.Error.WriteLine(npmFailure);
+                        PrintTimings();
                         return 1;
                     }
                 }
@@ -512,61 +623,67 @@ static class PublishLocalCommand
                 RestoreNpmPackageFiles(npmSnapshots);
             }
 
-            foreach (var package in NpmPackages(npmFeedDir).Except(npmBefore, StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal))
+            npmPackMs = phaseWatch.ElapsedMilliseconds;
+            currentPhase = "";
+            packedNpm = NpmPackages(npmFeedDir).Where(name => name.Contains(version, StringComparison.Ordinal)).OrderBy(name => name, StringComparer.Ordinal).ToList();
+
+            foreach (var package in packedNpm)
             {
                 Console.WriteLine($"Packed {package}.");
             }
-        }
 
-        // A CI build restores from GitHub Packages, so --from-ci leaves the NuGet config alone.
-        if (!fromCi && !WriteIfChanged(consumer, NuGetConfig(consumer), configText, configNew, configChanged, "the feed source", out var configError))
-        {
-            Console.Error.WriteLine(configError);
-            return 1;
-        }
-
-        if (!WriteIfChanged(
-            consumer,
-            Path.Combine(consumer, ".config", "dotnet-tools.json"),
-            toolsText, toolsNew, toolsChanged, "the tool manifest", out var toolsError))
-        {
-            Console.Error.WriteLine(toolsError);
-            return 1;
-        }
-
-        foreach (var (file, updated) in centralNew.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-        {
-            try
+            // One pack serves every consumer: copy this run's packages into each additional consumer's own feed, so its restore finds them there.
+            foreach (var plan in plans)
             {
-                File.WriteAllText(file, updated);
+                if (string.Equals(plan.Feed, feed, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var copied = PublishLocal.CopyFeedPackages(feed, plan.Feed, packedNuget, packedNpm);
+
+                    if (copied.Count > 0)
+                    {
+                        Console.WriteLine($"Copied {copied.Count} packed package(s) to the feed for {plan.Consumer}.");
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    Console.Error.WriteLine($"Cannot copy the packed packages to the feed '{plan.Feed}': {exception.Message}");
+                    PrintTimings();
+                    return 1;
+                }
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        }
+
+        restoreWatch.Start();
+        currentPhase = "consumer-restore";
+
+        foreach (var plan in plans)
+        {
+            var consumer = plan.Consumer;
+
+            // A CI build restores from GitHub Packages, so --from-ci leaves the NuGet config alone.
+            if (!fromCi && !WriteIfChanged(consumer, NuGetConfig(consumer), plan.ConfigText, plan.ConfigNew, plan.ConfigChanged, "the feed source", out var configError))
             {
-                Console.Error.WriteLine($"Cannot write '{file}': {exception.Message}");
+                Console.Error.WriteLine(configError);
+                PrintTimings();
                 return 1;
             }
 
-            Console.WriteLine($"Set LiteSpec.Analyzers {version} in {Relative(consumer, file)}.");
-        }
+            if (!WriteIfChanged(
+                consumer,
+                Path.Combine(consumer, ".config", "dotnet-tools.json"),
+                plan.ToolsText, plan.ToolsNew, plan.ToolsChanged, "the tool manifest", out var toolsError))
+            {
+                Console.Error.WriteLine(toolsError);
+                PrintTimings();
+                return 1;
+            }
 
-        foreach (var file in centralCurrent.OrderBy(path => path, StringComparer.Ordinal))
-        {
-            Console.WriteLine($"{Relative(consumer, file)} already states LiteSpec.Analyzers {version}.");
-        }
-
-        if (centralNew.Count == 0 && centralCurrent.Count == 0)
-        {
-            Console.WriteLine("No Directory.Packages.props under the consumer declares LiteSpec.Analyzers; left alone.");
-        }
-
-        foreach (var (file, pinned) in DirectAnalyzerPins(consumer, version))
-        {
-            Console.WriteLine($"{Relative(consumer, file)} still references LiteSpec.Analyzers {pinned}; move it to {version}.");
-        }
-
-        if (!fromCi)
-        {
-            foreach (var (file, updated) in npmNew.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            foreach (var (file, updated) in plan.CentralNew.OrderBy(entry => entry.Key, StringComparer.Ordinal))
             {
                 try
                 {
@@ -575,69 +692,92 @@ static class PublishLocalCommand
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
                     Console.Error.WriteLine($"Cannot write '{file}': {exception.Message}");
+                    PrintTimings();
                     return 1;
                 }
 
-                Console.WriteLine($"Set LiteSpec npm packages {version} in {Relative(consumer, file)}.");
+                Console.WriteLine($"Set LiteSpec.Analyzers {version} in {Relative(consumer, file)}.");
             }
 
-            foreach (var file in npmCurrent.OrderBy(path => path, StringComparer.Ordinal))
+            foreach (var file in plan.CentralCurrent.OrderBy(path => path, StringComparer.Ordinal))
             {
-                Console.WriteLine($"{Relative(consumer, file)} already states LiteSpec npm packages {version}.");
+                Console.WriteLine($"{Relative(consumer, file)} already states LiteSpec.Analyzers {version}.");
             }
 
-            if (npmNew.Count == 0 && npmCurrent.Count == 0)
+            if (plan.CentralNew.Count == 0 && plan.CentralCurrent.Count == 0)
             {
-                Console.WriteLine("No package.json under the consumer names @litespec/eslint-plugin; left alone.");
+                Console.WriteLine("No Directory.Packages.props under the consumer declares LiteSpec.Analyzers; left alone.");
             }
-        }
 
-        if (fromCi)
-        {
-            Console.WriteLine($"The consumer restores {version} from GitHub Packages: its CI carries the feed source in a CI-only NuGet config, as docs/maintain/publish-local.md describes.");
-        }
+            foreach (var (file, pinned) in DirectAnalyzerPins(consumer, version))
+            {
+                Console.WriteLine($"{Relative(consumer, file)} still references LiteSpec.Analyzers {pinned}; move it to {version}.");
+            }
 
-        var restore = Run("dotnet", ["tool", "restore"], consumer, TimeSpan.FromMinutes(RestoreTimeoutMinutes));
+            if (!fromCi)
+            {
+                foreach (var (file, updated) in plan.NpmNew.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+                {
+                    try
+                    {
+                        File.WriteAllText(file, updated);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        Console.Error.WriteLine($"Cannot write '{file}': {exception.Message}");
+                        PrintTimings();
+                        return 1;
+                    }
 
-        if (restore.TimedOut)
-        {
-            Console.Error.WriteLine($"dotnet tool restore did not finish in {RestoreTimeoutMinutes} minutes.");
-            return 1;
-        }
+                    Console.WriteLine($"Set LiteSpec npm packages {version} in {Relative(consumer, file)}.");
+                }
 
-        if (restore.Status != 0)
-        {
-            Console.Error.WriteLine($"dotnet tool restore failed in '{consumer}':{LastLine(restore)}");
+                foreach (var file in plan.NpmCurrent.OrderBy(path => path, StringComparer.Ordinal))
+                {
+                    Console.WriteLine($"{Relative(consumer, file)} already states LiteSpec npm packages {version}.");
+                }
+
+                if (plan.NpmNew.Count == 0 && plan.NpmCurrent.Count == 0)
+                {
+                    Console.WriteLine("No package.json under the consumer names @litespec/eslint-plugin; left alone.");
+                }
+            }
 
             if (fromCi)
             {
-                Console.Error.WriteLine("A CI build restores from GitHub Packages: the machine needs that source in its NuGet config.");
+                Console.WriteLine($"The consumer restores {version} from GitHub Packages: its CI carries the feed source in a CI-only NuGet config, as docs/maintain/publish-local.md describes.");
+            }
+        }
+
+        // One consumer restores alone, as a single-consumer run always has. Two or more restore together, so the restores overlap instead of waiting one after another.
+        List<string> restoreErrors;
+
+        if (plans.Count == 1)
+        {
+            restoreErrors = RestoreConsumer(plans[0], version, fromCi, pnpmLaunch);
+        }
+        else
+        {
+            var tasks = plans.Select(plan => Task.Run(() => RestoreConsumer(plan, version, fromCi, pnpmLaunch))).ToArray();
+            Task.WhenAll(tasks).GetAwaiter().GetResult();
+            restoreErrors = tasks.SelectMany(task => task.Result).ToList();
+        }
+
+        consumerRestoreMs = restoreWatch.ElapsedMilliseconds;
+        currentPhase = "";
+
+        if (restoreErrors.Count > 0)
+        {
+            foreach (var error in restoreErrors)
+            {
+                Console.Error.WriteLine(error);
             }
 
+            PrintTimings();
             return 1;
         }
 
-        Console.WriteLine($"Restored LiteSpec.Cli {version} in the consumer.");
-
-        if (!fromCi && (npmNew.Count > 0 || npmCurrent.Count > 0))
-        {
-            var install = Run("pnpm", ["install", "--no-frozen-lockfile"], consumer, TimeSpan.FromMinutes(NpmInstallTimeoutMinutes));
-
-            if (install.TimedOut)
-            {
-                Console.Error.WriteLine($"pnpm install did not finish in {NpmInstallTimeoutMinutes} minutes.");
-                return 1;
-            }
-
-            if (install.Status != 0)
-            {
-                Console.Error.WriteLine($"pnpm install failed in '{consumer}':{LastLine(install)}");
-                return 1;
-            }
-
-            Console.WriteLine($"Installed LiteSpec npm packages {version} in the consumer.");
-        }
-
+        PrintTimings();
         return 0;
     }
 
@@ -790,12 +930,13 @@ static class PublishLocalCommand
 
     /// <summary>Builds the frontend reader bundle the tool package embeds, from its sources.</summary>
     /// <param name="root">The LiteSpec repository root the command packs from.</param>
+    /// <param name="pnpmLaunch">The launch that runs pnpm for the build.</param>
     /// <returns>The failure message, or null when the build succeeded.</returns>
-    static string? BuildReader(string root)
+    static string? BuildReader(string root, PnpmLaunch pnpmLaunch)
     {
         var folder = Path.Combine(root, "apps", "cli", "fe-reader");
         Console.WriteLine("Building the frontend reader...");
-        var built = Run("pnpm", ["build"], folder, TimeSpan.FromMinutes(ReaderBuildTimeoutMinutes));
+        var built = RunPnpm(pnpmLaunch, ["build"], folder, TimeSpan.FromMinutes(ReaderBuildTimeoutMinutes));
 
         if (built.TimedOut)
         {
@@ -814,10 +955,11 @@ static class PublishLocalCommand
     /// <summary>Packs one npm package into the npm feed at the stamped dev version.</summary>
     /// <param name="packageDir">The absolute npm package folder.</param>
     /// <param name="npmFeed">The absolute npm feed folder.</param>
+    /// <param name="pnpmLaunch">The launch that runs pnpm for the pack.</param>
     /// <returns>The failure message, or null when the pack succeeded.</returns>
-    static string? PackNpm(string packageDir, string npmFeed)
+    static string? PackNpm(string packageDir, string npmFeed, PnpmLaunch pnpmLaunch)
     {
-        var packed = Run("pnpm", ["pack", "--pack-destination", npmFeed], packageDir, TimeSpan.FromMinutes(NpmPackTimeoutMinutes));
+        var packed = RunPnpm(pnpmLaunch, ["pack", "--pack-destination", npmFeed], packageDir, TimeSpan.FromMinutes(NpmPackTimeoutMinutes));
 
         if (packed.TimedOut)
         {
@@ -1053,6 +1195,124 @@ static class PublishLocalCommand
         {
             return new RunResult(1, "", $"{file} is not available: {exception.Message}");
         }
+    }
+
+    /// <summary>The launch that runs pnpm on this machine: pnpm itself, or corepack running pnpm when pnpm is not on the PATH.</summary>
+    /// <returns>The program and the arguments that stand before the pnpm arguments.</returns>
+    static PnpmLaunch ResolvePnpm()
+    {
+        var folders = PublishLocal.PathFolders(Environment.GetEnvironmentVariable("PATH"));
+
+        return PublishLocal.PnpmLaunch(
+            PublishLocal.IsOnPath("pnpm", folders),
+            PublishLocal.IsOnPath("corepack", folders));
+    }
+
+    /// <summary>Runs pnpm through its launch, corepack standing in when pnpm is not on the PATH.</summary>
+    /// <param name="launch">The pnpm launch: the program and the arguments before the pnpm arguments.</param>
+    /// <param name="args">The pnpm arguments.</param>
+    /// <param name="workdir">The folder pnpm runs in.</param>
+    /// <param name="timeout">The longest time pnpm may run.</param>
+    /// <returns>The exit status with the captured output and error text.</returns>
+    static RunResult RunPnpm(PnpmLaunch launch, IReadOnlyList<string> args, string workdir, TimeSpan timeout)
+    {
+        var all = new List<string>(launch.Prefix);
+        all.AddRange(args);
+
+        return Run(launch.File, all, workdir, timeout);
+    }
+
+    /// <summary>Restores one consumer: its tool from the feed, then its LiteSpec npm packages when it names them.</summary>
+    /// <param name="plan">Everything the pin phase read and rewrote for the consumer.</param>
+    /// <param name="version">The dev version the consumer restores.</param>
+    /// <param name="fromCi">Whether the consumer restores a CI build from GitHub Packages.</param>
+    /// <param name="pnpmLaunch">The launch that runs pnpm for the npm install.</param>
+    /// <returns>The failure messages to print, empty when the consumer restored.</returns>
+    static List<string> RestoreConsumer(ConsumerPlan plan, string version, bool fromCi, PnpmLaunch pnpmLaunch)
+    {
+        var errors = new List<string>();
+        var restore = Run("dotnet", ["tool", "restore"], plan.Consumer, TimeSpan.FromMinutes(RestoreTimeoutMinutes));
+
+        if (restore.TimedOut)
+        {
+            errors.Add($"dotnet tool restore did not finish in {RestoreTimeoutMinutes} minutes.");
+            return errors;
+        }
+
+        if (restore.Status != 0)
+        {
+            errors.Add($"dotnet tool restore failed in '{plan.Consumer}':{LastLine(restore)}");
+
+            if (fromCi)
+            {
+                errors.Add("A CI build restores from GitHub Packages: the machine needs that source in its NuGet config.");
+            }
+
+            return errors;
+        }
+
+        Console.WriteLine($"Restored LiteSpec.Cli {version} in the consumer.");
+
+        if (!fromCi && (plan.NpmNew.Count > 0 || plan.NpmCurrent.Count > 0))
+        {
+            var install = RunPnpm(pnpmLaunch, ["install", "--no-frozen-lockfile"], plan.Consumer, TimeSpan.FromMinutes(NpmInstallTimeoutMinutes));
+
+            if (install.TimedOut)
+            {
+                errors.Add($"pnpm install did not finish in {NpmInstallTimeoutMinutes} minutes.");
+                return errors;
+            }
+
+            if (install.Status != 0)
+            {
+                errors.Add($"pnpm install failed in '{plan.Consumer}':{LastLine(install)}");
+                return errors;
+            }
+
+            Console.WriteLine($"Installed LiteSpec npm packages {version} in the consumer.");
+        }
+
+        return errors;
+    }
+
+    /// <summary>Everything one consumer needs from the read phase to the restore: its feed, its held file texts, and its rewrites.</summary>
+    sealed class ConsumerPlan
+    {
+        /// <summary>Gets or sets the absolute consumer folder.</summary>
+        public string Consumer { get; set; } = "";
+
+        /// <summary>Gets or sets the absolute feed folder the consumer restores from; empty for a CI build.</summary>
+        public string Feed { get; set; } = "";
+
+        /// <summary>Gets or sets the tool manifest text the consumer held, or null when it held none.</summary>
+        public string? ToolsText { get; set; }
+
+        /// <summary>Gets or sets the NuGet config text the consumer held, or null when it held none.</summary>
+        public string? ConfigText { get; set; }
+
+        /// <summary>Gets or sets the tool manifest text at the published version.</summary>
+        public string ToolsNew { get; set; } = "";
+
+        /// <summary>Gets or sets the NuGet config text naming the feed.</summary>
+        public string ConfigNew { get; set; } = "";
+
+        /// <summary>Gets or sets a value indicating whether the tool manifest changes.</summary>
+        public bool ToolsChanged { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether the NuGet config changes.</summary>
+        public bool ConfigChanged { get; set; }
+
+        /// <summary>Gets the central package files to rewrite, each with its new text.</summary>
+        public Dictionary<string, string> CentralNew { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the central package files that already state the published version.</summary>
+        public List<string> CentralCurrent { get; } = [];
+
+        /// <summary>Gets the consumer package files to rewrite, each with its new text.</summary>
+        public Dictionary<string, string> NpmNew { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the consumer package files that already state the published npm packages.</summary>
+        public List<string> NpmCurrent { get; } = [];
     }
 
     /// <summary>What a captured program left behind: its exit status with its output and error text.</summary>

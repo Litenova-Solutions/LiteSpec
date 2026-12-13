@@ -153,7 +153,7 @@ public sealed class UseCaseSubfolderCheckTests
         WriteFile(Path.Combine(useCase, "BorrowCopyRequestModel.cs"), "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic sealed record BorrowCopyRequestModel(Guid CopyId);\n");
 
         var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
-        Assert.Contains("which holds only 'BorrowCopyEndpoint.cs', 'Requests/' and 'Responses/'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("which holds only 'BorrowCopyEndpoint.cs', 'BorrowCopyEndpointContract.generated.cs', 'Requests/' and 'Responses/'", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 

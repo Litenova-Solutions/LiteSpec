@@ -53,6 +53,14 @@ fieldRenames:
   to: states
   recordTypes: [screen]
   note: Natural contextual name.
+- from: pageFrame
+  to: archetype
+  recordTypes: [screen]
+  note: The page frame pattern names the screen archetype; each pattern maps to its lowercase archetype value, and custom composes PageFrame and layout primitives.
+- from: pageType
+  to: archetype
+  recordTypes: [screen]
+  note: PascalCase page type names become lowercase archetype values; retired queue, schedule and builder become workbench, list and custom.
 - from: keyScope
   to: scope
   recordTypes: [idempotency]
@@ -198,6 +206,12 @@ fieldRenames:
 - from: wizardSteps
   recordTypes: [screen]
   note: Removed; the steps of a multi-step workflow are flow steps the screen serves through `serves`.
+- from: slots
+  recordTypes: [screen]
+  note: Removed; a screen declares its display states in `states` and offers its commands directly.
+- from: scopedNavigation
+  recordTypes: [screen]
+  note: Removed; a screen declares its route or host placement directly.
 findingCodes:
   renamed:
   - from: generated-drift
@@ -282,8 +296,8 @@ findingCodes:
   - term-specialist-shown
   - term-plain-label-missing
 analyzers:
-  removed: [LS2017]
-  added: [LS1018, LS1019, LS2022, LS2025, LS2028, LS2041, LS2042]
+  removed: [LS2017, LS5001, LS5002, LS5007, LS5008]
+  added: [LS1014, LS1015, LS1016, LS1017, LS1018, LS1019, LS1020, LS1021, LS1022, LS1023, LS1024, LS2021, LS2022, LS2023, LS2024, LS2025, LS2026, LS2027, LS2028, LS2029, LS2030, LS2031, LS2032, LS2033, LS2034, LS2035, LS2036, LS2037, LS2038, LS2039, LS2040, LS2041, LS2042, LS2043, LS2044, LS2045, LS2046, LS2047, LS2048, LS2049, LS2050, LS2051, LS2052, LS2053, LS2054, LS2055, LS2056, LS2057, LS2058, LS2059, LS2060, LS2061, LS2062, LS2063, LS3002, LS3003, LS3005, LS3006, LS3007, LS3008, LS5013, LS5014]
   changed: [LS1001, LS1014, LS2007, LS2014, LS2018, LS2019, LS2021, LS2038, LS2039, LS2040]
 commandsRetired:
 - from: litespec generate
@@ -300,4 +314,5 @@ packChanges:
 - Non-HTTP agent and MCP tool adapters live in Mcp/{Aggregate}/{UseCase}/ beside WebApi/ in a module, with shared plumbing in Platform/Mcp/.
 - Rulebooks replace Knowledge and CountryPacks: universal structural primitives stay in Kernel, rules edited while the product runs live on the owning aggregate root, tables read by one module live in Modules/<Owner>/Domain/Rulebooks/, and compiled rules read by two or more modules live in src/Rulebooks/ with variant sets, wired in Platform/Rulebooks/ and Hosts/.
 - Typed idempotency definitions cover keyed and exempt commands: IdempotencyDeclaration.Exempt carries the rationale, and no definition implements the raw message definition interface for idempotency.
-- A screen names one advisory archetype from the closed list `home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`, using lowercase values instead of the former capitalized names; `custom` adds no rendering definition, and the archetype selects no component, layout, width, region, or style.
+- A screen names one archetype from the closed list `home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`; the archetype names the screen intent family and maps to the stack pack default page template for that family, and `custom` composes `PageFrame` and layout primitives. The retired `queue`, `schedule` and `builder` values migrate to `workbench`, `list` and `custom`.
+- Screen display states use the closed nine-value `states[].name` enum (`loading`, `empty`, `first-use`, `no-results`, `not-found`, `forbidden`, `error`, `submitting`, `refused`); the ready state is implicit, so legacy `default` and `ready` entries are dropped and legacy names `failed`, `denied`, `missing`, `saving`, `rejected`, `filtered-empty` and `first-run` migrate to `error`, `forbidden`, `not-found`, `submitting`, `refused`, `no-results` and `first-use`.

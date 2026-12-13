@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Code;
@@ -26,33 +28,116 @@ namespace LiteSpec.Cli.Model;
 /// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static partial class ModelBuilder
 {
+    /// <summary>The timings recorded for each built model, keyed by the model itself so no model field carries them.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, ModelTimings> TimingStore = new();
+
+    /// <summary>The wall-clock milliseconds each part of loading and checking a project took, recorded only when the caller asks for timings.</summary>
+    internal sealed class ModelTimings
+    {
+        /// <summary>Gets or sets the milliseconds loading the consumer configuration took.</summary>
+        public long ConfigMs { get; internal set; }
+
+        /// <summary>Gets or sets the milliseconds reading the records took.</summary>
+        public long RecordsMs { get; internal set; }
+
+        /// <summary>Gets or sets the milliseconds the backend reader took.</summary>
+        public long BackendMs { get; internal set; }
+
+        /// <summary>Gets or sets the milliseconds the frontend readers took.</summary>
+        public long FrontendMs { get; internal set; }
+
+        /// <summary>Gets or sets the milliseconds the remaining sequential readers took, excluding the concurrently running scenario reader and the model computations.</summary>
+        public long OtherReadersMs { get; internal set; }
+
+        /// <summary>Gets or sets the milliseconds the model computations after the readers took.</summary>
+        public long ComputeMs { get; internal set; }
+
+        /// <summary>Gets or sets the wall-clock milliseconds every check together took.</summary>
+        public long ChecksMs { get; internal set; }
+
+        /// <summary>Gets or sets the recorded wall-clock total milliseconds, or 0 when none was recorded.</summary>
+        public long TotalMs { get; internal set; }
+
+        /// <summary>Gets or sets the slowest individual checks by milliseconds, slowest first.</summary>
+        public IReadOnlyList<CheckTiming> SlowestChecks { get; internal set; } = [];
+
+        /// <summary>Gets the total milliseconds: the recorded wall-clock total, else the sum of the phases.</summary>
+        public long Total => TotalMs > 0
+            ? TotalMs
+            : ConfigMs + RecordsMs + BackendMs + FrontendMs + OtherReadersMs + ComputeMs + ChecksMs;
+    }
+
+    /// <summary>One individual check and the wall-clock milliseconds it took.</summary>
+    /// <param name="Name">The check's declaring type and method name.</param>
+    /// <param name="Milliseconds">The wall-clock milliseconds the check took.</param>
+    internal sealed record CheckTiming(string Name, long Milliseconds);
+
+    /// <summary>The timings recorded for one model, created empty on first read. Callers call this only when collecting timings, so a model built without timings never allocates a timings entry.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The model's recorded timings.</returns>
+    internal static ModelTimings TimingsOf(ProjectModel model) =>
+        TimingStore.GetValue(model, static _ => new ModelTimings());
+
+    /// <summary>The whole milliseconds between two Stopwatch timestamps, or 0 when the first stamp is 0 because timings were not collected.</summary>
+    /// <param name="from">The starting timestamp.</param>
+    /// <param name="to">The ending timestamp.</param>
+    /// <returns>The elapsed milliseconds.</returns>
+    internal static long ElapsedMs(long from, long to) =>
+        from == 0 ? 0 : (long)((to - from) * 1000.0 / Stopwatch.Frequency);
+
     /// <summary>Builds the model for the consumer, reading only one module's backend projects when one is named.</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <param name="onlyModule">The module the backend read is limited to, or null for every project.</param>
+    /// <param name="collectTimings">Whether to record the wall-clock milliseconds each load phase took.</param>
     /// <returns>The built project model.</returns>
-    public static ProjectModel Build(ConsumerConfig config, string? onlyModule = null)
+    public static ProjectModel Build(ConsumerConfig config, string? onlyModule = null, bool collectTimings = false)
     {
         var model = new ProjectModel { Config = config };
+        var timings = collectTimings ? TimingsOf(model) : null;
+        var buildStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
+        var backendMs = 0L;
+        var otherMs = 0L;
+        var computeMs = 0L;
 
         // The code and test readers need only the configuration, so they start
         // first and run beside the record read; their results join the model in
-        // the same order as before.
+        // the same order as before. The backend reader reports its own phase;
+        // the scenario reader has no phase and its time is not added to
+        // otherReaders, so wall time that overlaps the concurrent reads is
+        // never counted twice.
         var stacks = config.ReadsCode ? StackReaders.For(config) : null;
         var backendRun = stacks is null
             ? null
-            : WideStack.Start(() => onlyModule is { Length: > 0 } && stacks.Backend is DotnetBackendReader
-                ? DotnetBackendReader.ReadForModule(config, onlyModule)
-                : stacks.Backend.Read(config));
-        var scenarioRun = stacks is null ? null : WideStack.Start(() => stacks.Scenarios.Read(config));
+            : WideStack.Start(() =>
+            {
+                var started = collectTimings ? Stopwatch.GetTimestamp() : 0;
+                var backendRead = onlyModule is { Length: > 0 } && stacks.Backend is DotnetBackendReader
+                    ? DotnetBackendReader.ReadForModule(config, onlyModule)
+                    : stacks.Backend.Read(config);
+                backendMs = collectTimings ? ElapsedMs(started, Stopwatch.GetTimestamp()) : 0;
 
+                return backendRead;
+            });
+        var scenarioRun = stacks is null
+            ? null
+            : WideStack.Start(() => stacks.Scenarios.Read(config));
+
+        var recordsStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
         var read = RecordReader.Read(config);
+
+        if (timings is not null)
+        {
+            timings.RecordsMs = ElapsedMs(recordsStart, Stopwatch.GetTimestamp());
+        }
 
         model.Problems.AddRange(read.Problems);
         model.Problems.AddRange(config.Problems);
         model.Records.AddRange(read.Records);
         model.Bodies.AddRange(read.Bodies);
         model.Provisions = read.Provisions;
+        var appliedStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
         var applied = AppliedSelectionOf(config, model.Problems);
+        otherMs += collectTimings ? ElapsedMs(appliedStart, Stopwatch.GetTimestamp()) : 0;
         model.AppliedPages = applied.Pages;
         model.AppliedProvisions = applied.Provisions;
 
@@ -64,7 +149,9 @@ static partial class ModelBuilder
         if (stacks is null || backendRun is null || scenarioRun is null)
         {
             model.Code = new CodeFacts();
+            var ledgerStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
             model.Ledger = ProofLedger.Load(config);
+            otherMs += collectTimings ? ElapsedMs(ledgerStart, Stopwatch.GetTimestamp()) : 0;
             model.Problems.AddRange(model.Ledger.Problems);
         }
         else
@@ -72,12 +159,23 @@ static partial class ModelBuilder
             model.Problems.AddRange(stacks.Problems);
             var backendRead = backendRun();
 
+            if (timings is not null)
+            {
+                timings.BackendMs = backendMs;
+            }
+
             model.Code = backendRead.Code;
             model.BackendSemantics = backendRead.Semantics;
             model.SemanticUnavailableReason = backendRead.SemanticUnavailableReason;
             model.Problems.AddRange(backendRead.Problems);
 
+            var frontendStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
             var screens = ReadScreens(config, stacks, model.Code);
+
+            if (timings is not null)
+            {
+                timings.FrontendMs = ElapsedMs(frontendStart, Stopwatch.GetTimestamp());
+            }
 
             model.Screens.AddRange(screens.Screens);
             model.ScreenComments.AddRange(screens.Comments);
@@ -92,6 +190,7 @@ static partial class ModelBuilder
             model.Tests.AddRange(tests.Scenarios);
             model.Code.Elements.AddRange(tests.Elements);
             model.Code.StrayMarks.AddRange(tests.StrayMarks);
+            var otherStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
             model.Code.Seeds.AddRange(SeedMarkReader.Read(config));
             model.StepCalls = tests.StepCalls;
             model.StepFacts = tests.StepFacts;
@@ -102,8 +201,10 @@ static partial class ModelBuilder
             model.Problems.AddRange(model.Ledger.Problems);
 
             model.Measures.AddRange(MeasureReader.Read(config, model.Problems));
+            otherMs += collectTimings ? ElapsedMs(otherStart, Stopwatch.GetTimestamp()) : 0;
         }
 
+        var computeStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
         ModelLinks.MatchEvents(model);
         ModelLinks.ComputeImplements(model);
         ModelLinks.ComputeFollows(model);
@@ -117,6 +218,14 @@ static partial class ModelBuilder
         ComputeDerivedRefusals(model);
         Parts.Compute(model);
         ScreenshotCaptures.Compute(model);
+        computeMs = collectTimings ? ElapsedMs(computeStart, Stopwatch.GetTimestamp()) : 0;
+
+        if (timings is not null)
+        {
+            timings.OtherReadersMs = otherMs;
+            timings.ComputeMs = computeMs;
+            timings.TotalMs = ElapsedMs(buildStart, Stopwatch.GetTimestamp());
+        }
 
         return model;
     }

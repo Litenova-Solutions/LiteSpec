@@ -117,4 +117,67 @@ describe("no-raw-color", () => {
       ],
     });
   });
+
+  it("passes in files named by the allowFiles option, by suffix and by wildcard", () => {
+    ruleTester.run("no-raw-color", noRawColor, {
+      valid: [
+        {
+          code: `const ink = "#fff";`,
+          filename: "src/lib/qr/qr-renderer.ts",
+          options: [{ allowFiles: ["src/lib/qr/qr-renderer.ts"] }],
+        },
+        {
+          code: `const ink = "#fff";`,
+          filename: "src/lib/qr/qr-renderer.ts",
+          options: [{ allowFiles: ["qr/qr-renderer.ts"] }],
+        },
+        {
+          code: `const ink = "#fff";`,
+          filename: "src/lib/qr/qr-renderer.ts",
+          options: [{ allowFiles: ["qr-renderer.ts"] }],
+        },
+        {
+          code: `const ink = "#fff";`,
+          filename: "src/lib/qr/qr-renderer.ts",
+          options: [{ allowFiles: ["src/lib/qr/*"] }],
+        },
+        {
+          code: `const ink = "#fff";`,
+          filename: "src/lib/canvas/share-image.ts",
+          options: [{ allowFiles: ["**/canvas/**"] }],
+        },
+        {
+          code: `const ink = "#fff";`,
+          filename: "src/lib/canvas/share-image.ts",
+          options: [{ allowFiles: ["src/lib/canvas/*.ts"] }],
+        },
+        {
+          code: `<g fill="#2563eb"><circle r="8" /></g>`,
+          filename: "src/lib/qr/qr-renderer.svelte",
+          options: [{ allowFiles: ["src/lib/qr/*"] }],
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `const ink = "#fff";`,
+          filename: "src/lib/qr/other.ts",
+          options: [{ allowFiles: ["src/lib/qr/qr-renderer.ts"] }],
+          errors: [{ messageId: "rawColor", data: { color: "#fff" } }],
+        },
+        {
+          code: `const ink = "#fff";`,
+          filename: "src/lib/canvas/share-image.ts",
+          options: [{ allowFiles: ["src/lib/qr/*"] }],
+          errors: [{ messageId: "rawColor", data: { color: "#fff" } }],
+        },
+        {
+          code: `const ink = "#fff";`,
+          filename: "src/lib/modules/expenses/ink.ts",
+          options: [{ allowFiles: ["qr-renderer.ts"] }],
+          errors: [{ messageId: "rawColor", data: { color: "#fff" } }],
+        },
+      ],
+    });
+  });
 });

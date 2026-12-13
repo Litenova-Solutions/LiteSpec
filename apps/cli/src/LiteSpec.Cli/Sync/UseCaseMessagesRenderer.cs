@@ -12,9 +12,13 @@ namespace LiteSpec.Cli.Sync;
 ///     Renders the command, query and result messages of every use case the records
 ///     declare: one sealed partial record per message in the Inputs folder of the use
 ///     case Application folder and one per result in its Outputs folder, each carrying
-///     the implements mark of its use case record. A hand-written file of the same
-///     name in the same folder replaces the generated file, so an existing hand-written
-///     command, query or result is never duplicated.
+///     the implements mark of its use case record. An aggregate-scoped use case writes
+///     to <c>Application/UseCases/{Aggregates}/{Stem}/Inputs/</c> and
+///     <c>Application/UseCases/{Aggregates}/{Stem}/Outputs/</c>, and a module-level use
+///     case writes to <c>Application/UseCases/Module/{Stem}/Inputs/</c> and
+///     <c>Application/UseCases/Module/{Stem}/Outputs/</c>. A hand-written file of the
+///     same name in the same folder replaces the generated file, so an existing
+///     hand-written command, query or result is never duplicated.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class UseCaseMessagesRenderer
@@ -73,8 +77,9 @@ static class UseCaseMessagesRenderer
     /// <param name="messageName">The message type name, such as BorrowCopyCommand.</param>
     /// <param name="resultName">The result type name, such as BorrowCopyCommandResult.</param>
     /// <param name="fields">The typed inputs the use case record declares, in record order.</param>
-    /// <param name="namespace">The C# namespace of the synced message, including its Application, aggregate and Inputs folders.</param>
+    /// <param name="namespace">The C# namespace of the synced message, including its Application, UseCases, aggregate or Module, stem and Inputs folders.</param>
     /// <param name="outputsNamespace">The C# namespace holding the result type.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderMessageDotnet(
         string useCaseId,
@@ -84,9 +89,10 @@ static class UseCaseMessagesRenderer
         string resultName,
         IReadOnlyList<MessageField> fields,
         string @namespace,
-        string outputsNamespace)
+        string outputsNamespace,
+        string targetNamespace)
     {
-        var usings = UsingsOf(fields, @namespace);
+        var usings = UsingsOf(fields, @namespace, targetNamespace);
         usings.Add(kind == "command" ? "LiteBus.Commands.Abstractions" : "LiteBus.Queries.Abstractions");
         usings.Add(outputsNamespace);
         var lines = new List<string>
@@ -137,16 +143,18 @@ static class UseCaseMessagesRenderer
     /// <param name="summary">The result summary text.</param>
     /// <param name="resultName">The result type name, such as BorrowCopyCommandResult.</param>
     /// <param name="fields">The typed outputs the use case record declares, in record order.</param>
-    /// <param name="namespace">The C# namespace of the synced result, including its Application, aggregate and Outputs folders.</param>
+    /// <param name="namespace">The C# namespace of the synced result, including its Application, UseCases, aggregate or Module, stem and Outputs folders.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderResultDotnet(
         string useCaseId,
         string summary,
         string resultName,
         IReadOnlyList<MessageField> fields,
-        string @namespace)
+        string @namespace,
+        string targetNamespace)
     {
-        var usings = UsingsOf(fields, @namespace);
+        var usings = UsingsOf(fields, @namespace, targetNamespace);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -185,8 +193,12 @@ static class UseCaseMessagesRenderer
     /// <summary>
     ///     Collects one generated message file and one generated result file per
     ///     command or query use case of the target module, in the Application folder
-    ///     the scaffold resolves: under the aggregate plural folder when an aggregate
-    ///     holds the use case, directly under Application when none does. A
+    ///     the scaffold resolves: under
+    ///     <c>Application/UseCases/{Aggregates}/{Stem}/Inputs/</c> and
+    ///     <c>Application/UseCases/{Aggregates}/{Stem}/Outputs/</c> when an aggregate
+    ///     holds the use case, and under
+    ///     <c>Application/UseCases/Module/{Stem}/Inputs/</c> and
+    ///     <c>Application/UseCases/Module/{Stem}/Outputs/</c> when none does. A
     ///     hand-written file of the message or result name in the same folder
     ///     suppresses that generated file; the other file still renders. A generated
     ///     file from an earlier sync never suppresses a render.
@@ -220,14 +232,14 @@ static class UseCaseMessagesRenderer
             var (segment, aggregateName) = AggregateFolderOf(model, record);
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var appNamespace = segment is null
-                ? $"{moduleNamespace}.Application.{stem}"
-                : $"{moduleNamespace}.Application.{segment}.{stem}";
+                ? $"{moduleNamespace}.Application.UseCases.Module.{stem}"
+                : $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
             var inputsNamespace = appNamespace + ".Inputs";
             var outputsNamespace = appNamespace + ".Outputs";
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var appFolder = segment is null
-                ? Path.Combine(moduleFolder, "Application", stem)
-                : Path.Combine(moduleFolder, "Application", segment, stem);
+                ? Path.Combine(moduleFolder, "Application", "UseCases", "Module", stem)
+                : Path.Combine(moduleFolder, "Application", "UseCases", segment, stem);
             var inputsFolder = Path.Combine(appFolder, "Inputs");
             var outputsFolder = Path.Combine(appFolder, "Outputs");
 
@@ -243,7 +255,8 @@ static class UseCaseMessagesRenderer
                         resultName,
                         InputFieldsOf(record, messageName),
                         inputsNamespace,
-                        outputsNamespace)));
+                        outputsNamespace,
+                        target.Namespace)));
             }
 
             if (!File.Exists(Path.Combine(outputsFolder, resultName + ".cs")))
@@ -259,7 +272,8 @@ static class UseCaseMessagesRenderer
                         ResultSummaryOf(model, record, kind, declaredFields),
                         resultName,
                         resultFields,
-                        outputsNamespace)));
+                        outputsNamespace,
+                        target.Namespace)));
             }
         }
     }
@@ -738,11 +752,12 @@ static class UseCaseMessagesRenderer
         return false;
     }
 
-    /// <summary>The using namespaces one message or result needs, in sorted order: the framework types its fields write, the Kernel money value, and the identifier folder of each typed identifier it carries.</summary>
+    /// <summary>The using namespaces one message or result needs, in sorted order: the framework types its fields write, the Kernel money value, and the identifier folder of each typed identifier it carries, resolved in the module its identifies value names.</summary>
     /// <param name="fields">The typed fields the message or result declares.</param>
     /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <returns>The using namespace names in sorted order.</returns>
-    private static SortedSet<string> UsingsOf(IReadOnlyList<MessageField> fields, string @namespace)
+    private static SortedSet<string> UsingsOf(IReadOnlyList<MessageField> fields, string @namespace, string targetNamespace)
     {
         var moduleNamespace = ModuleNamespaceOf(@namespace);
         var root = moduleNamespace.Split('.')[0];
@@ -776,7 +791,11 @@ static class UseCaseMessagesRenderer
 
                 if (name.Length > 0 && HoldsType(field.CSharpType, ScaffoldNaming.IdType(identifies)))
                 {
-                    usings.Add(moduleNamespace + ".Domain." + Naming.PluralPascal(name) + ".Identifiers");
+                    var module = ModuleOf(identifies);
+                    var resolvedModuleNamespace = module.Length > 0
+                        ? SyncNaming.ResolveModule(targetNamespace, module)
+                        : moduleNamespace;
+                    usings.Add(resolvedModuleNamespace + ".Domain." + Naming.PluralPascal(name) + ".Identifiers");
                 }
             }
         }
@@ -831,6 +850,18 @@ static class UseCaseMessagesRenderer
         var dot = tail.LastIndexOf('.');
 
         return dot >= 0 ? tail[(dot + 1)..] : tail;
+    }
+
+    /// <summary>The module segment of an identifies value: its home in aggregate/&lt;module&gt;.&lt;name&gt;, or an empty string when it names none.</summary>
+    /// <param name="identifies">The identifies value, such as aggregate/spending.expense.</param>
+    /// <returns>The module name in kebab-case, or an empty string when it names none.</returns>
+    private static string ModuleOf(string identifies)
+    {
+        var slash = identifies.LastIndexOf('/');
+        var tail = slash >= 0 ? identifies[(slash + 1)..] : identifies;
+        var dot = tail.IndexOf('.');
+
+        return dot > 0 ? tail[..dot] : "";
     }
 }
 

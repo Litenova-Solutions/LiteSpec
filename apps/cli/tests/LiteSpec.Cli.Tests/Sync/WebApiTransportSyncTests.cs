@@ -310,10 +310,10 @@ public sealed class WebApiTransportSyncTests
         Assert.Empty(plan.Files);
     }
 
-    /// <summary>A module-level use case collects directly under WebApi, with no aggregate segment.</summary>
+    /// <summary>A module-level use case collects under the WebApi Module folder, with no aggregate segment, and its namespaces carry the Module segment.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ModuleLevelUseCaseCollectsDirectlyUnderWebApi()
+    public void ModuleLevelUseCaseCollectsUnderWebApiModuleFolder()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendWebApiTarget(temp.Path);
@@ -332,15 +332,23 @@ public sealed class WebApiTransportSyncTests
         var request = Assert.Single(
             plan.Files,
             file => file.AbsolutePath.EndsWith(
-                Path.Combine("Library.Lending", "WebApi", "ListLoans", "Requests", "ListLoansRequest.generated.cs"),
+                Path.Combine("Library.Lending", "WebApi", "Module", "ListLoans", "Requests", "ListLoansRequest.generated.cs"),
                 StringComparison.Ordinal));
-        Assert.Contains("namespace Library.Lending.WebApi.ListLoans.Requests;", request.Content);
+        Assert.Contains("namespace Library.Lending.WebApi.Module.ListLoans.Requests;", request.Content);
+
+        var response = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Library.Lending", "WebApi", "Module", "ListLoans", "Responses", "ListLoansResponse.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Lending.WebApi.Module.ListLoans.Responses;", response.Content);
 
         var contract = Assert.Single(
             plan.Files,
             file => file.AbsolutePath.EndsWith(
-                Path.Combine("Library.Lending", "WebApi", "ListLoans", "ListLoansEndpointContract.generated.cs"),
+                Path.Combine("Library.Lending", "WebApi", "Module", "ListLoans", "ListLoansEndpointContract.generated.cs"),
                 StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Lending.WebApi.Module.ListLoans;", contract.Content);
         Assert.Contains("public const string Pattern = \"/api/lending/list-loans\";", contract.Content);
     }
 

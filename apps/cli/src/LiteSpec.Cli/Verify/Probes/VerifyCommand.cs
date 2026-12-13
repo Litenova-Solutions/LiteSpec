@@ -18,17 +18,37 @@ internal static class VerifyCommand
     /// <summary>The usage text for the verify command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage: litespec verify [--root <consumer>] [--base-url <url>] [--use-case <id>] [--help]
+               litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>] [--help]
+               litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
+               litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
+               litespec verify persistence-compat [--root <consumer>] [--record --release <name>] [--help]
+               litespec verify production-smoke [--root <consumer>] [--base-url <url>] [--help]
 
         Runs every scenario probe against the running product: signs each cast person
         in through verify.signIn, resolves {name} from verify.values, sends the request
         to --base-url or verify.baseUrl, and compares the status, the refusal and the fields.
+        With --adversarial it replays the probes through the access, race and input matrices.
+        With --full (or the full form) it runs the model check, the sync check, the scenario
+        probes, the adversarial probes, the UI audit and the filmstrip command in order and
+        writes .litespec/verify/full-report.json. The persistence-compat form runs the
+        persistence harness the project file names. The production-smoke form boots the
+        production containers and probes them.
 
-          --root        The consumer repository to read. Defaults to the working directory.
-          --base-url    The API host address. Overrides verify.baseUrl of the project file.
-          --use-case    Run only the probes of this use case, such as use-case/spending.submit-expense.
-          --help        Print this text and exit.
+          --root              The consumer repository to read. Defaults to the working directory.
+          --base-url          The API host address. Overrides verify.baseUrl of the project file.
+          --use-case          Run only the probes of this use case, such as use-case/spending.submit-expense.
+          --adversarial       Replay the probes through the access, race and input matrices.
+          --full              Run every verification stage in order. The full form runs the same stages.
+          --ui-url            Only --full reads it. The web UI host address. Overrides verify.uiBaseUrl.
+          --concurrency       Only --full reads it. Browser routes the UI audit audits at one time.
+          --skip-ui           Only --full reads it. Skip the UI audit stage.
+          --skip-filmstrip    Only --full reads it. Skip the filmstrip stage.
+          --format json       Only --full reads it. Print the full report as JSON instead of text lines.
+          persistence-compat  Run the persistence harness check, or record one release with --record --release <name>.
+          production-smoke    Boot the production configuration and probe it.
+          --help              Print this text and exit.
 
-        Exit codes: 0 no probe failed, 1 a probe failed or the host could not be reached, 2 the options are invalid, the project file is missing, or a probe names no cast person.
+        Exit codes: 0 no probe failed and every stage that ran passed, 1 a probe or stage failed or the host could not be reached, 2 the options are invalid, the project file is missing, or a probe names no cast person.
         """;
 
     /// <summary>Runs the verify command.</summary>

@@ -185,7 +185,7 @@ jobs:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push "packages/LiteSpec.Cli.$PACKAGE_VERSION.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
 
-  # Publishes the two npm packages to the public npm registry under the
+  # Publishes the npm package (@litespec/eslint-plugin) to the public npm registry under the
   # @litespec scope, at the release version or at -rc.<n> for a candidate.
   # Provenance ties each publish to this workflow run. No other workflow
   # publishes to the npm registry.
@@ -209,8 +209,8 @@ jobs:
       - name: Install the workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      # The tarballs carry the package version, which a release candidate suffixes.
-      - name: Pack both npm packages at the package version
+      # The tarball carries the package version, which a release candidate suffixes.
+      - name: Pack the npm package (@litespec/eslint-plugin) at the package version
         env:
           PACKAGE_VERSION: ${{ needs.version.outputs.package_version }}
         run: .github/scripts/npm-pack.sh npm-packages "$PACKAGE_VERSION"

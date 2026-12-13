@@ -57,13 +57,13 @@ The schema states every location the tools read, with its default. The model bui
 
 The schema states the .NET projects the model builder reads, with their defaults. The `modules` pattern expands to every matching folder, so `apps/api/src/Modules/*` reads one project per module; a single project holding every module stays allowed as `apps/api/src/*.Modules`. Every other `*` in one segment expands to the first folder matching it. The `kernel` project holds the business values every module speaks, and the `platform` project holds the technical capabilities.
 
-### The `ui.package` Object
+### The `ui` Object
 
-The schema states the files of the workspace's one shared UI package. The package holds only the design tokens file, the design contract, and any custom page types. The page types and primitives come from the shared package. `litespec model check` reports a missing `ui.package` when a controlled frontend is declared without one, and validates every listed file.
+The schema states the optional shared UI settings of the workspace: the `package` field naming the one shared UI package with its `name`, `path`, and `publicExports` entry points, and the screen composition `limits`, breadcrumb, action, and copy settings the checks read. A workspace with no controlled web frontend omits the object. `litespec model check` validates the declared shape and the paths it names.
 
 ### A `frontends` Entry
 
-The schema states every field of a frontend entry. The model builder reads each frontend directory, route suite, and visual goldens from it, and `litespec model check` checks the platform value, the shared package a controlled frontend uses, and the stylesheet path.
+The schema states every field of a frontend entry. The model builder reads each frontend directory, route suite, and visual goldens from it, and `litespec model check` checks the platform value against the stacks the project names and the stylesheet path.
 
 ### The `tenancy` Object
 
@@ -71,17 +71,21 @@ The schema states the `criterion` saying why one deployment serves many separate
 
 ### The `verify` Object
 
-The schema states how the verify commands reach the running product: `baseUrl` for the API host, `signIn` for the requests that sign one cast person in with `{person}` standing for the person id without its `person/` prefix, `values` for the fixed values a probe names as `{name}`, and `headers` for the headers sent on every sign-in and probe request.
+The schema states how the verify commands reach the running product: `baseUrl` for the API host, `signIn` for the requests that sign one cast person in with `{person}` standing for the person id without its `person/` prefix, `values` for the fixed values a probe names as `{name}`, and `headers` for the headers sent on every sign-in and probe request, `uiBaseUrl` for the web UI host the full-verification `ui-audit` stage opens, and `filmstrip` for the shell command the full-verification `filmstrip` stage runs from the consumer root to render the cast-seeded filmstrip.
 
-`valuesFrom` names a command whose JSON object output overlays fixed values with values such as seeded record identities, `cleanup` names an optional shell command run after all probes complete with `LITESPEC_BASE_URL` set, `persistence.command` names the persistence harness, and `production` names the compose file, environment file, address, optional `migrate` command, `health` path, and `paths` the production smoke requests. A project without black-box verification omits the object. In Claimwick, `signIn` holds one `GET /auth/development/{person}` request, so a probe written `as: person/ava` runs with Ava's session.
+`valuesFrom` names a command whose JSON object output overlays fixed values with values such as seeded record identities, `cleanup` names an optional shell command run after all probes complete with `LITESPEC_BASE_URL` set, `persistence.command` names the persistence harness, and `production` names the compose file, environment file, address, optional `migrate` command, `health` path, and `paths` the production smoke requests. `uiBaseUrl` and `filmstrip` are optional: `--ui-url` overrides `uiBaseUrl` for one full run, and a full-verification stage whose key is absent records `skipped`. A project without black-box verification omits the object. In Claimwick, `signIn` holds one `GET /auth/development/{person}` request, so a probe written `as: person/ava` runs with Ava's session.
+
+### The `sync` Object
+
+The schema states the files `litespec sync` writes from the records: one target per `kind` and `stack`, each naming the `path` folder the files go in. A target requires `kind`, `stack`, and `path`; a `dotnet` target also requires the C# `namespace`, and an `efcore-repositories` target may name the qualified `dbContext` type. The kinds are `refusal-codes`, `permissions`, `event-decisions`, `closed-sets`, `module-wiring`, `cast`, `typed-ids`, `aggregate-states`, `domain-events`, `domain-exceptions`, `marten-repositories`, `efcore-repositories`, `pipeline-definitions`, `use-case-messages`, `webapi-transport`, and `svelte-use-case-hooks`. For a .NET stack the `path` and `namespace` may hold `{module}` or `{Module}` placeholders, and each module writes into its own resolved folder. The [Sync](../tools/sync.md) page states the files each target writes and the folders they land in.
 
 ### A `selectedExtensions` Entry
 
-The schema states the extension id, the criterion that was met, and the `releaseStage` and `decision` a selection carries. `litespec model check` refuses an id the pinned release does not ship, and lists the known ids.
+The schema states the extension id and the criterion that was met. The seven extension ids the pinned release ships are `ai-mcp`, `check-in`, `compat`, `delivery`, `plans`, `public-surfaces`, and `realtime`. `litespec model check` refuses an id the pinned release does not ship, and lists the known ids.
 
 ### Placeholders and the Init Fill
 
-The template names the project as `__PROJECT__` in paths and package names. `litespec init` fills every `__PROJECT__` value with the `--name` value, or with the root folder name when `--name` is omitted. In an npm package scope such as `@__PROJECT__/ui`, it writes that name in lowercase kebab case, since npm names are lowercase. After writing the file, it prints `Next step: dotnet litespec model check`.
+The template names the project as `__PROJECT__` in paths and package names, such as the .NET kernel and platform project folders. `litespec init` fills every `__PROJECT__` value with the `--name` value, or with the root folder name when `--name` is omitted. After writing the file, it prints `Next step: dotnet litespec model check`.
 
 `litespec model check` treats a leftover placeholder as an error and names each one:
 
@@ -89,7 +93,7 @@ The template names the project as `__PROJECT__` in paths and package names. `lit
 .litespec/project.yaml: template placeholder '__PROJECT__' is not filled [litespec/core/scope#select-a-size-a-shape-and-stacks]
 ```
 
-A preset with no controlled web frontend, such as `records`, carries no shared package, so `litespec init` removes `ui` from the written file in that case.
+A preset with no controlled web frontend, such as `records`, carries no shared UI settings, so `litespec init` removes the `ui` object from the written file in that case.
 
 ### A Complete Example
 
@@ -129,6 +133,9 @@ frontends:
 - name: web
   path: apps/web
   platform: svelte
+  ui:
+    profile: application-balanced
+    globalCss: apps/web/src/app.css
 selectedExtensions: []
 ```
 
@@ -146,13 +153,13 @@ The [init](../tools/init.md) page lists each preset; the `records` preset select
 | A stack id is unknown | `.litespec/project.yaml: stack 'rails' is not a stack the pinned LiteSpec release ships [litespec/core/scope#select-a-size-a-shape-and-stacks]` |
 | A client-only project names a backend stack | `.litespec/project.yaml: shape 'client-only' names backend stack 'dotnet'; a client-only project names no backend stack [litespec/core/scope#select-a-size-a-shape-and-stacks]` |
 | A server names zero or two backend stacks | `.litespec/project.yaml: stacks name 0 backend stacks; name exactly one of dotnet [litespec/core/scope#select-a-size-a-shape-and-stacks]` |
-| An extension id is unknown | `.litespec/project.yaml: extensions 'search' is not an extension in the pinned LiteSpec release; known ids are ai-mcp, compat, delivery, plans, realtime` |
+| An extension id is unknown | `.litespec/project.yaml: extensions 'search' is not an extension in the pinned LiteSpec release; known ids are ai-mcp, check-in, compat, delivery, plans, public-surfaces, realtime` |
 | A frontend declares no platform | `.litespec/project.yaml: frontend 'web' declares no 'platform'; one of svelte is required [litespec/core/scope#select-a-size-a-shape-and-stacks]` |
 | A frontend names a stack the project does not select | `.litespec/project.yaml: frontend 'web' platform 'svelte' is not a stack the project names in stacks [litespec/core/scope#select-a-size-a-shape-and-stacks]` |
-| A controlled frontend has no shared package | `.litespec/project.yaml: 1 controlled frontend(s) and no 'ui.package'; the shared UI package every controlled web frontend composes is undeclared` |
+| A frontend directory does not exist | `.litespec/project.yaml: frontend 'web' path 'apps/web' does not exist; the checks for that frontend read nothing` |
 | A configured path does not exist | `.litespec/project.yaml: paths.docs 'docs' does not exist; the page scan finds no record to check` |
 
-The last row stands for every configured path: the message names the field, the missing path, and the check that goes quiet. The docs root, the glossary, each frontend directory, each `ui.package` file, and each frontend stylesheet all report in this shape.
+The last row stands for every configured path: the message names the field, the missing path, and the check that goes quiet. The docs root, the glossary, each frontend directory, and each frontend stylesheet all report in this shape.
 
 ## Notes
 

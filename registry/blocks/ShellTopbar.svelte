@@ -68,6 +68,7 @@
 				{@render actions?.()}
 			</div>
 			{#if items.length > 0}
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable region is focusable so keyboard users can scroll it -->
 				<nav
 					role="region"
 					tabindex="0"

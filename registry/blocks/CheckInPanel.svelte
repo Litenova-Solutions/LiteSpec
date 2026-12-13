@@ -1,8 +1,15 @@
 <script lang="ts" module>
-	import type { CheckInOutcome, CheckInResult, PendingEntry } from './check-in-helpers.js';
+	import type {
+		CheckInOutcome,
+		CheckInOutcomeTone,
+		CheckInResult,
+		OfflineMode,
+		OfflineVerdict,
+		PendingEntry
+	} from './check-in-helpers.js';
 	import type { SyncStatusLabels } from './SyncStatus.svelte';
 
-	export type { CheckInOutcome, CheckInResult, PendingEntry };
+	export type { CheckInOutcome, CheckInOutcomeTone, CheckInResult, OfflineMode, OfflineVerdict, PendingEntry };
 	export type { SyncStatusLabels };
 
 	// Words the item draws. The consumer supplies them localized; the functions take the values and draw the text.
@@ -23,8 +30,8 @@
 		// Heading of the recent list and its text when no check was made.
 		recent: string;
 		noRecent: string;
-		// The word of each result kind, drawn with its icon so the kind never rests on colour alone.
-		words: Record<CheckInResult['kind'], string>;
+		// The word of each result kind, and of each custom outcome id, drawn with its icon so the kind never rests on colour alone.
+		words: Record<string, string>;
 		// Text of each result. A not-found code draws its own text; a queued code is not drawn as admitted.
 		admitted: (name: string, detail?: string) => string;
 		alreadyAdmitted: (at: string, by?: string) => string;
@@ -32,6 +39,12 @@
 		refused: (reason: string) => string;
 		failed: string;
 		queued: (code: string) => string;
+		// Text of a code a verified local manifest admitted while offline, still waiting for sync. Drawn only in manifest mode with a verdict.
+		offlineAdmitted?: ((code: string) => string) | undefined;
+		// Text of a code the local manifest already holds while offline. Drawn only in manifest mode with a verdict.
+		offlineDuplicate?: ((code: string) => string) | undefined;
+		// Text of a custom outcome, given its id and its detail. Drawn only for the custom kind.
+		customOutcome?: ((id: string, detail: string | undefined) => string) | undefined;
 		// Labels of the sync line.
 		sync: SyncStatusLabels;
 	};
@@ -53,7 +66,14 @@
 	import { cn } from '#lib/utils.js';
 	import StatusBadge from './StatusBadge.svelte';
 	import SyncStatus from './SyncStatus.svelte';
-	import { enqueueEntry, isScanSupported, normalizeCode, syncSummaryOf } from './check-in-helpers.js';
+	import {
+		enqueueEntry,
+		isScanAvailable,
+		normalizeCode,
+		offlineResultOf,
+		statusToneOfOutcomeTone,
+		syncSummaryOf
+	} from './check-in-helpers.js';
 	import type { StatusTone } from './status-tone.js';
 
 	let {
@@ -64,6 +84,11 @@
 		onRetry = undefined,
 		syncing = false,
 		failedIds = [],
+		scanSupported = undefined,
+		onScan = undefined,
+		offlineMode = 'queue',
+		offlineVerdict = undefined,
+		outcomeTone = undefined,
 		labels,
 		now = () => Date.now(),
 		scanEnv = globalThis as { BarcodeDetector?: unknown },
@@ -81,6 +106,16 @@
 		syncing?: boolean | undefined;
 		// Ids of the entries the last sync refused.
 		failedIds?: readonly string[] | undefined;
+		// Asserts that scanning works, so the Scan button is drawn even where the browser names no barcode detector. Pair it with onScan for a custom decoder.
+		scanSupported?: boolean | undefined;
+		// Scans one code with a decoder the caller owns, such as a QR decoder over the camera stream. Resolves the code as read, or null when the scan ends without one. The panel checks a resolved code as a scanned code.
+		onScan?: (() => Promise<string | null>) | undefined;
+		// How checks made while offline read: queued unverified, or judged by a verified local manifest. Defaults to queue.
+		offlineMode?: OfflineMode | undefined;
+		// The verdict of the verified local manifest for one normalized code, or null when the manifest gives none. Read only in manifest mode.
+		offlineVerdict?: ((code: string) => OfflineVerdict | null) | undefined;
+		// The tone family of a result kind, or of a custom outcome id, overriding the default tone. A custom outcome without an entry reads as a decision.
+		outcomeTone?: Record<string, CheckInOutcomeTone> | undefined;
 		labels: CheckInPanelLabels;
 		// The current instant in epoch milliseconds. A test or the demo drives it.
 		now?: (() => number) | undefined;
@@ -94,13 +129,16 @@
 	const RECENT_LIMIT = 8;
 	const SCAN_INTERVAL_MS = 250;
 
-	const toneOf: Record<CheckInResult['kind'], StatusTone> = {
+	const toneOf: Record<string, StatusTone> = {
 		admitted: 'positive',
 		'already-admitted': 'info',
 		'not-found': 'caution',
 		refused: 'destructive',
 		failed: 'destructive',
-		queued: 'info'
+		queued: 'info',
+		'offline-admitted': 'positive',
+		'offline-duplicate': 'caution',
+		custom: 'caution'
 	};
 
 	let entered = $state('');
@@ -117,8 +155,31 @@
 	let scanTimer: ReturnType<typeof setInterval> | undefined;
 	let scanning = false;
 
-	const scanSupported = $derived(isScanSupported(scanEnv ?? (globalThis as { BarcodeDetector?: unknown })));
+	const scanAvailable = $derived(
+		isScanAvailable(scanEnv ?? (globalThis as { BarcodeDetector?: unknown }), { scanSupported, onScan })
+	);
 	const summary = $derived(syncSummaryOf(pending, online, syncing, failedIds));
+
+	function wordOf(item: CheckInRecent): string {
+		const result = item.result;
+		if (result.kind === 'custom') {
+			return labels.words[result.id] ?? result.detail ?? result.id;
+		}
+		return labels.words[result.kind] ?? result.kind;
+	}
+
+	function statusToneOf(item: CheckInRecent): StatusTone {
+		const result = item.result;
+		if (result.kind === 'custom') {
+			const tone = result.tone ?? outcomeTone?.[result.id];
+			return statusToneOfOutcomeTone(tone ?? 'decision');
+		}
+		const override = outcomeTone?.[result.kind];
+		if (override !== undefined) {
+			return statusToneOfOutcomeTone(override);
+		}
+		return toneOf[result.kind] ?? 'neutral';
+	}
 
 	function outcomeText(code: string, outcome: CheckInResult): string {
 		switch (outcome.kind) {
@@ -134,6 +195,18 @@
 				return labels.failed;
 			case 'queued':
 				return labels.queued(outcome.code);
+			case 'offline-admitted':
+				return labels.offlineAdmitted !== undefined
+					? labels.offlineAdmitted(outcome.code)
+					: `${labels.words['offline-admitted'] ?? 'offline-admitted'}: ${outcome.code}`;
+			case 'offline-duplicate':
+				return labels.offlineDuplicate !== undefined
+					? labels.offlineDuplicate(outcome.code)
+					: `${labels.words['offline-duplicate'] ?? 'offline-duplicate'}: ${outcome.code}`;
+			case 'custom':
+				return labels.customOutcome !== undefined
+					? labels.customOutcome(outcome.id, outcome.detail)
+					: (outcome.detail ?? labels.words[outcome.id] ?? outcome.id);
 		}
 	}
 
@@ -152,7 +225,8 @@
 			if (enqueueEntry(pending, entry) !== pending) {
 				onEnqueue(entry);
 			}
-			remember(shown, { kind: 'queued', code: shown });
+			const verdict = offlineMode === 'manifest' ? (offlineVerdict?.(code) ?? null) : null;
+			remember(shown, offlineResultOf(offlineMode, verdict, shown));
 			entered = '';
 			return;
 		}
@@ -201,7 +275,11 @@
 			return;
 		}
 		// The detector reads whatever the video shows. With no camera it reads nothing, so manual search keeps working.
-		const Detector = scanEnv?.BarcodeDetector as BarcodeDetectorLike;
+		// With no barcode detector and no custom scanner the preview alone cannot read a code, so no scan starts.
+		const Detector = scanEnv?.BarcodeDetector as BarcodeDetectorLike | undefined;
+		if (typeof Detector !== 'function') {
+			return;
+		}
 		const detector = new Detector({ formats: ['qr_code', 'code_128', 'code_39', 'ean_13'] });
 		scanTimer = setInterval(() => {
 			if (scanning || video === null) return;
@@ -227,6 +305,27 @@
 		void startCamera();
 	}
 
+	async function runCustomScan(): Promise<void> {
+		if (busy || onScan === undefined) return;
+		let scanned: string | null;
+		try {
+			scanned = await onScan();
+		} catch {
+			scanned = null;
+		}
+		if (scanned !== null) {
+			await check(scanned, true);
+		}
+	}
+
+	function handleScanButton(): void {
+		if (onScan !== undefined) {
+			void runCustomScan();
+			return;
+		}
+		openScanner();
+	}
+
 	function handleDialogClose(): void {
 		stopCamera();
 		scanButton?.focus();
@@ -239,7 +338,7 @@
 </script>
 
 {#snippet resultCard(item: CheckInRecent)}
-	<StatusBadge label={labels.words[item.result.kind]} tone={toneOf[item.result.kind]} labelMode="wrap" class="h-auto py-1 text-base" />
+	<StatusBadge label={wordOf(item)} tone={statusToneOf(item)} labelMode="wrap" class="h-auto py-1 text-base" />
 	<p class="min-w-0 break-words text-base">{outcomeText(item.code, item.result)}</p>
 {/snippet}
 
@@ -264,13 +363,13 @@
 		</Field.Field>
 	</form>
 
-	{#if scanSupported}
+	{#if scanAvailable}
 		<Button
 			variant="outline"
 			size="lg"
 			class="min-h-11 w-full md:min-h-9"
 			bind:ref={scanButton}
-			onclick={openScanner}
+			onclick={handleScanButton}
 		>
 			{labels.scan}
 		</Button>
@@ -309,7 +408,7 @@
 				{#each recent as item (item.id)}
 					<li class="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
 						<span class="min-w-0 break-all font-mono">{item.code}</span>
-						<StatusBadge label={labels.words[item.result.kind]} tone={toneOf[item.result.kind]} />
+						<StatusBadge label={wordOf(item)} tone={statusToneOf(item)} />
 					</li>
 				{/each}
 			</ol>

@@ -214,7 +214,124 @@ describe("route-layout-vocabulary", () => {
     });
   });
 
-  it("applies in domain files and still allows arrangement classes and composed blocks there", () => {
+  it("allows utilities that set no color in route files", () => {
+    ruleTester.run("route-layout-vocabulary", routeLayoutVocabulary, {
+      valid: [
+        {
+          code: `<div class="text-left text-center text-right text-justify text-start text-end">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="text-wrap text-nowrap text-balance text-pretty text-ellipsis text-clip">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="border-collapse border-separate border-spacing-2">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="bg-auto bg-cover bg-contain bg-center bg-top bg-bottom bg-left bg-right">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="bg-left-top bg-left-bottom bg-right-top bg-right-bottom bg-repeat bg-no-repeat">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="bg-repeat-x bg-repeat-y bg-repeat-round bg-repeat-space bg-fixed bg-local bg-scroll">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="bg-clip-text bg-origin-padding-box bg-none bg-gradient-to-r bg-linear-to-r">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="bg-radial bg-conic">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="outline-none outline-solid outline-dashed outline-dotted outline-double outline-hidden">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="outline-offset-2 outline-2">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="decoration-solid decoration-double decoration-dotted decoration-dashed decoration-wavy">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="decoration-auto decoration-from-font decoration-clone decoration-slice decoration-2">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="md:text-left hover:bg-cover focus:outline-none">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [],
+    });
+  });
+
+  it("still reports color utilities that share a prefix with a non-color utility", () => {
+    ruleTester.run("route-layout-vocabulary", routeLayoutVocabulary, {
+      valid: [],
+      invalid: [
+        {
+          code: `<div class="bg-red-500">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [report("bg-red-500", "a color")],
+        },
+        {
+          code: `<div class="text-red-500">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [report("text-red-500", "a color")],
+        },
+        {
+          code: `<div class="border-red-500">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [report("border-red-500", "a color")],
+        },
+        {
+          code: `<div class="outline-red-500">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [report("outline-red-500", "a color")],
+        },
+        {
+          code: `<div class="decoration-red-500">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [report("decoration-red-500", "a color")],
+        },
+        {
+          code: `<div class="bg-cover bg-red-500 text-left text-red-500">A</div>`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [report("bg-red-500", "a color"), report("text-red-500", "a color")],
+        },
+      ],
+    });
+  });
+
+  it("does not apply in domain files, where a component may set its own layout and color", () => {
     const domainFile = "src/lib/domain/money.svelte";
     ruleTester.run("route-layout-vocabulary", routeLayoutVocabulary, {
       valid: [
@@ -233,27 +350,23 @@ describe("route-layout-vocabulary", () => {
           filename: domainFile,
           languageOptions: svelte,
         },
-      ],
-      invalid: [
         {
-          code: `<div class="p-4">A</div>`,
+          code: `<div class="p-4 text-muted-foreground">A</div>`,
           filename: domainFile,
           languageOptions: svelte,
-          errors: [report("p-4", "spacing")],
         },
         {
           code: `<script>const cls = "p-4";</script><div class={cls}>A</div>`,
           filename: domainFile,
           languageOptions: svelte,
-          errors: [report("p-4", "spacing")],
         },
         {
           code: `<div style="color: red">A</div>`,
           filename: domainFile,
           languageOptions: svelte,
-          errors: [{ messageId: "inlineStyle" }],
         },
       ],
+      invalid: [],
     });
   });
 });

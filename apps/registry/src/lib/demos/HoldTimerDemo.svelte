@@ -21,6 +21,7 @@
 		expired: 'The hold has expired.',
 		extend: 'Extend the hold',
 		extending: 'Extending the hold',
+		cannotExtend: 'This hold cannot be extended.',
 		advance: 'Advance 30 s',
 		end: 'Advance to the end',
 		expiries: 'Expiry reports',
@@ -33,6 +34,7 @@
 		expired: 'De reservering is verlopen.',
 		extend: 'Reservering verlengen',
 		extending: 'Bezig met verlengen',
+		cannotExtend: 'Deze reservering kan niet worden verlengd.',
 		advance: 'Verder 30 s',
 		end: 'Naar het einde',
 		expiries: 'Meldingen van verlopen',
@@ -42,7 +44,7 @@
 	const text = $derived(locale === 'nl' ? dutch : english);
 
 	function labelsFor(title: string): HoldTimerLabels {
-		return { title, remaining: text.remaining, warning: text.warning, expired: text.expired, extend: text.extend, extending: text.extending };
+		return { title, remaining: text.remaining, warning: text.warning, expired: text.expired, extend: text.extend, extending: text.extending, cannotExtend: text.cannotExtend };
 	}
 
 	const longTitle = 'Copy of the regional archive atlas held at the Central branch reading room for the local history programme';

@@ -78,7 +78,7 @@ Claimwick's expense screens show the pattern. The expense list and the expense r
 
 **Applies to:** artifact: component, route
 
-**Statement:** Every field and figure MUST format dates, numbers, and amounts through one locale that the frame derives from the reader's language and the product's region, never through the browser default, and a shared component MUST take pre-formatted strings or an explicit `locale` prop rather than formatting from a currency or locale literal it owns.
+**Statement:** Every field and figure, in a route or a shared component, MUST format dates, numbers, and amounts through one locale that the frame derives from the reader's language and the product's region and never through the browser default, taking pre-formatted strings or an explicit `locale` prop rather than formatting from a currency or locale literal the component owns.
 
 **Rationale:** The browser default follows the machine, not the reader: a shared workstation formats day-month for one reader and month-day for the next, and one of them misreads the date. One provided locale keeps every date order, decimal mark, and currency with the reader and the product. The [locale page](locale.md) owns the locale decision and the catalogs behind it.
 
@@ -86,7 +86,7 @@ Claimwick's expense screens show the pattern. The expense list and the expense r
 
 **Reviewed for:** Does every date, number, and amount render through the one provided locale with no browser-default formatting, and does any shared component format from a currency or locale literal it owns? Check each field and figure against the frame locale.
 
-### Receive Labels and Formatted Values From the Caller
+### Receive Labels and Formatted Values from the Caller
 
 **ID:** `litespec/core/ui-content#receive-labels-and-formatted-values-from-the-caller`
 
@@ -94,7 +94,7 @@ Claimwick's expense screens show the pattern. The expense list and the expense r
 
 **Applies to:** artifact: component
 
-**Statement:** A shared component MUST receive its visible chrome text through explicit label props with plain defaults and its amounts, counts, and totals as pre-formatted strings or under an explicit `locale` prop, and MUST NOT own a translation, a currency literal, or a locale literal for text its caller localizes.
+**Statement:** A shared component MUST receive its visible chrome text through explicit label props with plain defaults and its amounts, counts, and totals as pre-formatted strings or under an explicit `locale` prop, owning no translation, currency literal, or locale literal for text its caller localizes.
 
 **Rationale:** A shared component that owns its wording or its currency formatting breaks every localized caller at once: the caller must edit the component to translate one button or to show its own currency. Labels and formatted values passed by the caller keep one component usable in every language the product declares, and plain defaults keep an unlocalized caller working without extra props.
 

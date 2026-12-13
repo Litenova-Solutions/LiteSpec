@@ -895,7 +895,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Applies to:** artifact: any
 
-**Statement:** The YAML records MUST hold the full specification. An explanation file beside a record is an optional human note: no check requires one for any record type, and `litespec new` writes one only for the article types `research` and `decision`. When an explanation file is present, it MUST carry the fixed H2 sections of its record type in order and MUST add no fact beyond its record.
+**Statement:** Every YAML record MUST hold the full specification, and an explanation file beside a record is an optional human note that no check requires for any record type, that `litespec new` writes only for the article types `research` and `decision`, and that, when present, carries the fixed H2 sections of its record type in order and adds no fact beyond its record.
 
 **Rationale:** `litespec book` renders the human views from the YAML records, so a reader gets the full specification without a second file per record. An explanation file that restates its record helps a person who did not write it, but a required file on every record repeats fields in prose that then drifts from them. The fixed sections keep a present explanation in one shape, and the article types keep the scaffolded file because their reasoning is the record's main content.
 

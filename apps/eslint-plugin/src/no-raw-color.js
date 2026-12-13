@@ -1,6 +1,10 @@
 // The raw color refusal. Every color in the app comes from the theme in
 // app.css, so no other app file writes a hex color or a color function.
-// The ban covers every app file except app.css itself.
+// The ban covers every app file except app.css itself. A consumer that
+// holds a file which must write raw colors by design, such as a QR code
+// renderer or a canvas image generator, names that file in the
+// `allowFiles` option in its eslint.config.js instead of scattering inline
+// disables through the file.
 
 /**
  * The file name the rule runs on, with separators normalized.
@@ -19,6 +23,57 @@ function fileNameOf(context) {
  */
 function isThemeFile(fileName) {
   return fileName.endsWith("app.css");
+}
+
+/**
+ * Whether a normalized file name matches one `allowFiles` entry. An entry
+ * without a wildcard matches when it is the whole file name or a suffix of
+ * it at a path separator. An entry with a wildcard matches when each `*`
+ * stands for any text, tested against the whole file name and against each
+ * suffix that starts at a path separator, so an entry can name the part of
+ * the path the consumer owns.
+ * @param {string} fileName the normalized file name.
+ * @param {string} allowEntry the allow entry as written.
+ * @returns {boolean} true when the entry allows the file.
+ */
+function matchesAllowFileEntry(fileName, allowEntry) {
+  const entry = String(allowEntry).replace(/\\/g, "/");
+  if (entry === "") {
+    return false;
+  }
+  if (!entry.includes("*")) {
+    return (
+      fileName === entry ||
+      fileName.endsWith(entry.startsWith("/") ? entry : `/${entry}`)
+    );
+  }
+  let pattern = "";
+  for (let index = 0; index < entry.length; ) {
+    if (entry.startsWith("**/", index)) {
+      pattern += "(?:.*/)?";
+      index += 3;
+    } else if (entry.startsWith("**", index)) {
+      pattern += ".*";
+      index += 2;
+    } else if (entry[index] === "*") {
+      pattern += ".*";
+      index += 1;
+    } else {
+      pattern += entry[index].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      index += 1;
+    }
+  }
+  return new RegExp(`(^|/)${pattern}$`).test(fileName);
+}
+
+/**
+ * Whether a normalized file name is named in the `allowFiles` option.
+ * @param {string} fileName the normalized file name.
+ * @param {string[]} allowFiles the allow entries as written.
+ * @returns {boolean} true when an entry allows the file.
+ */
+function isAllowedFile(fileName, allowFiles) {
+  return allowFiles.some((allowEntry) => matchesAllowFileEntry(fileName, allowEntry));
 }
 
 /**
@@ -84,15 +139,25 @@ const noRawColor = {
   meta: {
     type: "problem",
     docs: {
-      description: "Refuse raw color literals in every app file except app.css.",
+      description:
+        "Refuse raw color literals in every app file except app.css and files named in the allowFiles option.",
     },
     messages: {
       rawColor: 'Raw color "{{color}}" bypasses the theme. Define the color in app.css instead.',
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          allowFiles: { type: "array", items: { type: "string" }, uniqueItems: true },
+        },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
-    if (isThemeFile(fileNameOf(context))) {
+    const fileName = fileNameOf(context);
+    if (isThemeFile(fileName) || isAllowedFile(fileName, context.options[0]?.allowFiles ?? [])) {
       return {};
     }
     const sourceCode = context.sourceCode ?? context.getSourceCode();

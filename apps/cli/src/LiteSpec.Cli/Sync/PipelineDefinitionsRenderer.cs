@@ -14,9 +14,10 @@ namespace LiteSpec.Cli.Sync;
 ///     definition classes, each built from the record's access, audit and idempotency
 ///     facts so a record update regenerates the declarations instead of leaving the
 ///     scaffold-once copies stale. The file lands in the Definitions folder of the use
-///     case Application folder the scaffold renders, under the aggregate plural folder
-///     when the use case belongs to an aggregate and directly under Application when
-///     it is module-level. A hand-written definition class in a non-generated file of
+///     case Application folder the scaffold renders, under
+///     <c>Application/UseCases/{Aggregates}/{Stem}/</c> when the use case belongs to an
+///     aggregate and under <c>Application/UseCases/Module/{Stem}/</c> when it is
+///     module-level. A hand-written definition class in a non-generated file of
 ///     the use case folder or its Definitions folder suppresses the generated class
 ///     of the same concern, so the two never duplicate one type.
 /// </summary>
@@ -25,8 +26,10 @@ static class PipelineDefinitionsRenderer
 {
     /// <summary>
     ///     Collects one generated definitions file per use case that declares a pipeline
-    ///     position: a command or query record, under the aggregate folder when an
-    ///     aggregate holds the use case and directly under Application when none does.
+    ///     position: a command or query record, under
+    ///     <c>Application/UseCases/{Aggregates}/{Stem}/Definitions/</c> when an aggregate
+    ///     holds the use case and under
+    ///     <c>Application/UseCases/Module/{Stem}/Definitions/</c> when none does.
     ///     A concern whose definition class a non-generated C# file in the use case
     ///     folder or its Definitions folder already defines is left to that hand-written
     ///     file: the generated file omits that class, and when every declared concern
@@ -69,12 +72,12 @@ static class PipelineDefinitionsRenderer
             var segment = AggregateSegmentOf(model, record);
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var appNamespace = segment is null
-                ? $"{moduleNamespace}.Application.{stem}"
-                : $"{moduleNamespace}.Application.{segment}.{stem}";
+                ? $"{moduleNamespace}.Application.UseCases.Module.{stem}"
+                : $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var folder = segment is null
-                ? Path.Combine(moduleFolder, "Application", stem, "Definitions")
-                : Path.Combine(moduleFolder, "Application", segment, stem, "Definitions");
+                ? Path.Combine(moduleFolder, "Application", "UseCases", "Module", stem, "Definitions")
+                : Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Definitions");
             var handWritten = HandWrittenConcerns(message, folder);
 
             if (declared.All(concern => handWritten.Contains(concern)))

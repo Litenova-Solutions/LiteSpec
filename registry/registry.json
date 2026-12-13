@@ -4773,6 +4773,9 @@
       "type": "registry:lib",
       "title": "LiteSpec Check-In Helpers",
       "description": "Pure helpers of the check-in panel and the sync status: the closed outcome of a door check, the queue of checks made offline, the sync summary, the normalized code and the scan support test. Owned by the check-in extension.",
+      "registryDependencies": [
+        "litespec-status-badge"
+      ],
       "files": [
         {
           "path": "registry/blocks/check-in-helpers.ts",

@@ -249,6 +249,7 @@
 </script>
 
 <div class={cn('@container grid min-w-0 gap-tight', className)}>
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable region is focusable so keyboard users can scroll it -->
 	<div role="region" tabindex="0" aria-labelledby={captionId} class="relative min-w-0 overflow-x-auto overflow-y-hidden">
 		<!-- The explicit roles keep the table semantics when the layout below the 2xl container width draws each line as a block. -->
 		<!-- svelte-ignore a11y_no_redundant_roles -->

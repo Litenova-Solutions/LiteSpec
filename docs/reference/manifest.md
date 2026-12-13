@@ -88,7 +88,7 @@ What the field drives:
 | `public-surfaces` | `docs/packs/svelte/ext/public-surfaces.md` | `project` | none |
 | `check-in` | `docs/packs/svelte/ext/check-in.md` | `project` | none |
 
-Each entry holds `path` with the optional `activationScope`, `applicableKinds`, and `switchesOn`. The path is the extension page under `docs/ext/`, and the file name is the extension id. The scope is `project` for a selection covering the whole project, or `local` for one covering the named records. The kinds name the record types a local extension applies to, such as `use-case` and `flow` for `realtime`. `switchesOn` names the record types a selection turns on, such as `setting` and `runbook` for `delivery`. The [extensions index](../ext/README.md) lists each extension with its activation criterion.
+Each entry holds `path` with the optional `activationScope`, `applicableKinds`, and `switchesOn`. The path is the extension page: `docs/ext/<id>.md` for `delivery`, `ai-mcp`, `compat`, `realtime`, and `plans`, and `docs/packs/svelte/ext/<id>.md` for `public-surfaces` and `check-in`, with the file name as the extension id. The scope is `project` for a selection covering the whole project, or `local` for one covering the named records. The kinds name the record types a local extension applies to, such as `use-case` and `flow` for `realtime`. `switchesOn` names the record types a selection turns on, such as `setting` and `runbook` for `delivery`. The [extensions index](../ext/README.md) lists each extension with its activation criterion.
 
 What the field drives:
 
@@ -261,7 +261,7 @@ What the pins drive:
 
 - Resolution: every SDK, framework, and package version resolves from the manifest. `litespec/core/principles#locate-package-versions-in-the-manifest` points to the pins over prose, examples, and agent memory.
 - UI validation: `litespec model check` reads the pinned npm packages and the registry below when it checks each frontend boundary.
-- Floor: the outbox, auditing and problem details provisions need the LiteBus packages pinned at `8.0.0-preview.9`.
+- Floor: the outbox, auditing and problem details provisions need the LiteBus packages pinned at `8.0.0-preview.19`.
 
 ### UI Baselines
 
@@ -277,14 +277,13 @@ The `uiBaseline` object pins the controlled Svelte baseline. The tables below li
 | `cssVariables` | `true` |
 | `baseColor` | `neutral` |
 | `theme` | `neutral` |
+| `chartColor` | `neutral` |
 | `font` | `geist` |
 | `fontHeading` | `inherit` |
-| `icons` | `lucide` |
 | `radius` | `default` |
 | `menuAccent` | `subtle` |
 | `menuColor` | `default` |
 | `componentsStyle` | `base-nova` |
-| `sourceModel` | `shared-ui-package` |
 | `nativeBoundary` | `separate-platform-profile` |
 
 The `registry` block names the component source. The table below lists its three fields.
@@ -295,10 +294,10 @@ The `registry` block names the component source. The table below lists its three
 | `url` | `https://shadcn-svelte.com/registry` |
 | `allowAdditional` | `true` |
 
-`litespec model check` checks each frontend boundary against the baseline. `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source` covers the registry blocks, and `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry` covers the upstream primitives. The portable block registry lives in `registry/registry.json`, and no consumer check reads it.
+`litespec model check` checks each frontend boundary against the baseline. `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source` covers the registry blocks, and `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry` covers the upstream primitives. The portable UI Registry lives in `registry/registry.json`, and no consumer check reads it.
 
 ## Notes
 
 The field lists follow `schemas/litespec-manifest.schema.yaml` and the values follow `litespec.manifest.yaml` at version `7.0.0`. The selection behavior follows `apps/model/src/LiteSpec.Standards/Pages/StackSelection.cs`, and the manifest checks follow `apps/maintain/src/LiteSpec.Maintain/Validate/Repository/ManifestValidator.cs`.
 
-The consumer checks follow `apps/cli/src/LiteSpec.Cli/Model/Consumer/ProjectFileChecks.cs`, and the baseline checks follow `apps/cli/src/LiteSpec.Cli/Model/Ui/UiValidator.cs`. All five extensions live under `docs/ext/`, one page per extension id.
+The consumer checks follow `apps/cli/src/LiteSpec.Cli/Model/Consumer/ProjectFileChecks.cs`, and the baseline checks follow `apps/cli/src/LiteSpec.Cli/Model/Ui/UiValidator.cs`. All seven extensions live one page per extension id: five under `docs/ext/` and `public-surfaces` and `check-in` under `docs/packs/svelte/ext/`.

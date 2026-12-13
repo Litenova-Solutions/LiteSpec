@@ -23,7 +23,7 @@
 				]
 	);
 
-	const selectItems: AttentionChipItem[] = [
+	const selectItems: AttentionChipItem[] = $derived([
 		{
 			id: 'drafts',
 			label: 'Draft expenses',
@@ -39,7 +39,7 @@
 			onSelect: () => (status = 'Opened the expenses with missing receipts from the chip button.')
 		},
 		{ id: 'policy', label: 'Policy updates', tone: 'info' }
-	];
+	]);
 </script>
 
 <div class="space-y-6">

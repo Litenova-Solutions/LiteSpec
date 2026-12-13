@@ -451,18 +451,42 @@ internal static class GraphChecks
     /// <summary>
     ///     Reports a command writing an aggregate without citing an invariant governing that aggregate
     ///     when fewer writers miss the rule than cite it. Only invariants qualify: any other kind is
-    ///     cited per command by nature, while an invariant holds on every change.
+    ///     cited per command by nature, while an invariant holds on every change. A command that only
+    ///     steps of a tenant-erasure process run is exempt and counts in neither the citing nor the
+    ///     missing writers, so its writes do not skew the sibling counts.
     /// </summary>
     /// <param name="model">The loaded project model that holds every use case, rule and aggregate.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckSiblingRule(ProjectModel model, List<Finding> findings)
     {
         var applied = AppliedByUseCase(model);
+        var tenantErasureSteps = ProcessStepChecks.TenantErasureSteps(model);
+        var otherProcessSteps = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var process in model.Records.Where(record =>
+            !record.Derived && record.Type == RecordTypes.Process && record.Field(RecordFields.Erases) != "tenant"))
+        {
+            foreach (var step in ProcessStepChecks.StepsOf(process))
+            {
+                if (step.Runs.Length > 0)
+                {
+                    otherProcessSteps.Add(Identifiers.BaseId(step.Runs));
+                }
+            }
+        }
+
         var writers = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
 
         foreach (var useCase in model.Records.Where(record =>
             record.Type == RecordTypes.UseCase && record.Field(RecordFields.Kind) == "command"))
         {
+            var useCaseId = Identifiers.BaseId(useCase.Id);
+
+            if (tenantErasureSteps.Contains(useCaseId, StringComparer.Ordinal) && !otherProcessSteps.Contains(useCaseId, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
             foreach (var written in useCase.Ids(RecordFields.Writes))
             {
                 if (!writers.TryGetValue(written, out var commands))

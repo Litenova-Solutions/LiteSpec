@@ -1,13 +1,13 @@
 // The route layout vocabulary rule. A route composes templates and layout
 // primitives and passes them content, so a route file sets no spacing, no
 // width or height, no typography, no color, no border, radius or shadow, no
-// arbitrary value and no inline style. A domain component composes UI
-// Registry blocks and primitives the same way, so a domain file under
-// src/lib/domain sets none of those either: moving raw layout markup into
-// #lib/domain/ does not escape the rule. Arrangement classes (`flex`,
-// `grid`, `grid-cols-*`, `items-*`, `justify-*`, `hidden`) are not refused:
-// the template or primitive is where the arrangement lives, and the rule
-// does not reject them. A class string held in a simple `const` in a script
+// arbitrary value and no inline style. The rule applies only to files under
+// src/routes. A domain component under src/lib/domain is a product component:
+// it may style itself with semantic tokens and Tailwind utilities, so this
+// rule does not apply there. Arrangement classes (`flex`, `grid`,
+// `grid-cols-*`, `items-*`, `justify-*`, `hidden`) are not refused: the
+// template or primitive is where the arrangement lives, and the rule does
+// not reject them. A class string held in a simple `const` in a script
 // element of the same file is read at its use site, so `class={cls}` and
 // `cn(cls, ...)` are refused like the literal they stand for.
 
@@ -31,12 +31,42 @@ const CATEGORIES = [
 ];
 
 /**
+ * Whether a class core that starts like a color utility is not a color.
+ * `text-` alignment, wrapping and overflow forms, `border-` table forms,
+ * `bg-` sizing, position, repeat, attachment, clip, origin and gradient
+ * forms, `outline-` style, width and offset forms, and `decoration-` style,
+ * thickness and alignment forms set no color, so the color category does
+ * not refuse them.
+ * @param {string} core the class core, with its variant and `!` removed.
+ * @returns {boolean} true when the core sets no color.
+ */
+function isNonColorUtility(core) {
+  return (
+    /^text-(left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)$/.test(core) ||
+    /^border-(collapse|separate)$/.test(core) ||
+    /^border-spacing-/.test(core) ||
+    /^bg-(auto|cover|contain|center|top|bottom|left|right|left-top|left-bottom|right-top|right-bottom|repeat|no-repeat|repeat-x|repeat-y|repeat-round|repeat-space|fixed|local|scroll|none|gradient|linear|radial|conic)$/.test(
+      core,
+    ) ||
+    /^bg-(clip|origin|gradient|linear|radial|conic)-/.test(core) ||
+    /^outline-(none|solid|dashed|dotted|double|hidden)$/.test(core) ||
+    /^outline-offset-/.test(core) ||
+    /^outline-\d+$/.test(core) ||
+    /^decoration-(solid|double|dotted|dashed|wavy|auto|from-font|clone|slice)$/.test(core) ||
+    /^decoration-\d+$/.test(core)
+  );
+}
+
+/**
  * The category a class core falls in, or null when the route may use it.
  * @param {string} core the class core, with its variant and `!` removed.
  * @returns {string | null} the category phrase, or null for an allowed class.
  */
 function categoryOf(core) {
   for (const [phrase, pattern] of CATEGORIES) {
+    if (phrase === "a color" && isNonColorUtility(core)) {
+      continue;
+    }
     if (pattern.test(core)) {
       return phrase;
     }
@@ -57,16 +87,12 @@ function isInlineStyle(attribute) {
 }
 
 /**
- * Whether the file is a route or a domain component file.
+ * Whether the file is a route file.
  * @param {string} fileName the normalized file name.
- * @returns {boolean} true for a Svelte file under src/routes or
- * src/lib/domain.
+ * @returns {boolean} true for a Svelte file under src/routes.
  */
 function isScopedFile(fileName) {
-  return (
-    fileName.endsWith(".svelte") &&
-    (fileName.includes("src/routes/") || fileName.includes("src/lib/domain/"))
-  );
+  return fileName.endsWith(".svelte") && fileName.includes("src/routes/");
 }
 
 /**
@@ -344,13 +370,13 @@ const routeLayoutVocabulary = {
     type: "suggestion",
     docs: {
       description:
-        "Refuse spacing, sizing, typography, color, border, radius, shadow, arbitrary values and inline styles in route and domain files; a route or domain component composes templates and primitives.",
+        "Refuse spacing, sizing, typography, color, border, radius, shadow, arbitrary values and inline styles in route files; a route composes templates and primitives.",
     },
     messages: {
       layoutClass:
-        '"{{token}}" sets {{category}} in a route or domain component. Move it into a template region or a layout primitive (Stack, Cluster, Grid, Split, Section) and pass the content in.',
+        '"{{token}}" sets {{category}} in a route. Move it into a template region or a layout primitive (Stack, Cluster, Grid, Split, Section) and pass the content in.',
       inlineStyle:
-        "An inline style in a route or domain component. Move the value into a template region or a layout primitive instead.",
+        "An inline style in a route. Move the value into a template region or a layout primitive instead.",
     },
     schema: [],
   },

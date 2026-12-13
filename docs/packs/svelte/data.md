@@ -235,7 +235,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: route
 
-**Statement:** A list MUST page on the server when its rows live on the server, binding its page index, page size, total count, and controlled sort to the server answer, and MUST page in the client through `createClientTableQuery` only when the whole bounded dataset already sits in memory, with no client slicing of a server page presented as a total and no `hasMore` on the client query.
+**Statement:** A list MUST page on the server when its rows live on the server, binding its page index, page size, total count, and controlled sort to the server answer, and page in the client through `createClientTableQuery` only when the whole bounded dataset already sits in memory, with no client slicing of a server page presented as a total and no `hasMore` on the client query.
 
 **Rationale:** A server page holds only the rows the server sent, so slicing it client side counts the page instead of the result set and hides every later row behind a wrong total. A held dataset has the opposite shape: its client query derives honest filtered, sorted, and paged rows from rows already present, and asking it for a next server page names a page that does not exist.
 

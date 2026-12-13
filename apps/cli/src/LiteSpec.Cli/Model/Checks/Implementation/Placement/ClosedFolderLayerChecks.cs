@@ -652,6 +652,9 @@ internal static partial class ClosedFolderChecks
         .Where(suffix => suffix is "Handler.cs" or "Validator.cs" or "Parser.cs" or "Mappings.cs")
         .ToArray();
 
+    /// <summary>The pipeline concerns a hand-written definition file in a Definitions folder names: each file is the use case message with one concern and the Definition suffix.</summary>
+    private static readonly string[] PipelineDefinitionConcerns = ["Audit", "Authorization", "Idempotency", "Tenancy"];
+
     /// <summary>Reports the layout of one Application use case folder: any subfolder outside Inputs, Outputs and Definitions, each message or result beside the actor, each invented helper or flat sub-type, and each nested record inside its messages and results. Inputs, Outputs and Definitions are the only allowed homes for sub-types, and each exists only when it holds a part.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under Application UseCases.</param>
@@ -789,7 +792,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every definition file under one Application Definitions folder that names no use case pipeline definition: the folder holds audit, authorization, idempotency and tenancy definitions under the use case name.</summary>
+    /// <summary>Reports every definition file under one Application Definitions folder that names no use case pipeline definition: the folder holds audit, authorization, idempotency and tenancy definitions under the use case name, each hand-written in its own file or together in the synced generated definitions file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="definitions">The absolute Definitions folder under an Application use case folder.</param>
     /// <param name="useCase">The use case folder name as written on disk.</param>
@@ -801,17 +804,20 @@ internal static partial class ClosedFolderChecks
         foreach (var file in ChildFiles(definitions))
         {
             var fileName = Path.GetFileName(file);
-            var message = fileName.StartsWith(useCase + "Command", StringComparison.Ordinal)
-                || fileName.StartsWith(useCase + "Query", StringComparison.Ordinal);
+            var generated = string.Equals(fileName, useCase + "CommandDefinitions.generated.cs", StringComparison.Ordinal)
+                || string.Equals(fileName, useCase + "QueryDefinitions.generated.cs", StringComparison.Ordinal);
+            var handWritten = PipelineDefinitionConcerns.Any(concern =>
+                string.Equals(fileName, useCase + "Command" + concern + "Definition.cs", StringComparison.Ordinal)
+                || string.Equals(fileName, useCase + "Query" + concern + "Definition.cs", StringComparison.Ordinal));
 
-            if (!message || !fileName.EndsWith("Definition.cs", StringComparison.Ordinal))
+            if (!generated && !handWritten)
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Definitions/', which holds only '{useCase}(Command|Query)(Audit|Authorization|Idempotency|Tenancy)Definition.cs'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Definitions/', which holds only '{useCase}(Command|Query)(Audit|Authorization|Idempotency|Tenancy)Definition.cs' and '{useCase}(Command|Query)Definitions.generated.cs'.", file, 1, null));
             }
         }
     }
 
-    /// <summary>Reports the layout of one WebApi use case folder: any subfolder outside Requests and Responses, each file outside the endpoint, each request or response beside the endpoint, each Mcp tool inside WebApi, and each nested record inside its transport models. Requests and Responses are the only allowed homes for transport sub-types, and each exists only when it holds a part.</summary>
+    /// <summary>Reports the layout of one WebApi use case folder: any subfolder outside Requests and Responses, each file outside the endpoint and its endpoint contract, each request or response beside the endpoint, each Mcp tool inside WebApi, and each nested record inside its transport models. Requests and Responses are the only allowed homes for transport sub-types, and each exists only when it holds a part.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under WebApi.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -843,6 +849,8 @@ internal static partial class ClosedFolderChecks
         CheckUngrouped(config, useCase, ChildFolders(useCase), "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"]);
 
         var endpoint = name + "Endpoint.cs";
+        var endpointContract = name + "EndpointContract.generated.cs";
+        var handWrittenEndpointContract = name + "EndpointContract.cs";
 
         foreach (var file in ChildFiles(useCase))
         {
@@ -863,9 +871,15 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (string.Equals(fileName, endpointContract, StringComparison.Ordinal)
+                || string.Equals(fileName, handWrittenEndpointContract, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             if (!string.Equals(fileName, endpoint, StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in use case '{name}', which holds only '{endpoint}', 'Requests/' and 'Responses/'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in use case '{name}', which holds only '{endpoint}', '{endpointContract}', 'Requests/' and 'Responses/'.", file, 1, null));
                 continue;
             }
 

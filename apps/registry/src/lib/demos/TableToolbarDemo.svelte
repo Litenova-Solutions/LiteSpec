@@ -111,11 +111,19 @@
 
 	// The amount range is applied to the rows before the query sees them, so the
 	// range uses the exact decimal comparison in table-toolbar-helpers.ts.
-	let range = $state<RangeApplied>(stress ? { min: '100', max: '1000' } : clearedRange());
+	function initialRange(): RangeApplied {
+		return stress ? { min: '100', max: '1000' } : clearedRange();
+	}
+
+	let range = $state<RangeApplied>(initialRange());
 	const rangedRows = $derived(allRows.filter((row) => isInRange(row.amount, range)));
 
 	// One query owns the search, the facet selections and the paging. The stage
 	// facet is the view tab.
+	function initialFacets(): Record<string, string[]> {
+		return { status: stress ? longStatuses.slice(0, 3).map((entry) => entry.label) : ['Approved'] };
+	}
+
 	const query = createClientTableQuery<ExpenseRow>({
 		rows: () => rangedRows,
 		searchText: (row) => [row.item, row.reference, row.category, row.status],
@@ -125,7 +133,7 @@
 			{ id: 'owner', values: (row) => row.owner },
 			{ id: 'stage', values: (row) => row.stage }
 		],
-		initialFacets: { status: stress ? longStatuses.slice(0, 3).map((entry) => entry.label) : ['Approved'] },
+		initialFacets: initialFacets(),
 		pageSize: 10
 	});
 
@@ -150,7 +158,7 @@
 	}
 
 	// Each group id names its key, its label and the order of its groups.
-	const groupers: Record<string, { key: (row: ExpenseRow) => string; label?: (key: string) => string; order: readonly string[] }> = {
+	const groupers = $derived<Record<string, { key: (row: ExpenseRow) => string; label?: (key: string) => string; order: readonly string[] }>>({
 		category: { key: (row) => row.category, order: categories },
 		status: { key: (row) => row.status, order: statuses.map((entry) => entry.label) },
 		'amount-band': {
@@ -158,7 +166,7 @@
 			label: bandLabel,
 			order: ['under-100', 'mid-band', 'over-1000']
 		}
-	};
+	});
 
 	const groupOptions: TableGroupOption[] = [
 		{ id: 'category', label: 'Category' },

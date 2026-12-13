@@ -143,7 +143,13 @@ static class NodeFrontendReader
         }
     }
 
-    /// <summary>Runs the Node reader bundle for the web frontends and captures its output and error text.</summary>
+    /// <summary>
+    ///     Runs the Node reader bundle for the web frontends and captures its output and error text.
+    ///     <see cref="ProcessRunner.Capture"/> drains standard output and standard error concurrently
+    ///     while the request is written, so a large response cannot deadlock on a full pipe buffer,
+    ///     and a reader that exits before reading its input surfaces here as its exit code and error
+    ///     text instead of a broken pipe on standard input.
+    /// </summary>
     /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
     /// <param name="web">The web frontends the reader is asked for.</param>
     /// <param name="bundle">The reader bundle path to run.</param>
@@ -161,10 +167,22 @@ static class NodeFrontendReader
 
         if (result.Status != 0)
         {
-            var first = result.Error.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
+            // The first lines carry the cause; a startup failure can put its
+            // reason after a short first line, so keep more than the first line
+            // and bound the length recorded on every frontend.
+            var detail = string.Join(
+                " ",
+                result.Error.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(line => line.Trim())
+                    .Take(3));
+
+            if (detail.Length > 300)
+            {
+                detail = detail[..300].TrimEnd() + "...";
+            }
 
             throw new ReaderFailure(
-                $"the TypeScript reader exited with code {result.Status}" + (first.Length > 0 ? $": {first}" : "."));
+                $"the TypeScript reader exited with code {result.Status}" + (detail.Length > 0 ? $": {detail}" : "."));
         }
 
         return (result.Stdout, result.Error);
