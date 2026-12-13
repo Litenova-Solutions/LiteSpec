@@ -63,6 +63,38 @@
         }
       }
     },
+    "/api/expenses/{expenseId}": {
+      "parameters": [
+        {
+          "name": "expenseId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read one expense with its state, amount, submission time and approval.",
+        "operationId": "readExpense",
+        "x-litespec-use-case": "use-case/spending.read-expense",
+        "responses": {
+          "200": {
+            "description": "The expense.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadExpenseResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No expense answers the identity."
+          }
+        }
+      }
+    },
     "/api/expenses/{expenseId}:approve": {
       "parameters": [
         {
@@ -517,6 +549,51 @@
           },
           "instance": {
             "type": "string"
+          }
+        }
+      },
+      "ReadExpenseResponse": {
+        "type": "object",
+        "required": [
+          "expenseId",
+          "description",
+          "state",
+          "amount",
+          "submittedAt"
+        ],
+        "properties": {
+          "expenseId": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "submittedAt": {
+            "type": "string"
+          },
+          "approval": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "approvedAt",
+              "approvedBy"
+            ],
+            "properties": {
+              "approvedAt": {
+                "type": "string"
+              },
+              "approvedBy": {
+                "type": "string"
+              }
+            }
           }
         }
       },

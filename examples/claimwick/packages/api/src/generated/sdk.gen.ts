@@ -18,6 +18,8 @@ import type {
   RefuseExpenseData,
   RefuseExpenseResponse,
   ReimburseExpenseData,
+  ReadExpenseData,
+  ReadExpenseResponse,
   ReimburseExpenseResponse,
   SubmitExpenseData,
   SubmitExpenseResponse,
@@ -32,6 +34,12 @@ export const submitExpense = <ThrowOnError extends boolean = false>(options: Opt
 export const listExpenses = <ThrowOnError extends boolean = false>(options: Options<ListExpensesData, ThrowOnError> = {}) =>
   (options.client ?? client).get<ListExpensesResponse, unknown, ThrowOnError>({
     url: "/api/expenses",
+    ...options,
+  });
+
+export const readExpense = <ThrowOnError extends boolean = false>(options: Options<ReadExpenseData, ThrowOnError>) =>
+  (options.client ?? client).get<ReadExpenseResponse, unknown, ThrowOnError>({
+    url: `/api/expenses/${options.path?.expenseId}`,
     ...options,
   });
 

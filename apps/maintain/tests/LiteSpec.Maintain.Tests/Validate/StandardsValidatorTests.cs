@@ -447,6 +447,9 @@ public sealed partial class StandardsValidatorTests
             MaintainerDiagnostics.Codes.ScopeNarrow,
             MaintainerDiagnostics.Codes.ScopeValue,
             MaintainerDiagnostics.Codes.StrengthLine,
+            MaintainerDiagnostics.Codes.RegistryExtensionDependency,
+            MaintainerDiagnostics.Codes.RegistryExtensionListing,
+            MaintainerDiagnostics.Codes.RegistryExtensionUnknown,
         };
 
         foreach (var code in StandardsValidator.StableDiagnosticCodes)

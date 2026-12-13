@@ -27,8 +27,8 @@ export const screens = {
     archetype: "list",
     template: "ListPage",
     href: (): string => "/expenses",
-    offers: ["use-case/spending.list-expenses", "use-case/spending.submit-expense"] as const,
-    permissions: ["permission/list-expenses", "permission/request-expense"] as const,
+    offers: ["use-case/spending.list-expenses"] as const,
+    permissions: ["permission/list-expenses"] as const,
     states: ["first-use", "no-results", "loading", "error"] as const,
     columns: [
       { name: "expenseId", kind: "id" },
@@ -81,8 +81,8 @@ export const screens = {
     archetype: "detail",
     template: "DetailPage",
     href: (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}`,
-    offers: ["use-case/spending.approve-expense", "use-case/spending.attach-receipt", "use-case/spending.list-expenses", "use-case/spending.read-expense", "use-case/spending.refuse-expense", "use-case/spending.reimburse-expense"] as const,
-    permissions: ["permission/approve-expense", "permission/list-expenses", "permission/post-reimbursement", "permission/read-expense", "permission/request-expense"] as const,
+    offers: ["use-case/spending.attach-receipt", "use-case/spending.read-expense", "use-case/spending.reimburse-expense"] as const,
+    permissions: ["permission/post-reimbursement", "permission/read-expense", "permission/request-expense"] as const,
     states: ["loading", "not-found", "refused"] as const,
     detail: {
       read: "use-case/spending.read-expense",
@@ -91,6 +91,8 @@ export const screens = {
         { name: "expenseId", kind: "id" },
         { name: "description", kind: "text" },
         { name: "state", kind: "text" },
+        { name: "amount", kind: "money" },
+        { name: "submittedAt", kind: "date-time" },
       ] as const,
     } as const,
     leadsTo: {
@@ -105,9 +107,9 @@ export const screens = {
     archetype: "workbench",
     template: "WorkbenchPage",
     href: (params: { expenseId: string | number }): string => `/expenses/${params.expenseId}/decision`,
-    offers: ["use-case/spending.approve-expense", "use-case/spending.list-expenses", "use-case/spending.read-expense", "use-case/spending.refuse-expense"] as const,
-    permissions: ["permission/approve-expense", "permission/list-expenses", "permission/read-expense"] as const,
-    states: ["loading", "not-found", "refused"] as const,
+    offers: ["use-case/spending.approve-expense", "use-case/spending.read-expense", "use-case/spending.refuse-expense"] as const,
+    permissions: ["permission/approve-expense", "permission/read-expense"] as const,
+    states: ["loading", "not-found", "refused", "error"] as const,
     workbench: {
       read: "use-case/spending.read-expense",
       identity: "expenseId",
@@ -115,18 +117,20 @@ export const screens = {
         { name: "expenseId", kind: "id" },
         { name: "description", kind: "text" },
         { name: "state", kind: "text" },
+        { name: "amount", kind: "money" },
+        { name: "submittedAt", kind: "date-time" },
       ] as const,
       decisions: [
         {
           command: "use-case/spending.approve-expense",
           fields: [
-            { name: "expense", kind: "id", required: true, identifies: "aggregate/spending.expense" },
+            { name: "expense", kind: "id", required: true, identifies: "aggregate/spending.expense", fromRoute: "expenseId" },
           ] as const,
         },
         {
           command: "use-case/spending.refuse-expense",
           fields: [
-            { name: "expense", kind: "id", required: true, identifies: "aggregate/spending.expense" },
+            { name: "expense", kind: "id", required: true, identifies: "aggregate/spending.expense", fromRoute: "expenseId" },
             { name: "reason", kind: "text", required: true },
           ] as const,
         },
@@ -148,7 +152,7 @@ export const screens = {
     form: {
       command: "use-case/spending.erase-personal-data",
       fields: [
-        { name: "expense", kind: "id", required: true, identifies: "aggregate/spending.expense" },
+        { name: "expense", kind: "id", required: true, identifies: "aggregate/spending.expense", fromRoute: "expenseId" },
       ] as const,
     } as const,
     leadsTo: {

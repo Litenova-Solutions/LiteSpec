@@ -5,6 +5,12 @@
 		type WorkbenchRecord,
 		type WorkbenchRefusal
 	} from '#blocks/WorkbenchPage.svelte';
+	import ReconciliationMatcher, {
+		type LedgerEntry,
+		type Match,
+		type ReconciliationMatcherLabels,
+		type StatementLine
+	} from '#blocks/ReconciliationMatcher.svelte';
 	import type { FormValues, TemplateCommand, TemplateState } from '#blocks/template-helpers.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -119,6 +125,7 @@
 			}
 		},
 		submitting: 'Sending the decision',
+		retry: 'Try again',
 		errorSummaryTitle: 'There is a problem with this decision',
 		leave: {
 			title: 'Leave without deciding?',
@@ -146,12 +153,62 @@
 		{ id: 'history', label: 'History' }
 	];
 
+	// The matcher the workspace draws: one exact pair, one line split over two entries, one line with no entry.
+	const lines: StatementLine[] = [
+		{ id: 'bank-1', date: '2026-12-02', reference: 'Card payment Lisbon lunch', amount: '86.40', currency: 'EUR' },
+		{ id: 'bank-2', date: '2026-12-03', reference: 'Hotel Porto two nights', amount: '182.00', currency: 'EUR' },
+		{ id: 'bank-3', date: '2026-12-09', reference: 'Bank charge', amount: '9.99', currency: 'EUR' }
+	];
+	const entries: LedgerEntry[] = [
+		{ id: 'exp-1', date: '2026-12-02', reference: 'Client lunch, Lisbon', amount: '86.40', currency: 'EUR', account: 'Meals' },
+		{ id: 'exp-2', date: '2026-12-03', reference: 'Hotel, night 1', amount: '91.00', currency: 'EUR', account: 'Lodging' },
+		{ id: 'exp-3', date: '2026-12-04', reference: 'Hotel, night 2', amount: '91.00', currency: 'EUR', account: 'Lodging' }
+	];
+
+	const matcherLabels: ReconciliationMatcherLabels = {
+		caption: 'Statement lines and expense entries',
+		lines: 'Statement lines',
+		entries: 'Expense entries',
+		showLines: 'Statement lines',
+		showEntries: 'Expense entries',
+		selectedLine: 'Selected line',
+		noSelectedLine: 'Select a statement line to see its suggestion.',
+		suggested: 'Suggested',
+		noSuggestion: 'No entry has this exact amount and currency.',
+		matched: 'Matched',
+		actions: 'Actions for the selected line',
+		accept: 'Accept suggestion',
+		match: 'Match selected',
+		matchNeedsEntries: 'Select one or more entries to match.',
+		matchMixedCurrency: 'The line and the entries have different currencies.',
+		matchBlocked: (difference) => `The entries differ from the line by ${difference}.`,
+		create: 'Create entry',
+		unmatch: 'Unmatch',
+		matchedCount: (count) => `${count} lines matched`,
+		unmatchedCount: (count) => `${count} lines unmatched`,
+		difference: 'Difference',
+		differenceMixed: 'Unmatched items in more than one currency.',
+		accepted: (reference) => `Accepted the suggestion for ${reference}.`,
+		matchedAnnouncement: (reference, count) => `Matched ${reference} to ${count} ${count === 1 ? 'entry' : 'entries'}.`,
+		unmatchedAnnouncement: (reference) => `Unmatched ${reference}.`,
+		loading: 'Loading the statement.',
+		empty: 'Nothing to match.',
+		error: 'The statement could not be loaded.',
+		none: 'No amount'
+	};
+
 	const states: readonly TemplateState[] = ['ready', 'loading', 'not-found', 'forbidden', 'refused', 'submitting', 'error'];
 	let chosen = $state<TemplateState>('ready');
 	let withDocument = $state(true);
+	let withMatcher = $state(false);
 	let modeId = $state('receipt');
 	let decision = $state<string | undefined>(undefined);
 	let status = $state('');
+
+	// The matches the route holds, and the copy the server saved on the last send.
+	let matches = $state<Match[]>([]);
+	let savedMatches = $state<Match[]>([]);
+	const matchesDirty = $derived(JSON.stringify(matches) !== JSON.stringify(savedMatches));
 
 	let values = $state<Record<string, FormValues>>({
 		[approve]: { owner: '', amount: '' },
@@ -166,6 +223,7 @@
 	);
 
 	function onDecide(command: string, draft: FormValues): void {
+		savedMatches = $state.snapshot(matches) as Match[];
 		status = `Decision sent: ${command}, with ${Object.keys(draft).length} fields.`;
 	}
 </script>
@@ -179,14 +237,27 @@
 	<Button size="sm" variant={withDocument ? 'default' : 'outline'} aria-pressed={withDocument} onclick={() => (withDocument = !withDocument)}
 		>Document</Button
 	>
+	<Button size="sm" variant={withMatcher ? 'default' : 'outline'} aria-pressed={withMatcher} onclick={() => (withMatcher = !withMatcher)}
+		>Matcher</Button
+	>
 </div>
+
+{#snippet matcherWorkspace()}
+	<ReconciliationMatcher
+		{lines}
+		{entries}
+		bind:matches
+		labels={matcherLabels}
+		moneyPattern="code-and-the-currency-s-own-decimals"
+	/>
+{/snippet}
 
 <div class="mt-3">
 	<WorkbenchPage
 		{contract}
 		entryFormats={{ money: 'code-and-the-currency-s-own-decimals', moment: 'one-form-per-table-with-the-zone-stated-once' }}
 		{labels}
-		{record}
+		record={withMatcher ? null : record}
 		bind:values
 		{refusal}
 		bind:decision
@@ -197,6 +268,9 @@
 		bind:modeId
 		backHref="#requests"
 		{onDecide}
+		onRetry={() => (status = 'Retried the record from the error state.')}
+		workspace={withMatcher ? matcherWorkspace : undefined}
+		workspaceDirty={withMatcher && matchesDirty}
 	>
 		{#snippet documentBody()}
 			{#if withDocument}

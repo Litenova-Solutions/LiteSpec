@@ -1,6 +1,10 @@
 <script lang="ts" module>
 	import type { ComboboxOption } from './Combobox.svelte';
-	import type { MoneyPattern } from './value-format.js';
+	import type { FileUploadHooks, FileUploadLabels } from './FileUpload.svelte';
+	import type { LineItemsEditorLabels } from './LineItemsEditor.svelte';
+	import type { UploadedFile } from './file-upload-helpers.js';
+	import type { DateTimeInputLabels, DateTimeZoneOption } from './DateTimeInput.svelte';
+	import type { MomentPattern, MoneyPattern } from './value-format.js';
 	import type { FormField, FormValues } from './template-helpers.js';
 	import type { FullAutoFill } from 'svelte/elements';
 
@@ -17,6 +21,8 @@
 
 	export interface FormEntryFormats {
 		money: MoneyPattern;
+		// The moment pattern of the entry point, which shows the instant of a date-time field. Defaults to a-time-with-the-zone-on-every-value.
+		moment?: MomentPattern | undefined;
 	}
 
 	export interface FormFieldsMoneyParts {
@@ -35,6 +41,39 @@
 	export interface FormFieldsRevealLabels {
 		show: string;
 		hide: string;
+	}
+
+	// The route's upload of a file field. Without one, the field draws as a text input.
+	export interface FormFieldUpload {
+		upload: (file: File, hooks: FileUploadHooks) => Promise<UploadedFile>;
+		labels: FileUploadLabels;
+		locale?: string | undefined;
+		onOpen?: ((file: UploadedFile) => void) | undefined;
+	}
+
+	// The route's line configuration of a list of objects. Without one, the list draws as a text input.
+	export interface FormFieldLineItems {
+		currency: string;
+		labels: Omit<LineItemsEditorLabels, 'columns'>;
+		balance?: { debit: string; credit: string } | undefined;
+		totalColumn?: string | undefined;
+		minRows?: number | undefined;
+		maxRows?: number | undefined;
+		reorderable?: boolean | undefined;
+		locale?: string | undefined;
+		// The words of the review fact of the list. Without them the review shows no fact for it.
+		review?: { count: (lines: number) => string; total: string } | undefined;
+	}
+
+	// The route's configuration of a date-time field: the zones it lists, the zone it starts in and its words.
+	// Without one, a date-time field draws as a text input of the local date and time.
+	export interface DateTimeFieldConfig {
+		zones: readonly DateTimeZoneOption[];
+		// The id of the zone the field starts in. Defaults to the first zone.
+		zone?: string | undefined;
+		hourCycle?: 12 | 24 | undefined;
+		locale?: string | undefined;
+		labels: DateTimeInputLabels;
 	}
 </script>
 
@@ -57,22 +96,32 @@
 	import { RadioGroup, RadioGroupItem } from '#lib/components/ui/radio-group/index.js';
 	import Combobox from './Combobox.svelte';
 	import DateInput from './DateInput.svelte';
+	import DateTimeInput from './DateTimeInput.svelte';
+	import FileUpload from './FileUpload.svelte';
+	import LineItemsEditor from './LineItemsEditor.svelte';
 	import MultiSelectCombobox, { type MultiSelectOption } from './MultiSelectCombobox.svelte';
 	import Stack from './Stack.svelte';
+	import type { LineItemColumn } from './line-items-helpers.js';
 	import {
 		choiceLabelOf,
 		controlOf,
+		drawnFieldsOf,
 		fieldAnchorOf,
 		fieldDefinitionOf,
+		fileValueOf,
 		inputModeOf,
 		inputTypeOf,
 		labelFor,
+		lineColumnsOf,
+		lineErrorsOf,
+		linesValueOf,
 		listValueOf,
 		moneyFromDraft,
 		moneyPartsOf,
 		moneyPreviewOf,
 		textValueOf,
 		toggledChoicesOf,
+		uploadRulesOf,
 		type FormValue,
 		type MoneyDraft
 	} from './template-helpers.js';
@@ -83,6 +132,9 @@
 		errors = {},
 		labels = {},
 		options = {},
+		uploads = {},
+		lineItems = {},
+		dateTimes = {},
 		entryFormats,
 		moneyParts = { amount: 'Amount', currency: 'Currency' },
 		revealLabels = { show: 'Show', hide: 'Hide' },
@@ -99,6 +151,12 @@
 		labels?: FormFieldsLabels;
 		// The options of each reference field, by field name.
 		options?: Record<string, readonly ComboboxOption[]>;
+		// The upload of each file field, by field name. A file field with none draws as a text input.
+		uploads?: Record<string, FormFieldUpload>;
+		// The line configuration of each list of objects, by field name. A list with none draws as a text input.
+		lineItems?: Record<string, FormFieldLineItems>;
+		// The configuration of each date-time field, by field name. A date-time field with none draws as a text input.
+		dateTimes?: Record<string, DateTimeFieldConfig>;
 		entryFormats: FormEntryFormats;
 		// The text of the two parts of a money field.
 		moneyParts?: FormFieldsMoneyParts;
@@ -111,6 +169,9 @@
 		booleanControl?: 'checkbox' | 'switch';
 		class?: string | undefined;
 	} = $props();
+
+	// A route-bound field is never drawn: the route supplies its value, so it has no control here.
+	const drawn = $derived(drawnFieldsOf(fields));
 
 	// Money is held as two parts while the user types, and becomes one Money value once both are filled.
 	let moneyDrafts = $state<Record<string, MoneyDraft>>({});
@@ -145,10 +206,56 @@
 		values[key] = value;
 	}
 
+	// The instant each date-time field last held as the item bound it. A wall time that does not resolve keeps that instant here,
+	// so the item's bound value does not change while the user corrects the time.
+	let heldInstants = $state<Record<string, string | null>>({});
+	let unresolved = $state<Record<string, boolean>>({});
+	let zones = $state<Record<string, string>>({});
+	const momentPattern = $derived<MomentPattern>(entryFormats.moment ?? 'a-time-with-the-zone-on-every-value');
+
+	// The instant the draft holds: a non-empty text, otherwise null.
+	function instantTextOf(key: string): string | null {
+		const value = values[key];
+		return typeof value === 'string' && value !== '' ? value : null;
+	}
+
+	function heldInstantOf(key: string): string | null {
+		return key in heldInstants ? (heldInstants[key] ?? null) : instantTextOf(key);
+	}
+
+	// The value the item shows: the instant it holds, or the last instant while the wall time does not resolve.
+	function shownInstantOf(key: string): string | null {
+		return unresolved[key] === true ? heldInstantOf(key) : instantTextOf(key);
+	}
+
+	function zoneOf(key: string, config: DateTimeFieldConfig): string {
+		return zones[key] ?? config.zone ?? config.zones[0]?.id ?? '';
+	}
+
+	// The item binds an instant, or null when the wall time is incomplete. The draft holds the instant, '' when empty, or null
+	// while the wall time does not resolve, so a form refuses it.
+	function setDateTime(key: string, instant: string | null): void {
+		heldInstants = { ...heldInstants, [key]: instant };
+		values[key] = unresolved[key] === true ? null : (instant ?? '');
+	}
+
+	// The item marks its wall time as not resolving (a gap, an overlap not yet chosen, or an invalid part), or as resolving again.
+	function setUnresolved(key: string, bad: boolean): void {
+		if (!(key in heldInstants)) heldInstants = { ...heldInstants, [key]: instantTextOf(key) };
+		unresolved = { ...unresolved, [key]: bad };
+		values[key] = bad ? null : (heldInstantOf(key) ?? '');
+	}
+
 	function describedBy(key: string, hasHint: boolean): string | undefined {
 		const id = fieldAnchorOf(key, idPrefix);
 		const parts = [hasHint ? `${id}-hint` : undefined, errors[key] !== undefined ? `${id}-error` : undefined];
 		return parts.filter((part) => part !== undefined).join(' ') || undefined;
+	}
+
+	// A reference whose options the route does not supply has nothing to choose from, so it is a typed identifier.
+	function drawnControlOf(field: FormField, key: string) {
+		const control = controlOf(field);
+		return control === 'reference-combobox' && options[key] === undefined ? 'input' : control;
 	}
 
 	function referenceOptionsOf(key: string): ComboboxOption[] {
@@ -168,6 +275,16 @@
 			label: choiceLabelOf(labels[field.name]?.choices, choice)
 		}));
 	}
+
+	// The header of each column is the form's own label for the column's path, such as expenses.amount.
+	function columnLabelsOf(key: string, columns: readonly LineItemColumn[]): Record<string, string> {
+		return Object.fromEntries(
+			columns.map((column): [string, string] => {
+				const path = `${key}.${column.name}`;
+				return [column.name, labelFor(path, labels[path]?.label)];
+			})
+		);
+	}
 </script>
 
 {#snippet textInput(field: FormField & FormFieldMarks, key: string, id: string, placeholder: string | undefined, invalid: boolean, describedBy: string | undefined, className: string | undefined)}
@@ -186,7 +303,7 @@
 {/snippet}
 
 {#snippet control(field: FormField & FormFieldMarks, key: string)}
-	{@const kind = controlOf(field)}
+	{@const kind = drawnControlOf(field, key)}
 	{@const copy = labels[key]}
 	{@const id = fieldAnchorOf(key, idPrefix)}
 	{@const hasHint = copy?.hint !== undefined}
@@ -195,6 +312,9 @@
 	{@const errorId = `${id}-error`}
 	{@const choices = field.choices ?? []}
 	{@const label = labelFor(key, copy?.label)}
+	{@const upload = uploads[key]}
+	{@const lineConfig = lineItems[key]}
+	{@const dateTime = dateTimes[key]}
 	{#if kind === 'money'}
 		{@const preview = moneyPreviewOf(values[key], entryFormats.money)}
 		<FieldSet data-invalid={invalid}>
@@ -233,6 +353,46 @@
 				<FieldError id={errorId}>{message}</FieldError>
 			{/if}
 		</FieldSet>
+	{:else if kind === 'file-upload' && upload !== undefined}
+		<FileUpload
+			bind:value={() => fileValueOf(values[key]), (next) => setValue(key, next)}
+			rules={uploadRulesOf(field)}
+			upload={upload.upload}
+			{label}
+			description={copy?.hint}
+			error={message}
+			required={field.required}
+			locale={upload.locale}
+			labels={upload.labels}
+			onOpen={upload.onOpen}
+		/>
+	{:else if kind === 'line-items' && lineConfig !== undefined && field.item?.kind === 'object'}
+		{@const columns = lineColumnsOf(field)}
+		<FieldSet data-invalid={invalid}>
+			<FieldLegend variant="label">{label}</FieldLegend>
+			{#if hasHint}
+				<FieldDescription id={`${id}-hint`}>{copy?.hint}</FieldDescription>
+			{/if}
+			<div id={id} class="min-w-0">
+				<LineItemsEditor
+					{columns}
+					id={id}
+					bind:rows={() => linesValueOf(values[key]), (next) => setValue(key, next)}
+					currency={lineConfig.currency}
+					balance={lineConfig.balance}
+					totalColumn={lineConfig.totalColumn}
+					minRows={lineConfig.minRows}
+					maxRows={lineConfig.maxRows}
+					reorderable={lineConfig.reorderable}
+					locale={lineConfig.locale}
+					labels={{ ...lineConfig.labels, columns: columnLabelsOf(key, columns) }}
+					errors={lineErrorsOf(errors, key)}
+				/>
+			</div>
+			{#if message !== undefined}
+				<FieldError id={errorId}>{message}</FieldError>
+			{/if}
+		</FieldSet>
 	{:else if kind === 'checkbox'}
 		<Field orientation="horizontal" data-invalid={invalid}>
 			{#if booleanControl === 'switch'}
@@ -260,6 +420,25 @@
 		{#if message !== undefined}
 			<FieldError id={errorId}>{message}</FieldError>
 		{/if}
+	{:else if kind === 'date-time' && dateTime !== undefined}
+		<div id={id} class="min-w-0">
+			{#if hasHint}
+				<FieldDescription id={`${id}-hint`}>{copy?.hint}</FieldDescription>
+			{/if}
+			<DateTimeInput
+				id={`${id}-when`}
+				{label}
+				bind:value={() => shownInstantOf(key), (next) => setDateTime(key, next)}
+				bind:zone={() => zoneOf(key, dateTime), (next) => (zones = { ...zones, [key]: next })}
+				bind:invalid={() => unresolved[key] === true, (next) => setUnresolved(key, next)}
+				zones={dateTime.zones}
+				labels={dateTime.labels}
+				entryFormats={{ moment: momentPattern }}
+				hour12={dateTime.hourCycle === 12}
+				locale={dateTime.locale}
+				error={message}
+			/>
+		</div>
 	{:else if kind === 'date-input'}
 		<DateInput
 			{id}
@@ -421,10 +600,12 @@
 	{/if}
 {/snippet}
 
-<fieldset {disabled} class="contents">
-	<Stack gap="group" class={className}>
-		{#each fields as field (field.name)}
-			{@render fieldAt(field, field.name, 0)}
-		{/each}
-	</Stack>
-</fieldset>
+{#if drawn.length > 0}
+	<fieldset {disabled} class="contents">
+		<Stack gap="group" class={className}>
+			{#each drawn as field (field.name)}
+				{@render fieldAt(field, field.name, 0)}
+			{/each}
+		</Stack>
+	</fieldset>
+{/if}

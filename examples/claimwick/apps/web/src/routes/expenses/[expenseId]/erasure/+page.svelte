@@ -8,9 +8,9 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import PageFrame from "#lib/components/blocks/PageFrame.svelte";
   import ConfirmDialog from "#lib/components/blocks/ConfirmDialog.svelte";
-  import { Button } from "#lib/components/ui/button/index.js";
+  import FormPage from "#lib/components/blocks/FormPage.svelte";
+  import type { FormValues } from "#lib/components/blocks/template-helpers.js";
   import { erasePersonalDataCommand, runExpenseCommand } from "#lib/modules/spending/index.ts";
   import { screens } from "#lib/app/screen-contracts.generated.ts";
   import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
@@ -24,10 +24,18 @@
     contract.leadsTo["screen/claimwick-app.expense-record"]?.({ expenseId }) ?? `/expenses/${expenseId}`,
   );
 
+  // The expense is the route's own record: the route supplies it, so the form has no field for it.
+  let values = $state<FormValues>({});
+
   const queryClient = useQueryClient();
   let confirmOpen = $state(false);
   let pending = $state(false);
   let failed = $state<string | null>(null);
+
+  function openConfirm(): void {
+    failed = null;
+    confirmOpen = true;
+  }
 
   async function erase(): Promise<void> {
     pending = true;
@@ -52,28 +60,23 @@
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<PageFrame title={screen.title} state="ready" backHref={recordHref} backLabel={screen.cancelTo}>
-  {#snippet children()}
-    <p class="max-w-prose text-sm">{screen.details}</p>
-    <dl class="mt-4 grid max-w-prose gap-3">
-      <div class="grid gap-1">
-        <dt class="text-muted-foreground text-sm">{screen.sections.expense.expense}</dt>
-        <dd class="text-sm">{expenseId}</dd>
-      </div>
-    </dl>
-    <div class="mt-4">
-      <Button variant="destructive" onclick={() => (confirmOpen = true)}>{screen.command}</Button>
-    </div>
-    <ConfirmDialog
-      bind:open={confirmOpen}
-      title={screen.dialog.title}
-      description={screen.dialog.description}
-      confirmLabel={screen.dialog.confirm}
-      cancelLabel={screen.dialog.cancel}
-      variant="destructive"
-      {pending}
-      error={failed}
-      onConfirm={() => void erase()}
-    />
-  {/snippet}
-</PageFrame>
+<FormPage
+  contract={contract}
+  entryFormats={{ money: "code-and-the-currency-s-own-decimals" }}
+  labels={screen}
+  bind:values
+  backHref={recordHref}
+  onSubmit={openConfirm}
+/>
+
+<ConfirmDialog
+  bind:open={confirmOpen}
+  title={screen.dialog.title}
+  description={screen.dialog.description}
+  confirmLabel={screen.dialog.confirm}
+  cancelLabel={screen.dialog.cancel}
+  variant="destructive"
+  {pending}
+  error={failed}
+  onConfirm={() => void erase()}
+/>

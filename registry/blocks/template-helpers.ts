@@ -3,6 +3,9 @@
 // chooses its filter control and column priority by the same rules.
 
 import type { DataTableColumnKind, DataTableColumnPriority } from './table-helpers.js';
+import type { UploadedFile, UploadRules } from './file-upload-helpers.js';
+import type { LineItem, LineItemColumn, LineItemErrorCode } from './line-items-helpers.js';
+import { lineCellId, lineIdKey, validateRows } from './line-items-helpers.js';
 import type { Money, MoneyPattern, TemplateValue } from './value-format.js';
 import { formatMoney } from './value-format.js';
 
@@ -31,6 +34,8 @@ export interface TemplateCommand {
 	onclick?: () => void;
 	/** Marks the single primary control of the zone. */
 	primary?: boolean;
+	/** Draws the control disabled, for a command the page cannot run yet, such as an import whose review lists an error. */
+	disabled?: boolean;
 }
 
 /** Whether a value is one of the state tokens. */
@@ -122,6 +127,8 @@ export interface FormField {
 	maxSize?: number;
 	fields?: readonly FormField[];
 	item?: FormField;
+	// The route parameter that supplies this id field. A route-bound field is never drawn, and the route fills it.
+	fromRoute?: string;
 }
 
 /** The control a form field draws. */
@@ -144,11 +151,29 @@ export type FormControl =
 	| 'line-items'
 	| 'file-upload';
 
-/** The value of one form field: text, a choice or a checkbox, exact money, or the values of several choices. */
-export type FormValue = TemplateValue | string[];
+/** The value of one form field: text, a choice or a checkbox, exact money, the values of several choices, a file, or the lines of a list. */
+export type FormValue = TemplateValue | string[] | UploadedFile | LineItem[];
 
 /** The draft of a form, by field name. A nested field of an object is keyed by its path, such as address.city. */
 export type FormValues = Record<string, FormValue>;
+
+/**
+ * The fields a form draws: every field except the route-bound ones, in record order.
+ * @param fields the form fields in record order.
+ * @returns the fields the caller sets.
+ */
+export function drawnFieldsOf(fields: readonly FormField[]): FormField[] {
+	return fields.filter((field) => field.fromRoute === undefined);
+}
+
+/**
+ * The names of the route-bound fields: the fields the route fills and the form never reads.
+ * @param fields the form fields in record order.
+ * @returns the names of the fields with a route parameter.
+ */
+export function routeBoundNamesOf(fields: readonly FormField[]): string[] {
+	return fields.filter((field) => field.fromRoute !== undefined).map((field) => field.name);
+}
 
 /**
  * The control of a choice input from its option count. The thresholds are default strength (plan Appendix C).
@@ -202,6 +227,118 @@ export function controlOf(field: FormField): FormControl {
 }
 
 /**
+ * The columns of a list of objects, one per nested field of its item, in record order. Text and email are text; integer is a
+ * quantity; money and decimal are money; a single choice is a choice; any other kind is text.
+ * @param field the list field from the screen contract.
+ * @returns the grid columns the line editor draws.
+ */
+export function lineColumnsOf(field: FormField): LineItemColumn[] {
+	return (field.item?.fields ?? []).map((child): LineItemColumn => {
+		const required = child.required;
+		switch (child.kind) {
+			case 'integer':
+				return { name: child.name, kind: 'quantity', required };
+			case 'money':
+			case 'decimal':
+				return { name: child.name, kind: 'money', required };
+			case 'choice':
+				if (child.multiple !== true && child.choices !== undefined) {
+					return { name: child.name, kind: 'choice', required, choices: child.choices };
+				}
+				return { name: child.name, kind: 'text', required };
+			default:
+				return { name: child.name, kind: 'text', required };
+		}
+	});
+}
+
+/**
+ * The rules a file field passes before it uploads. The accept list is the field's content types; the largest size is its maxSize in bytes.
+ * @param field the file field from the screen contract.
+ * @returns the upload rules. A field with no maxSize has no limit.
+ */
+export function uploadRulesOf(field: FormField): UploadRules {
+	return { accept: field.contentTypes ?? [], maxBytes: field.maxSize ?? Number.POSITIVE_INFINITY };
+}
+
+/** Whether a value is a file the form holds. */
+export function isFileValue(value: FormValue | undefined): value is UploadedFile {
+	return typeof value === 'object' && value !== null && !Array.isArray(value) && 'size' in value && 'name' in value;
+}
+
+/** Whether a value is the lines of a list: an array whose items are objects. An empty array is both lines and empty. */
+export function isLinesValue(value: FormValue | undefined): value is LineItem[] {
+	return Array.isArray(value) && value.every((item) => typeof item === 'object' && item !== null);
+}
+
+/**
+ * The file of a file field, or null when the draft holds none.
+ * @param value the value of the field.
+ * @returns the file, or null.
+ */
+export function fileValueOf(value: FormValue | undefined): UploadedFile | null {
+	return isFileValue(value) ? value : null;
+}
+
+/**
+ * The lines of a list field, or an empty list when the draft holds none.
+ * @param value the value of the field.
+ * @returns the lines, each with its hidden id.
+ */
+export function linesValueOf(value: FormValue | undefined): LineItem[] {
+	return isLinesValue(value) ? value : [];
+}
+
+/** The lines a submit sends: the same cells, without the hidden id the editor keys its rows by. */
+function withoutLineIds(row: LineItem): LineItem {
+	return Object.fromEntries(Object.entries(row).filter(([key]) => key !== lineIdKey));
+}
+
+/**
+ * The values a submit sends to the route. The hidden line ids of a list are removed, so the route sees only the cells.
+ * @param values the draft as the user left it.
+ * @returns a new draft with each list's lines stripped of their hidden ids.
+ */
+export function payloadOf(values: FormValues): FormValues {
+	return Object.fromEntries(
+		Object.entries(values).map(([name, value]): [string, FormValue] => [
+			name,
+			isLinesValue(value) ? value.map(withoutLineIds) : value,
+		]),
+	);
+}
+
+/** The text of one cell of a line, keyed the way the error summary and the editor both read it: `<list>.<row>.<column>`. */
+export function lineCellKeyOf(list: string, row: number, column: string): string {
+	return `${list}.${row}.${column}`;
+}
+
+/** The parts of a cell key, or null when the key names no cell. */
+export function lineCellOf(key: string): { field: string; row: number; column: string } | null {
+	const match = /^([^.]+)\.(\d+)\.(.+)$/.exec(key);
+	if (match === null) return null;
+	return { field: match[1] ?? '', row: Number(match[2]), column: match[3] ?? '' };
+}
+
+/**
+ * The line errors of one list field, keyed by the cell keys the form keeps: the editor draws each one beside its cell.
+ * @param errors the messages of the form by key: a field name, or a cell key.
+ * @param list the name of the list field.
+ * @returns the cells that fail, with their message.
+ */
+export function lineErrorsOf(
+	errors: Readonly<Record<string, string>>,
+	list: string,
+): { rowIndex: number; column: string; message: string }[] {
+	const found: { rowIndex: number; column: string; message: string }[] = [];
+	for (const [key, message] of Object.entries(errors)) {
+		const cell = lineCellOf(key);
+		if (cell !== null && cell.field === list) found.push({ rowIndex: cell.row, column: cell.column, message });
+	}
+	return found;
+}
+
+/**
  * The id of the control a field draws. The error summary links to it, and a choice group's first input carries it.
  * @param name the field name, or the path of a nested field.
  * @param prefix the id prefix of the form. Defaults to field-, so one form per page needs no prefix.
@@ -250,7 +387,8 @@ export function textValueOf(value: FormValue | undefined): string {
  * @returns the chosen values, or an empty list when the value is not a list.
  */
 export function listValueOf(value: FormValue | undefined): string[] {
-	return Array.isArray(value) ? value : [];
+	if (!Array.isArray(value) || isLinesValue(value)) return [];
+	return value as string[];
 }
 
 /**
@@ -337,27 +475,52 @@ export function inputModeOf(field: FormField): 'numeric' | 'decimal' | undefined
 	return undefined;
 }
 
+/** The checks of one list that draws a line editor: its currency and the text of each cell error. */
+export interface LineValidation {
+	currency: string;
+	errors: Readonly<Record<LineItemErrorCode, string>>;
+}
+
 /** The sentences a form states for a missing value and a value of the wrong shape. */
 export interface FieldMessages {
 	required: (label: string) => string;
 	invalid: (label: string) => string;
+	// The checks of each list that draws a line editor, by list name. A list with none is checked for being filled only.
+	lines?: Readonly<Record<string, LineValidation>>;
 }
 
 /**
- * Whether a value holds nothing. A checkbox value is never empty; a money value is empty when either part is.
+ * The checks of the lists that draw a line editor, from the route's line configuration.
+ * @param lineItems the line configuration of each list, by list name.
+ * @returns the currency and cell error text of each list.
+ */
+export function lineValidationsOf(
+	lineItems: Readonly<Record<string, { currency: string; labels: { errors: Readonly<Record<LineItemErrorCode, string>> } }>> = {},
+): Record<string, LineValidation> {
+	return Object.fromEntries(
+		Object.entries(lineItems).map(([name, config]): [string, LineValidation] => [
+			name,
+			{ currency: config.currency, errors: config.labels.errors },
+		]),
+	);
+}
+
+/**
+ * Whether a value holds nothing. A checkbox value and a file are never empty; a money value is empty when either part is.
  * @param value the value of a field, or undefined when the draft has none.
- * @returns true for no value, a blank text, an empty list, or money missing its amount or currency.
+ * @returns true for no value, a blank text, an empty list (of choices or lines), or money missing its amount or currency.
  */
 export function isEmptyValue(value: FormValue | undefined): boolean {
 	if (value === undefined || value === null) return true;
 	if (typeof value === 'string') return value.trim() === '';
 	if (typeof value === 'boolean') return false;
 	if (Array.isArray(value)) return value.length === 0;
+	if (!isMoney(value)) return false;
 	return value.amount.trim() === '' || value.currency.trim() === '';
 }
 
 function isMoney(value: FormValue | undefined): value is Money {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
+	return typeof value === 'object' && value !== null && !Array.isArray(value) && 'amount' in value;
 }
 
 /**
@@ -376,12 +539,26 @@ export function isMoneyExact(money: Money): boolean {
 }
 
 /**
+ * Whether text is an ISO 8601 instant with its UTC offset, such as 2026-12-14T09:30:00+01:00. A date-time field holds one.
+ * @param text the text the draft holds.
+ * @returns true when the text has that shape and names a moment the runtime reads.
+ */
+export function isInstantText(text: string): boolean {
+	return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/.test(text) && !Number.isNaN(Date.parse(text));
+}
+
+/**
  * Whether a filled value has the shape its kind states. An empty value is not checked here; the required rule checks it.
  * @param field the form field.
  * @param value the value of the field.
- * @returns true when the value is well formed for the kind: a whole number for integer, a decimal for decimal, an address for email, exact money for money.
+ * @returns true when the value is well formed for the kind: a whole number for integer, a decimal for decimal, an address for email, exact money for money,
+ * and an instant with its offset for date-time. A date-time that holds null is not well formed: its wall time does not resolve.
  */
 export function isWellFormed(field: FormField, value: FormValue | undefined): boolean {
+	if (field.kind === 'date-time') {
+		if (value === null) return false;
+		return isEmptyValue(value) || (typeof value === 'string' && isInstantText(value));
+	}
 	if (isEmptyValue(value)) return true;
 	switch (field.kind) {
 		case 'integer':
@@ -399,12 +576,14 @@ export function isWellFormed(field: FormField, value: FormValue | undefined): bo
 
 /**
  * The messages of the fields that fail validation, checked on submit in record order.
- * Object and list fields are not checked here; their nested inputs are a recorded gap.
+ * A list of objects is checked for being filled when required, and each cell of its lines is checked by its line
+ * configuration; a failed cell keeps its message under its cell key (see lineCellKeyOf). Object fields are not checked here;
+ * their nested inputs are a recorded gap.
  * @param fields the form fields in record order.
  * @param values the draft.
- * @param labelOf the label of a field, by name.
- * @param messages the required and invalid sentences.
- * @returns the message of each failing field, by name. Empty when the draft passes.
+ * @param labelOf the label of a field, by name. A cell is labelled by its column's path, such as expenses.amount.
+ * @param messages the required and invalid sentences, and the line checks.
+ * @returns the message of each failing field or cell, by key. Empty when the draft passes.
  */
 export function validationErrorsOf(
 	fields: readonly FormField[],
@@ -413,8 +592,24 @@ export function validationErrorsOf(
 	messages: FieldMessages,
 ): Record<string, string> {
 	const errors: Record<string, string> = {};
-	for (const field of fields) {
-		if (field.kind === 'object' || field.kind === 'list') continue;
+	for (const field of drawnFieldsOf(fields)) {
+		if (field.kind === 'object') continue;
+		if (field.kind === 'list') {
+			if (field.item?.kind !== 'object') continue;
+			const rows = linesValueOf(values[field.name]);
+			if (field.required && rows.length === 0) {
+				errors[field.name] = messages.required(labelOf(field.name));
+				continue;
+			}
+			const check = messages.lines?.[field.name];
+			if (check === undefined) continue;
+			for (const cell of validateRows(rows, lineColumnsOf(field), check.currency)) {
+				const column = labelOf(`${field.name}.${cell.column}`);
+				errors[lineCellKeyOf(field.name, cell.rowIndex, cell.column)] =
+					`${column}, line ${cell.rowIndex + 1}: ${check.errors[cell.code]}`;
+			}
+			continue;
+		}
 		const value = values[field.name];
 		const missing = field.kind === 'boolean' ? value !== true : isEmptyValue(value);
 		if (field.required && missing) errors[field.name] = messages.required(labelOf(field.name));
@@ -423,18 +618,23 @@ export function validationErrorsOf(
 	return errors;
 }
 
-/** One entry of the error summary. A field of null names no field; its text stands alone. */
+/**
+ * One entry of the error summary. A field of null names no field; its text stands alone.
+ * A failed cell of a list names the list and carries its row and column; the summary links to the list.
+ */
 export interface FormErrorItem {
 	field: string | null;
 	text: string;
+	cell?: { row: number; column: string };
 }
 
 /**
  * The entries of the error summary, each message once. The refusal replaces the route's error for its field.
+ * A route-bound field has no entry of its own: its message stands alone, as a message that names no field.
  * @param fields the form fields in record order.
- * @param errors the messages by field name.
+ * @param errors the messages by field name, and by cell key for a list cell.
  * @param refusal the refusal sentence, with the field the rule governs when it names one.
- * @returns the entries in record order, then the messages that name no field.
+ * @returns the entries in record order, each field's cells after the field, then the messages that name no field.
  */
 export function formErrorItemsOf(
 	fields: readonly FormField[],
@@ -445,11 +645,18 @@ export function formErrorItemsOf(
 	if (refusal?.field !== undefined) texts[refusal.field] = refusal.text;
 	const items: FormErrorItem[] = [];
 	const placed = new Set<string>();
-	for (const field of fields) {
+	for (const field of drawnFieldsOf(fields)) {
 		const text = texts[field.name];
-		if (text === undefined) continue;
-		items.push({ field: field.name, text });
-		placed.add(field.name);
+		if (text !== undefined) {
+			items.push({ field: field.name, text });
+			placed.add(field.name);
+		}
+		for (const [key, cellText] of Object.entries(texts)) {
+			const cell = lineCellOf(key);
+			if (cell === null || cell.field !== field.name) continue;
+			items.push({ field: field.name, text: cellText, cell: { row: cell.row, column: cell.column } });
+			placed.add(key);
+		}
 	}
 	for (const [name, text] of Object.entries(texts)) {
 		if (!placed.has(name)) items.push({ field: null, text });
@@ -458,11 +665,63 @@ export function formErrorItemsOf(
 	return items;
 }
 
+/**
+ * The address the error summary links an entry to: the field's anchor, or the cell of a list entry, which is the cell
+ * the editor draws at the row and at the column's place in the list's columns.
+ * @param fields the form fields in record order.
+ * @param item the entry of the error summary.
+ * @param prefix the id prefix of the form. Defaults to field-.
+ * @returns the element id, or null for an entry that names no field.
+ */
+export function summaryTargetOf(fields: readonly FormField[], item: FormErrorItem, prefix: string = 'field-'): string | null {
+	if (item.field === null) return null;
+	const anchor = fieldAnchorOf(item.field, prefix);
+	if (item.cell === undefined) return anchor;
+	const field = drawnFieldsOf(fields).find((candidate) => candidate.name === item.field);
+	const columnIndex = field === undefined ? -1 : lineColumnsOf(field).findIndex((column) => column.name === item.cell?.column);
+	return columnIndex === -1 ? anchor : lineCellId(anchor, item.cell.row, columnIndex);
+}
+
+/**
+ * The message of each field or cell, by the key the form draws it with: a field name, or a cell key for a list cell.
+ * @param items the entries of the error summary.
+ * @returns the text by key. Entries that name no field are left out.
+ */
+export function messagesByFieldOf(items: readonly FormErrorItem[]): Record<string, string> {
+	const messages: Record<string, string> = {};
+	for (const item of items) {
+		if (item.field === null) continue;
+		const key = item.cell === undefined ? item.field : lineCellKeyOf(item.field, item.cell.row, item.cell.column);
+		messages[key] = item.text;
+	}
+	return messages;
+}
+
+// Two lines are the same when their cells are, whatever their hidden ids.
+function sameLine(a: LineItem, b: LineItem): boolean {
+	const left = withoutLineIds(a);
+	const right = withoutLineIds(b);
+	const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+	return [...keys].every((key) => (left[key] ?? '') === (right[key] ?? ''));
+}
+
+function sameItem(a: unknown, b: unknown): boolean {
+	if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return a === b;
+	return sameLine(a as LineItem, b as LineItem);
+}
+
 function sameValue(a: FormValue | undefined, b: FormValue | undefined): boolean {
 	if (Array.isArray(a) || Array.isArray(b)) {
-		return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => item === b[index]);
+		if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+		const left: readonly unknown[] = a;
+		const right: readonly unknown[] = b;
+		return left.every((item, index) => sameItem(item, right[index]));
 	}
 	if (isMoney(a) && isMoney(b)) return a.amount === b.amount && a.currency === b.currency;
+	if (isFileValue(a) || isFileValue(b)) {
+		if (!isFileValue(a) || !isFileValue(b)) return false;
+		return a.name === b.name && a.size === b.size && a.type === b.type && a.id === b.id && a.url === b.url;
+	}
 	return (a ?? null) === (b ?? null);
 }
 
@@ -470,11 +729,13 @@ function sameValue(a: FormValue | undefined, b: FormValue | undefined): boolean 
  * Whether the draft differs from its first value. The unsaved-changes guard reads it.
  * @param initial the draft when the form was first drawn.
  * @param current the draft now.
- * @returns true when any field holds a different value.
+ * @param ignored the names of the fields that take no part, such as the route-bound fields.
+ * @returns true when any field other than the ignored ones holds a different value.
  */
-export function draftChanged(initial: FormValues, current: FormValues): boolean {
+export function draftChanged(initial: FormValues, current: FormValues, ignored: readonly string[] = []): boolean {
 	const names = new Set([...Object.keys(initial), ...Object.keys(current)]);
 	for (const name of names) {
+		if (ignored.includes(name)) continue;
 		if (!sameValue(initial[name], current[name])) return true;
 	}
 	return false;

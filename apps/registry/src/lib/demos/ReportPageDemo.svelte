@@ -75,6 +75,7 @@
 		totals: 'Total',
 		zone: (zone) => `Times in ${zone}`,
 		exports: { 'use-case/reporting.export-report': 'Export report' },
+		retry: 'Try again',
 		states: {
 			empty: {
 				title: 'No expenses in this period',
@@ -100,8 +101,12 @@
 	let values = $state<FormValues>({ period: 'april', refunds: false });
 	let runs = $state(0);
 	let exported = $state(0);
+	let retried = $state(0);
 
-	const commands: TemplateCommand[] = [{ id: 'use-case/spending.list-expenses', label: 'Expenses', href: '#expenses' }];
+	const commands: TemplateCommand[] = [
+		{ id: 'use-case/spending.list-expenses', label: 'Expenses', href: '#expenses' },
+		{ id: 'use-case/reporting.archive-report', label: 'Archive report', disabled: true }
+	];
 </script>
 
 <div class="flex flex-wrap items-center gap-2" aria-label="Demo state">
@@ -115,7 +120,7 @@
 	{/each}
 </div>
 
-<p class="mt-3 text-sm text-muted-foreground">Applied {runs} times. Exported {exported} times.</p>
+<p class="mt-3 text-sm text-muted-foreground">Applied {runs} times. Exported {exported} times. Retried {retried} times.</p>
 
 <div class="mt-3">
 	<ReportPage
@@ -128,6 +133,7 @@
 		{commands}
 		onApply={() => (runs += 1)}
 		onExport={() => (exported += 1)}
+		onRetry={() => (retried += 1)}
 	>
 		{#snippet sections()}
 			<Section title="Largest expenses">

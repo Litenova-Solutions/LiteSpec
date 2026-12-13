@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	import type { ComboboxOption } from './Combobox.svelte';
-	import type { FormFieldsLabels } from './FormFields.svelte';
+	import type { DateTimeFieldConfig, FormFieldsLabels, FormFieldLineItems, FormFieldUpload } from './FormFields.svelte';
 	import type { UnsavedChangesLabels } from './UnsavedChangesGuard.svelte';
 	import type { DataTableColumnKind } from './table-helpers.js';
 	import type { StatusTone } from './status-tone.js';
@@ -65,6 +65,8 @@
 		invalid?: (label: string) => string;
 		errorSummaryTitle?: string;
 		leave: UnsavedChangesLabels;
+		// Text of the retry button of the error state.
+		retry?: string | undefined;
 		// Copy of each state the page draws.
 		states: Partial<Record<TemplateState, { title: string; description?: string }>>;
 	}
@@ -74,6 +76,12 @@
 		command: string;
 		field?: string;
 		text: string;
+	}
+
+	// What the route's workspace snippet reads: whether its controls are disabled, and the state the page draws.
+	export interface WorkspaceContext {
+		disabled: boolean;
+		state: TemplateState;
 	}
 </script>
 
@@ -96,10 +104,14 @@
 	import UnsavedChangesGuard from './UnsavedChangesGuard.svelte';
 	import {
 		draftChanged,
-		fieldAnchorOf,
+		summaryTargetOf,
 		formErrorItemsOf,
 		labelFor,
+		lineValidationsOf,
+		messagesByFieldOf,
+		payloadOf,
 		readForcedState,
+		routeBoundNamesOf,
 		validationErrorsOf,
 		type TemplateState as State
 	} from './template-helpers.js';
@@ -116,11 +128,17 @@
 		state: stateProp = 'ready',
 		commands = [],
 		options = {},
+		uploads = {},
+		lineItems = {},
+		dateTimes = {},
 		modes = undefined,
 		modeId = $bindable(''),
 		backHref = undefined,
 		onDecide,
+		onRetry = undefined,
 		documentBody = undefined,
+		workspace = undefined,
+		workspaceDirty = false,
 		class: className = ''
 	}: {
 		contract: WorkbenchContract;
@@ -138,13 +156,23 @@
 		commands?: readonly TemplateCommand[] | undefined;
 		// The options of each reference field, by field name.
 		options?: Record<string, readonly ComboboxOption[]> | undefined;
+		// The upload of each file field, and the line configuration of each list, by field name.
+		uploads?: Record<string, FormFieldUpload> | undefined;
+		lineItems?: Record<string, FormFieldLineItems> | undefined;
+		dateTimes?: Record<string, DateTimeFieldConfig> | undefined;
 		// The modes of the record, drawn as tabs. Drawn only when given.
 		modes?: readonly UnderlineTabItem[] | undefined;
 		modeId?: string;
 		backHref?: string | undefined;
 		onDecide: (command: string, values: FormValues) => void | Promise<void>;
+		// Runs when the reader presses the retry button of the error state. No button is drawn without it.
+		onRetry?: (() => void) | undefined;
 		// The record document, beside the facts on wide containers and below them on narrow ones.
 		documentBody?: Snippet | undefined;
+		// The route's own work in the content region, in place of the record view. The route draws its controls with the context.
+		workspace?: Snippet<[WorkspaceContext]> | undefined;
+		// True while the route holds work it has not saved. It counts as unsaved changes for the guard.
+		workspaceDirty?: boolean | undefined;
 		class?: string | undefined;
 	} = $props();
 
@@ -157,8 +185,16 @@
 		}
 	});
 	const initial = untrack(() => $state.snapshot(values) as Record<string, FormValues>);
+	// A route-bound field takes no part in the unsaved-changes comparison: the route fills it, not the reader.
 	const dirty = $derived(
-		decisions.some((option) => draftChanged(initial[option.command] ?? {}, values[option.command] ?? {}))
+		workspaceDirty ||
+			decisions.some((option) =>
+				draftChanged(
+					initial[option.command] ?? {},
+					values[option.command] ?? {},
+					routeBoundNamesOf(option.fields)
+				)
+			)
 	);
 
 	const chosen = $derived(decisions.find((option) => option.command === decision) ?? decisions[0]);
@@ -206,11 +242,9 @@
 	);
 	const items = $derived(formErrorItemsOf(fields, { ...errors, ...localErrors }, refusalHere));
 	const summaryItems = $derived<ErrorSummaryItem[]>(
-		items.map((item) => ({ target: item.field === null ? null : fieldAnchorOf(item.field), text: item.text }))
+		items.map((item) => ({ target: summaryTargetOf(fields, item), text: item.text }))
 	);
-	const messageByField = $derived<Record<string, string>>(
-		Object.fromEntries(items.flatMap((item) => (item.field === null ? [] : [[item.field, item.text]])))
-	);
+	const messageByField = $derived(messagesByFieldOf(items));
 
 	/** Selects a decision. Its draft stays where it was; the problems of the last send are cleared. */
 	function choose(command: string): void {
@@ -233,11 +267,12 @@
 		const command = chosen.command;
 		localErrors = validationErrorsOf(fields, values[command] ?? {}, labelOf, {
 			required: requiredText,
-			invalid: invalidText
+			invalid: invalidText,
+			lines: lineValidationsOf(lineItems)
 		});
 		attempt += 1;
 		if (Object.keys(localErrors).length > 0) return;
-		await send(command, $state.snapshot(values[command] ?? {}) as FormValues);
+		await send(command, payloadOf($state.snapshot(values[command] ?? {}) as FormValues));
 	}
 
 	// A decision with no fields sends at once, or after its confirmation when the copy asks for one.
@@ -308,6 +343,7 @@
 			variant={command.primary ? 'default' : 'outline'}
 			href={command.href}
 			onclick={command.onclick}
+			disabled={command.disabled}
 			data-command={command.id}>{command.label}</Button
 		>
 	{/each}
@@ -320,6 +356,10 @@
 			<Skeleton class="h-4 w-2/3" />
 			<Skeleton class="h-4 w-1/3" />
 		</div>
+	{:else if workspace !== undefined}
+		<fieldset data-region="workspace" disabled={locked} class="min-w-0">
+			{@render workspace({ disabled: locked, state: shown })}
+		</fieldset>
 	{:else if record !== null && record !== undefined}
 		<section aria-label={labels.factsLabel} data-region="panes" class="@container min-w-0">
 			<div class={cn('grid min-w-0 items-start gap-6', documentBody !== undefined && '@md:grid-cols-2')}>
@@ -368,7 +408,10 @@
 							errors={messageByField}
 							labels={labels.fields}
 							{options}
-							entryFormats={{ money: entryFormats.money }}
+							{uploads}
+							{lineItems}
+							{dateTimes}
+							entryFormats={{ money: entryFormats.money, moment: entryFormats.moment }}
 							moneyParts={labels.moneyParts}
 							disabled={locked}
 						/>
@@ -401,6 +444,8 @@
 		badge={statusBadge}
 		errorTitle={labels.states.error?.title}
 		errorMessage={labels.states.error?.description ?? null}
+		{onRetry}
+		retryLabel={labels.retry}
 		guardTitle={guardCopy?.title}
 		guardDescription={guardCopy?.description}
 		guardActionHref={backHref}

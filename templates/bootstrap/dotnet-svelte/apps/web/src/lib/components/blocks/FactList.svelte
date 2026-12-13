@@ -52,11 +52,9 @@
 
 {#snippet changeControl(fact: FactListItem)}
 	{#if fact.changeHref !== undefined}
-		<a href={fact.changeHref} class="ms-3 inline-flex min-h-11 items-center underline-offset-4 hover:underline @md:min-h-6">{fact.changeLabel}</a>
+		<Button variant="link" size="sm" href={fact.changeHref} class="ms-3 min-h-11 @md:min-h-8">{fact.changeLabel}</Button>
 	{:else if fact.onChange !== undefined}
-		<Button variant="link" size="sm" class="ms-3 min-h-11 @md:min-h-8" onclick={() => fact.onChange?.()}>
-			{fact.changeLabel}
-		</Button>
+		<Button variant="link" size="sm" class="ms-3 min-h-11 @md:min-h-8" onclick={() => fact.onChange?.()}>{fact.changeLabel}</Button>
 	{/if}
 {/snippet}
 

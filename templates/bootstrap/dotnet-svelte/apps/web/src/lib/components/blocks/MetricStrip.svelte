@@ -35,16 +35,20 @@
   import { cn } from '#lib/utils.js';
   import * as Button from '#lib/components/ui/button/index.js';
   import * as Popover from '#lib/components/ui/popover/index.js';
+  import type { Snippet } from 'svelte';
   import StatusBadge from './StatusBadge.svelte';
   import { comparisonFigure, comparisonTone } from './chart-helpers.js';
 
   let {
     items,
     explainLabel = (label: string) => `Explain ${label}`,
+    figure,
     class: className = '',
   }: {
     items: readonly MetricStripItem[];
     explainLabel?: ((label: string) => string) | undefined;
+    // Drawn beside each metric's value, for example a Sparkline of its trend. Without it the strip draws no figure.
+    figure?: Snippet<[MetricStripItem]> | undefined;
     class?: string | undefined;
   } = $props();
 
@@ -125,7 +129,7 @@
             {...props}
             variant="ghost"
             size="icon-sm"
-            class="shrink-0"
+            class="shrink-0 print:hidden"
             aria-label={explainLabel(item.label)}
           >
             <CircleHelpIcon class="size-3.5 text-muted-foreground" aria-hidden="true" />
@@ -157,7 +161,18 @@
             {@render helpControl(item)}
           </dt>
           <dd class="min-w-0">
-            {@render metricValue(item)}
+            {#if figure === undefined}
+              {@render metricValue(item)}
+            {:else}
+              <div class="flex min-w-0 items-start gap-3">
+                <div class="min-w-0 flex-1">
+                  {@render metricValue(item)}
+                </div>
+                <div class="mt-1 shrink-0">
+                  {@render figure(item)}
+                </div>
+              </div>
+            {/if}
           </dd>
         </div>
       {/each}

@@ -151,13 +151,13 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
   {
     id: "data-display",
     label: "Data Display",
-    slugs: ["litespec-data-table", "litespec-chart-card", "litespec-metric-strip", "litespec-breakdown-list", "litespec-queue-list", "litespec-empty-state", "litespec-status-badge", "litespec-fact-list"],
+    slugs: ["litespec-data-table", "litespec-chart-card", "litespec-metric-strip", "litespec-breakdown-list", "litespec-queue-list", "litespec-empty-state", "litespec-status-badge", "litespec-fact-list", "litespec-money", "litespec-timeline", "litespec-document-viewer", "litespec-capacity-meter", "litespec-calendar-view", "litespec-report-tree", "litespec-time-series-chart", "litespec-funnel-chart", "litespec-sparkline"],
   },
   { id: "filters-and-pagination", label: "Filters and Pagination", slugs: ["litespec-table-toolbar"] },
   {
     id: "input-controls",
     label: "Input Controls",
-    slugs: ["litespec-combobox", "litespec-multi-select-combobox", "litespec-date-range-picker", "litespec-date-input", "litespec-form-fields"],
+    slugs: ["litespec-combobox", "litespec-multi-select-combobox", "litespec-date-range-picker", "litespec-date-input", "litespec-form-fields", "litespec-money-input", "litespec-line-items-editor", "litespec-file-upload", "litespec-period-picker", "litespec-time-input", "litespec-date-time-input", "litespec-condition-builder", "litespec-permission-matrix"],
   },
   {
     id: "overlays-and-commands",
@@ -167,7 +167,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
   {
     id: "workflow-and-feedback",
     label: "Workflow and Feedback",
-    slugs: ["litespec-wizard-stepper", "litespec-readiness-checklist", "litespec-attention-chips", "litespec-action-banner-strip", "litespec-error-summary", "litespec-unsaved-changes-guard"],
+    slugs: ["litespec-wizard-stepper", "litespec-readiness-checklist", "litespec-attention-chips", "litespec-action-banner-strip", "litespec-error-summary", "litespec-unsaved-changes-guard", "litespec-review-and-confirm", "litespec-reconciliation-matcher", "litespec-import-mapper"],
   },
   {
     id: "headless-library",
@@ -188,6 +188,23 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
       "litespec-shell-helpers",
       "litespec-table-toolbar-helpers",
       "litespec-workflow-helpers",
+      "litespec-money-input-helpers",
+      "litespec-line-items-helpers",
+      "litespec-timeline-helpers",
+      "litespec-file-upload-helpers",
+      "litespec-document-viewer-helpers",
+      "litespec-review-and-confirm-helpers",
+      "litespec-permission-matrix-helpers",
+      "litespec-capacity-helpers",
+      "litespec-period-helpers",
+      "litespec-calendar-view-helpers",
+      "litespec-condition-helpers",
+      "litespec-report-tree-helpers",
+      "litespec-import-helpers",
+      "litespec-reconciliation-helpers",
+      "litespec-chart-recipe-helpers",
+      "litespec-date-time-helpers",
+      "litespec-report-page-helpers",
     ],
   },
 ];
@@ -243,6 +260,12 @@ const alternativeSlugsByName: Record<string, string[]> = {
   "litespec-multi-select-combobox": ["litespec-combobox"],
   "litespec-detail-drawer": ["litespec-detail-page"],
   "litespec-detail-page": ["litespec-detail-drawer"],
+  "litespec-money": ["litespec-money-input"],
+  "litespec-money-input": ["litespec-money"],
+  "litespec-time-input": ["litespec-date-time-input"],
+  "litespec-date-time-input": ["litespec-date-input", "litespec-time-input"],
+  "litespec-period-picker": ["litespec-date-range-picker"],
+  "litespec-time-series-chart": ["litespec-chart-card"],
 };
 
 // The one-line choice note of an item where the Pattern Decision Guide

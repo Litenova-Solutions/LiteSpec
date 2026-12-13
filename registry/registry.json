@@ -937,6 +937,247 @@
       }
     },
     {
+      "name": "litespec-money-input-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Money Input Helpers",
+      "description": "Pure helpers of the money input: parse a typed amount into exact decimal text in the currency's decimals, and draw an amount for editing in the locale's separator.",
+      "registryDependencies": [
+        "litespec-table-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/money-input-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/money-input-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the money-input-helpers item",
+        "source": "ISO 4217 currency minor units, read 2026-12-13 through the runtime currency table in value-format.ts (currencyDigits); Unicode CLDR separators, read 2026-12-13 through Intl.NumberFormat.formatToParts",
+        "departures": [],
+        "whenToUse": "Code that reads a typed amount, or draws an amount for editing, without a float.",
+        "whenNotToUse": "Code that draws an input field; use MoneyInput."
+      }
+    },
+    {
+      "name": "litespec-money",
+      "type": "registry:component",
+      "title": "LiteSpec Money",
+      "description": "Exact money display: an amount and its currency code in the entry point's money pattern, in tabular figures, with a neutral colour and an accessible dash for no amount.",
+      "registryDependencies": [
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/Money.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/Money.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "money display (one exact amount with its currency code, in the record's money pattern, aligned to the end edge in figures)",
+        "source": "LiteSpec UI composition plan, the money colour decision (Money color: neutral, never colour-only) and section 7.2, read 2026-12-13 (.agents/audits/ui-registry/composition-system-plan-and-brief-2026-12-12.md)",
+        "departures": [
+          {
+            "what": "Every sign is neutral except a negative amount under the red money pattern, which is drawn in the destructive token. The other two patterns draw a minus sign in neutral colour.",
+            "why": "Colour never carries the figure's meaning alone. The minus sign is written in the amount, so a negative amount is still read as negative without colour.",
+            "evidence": "registry/blocks/Money.svelte (tone), registry/blocks/value-format.ts (moneyToneOf, formatMoney)"
+          },
+          {
+            "what": "A missing amount is an em dash with a screen reader name from labels.none, not an empty cell.",
+            "why": "A dash shows that the value is absent, and the name tells a screen reader what the dash means. A missing amount is never shown as zero.",
+            "evidence": "registry/blocks/Money.svelte (null branch, sr-only labels.none)"
+          }
+        ],
+        "regions": [
+          "results",
+          "facts",
+          "summary"
+        ],
+        "minContainerWidth": "none",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "list",
+          "report",
+          "detail",
+          "workbench",
+          "home"
+        ],
+        "whenToUse": "Showing one record amount, or a column total, in a table cell, a fact list, a summary or a figure.",
+        "whenNotToUse": "Typing an amount, which uses MoneyInput; a quantity without a currency, which uses text."
+      }
+    },
+    {
+      "name": "litespec-money-input",
+      "type": "registry:component",
+      "title": "LiteSpec Money Input",
+      "description": "Typed money entry: decimal text in the locale's separators, the currency's own decimals, a currency code at the end of the field, and a parse error from the typed text, with a hidden field carrying the exact amount.",
+      "registryDependencies": [
+        "field",
+        "input-group",
+        "litespec-money-input-helpers",
+        "litespec-table-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/MoneyInput.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/MoneyInput.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "money input (one typed amount with its currency code; the amount is checked on blur or Enter and never rounded)",
+        "source": "GOV.UK Design System, Text input, https://design-system.service.gov.uk/components/text-input/, read 2026-12-13; W3C WCAG 2.2, Understanding 3.3.1 Error Identification, https://www.w3.org/WAI/WCAG22/Understanding/error-identification.html, read 2026-12-13",
+        "departures": [
+          {
+            "what": "A text field with inputmode decimal, not a number field, and the typed text is kept as typed until it parses.",
+            "why": "The source advises against type number because users can change the value by scrolling and get no feedback on a non-number. The decimal keypad keeps the entry numeric on phones, and a text field lets a minus sign and the locale's separators be typed.",
+            "evidence": "registry/blocks/MoneyInput.svelte (inputmode decimal, type text, draft)"
+          },
+          {
+            "what": "The amount is checked on blur and on Enter, not on each keystroke, and the bound value changes only when the typed text parses.",
+            "why": "A half-typed amount such as 12. or 1,2 would otherwise be reported as an error while the user is still typing. A value that does not parse never reaches the form.",
+            "evidence": "registry/blocks/MoneyInput.svelte (commit, handleKeydown, onblur)"
+          },
+          {
+            "what": "The currency code is an input group addon at the end of the field, and the error text is named by aria-describedby rather than a live region.",
+            "why": "The code states the unit next to the figure. The source requires the error to be described in text, and aria-describedby ties that text to the field, so a screen reader reads it with the field; a live region would announce each parse on every blur.",
+            "evidence": "registry/blocks/MoneyInput.svelte (InputGroup.Addon, FieldError id, aria-describedby)"
+          }
+        ],
+        "regions": [
+          "field-groups",
+          "parameters",
+          "form"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": true,
+        "headingPolicy": "none",
+        "states": [
+          "error"
+        ],
+        "archetypes": [
+          "form",
+          "report",
+          "settings",
+          "wizard"
+        ],
+        "whenToUse": "Typing one exact amount of money in a form, a line or a parameter.",
+        "whenNotToUse": "Choosing a percentage or a quantity; a money display, which uses Money."
+      }
+    },
+    {
+      "name": "litespec-line-items-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Line Items Helpers",
+      "description": "Pure helpers of the line items editor: the row model with a hidden id per line, the exact totals and debit and credit balance of money columns, the check of each cell, and add, remove, restore and move of lines at their bounds.",
+      "registryDependencies": [
+        "litespec-table-helpers",
+        "litespec-money-input-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/line-items-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/line-items-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the line items editor: an editable table of line items with exact money totals",
+        "source": "W3C WAI-ARIA Authoring Practices Guide, Grid pattern, read 2026-12-13 (https://www.w3.org/WAI/ARIA/apg/patterns/grid/); no published norm for an editable line grid, so the row model and the arithmetic are a LiteSpec convention at default strength",
+        "departures": [
+          {
+            "what": "A line is a record of cell text keyed by column name, with a hidden id that survives moves, removals and undo.",
+            "why": "The editor keys its rows and its focus by the id, so a removed line can return to its index and a focused cell stays focused after a move.",
+            "evidence": "registry/blocks/line-items-helpers.ts (lineIdKey, withLineIds, restoreRow, moveRow)"
+          },
+          {
+            "what": "Money totals and the debit and credit difference are exact decimal text, and a cell that does not parse is skipped and counted, never summed as zero.",
+            "why": "A floating point total can show 0.30 as 0.30000000000000004, and a silent skip would hide an unbalanced journal.",
+            "evidence": "registry/blocks/line-items-helpers.ts (lineTotal, balanceOf), registry/blocks/table-helpers.ts (sumDecimalText)"
+          }
+        ],
+        "whenToUse": "Helpers for the LineItemsEditor item, or for code that totals or balances money lines outside the editor.",
+        "whenNotToUse": "Drawing an editable grid; use LineItemsEditor."
+      }
+    },
+    {
+      "name": "litespec-line-items-editor",
+      "type": "registry:block",
+      "title": "LiteSpec Line Items Editor",
+      "description": "Editable line grid: a table of lines with one input per cell, a running total or a debit and credit balance in the footer, a Remove action with Undo on each line, and Add up to a maximum.",
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "native-select",
+        "litespec-line-items-helpers",
+        "litespec-money",
+        "litespec-money-input-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/LineItemsEditor.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/LineItemsEditor.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "editable table of line items",
+        "source": "W3C WAI-ARIA Authoring Practices Guide, Grid pattern, read 2026-12-13 (https://www.w3.org/WAI/ARIA/apg/patterns/grid/). The grid pattern is for editable tabular data, and this item departs from it on purpose: there is no published norm for an editable line grid, so the table semantics, the cell naming and the Enter behavior are LiteSpec conventions at default strength.",
+        "departures": [
+          {
+            "what": "The item is a native table with stock inputs, not role grid: Tab moves through every cell in reading order.",
+            "why": "The grid pattern keeps one element in the tab sequence and moves focus with arrow keys. Each cell here holds a form control that a data-entry user reaches with Tab, and a native table keeps the row and column headers for assistive technology.",
+            "evidence": "registry/blocks/LineItemsEditor.svelte (table, th scope col, no role grid)"
+          },
+          {
+            "what": "Each cell's accessible name is its column header and its line number, from labels.cellName.",
+            "why": "A cell named only by its header reads the same on every line; the line number tells a screen reader user which line it is in.",
+            "evidence": "registry/blocks/LineItemsEditor.svelte (aria-label from labels.cellName)"
+          },
+          {
+            "what": "Enter in the last cell of the last line adds a line when the maximum allows and focuses its first cell.",
+            "why": "A user typing a list of lines keeps typing without reaching for the Add button; at the maximum Enter does nothing, and Add shows the reason.",
+            "evidence": "registry/blocks/LineItemsEditor.svelte (handleKeydown, add)"
+          },
+          {
+            "what": "A removal takes effect at once and offers Undo in a polite live region; Undo restores the line at its index.",
+            "why": "The provision undo-reversible-removals-and-confirm-irreversible-commands makes a reversible removal immediate with an undo action.",
+            "evidence": "registry/blocks/LineItemsEditor.svelte (remove, undo, pending), registry/blocks/line-items-helpers.ts (restoreRow)"
+          },
+          {
+            "what": "Below a 42rem container each line draws as a block of labeled cells, and the table keeps its semantics through explicit table, row, cell and column header roles.",
+            "why": "A five column grid does not fit a phone, and a sideways scroll hides the amount cells. Stacking changes the display of the table parts, which some browsers read as the end of the table semantics, so the roles are written out.",
+            "evidence": "registry/blocks/LineItemsEditor.svelte (role table, row and cell; @2xl display switch; aria-hidden visible cell label)"
+          }
+        ],
+        "regions": [
+          "content",
+          "summary"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "empty",
+          "error"
+        ],
+        "archetypes": [
+          "form",
+          "workbench"
+        ],
+        "whenToUse": "Entering a list of lines that each hold the same fields, such as the itemized parts of an expense or the debit and credit lines of a journal, where the total or the balance is the point.",
+        "whenNotToUse": "Reading a list of records (use DataTable); a fixed set of lines the user only reviews (use FactList or a summary); one item per screen (use a form)."
+      }
+    },
+    {
       "name": "litespec-fact-list-helpers",
       "type": "registry:lib",
       "title": "LiteSpec Fact List Helpers",
@@ -961,12 +1202,37 @@
       }
     },
     {
+      "name": "litespec-timeline-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Timeline Helpers",
+      "description": "Pure helpers of the timeline: sorting entries by instant with an id tie-break, the calendar day of an entry, grouping entries by day, and the index of the first entry drawn after More loads.",
+      "registryDependencies": [
+        "litespec-status-badge"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/timeline-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/timeline-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the timeline-helpers item",
+        "source": "LiteSpec convention, no published pattern, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that orders timeline entries, groups them by day or picks the entry that takes focus after more entries load.",
+        "whenNotToUse": "Code that draws a timeline; use Timeline."
+      }
+    },
+    {
       "name": "litespec-workflow-helpers",
       "type": "registry:lib",
       "title": "LiteSpec Workflow Helpers",
       "description": "Pure helpers for wizard step status and step flow, the review facts of a wizard, progress percentages, readiness counts and pill-to-chip mapping.",
       "registryDependencies": [
         "litespec-fact-list-helpers",
+        "litespec-file-upload-helpers",
+        "litespec-line-items-helpers",
         "litespec-status-badge",
         "litespec-table-helpers",
         "litespec-template-helpers",
@@ -1894,6 +2160,10 @@
         "litespec-empty-state",
         "litespec-form-fields",
         "litespec-page-frame",
+        "litespec-period-helpers",
+        "litespec-period-picker",
+        "litespec-report-page-helpers",
+        "litespec-report-tree",
         "litespec-section",
         "litespec-stack",
         "litespec-table-helpers",
@@ -1930,6 +2200,7 @@
         "regions": [
           "header",
           "parameters",
+          "summary",
           "sections",
           "exports"
         ],
@@ -1950,6 +2221,34 @@
         "defaultTemplateFor": "report",
         "whenToUse": "A report screen: parameters the user applies, results as a table with a totals row, charts or breakdowns beside them, and exports of the same report.",
         "whenNotToUse": "A list of records the user acts on one by one (use the list page), or a form that creates a record (use the form page)."
+      }
+    },
+    {
+      "name": "litespec-report-page-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Report Page Helpers",
+      "description": "Pure helpers of the report page: the report rows converted to a tree with its fault, the period two date parameters hold, the preset that names it, and the picker value a report starts with.",
+      "registryDependencies": [
+        "litespec-period-helpers",
+        "litespec-period-picker",
+        "litespec-report-tree",
+        "litespec-report-tree-helpers",
+        "litespec-template-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/report-page-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/report-page-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the report-page item",
+        "source": "LiteSpec convention for pure helpers, no published pattern; the calendar rules of the period-helpers item and the tree rules of the report-tree-helpers item, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that converts report rows to a tree, reads the period two date parameters of a report hold, or starts the period picker of a report.",
+        "whenNotToUse": "Code that draws a report; use ReportPage."
       }
     },
     {
@@ -2182,6 +2481,147 @@
         ],
         "whenToUse": "Record facts that a reader reads as a label and a value, such as a record page facts region or the answers of a review before a command.",
         "whenNotToUse": "Fields the reader fills in, which use FormFields; or many records, which use DataTable."
+      }
+    },
+    {
+      "name": "litespec-timeline",
+      "type": "registry:block",
+      "title": "LiteSpec Timeline",
+      "description": "Timeline: what happened to one record, in order, as an ordered list of immutable entries, each with its moment, actor and tone; optional day groups, More, and loading, empty and error states.",
+      "registryDependencies": [
+        "button",
+        "skeleton",
+        "litespec-empty-state",
+        "litespec-status-badge",
+        "litespec-timeline-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/Timeline.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/Timeline.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "activity feed or audit trail: one record's immutable facts in order, each with its moment, its actor and a tone",
+        "source": "MDN, the time element, read 2026-12-13 (https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/time); W3C WCAG 2.2, 1.3.1 Info and Relationships, read 2026-12-13 (https://www.w3.org/WAI/WCAG22/Understanding/info-and-relationships.html)",
+        "departures": [
+          {
+            "what": "The visual of an entry (a marker, a title line, a moment line and a detail line) is a LiteSpec layout; no published norm draws an activity feed.",
+            "why": "The published norms cover the semantics: an ordered list of entries, and a time element with a machine-readable datetime. The look follows the page's own tokens.",
+            "evidence": "registry/blocks/Timeline.svelte (entryRow)"
+          },
+          {
+            "what": "Entries are immutable: the item draws no edit or delete control.",
+            "why": "An audit trail states what happened. A correction is a new entry that the command which makes it writes.",
+            "evidence": "registry/blocks/Timeline.svelte (props entries)"
+          },
+          {
+            "what": "A tone shows as the marker color and, for a tone other than neutral, as a text word.",
+            "why": "A reader who cannot tell the marker colors still reads the tone, and the word is the same information in text.",
+            "evidence": "registry/blocks/Timeline.svelte (tonesWithWord, labels.tones)"
+          }
+        ],
+        "regions": [
+          "activity"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error"
+        ],
+        "archetypes": [
+          "detail",
+          "workbench"
+        ],
+        "whenToUse": "The activity region of a record page: what happened to one record, in order, with who did it and when.",
+        "whenNotToUse": "Notes or comments a person writes, which use a form; or a log of many records, which uses DataTable."
+      }
+    },
+    {
+      "name": "litespec-file-upload-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec File Upload Helpers",
+      "description": "Pure helpers of the file upload: the checks a file passes before it uploads, the size of an upload rule, the status of one upload, the progress quarters that are announced, and the removal notice with its Undo.",
+      "files": [
+        {
+          "path": "registry/blocks/file-upload-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/file-upload-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the file-upload item",
+        "source": "LiteSpec convention, no published pattern, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that checks a file against an upload rule, or works out the status of one upload.",
+        "whenNotToUse": "Drawing an upload; use FileUpload."
+      }
+    },
+    {
+      "name": "litespec-file-upload",
+      "type": "registry:component",
+      "title": "LiteSpec File Upload",
+      "description": "One-file upload field with a drop area and a Choose button, type and size checks before the upload starts, progress, replace, remove with Undo, and an optional open action for the held file.",
+      "registryDependencies": [
+        "button",
+        "field",
+        "progress",
+        "litespec-file-upload-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/FileUpload.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/FileUpload.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "file upload (one file, a Choose button and a drop area, type and size checks before the upload, progress, replace, and remove with Undo)",
+        "source": "GOV.UK Design System, File upload, https://design-system.service.gov.uk/components/file-upload/, read 2026-12-13; W3C WCAG 2.1 Understanding 2.1.1 Keyboard, 3.3.1 Error Identification and 4.1.3 Status Messages, read 2026-12-13 (https://www.w3.org/WAI/WCAG21/Understanding/keyboard.html, https://www.w3.org/WAI/WCAG21/Understanding/error-identification.html, https://www.w3.org/WAI/WCAG21/Understanding/status-messages.html)",
+        "departures": [
+          {
+            "what": "A file dropped on the item uploads it, in addition to the Choose button.",
+            "why": "The source offers drag and drop in its improved component. The Choose button stays the keyboard path, so drop is never the only way to add a file.",
+            "evidence": "registry/blocks/FileUpload.svelte (handleDrop, the dragging state with a solid border and changed text)"
+          },
+          {
+            "what": "One file only. The item has no multiple attribute.",
+            "why": "A record field holds one file. The source supports multiple files from version 5.13.0, and a list of files needs a row per file, which is a different item.",
+            "evidence": "registry/blocks/file-upload-helpers.ts (UploadedFile, UploadRules)"
+          },
+          {
+            "what": "Progress is a progress bar announced at 25, 50 and 75 percent. A failed upload keeps the previous file, and a refusal before the upload starts keeps it too.",
+            "why": "The source covers neither progress nor replacing a file. Announcing quarters follows WCAG 4.1.3 without a message on every tick, and keeping the previous value means a failed upload does not clear the record's file.",
+            "evidence": "registry/blocks/file-upload-helpers.ts (announcedQuarter, nextUploadStatus), registry/blocks/FileUpload.svelte (onProgress, announcement)"
+          },
+          {
+            "what": "Removing a file offers Undo in a live region and asks for no confirmation.",
+            "why": "A removal before the record is saved can be reversed, so the reversible-removal rule applies instead of a dialog.",
+            "evidence": "registry/blocks/file-upload-helpers.ts (nextRemovalNotice, undoValue), registry/blocks/FileUpload.svelte (removeFile, undoRemove)"
+          }
+        ],
+        "regions": [
+          "field-groups"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "form",
+          "detail"
+        ],
+        "whenToUse": "Attaching one file to a record in a form, or replacing the file a detail page holds.",
+        "whenNotToUse": "Several files at once, or a document the reader reads in place."
       }
     },
     {
@@ -2671,6 +3111,8 @@
       "title": "LiteSpec Template Helpers",
       "description": "Shared helpers of the page templates: the state tokens, the forced state from the address, the command shape, the filter control and the column priority by kind.",
       "registryDependencies": [
+        "litespec-file-upload-helpers",
+        "litespec-line-items-helpers",
         "litespec-table-helpers",
         "litespec-value-format"
       ],
@@ -2797,10 +3239,90 @@
       }
     },
     {
+      "name": "litespec-document-viewer-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Document Viewer Helpers",
+      "description": "Pure helpers of the document viewer: the kind a media type draws as, the zoom steps of an image, the size text of a document, and whether a document address is safe to draw.",
+      "files": [
+        {
+          "path": "registry/blocks/document-viewer-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/document-viewer-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the document viewer item",
+        "source": "LiteSpec convention, no published pattern, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that decides how a carried document draws, zooms or states its size.",
+        "whenNotToUse": "Code that draws a document; use DocumentViewer."
+      }
+    },
+    {
+      "name": "litespec-document-viewer",
+      "type": "registry:block",
+      "title": "LiteSpec Document Viewer",
+      "description": "Document viewer: one carried document beside its record, in one frame that keeps its height in every state: an image with zoom, a PDF in an object with an Open fallback, a file card for other types, and none, loading and unavailable states.",
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "skeleton",
+        "litespec-document-viewer-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/DocumentViewer.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/DocumentViewer.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "document viewer (LiteSpec convention, default strength): a carried document shown beside its record in a frame of fixed aspect with an image alternative, keyboard operation of every control, and an Open fallback when the document cannot be drawn",
+        "source": "LiteSpec convention: no published pattern for a document viewer, read 2026-12-13; W3C, Understanding Success Criterion 1.1.1 Non-text Content, https://www.w3.org/WAI/WCAG22/Understanding/non-text-content.html, read 2026-12-13; W3C, Understanding Success Criterion 2.1.1 Keyboard, https://www.w3.org/WAI/WCAG22/Understanding/keyboard.html, read 2026-12-13; MDN, object element, https://developer.mozilla.org/en-US/docs/Web/HTML/Element/object, read 2026-12-13",
+        "departures": [
+          {
+            "what": "One frame with a fixed aspect and a minimum height draws every state, and the frame does not change height when the document arrives.",
+            "why": "The record page does not jump when a receipt loads, and a reader keeps the place of the facts beside it.",
+            "evidence": "registry/blocks/DocumentViewer.svelte (frame classes, the same frame in every branch of shown)"
+          },
+          {
+            "what": "Only the image, pdf and file kinds draw, by media type: an SVG is a file card, and an object is used only for a PDF.",
+            "why": "An SVG can carry script, and an object or iframe for another type would run content the viewer did not check.",
+            "evidence": "registry/blocks/document-viewer-helpers.ts (documentKindOf, IMAGE_MEDIA_TYPES)"
+          },
+          {
+            "what": "A document address with a scheme other than web, blob or data is drawn as unavailable, and an image that fails to load is unavailable.",
+            "why": "A javascript or file address must not reach a link or an object, and a broken image must not show a broken icon in the record.",
+            "evidence": "registry/blocks/document-viewer-helpers.ts (isSafeDocumentUrl), registry/blocks/DocumentViewer.svelte (markFailed, shown)"
+          }
+        ],
+        "regions": [
+          "document"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "empty",
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "detail",
+          "workbench"
+        ],
+        "whenToUse": "The record document of a detail or a workbench page: a receipt, a statement or an invoice that the reader checks beside the record's facts.",
+        "whenNotToUse": "A document the reader edits or uploads (use the upload control of the form); a list of many documents (use DataTable)."
+      }
+    },
+    {
       "name": "litespec-form-fields",
       "type": "registry:block",
       "title": "LiteSpec Form Fields",
-      "description": "The fields of a form: one wrapped control per caller input, each drawn with the control its record type and option count give, with its label, hint and error, and a secret text field with its reveal toggle.",
+      "description": "The fields of a form: one wrapped control per caller input, each drawn with the control its record type and option count give, with its label, hint and error, a secret text field with its reveal toggle, a file field with its upload, and a list of objects as a line editor.",
       "dependencies": [
         "@lucide/svelte"
       ],
@@ -2814,6 +3336,11 @@
         "switch",
         "litespec-combobox",
         "litespec-date-input",
+        "litespec-date-time-input",
+        "litespec-file-upload",
+        "litespec-file-upload-helpers",
+        "litespec-line-items-editor",
+        "litespec-line-items-helpers",
         "litespec-multi-select-combobox",
         "litespec-stack",
         "litespec-template-helpers",
@@ -2979,6 +3506,1062 @@
         "defaultTemplateFor": "workbench",
         "whenToUse": "A screen that shows one record with the evidence a person needs and asks for a decision on it: approve or refuse a claim, match a reconciliation item, or return a case.",
         "whenNotToUse": "A record page with no decision (use the detail template), a multi-step flow (use the wizard template), or a form that creates a record (use the form template)."
+      }
+    },
+    {
+      "name": "litespec-review-and-confirm",
+      "type": "registry:block",
+      "title": "LiteSpec Review and Confirm",
+      "description": "Check answers before a final command: the answers of each section with a change link per answer, a declaration the reader accepts by confirming, one primary confirm command, a refusal or failure alert, and a pending state.",
+      "registryDependencies": [
+        "button",
+        "alert",
+        "litespec-fact-list",
+        "litespec-fact-list-helpers",
+        "litespec-section",
+        "litespec-template-helpers",
+        "litespec-review-and-confirm-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/ReviewAndConfirm.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/ReviewAndConfirm.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "check answers: answers grouped by section in the order given, a change link per answer, and one confirm command before the final action",
+        "source": "https://design-system.service.gov.uk/patterns/check-answers/, GOV.UK Design System, Check answers, read 2026-12-13",
+        "departures": [
+          {
+            "what": "The change link shows its answer's label as its visible text (Change Amount) instead of the word Change with the label in hidden text.",
+            "why": "FactList draws its change label as plain text and carries no hidden part; the review keeps its accessible name, and a visible word that names the answer also reads for sighted users with several changes on one page.",
+            "evidence": "registry/blocks/ReviewAndConfirm.svelte (factsOf, labels.changeLabel), registry/blocks/FactList.svelte (changeControl)"
+          },
+          {
+            "what": "A refusal or a failed check is drawn as a destructive Alert before the heading, and it takes focus when it appears; the review carries no live region.",
+            "why": "The alert names the reason before the reader reads the answers, and focus announces it once, as ErrorSummary does.",
+            "evidence": "registry/blocks/ReviewAndConfirm.svelte (alertText, $effect on alertRoot), registry/blocks/review-and-confirm-helpers.ts (alertTextOf)"
+          },
+          {
+            "what": "A pending state disables the confirm command and sets aria-busy on the region, and a press is held until its action settles.",
+            "why": "A check that takes time must not be sent twice, and the reader needs the region to announce that it is busy.",
+            "evidence": "registry/blocks/review-and-confirm-helpers.ts (confirmRuns), registry/blocks/ReviewAndConfirm.svelte (confirmPressed)"
+          }
+        ],
+        "regions": [
+          "review",
+          "refusal",
+          "facts",
+          "actions"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "section",
+        "states": [
+          "ready",
+          "submitting",
+          "refused",
+          "error"
+        ],
+        "archetypes": [
+          "form",
+          "wizard"
+        ],
+        "whenToUse": "The last screen of a form or a wizard before its final command: the reader checks each answer, changes any of them and confirms the submission.",
+        "whenNotToUse": "A review of a record that nobody changes (use FactList in a detail page), or a form that asks for values (use FormFields)."
+      }
+    },
+    {
+      "name": "litespec-review-and-confirm-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Review and Confirm Helpers",
+      "description": "Pure helpers of the review and confirm block: its sections with answers, the change link of each answer, the press guard of the confirm command and the text of its alert.",
+      "registryDependencies": [
+        "litespec-fact-list-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/review-and-confirm-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/review-and-confirm-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the review-and-confirm item",
+        "source": "LiteSpec convention, no published pattern, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that decides which review sections draw, which change link an answer carries, or whether a confirm press runs.",
+        "whenNotToUse": "Code that draws a review; use ReviewAndConfirm."
+      }
+    },
+    {
+      "name": "litespec-permission-matrix-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Permission Matrix Helpers",
+      "description": "Pure helpers of the permission matrix: the grants by capability, the tri-state of a row and a column, the toggle, row and column changes that leave locked cells alone, the diff against the saved grants, and the grouping of capabilities.",
+      "files": [
+        {
+          "path": "registry/blocks/permission-matrix-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/permission-matrix-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the permission matrix: roles granted capabilities, with tri-state rows and columns",
+        "source": "W3C WAI-ARIA Authoring Practices Guide, Checkbox pattern, mixed state, read 2026-12-13 (https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/). No published norm for a permission matrix: the grant model and the tri-state rules are a LiteSpec convention at default strength.",
+        "departures": [],
+        "whenToUse": "Helpers for the PermissionMatrix item, or for code that decides which roles hold a capability and which grants changed.",
+        "whenNotToUse": "Drawing a permission matrix; use PermissionMatrix."
+      }
+    },
+    {
+      "name": "litespec-permission-matrix",
+      "type": "registry:block",
+      "title": "LiteSpec Permission Matrix",
+      "description": "Roles by capabilities: a native table of stock checkboxes with a tri-state box per row and per column, locked cells that cannot change and say why, a read-only mode, a changes summary, and at phone width a role selector with one role's capabilities as a checkbox list.",
+      "registryDependencies": [
+        "checkbox",
+        "native-select",
+        "litespec-permission-matrix-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/PermissionMatrix.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/PermissionMatrix.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "roles by capabilities: a permission matrix of checkboxes, one body of a settings section",
+        "source": "W3C WAI-ARIA Authoring Practices Guide, Checkbox pattern, mixed state, read 2026-12-13 (https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/). No published norm for a permission matrix: the grid layout, the tri-state boxes, the locked cells and the phone list are LiteSpec conventions at default strength.",
+        "departures": [
+          {
+            "what": "The matrix is a native table of stock checkboxes, not role grid: Tab moves through every checkbox in reading order.",
+            "why": "Each cell holds a checkbox that a keyboard user reaches with Tab and toggles with Space; the grid pattern keeps one element in the tab sequence, which would hide the other cells from a permission reviewer.",
+            "evidence": "registry/blocks/PermissionMatrix.svelte (table, th scope col and row, no role grid)"
+          },
+          {
+            "what": "At a container width below md the grid is replaced by a role selector and one role's capabilities as a checkbox list, with the same grants.",
+            "why": "Six roles by thirty capabilities do not fit a phone. The list changes the layout, not the state: both views read and write the one grants object.",
+            "evidence": "registry/blocks/PermissionMatrix.svelte (@md:hidden list, @md:block table, one grants binding)"
+          },
+          {
+            "what": "A locked cell draws its grant and is disabled, and its reason is read through aria-describedby.",
+            "why": "A grant fixed by policy must read as fixed, and the reason tells the reviewer why the box cannot change.",
+            "evidence": "registry/blocks/permission-matrix-helpers.ts (toggleGrant, setRow, setColumn skip locked cells), registry/blocks/PermissionMatrix.svelte (aria-describedby on the locked checkbox)"
+          }
+        ],
+        "regions": [
+          "content",
+          "summary"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "empty"
+        ],
+        "archetypes": [
+          "settings",
+          "form"
+        ],
+        "whenToUse": "Setting which roles hold which capabilities, where the reviewer needs to see every role and every capability together, such as the permissions of an expense product by role.",
+        "whenNotToUse": "Choosing one role for one person (use a select); a list of records (use DataTable); a read-only summary of one role (use FactList)."
+      }
+    },
+    {
+      "name": "litespec-capacity-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Capacity Helpers",
+      "description": "Pure helpers of the capacity meter: the state of an entry against its capacity, the room left, the whole-percent bar widths, the meter value and the grouping of entries.",
+      "registryDependencies": [
+        "litespec-status-badge"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/capacity-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/capacity-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the capacity meter item",
+        "source": "LiteSpec convention, no published pattern, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that decides whether a capacity is available, near full, full or over, or that sizes the bar of a capacity meter outside the item.",
+        "whenNotToUse": "Drawing a list of capacities; use CapacityMeter."
+      }
+    },
+    {
+      "name": "litespec-capacity-meter",
+      "type": "registry:component",
+      "title": "LiteSpec Capacity Meter",
+      "description": "Capacity meter: a list of capacities, each with its used and held counts as text, its room left, a state word and a bar, grouped under headings, with an optional total row.",
+      "registryDependencies": [
+        "skeleton",
+        "litespec-status-badge",
+        "litespec-capacity-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/CapacityMeter.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/CapacityMeter.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "meter list: each capacity as a bar with its used and held counts as text and its state as a word, grouped under headings",
+        "source": "MDN, ARIA meter role, https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/meter_role, read 2026-12-13; W3C WCAG 2.2, Understanding Success Criterion 1.4.1 Use of Color, https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html, read 2026-12-13",
+        "departures": [
+          {
+            "what": "The bar is a div with role meter and two parts, used and held, not a native meter element.",
+            "why": "A native meter shows one value and cannot draw the held part. MDN recommends the native element where it can be used, so the role and its value attributes are set on the div.",
+            "evidence": "registry/blocks/CapacityMeter.svelte (meter snippet, role meter, aria-valuenow, aria-valuetext), registry/blocks/capacity-helpers.ts (segmentsOf, meterOf)"
+          },
+          {
+            "what": "Held counts against capacity like use does, and the held count is text beside the bar.",
+            "why": "No published norm sets how a reservation counts against a capacity. This is a LiteSpec convention at default strength. The count is text, so the lighter held part is not the only way to read it (WCAG 1.4.1).",
+            "evidence": "registry/blocks/capacity-helpers.ts (capacityStateOf, checkedNumbersOf), registry/blocks/CapacityMeter.svelte (heldText)"
+          },
+          {
+            "what": "A zero capacity reads with a maximum of one and the state full, and its track stays empty.",
+            "why": "A meter needs a maximum above its minimum. The state word carries the full reading, so the empty track is not read as room left.",
+            "evidence": "registry/blocks/capacity-helpers.ts (meterOf, capacityStateOf)"
+          }
+        ],
+        "regions": [
+          "summary",
+          "sections"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "section",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error"
+        ],
+        "archetypes": [
+          "detail",
+          "home"
+        ],
+        "whenToUse": "Used and held counts against a capacity for each of many slots, rooms or budget lines, grouped under a type, section or slot.",
+        "whenNotToUse": "One figure with no capacity (use MetricStrip); the parts of one total by share (use BreakdownList); a list of records the reader acts on (use QueueList or DataTable)."
+      }
+    },
+    {
+      "name": "litespec-period-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Period Helpers",
+      "description": "Pure calendar-period arithmetic on YYYY-MM-DD days: the month, quarter, fiscal year or year around a day, stepping a period, the previous or same-last-year comparison, and containment.",
+      "files": [
+        {
+          "path": "registry/blocks/period-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/period-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the period-helpers item",
+        "source": "LiteSpec convention, no published pattern, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that names, steps or compares calendar periods such as a report month, quarter or fiscal year.",
+        "whenNotToUse": "Code that draws a period picker; use PeriodPicker."
+      }
+    },
+    {
+      "name": "litespec-period-picker",
+      "type": "registry:component",
+      "title": "LiteSpec Period Picker",
+      "description": "Calendar period picker: month, quarter, fiscal-year, year and custom presets with previous and next stepping, the period drawn as text, and an optional comparison period drawn under it.",
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "toggle-group",
+        "native-select",
+        "button",
+        "field",
+        "litespec-date-range-picker",
+        "litespec-period-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/PeriodPicker.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/PeriodPicker.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "period selector (a preset toggle group, stepping buttons for the previous and next period, the drawn period as text, and an optional comparison period for a report)",
+        "source": "Carbon Design System, Date picker usage, https://carbondesignsystem.com/components/date-picker/usage/, read 2026-12-13",
+        "departures": [
+          {
+            "what": "Presets name whole periods (month, quarter, fiscal year, year) around one anchor day, and a custom range is the only typed or picked range.",
+            "why": "The source covers one date or a start and end, not a period that is a calendar unit. A report reader chooses a month or a quarter by name, and a range is the fallback for any other span.",
+            "evidence": "registry/blocks/PeriodPicker.svelte (presets, periodOf in the toggle handler); registry/blocks/period-helpers.ts (periodOf, shiftPeriod)"
+          },
+          {
+            "what": "A fiscal-year preset starts on a start month the entry point sets, and no published norm covers it. This is a LiteSpec convention at default strength.",
+            "why": "Companies start the fiscal year in different months. The start month is a fact of the entry point, so the period follows it and the picker does not assume January. Carbon and the other date pattern sources do not define fiscal-year presets, so the rule is LiteSpec's own.",
+            "evidence": "registry/blocks/period-helpers.ts (periodOf, fiscal-year case, fiscalYearStartMonth)"
+          },
+          {
+            "what": "The comparison period is drawn as a line of text under the period, and the choice of comparison is one select, not a second picker.",
+            "why": "A comparison adds one period of the same length, so a second picker would ask for a choice the report already has. The text shows the real dates, so the reader can check them.",
+            "evidence": "registry/blocks/PeriodPicker.svelte (comparisonText line, NativeSelect comparison)"
+          }
+        ],
+        "regions": [
+          "parameters",
+          "toolbar"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [],
+        "archetypes": [
+          "report",
+          "workbench"
+        ],
+        "whenToUse": "Choosing the calendar period a report or a list covers, with a comparison period for a report.",
+        "whenNotToUse": "A single date, which uses DateInput; a start and end date with no calendar period, which uses DateRangePicker alone."
+      }
+    },
+    {
+      "name": "litespec-calendar-view-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Calendar View Helpers",
+      "description": "Pure helpers of the calendar view: calendar-date arithmetic on YYYY-MM-DD text, the month grid and week of a date, the day an instant falls on in an IANA zone, the items of each day, and the overflow past a day's limit.",
+      "registryDependencies": [
+        "litespec-status-badge"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/calendar-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/calendar-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the calendar-view item",
+        "source": "LiteSpec convention, no published pattern, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that lays out a month grid or a week, places dated items on their days in a zone, or counts the items held back past a day's limit.",
+        "whenNotToUse": "Code that draws a calendar; use CalendarView."
+      }
+    },
+    {
+      "name": "litespec-calendar-view",
+      "type": "registry:block",
+      "title": "LiteSpec Calendar View",
+      "description": "Calendar view: dated items by month, week or agenda, each day listing its items with a More control past a limit, a phone agenda in place of the month grid, and loading, empty and error states.",
+      "registryDependencies": [
+        "button",
+        "toggle-group",
+        "skeleton",
+        "litespec-empty-state",
+        "litespec-calendar-view-helpers",
+        "litespec-status-badge"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/CalendarView.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/CalendarView.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "calendar and agenda: dated items by month, week or list, each day a cell that counts its items, and an agenda that lists each day with items in order",
+        "source": "Atlassian Design System, Calendar, usage page, read 2026-12-13 (https://atlassian.design/components/calendar/usage); W3C WCAG 2.2, 1.3.1 Info and Relationships, read 2026-12-13 (https://www.w3.org/WAI/WCAG22/Understanding/info-and-relationships.html)",
+        "departures": [
+          {
+            "what": "The grid is a native table with a caption, weekday headers and one cell per day, each cell naming its date and item count; the item does not draw the APG date picker grid.",
+            "why": "The APG date picker grid moves focus across days with arrow keys to choose one date. A calendar of dated items gives every item its own link or button reached in document order, and a day cell only lists them. Atlassian's calendar page says assistive technology announces the calendar as a table, which this grid follows.",
+            "evidence": "registry/blocks/CalendarView.svelte (month and week tables, dayCell)"
+          },
+          {
+            "what": "A day shows at most maxItemsPerDay items, then a More control that opens that day in the agenda.",
+            "why": "A day cell has room for a few lines at desktop and tablet widths. The agenda holds the full list, so no item is held back from the reader.",
+            "evidence": "registry/blocks/CalendarView.svelte (dayCell, openDay), registry/blocks/calendar-helpers.ts (overflowOf)"
+          },
+          {
+            "what": "Below the container width that holds seven day columns, the month grid is replaced by the agenda unless phoneView says otherwise.",
+            "why": "Seven columns of dated items do not fit a phone's width. The agenda reads the same items in the same order. The swap follows the container width, so a calendar in a narrow column also changes.",
+            "evidence": "registry/blocks/CalendarView.svelte (phoneAgenda, @md:hidden)"
+          },
+          {
+            "what": "The item reads no clock: the current day is the today prop.",
+            "why": "A calendar draws the day the page is on. A prop keeps every render the same and lets a test state the day.",
+            "evidence": "registry/blocks/CalendarView.svelte (today, props)"
+          }
+        ],
+        "regions": [
+          "results"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error"
+        ],
+        "archetypes": [
+          "list",
+          "report"
+        ],
+        "whenToUse": "Dated items a reader scans by month, week or list, such as the reimbursement dates of a period or the events of a library.",
+        "whenNotToUse": "Records in rows that a reader sorts or filters, which use DataTable; a date a person types or picks, which uses DateInput."
+      }
+    },
+    {
+      "name": "litespec-condition-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Condition Helpers",
+      "description": "Pure helpers of the condition builder: the operators of each field kind, the rule tree and its edits (add, remove, move, match), the completeness of each condition, and the sentence that describes a rule.",
+      "files": [
+        {
+          "path": "registry/blocks/condition-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/condition-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure rule-tree model: groups of conditions joined by all or any, with edits that return a new tree",
+        "source": "LiteSpec convention, no published pattern (WCAG 2.2 Understanding 1.3.1 Info and Relationships, read 2026-12-13, https://www.w3.org/WAI/WCAG22/Understanding/info-and-relationships.html)",
+        "departures": [],
+        "whenToUse": "Code that reads, edits or describes a segment rule outside the condition builder, such as a filter sent to the server or a sentence of the rule for a summary.",
+        "whenNotToUse": "Drawing the rule; use ConditionBuilder."
+      }
+    },
+    {
+      "name": "litespec-condition-builder",
+      "type": "registry:block",
+      "title": "LiteSpec Condition Builder",
+      "description": "Segment rule builder: nested groups of conditions joined by all or any, each condition a field, an operator and a value of the field's kind, with Remove and Undo, Move, a depth and a condition limit, and a sentence that describes the rule.",
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "checkbox",
+        "input",
+        "label",
+        "native-select",
+        "litespec-condition-helpers",
+        "litespec-date-input"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/ConditionBuilder.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/ConditionBuilder.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "nested rule builder: each group a fieldset whose legend carries its match, each condition a row of native selects and a value control of its kind",
+        "source": "WCAG 2.2 Understanding 1.3.1 Info and Relationships, read 2026-12-13 (https://www.w3.org/WAI/WCAG22/Understanding/info-and-relationships.html), which names fieldset and legend for groups of controls (technique H71); no published norm covers nested rule builders, so the structure is a LiteSpec convention at default strength",
+        "departures": [
+          {
+            "what": "A group is a fieldset with its match select in the legend, and a condition is a row of native selects, not a combobox or a drag handle.",
+            "why": "Each control is a stop in the reading order, so a keyboard user reaches every field, operator and value in turn and a screen reader announces the match of the group before its conditions.",
+            "evidence": "registry/blocks/ConditionBuilder.svelte (groupView, conditionRow)"
+          },
+          {
+            "what": "The is-any-of operator draws a checkbox per choice, not a multiple select.",
+            "why": "A multiple select needs Control and Space to pick several values by keyboard, and a checkbox gives each choice its own stop with its own name.",
+            "evidence": "registry/blocks/ConditionBuilder.svelte (conditionRow, shape list)"
+          },
+          {
+            "what": "Move up and Move down reorder a node among its siblings, and a group past the depth limit or a rule past the condition limit draws its reason beside the disabled Add.",
+            "why": "A reader can reorder a rule without a drag, and a disabled Add states the limit in visible text, so the reader sees why it cannot act and does not have to guess.",
+            "evidence": "registry/blocks/condition-helpers.ts (moveNode, addGroup, addCondition), registry/blocks/ConditionBuilder.svelte (groupView, reasonId)"
+          }
+        ],
+        "regions": [
+          "form",
+          "content"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "empty"
+        ],
+        "archetypes": [
+          "list",
+          "report",
+          "workbench"
+        ],
+        "whenToUse": "A segment or filter rule that tests several fields with and and or, nested to a limited depth, such as the filter of a list or the segment of a report.",
+        "whenNotToUse": "One or two filters over a list, which use the filter bar; a single form field, which uses the field of a form; or a rule that only reads back, which uses ActiveFilterChips or FactList."
+      }
+    },
+    {
+      "name": "litespec-report-tree-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Report Tree Helpers",
+      "description": "Pure helpers of the report tree: validation of a flat parent-linked tree, the rows that draw, exact subtotals and totals, expand and collapse sets, and the money of a cell.",
+      "registryDependencies": [
+        "litespec-table-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/report-tree-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/report-tree-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the report-tree-helpers item",
+        "source": "LiteSpec convention, no published pattern, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that checks a report tree, works out which rows draw, or sums a subtotal or a total of a tree exactly.",
+        "whenNotToUse": "Code that draws a report tree; use ReportTree."
+      }
+    },
+    {
+      "name": "litespec-report-tree",
+      "type": "registry:block",
+      "title": "LiteSpec Report Tree",
+      "description": "Report tree: hierarchical rows that expand and collapse, each parent with its exact subtotal in the summable columns, a total at the foot, a drill action on each leaf, and loading, empty and error states in one frame.",
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "skeleton",
+        "litespec-money",
+        "litespec-report-tree-helpers",
+        "litespec-table-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/ReportTree.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/ReportTree.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "expandable report tree: parent rows with subtotals, leaf rows that drill to their transactions, and a total row",
+        "source": "W3C WAI-ARIA Authoring Practices Guide, Treegrid pattern, read 2026-12-13 (https://www.w3.org/WAI/ARIA/apg/patterns/treegrid/). The page says a treegrid presents editable or interactive hierarchical data and that parent rows carry aria-expanded; it names no rule for a read-only tree, so the table semantics below are a LiteSpec departure at default strength.",
+        "departures": [
+          {
+            "what": "The item is a native table with disclosure buttons, not role treegrid. Tab reaches each expand button and each drill action in reading order, and the rows carry no grid roles.",
+            "why": "The data is read-only, so the grid keyboard model (arrow keys across cells) gives a reader nothing to do, and a native table keeps the row and column headers for assistive technology. Each parent button carries aria-expanded and aria-controls, which is the disclosure part of the treegrid pattern.",
+            "evidence": "registry/blocks/ReportTree.svelte (table, th scope row, button aria-expanded, aria-controls)"
+          },
+          {
+            "what": "A parent row shows the exact sum of its leaf rows in each money and quantity column, and the foot shows the exact sum of the root rows.",
+            "why": "A reader checks a category against its expenses at a glance, and the totals never depend on binary floating point: 0.10 and 0.20 total 0.30.",
+            "evidence": "registry/blocks/report-tree-helpers.ts (subtotalOf, footTotal, sumDecimalText)"
+          },
+          {
+            "what": "The drill action is drawn on leaf rows only, and its accessible name comes from labels.drill with the row label.",
+            "why": "A parent row is a sum of its leaves, so the transactions behind it are the leaves. A drill action on each leaf names the row it opens.",
+            "evidence": "registry/blocks/ReportTree.svelte (drill cell, labels.drill)"
+          }
+        ],
+        "regions": [
+          "results"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error"
+        ],
+        "archetypes": [
+          "report"
+        ],
+        "whenToUse": "A report of hierarchical rows, such as expense categories with sub-categories and expenses, that the reader expands, with an exact subtotal per parent and a total at the foot.",
+        "whenNotToUse": "A flat list of records, which uses DataTable; a few facts about one record, which uses FactList; or a tree the user edits, which no registry item provides."
+      }
+    },
+    {
+      "name": "litespec-import-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Import Helpers",
+      "description": "Pure helpers of the import mapper: a CSV reader by RFC 4180, the column each target field takes by its name or alias, the check of each cell by its field kind, and the typed preview of the rows.",
+      "registryDependencies": [
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/import-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/import-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the import-helpers item",
+        "source": "IETF, RFC 4180, Common Format and MIME Type for Comma-Separated Values (CSV) Files, https://www.rfc-editor.org/rfc/rfc4180, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that reads an uploaded CSV file, suggests the column of each field, checks its cells or previews its typed values.",
+        "whenNotToUse": "Code that draws the mapping or the review of an import; use ImportMapper."
+      }
+    },
+    {
+      "name": "litespec-import-mapper",
+      "type": "registry:block",
+      "title": "LiteSpec Import Mapper",
+      "description": "Import mapper: the columns of an uploaded file matched to the fields of a record, with a sample of each column, then the counts, the errors by row and field, and a preview of the first rows, and a readiness callback that holds review while a required field has no column.",
+      "registryDependencies": [
+        "native-select",
+        "skeleton",
+        "litespec-import-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/ImportMapper.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/ImportMapper.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "import mapping and review (LiteSpec convention, default strength): a native select per field of the file's columns, then an error list that links each message to its preview cell, with the error summary pattern of GOV.UK",
+        "source": "GOV.UK Design System, Error summary, https://design-system.service.gov.uk/components/error-summary/, read 2026-12-13; IETF, RFC 4180, https://www.rfc-editor.org/rfc/rfc4180, read 2026-12-13",
+        "departures": [
+          {
+            "what": "Each field is a native select of the file's column names, with a sample of its first three values beside it, not a grid of columns.",
+            "why": "A select is a stock control with its own label and keyboard behavior, and a sample beside each field shows what the column holds before the reader commits to it.",
+            "evidence": "registry/blocks/ImportMapper.svelte (stage map, NativeSelect.Root, sampleOf)"
+          },
+          {
+            "what": "An error line links to its preview cell when that row is in the preview, and is plain text when it is not.",
+            "why": "The GOV.UK error summary links each message to its field; a row past the preview has no cell to link to, so the line stays text rather than pointing nowhere.",
+            "evidence": "registry/blocks/ImportMapper.svelte (shownErrors, cellId, error.rowIndex < maxPreviewRows)"
+          },
+          {
+            "what": "Only a required field with no column blocks review, through onReadyChange; invalid rows are counted and listed but do not block it.",
+            "why": "A missing column makes every row unreadable, so the mapping blocks; a bad value is the reader's to fix in the file, and the wizard decides whether the commit waits for it.",
+            "evidence": "registry/blocks/ImportMapper.svelte (canReview, unmapped, onReadyChange)"
+          },
+          {
+            "what": "A date is read as ISO always and as day-first or month-first only when the dateFormat prop names it, and a money cell is checked against the decimals of its currency.",
+            "why": "An ambiguous date such as 03-04-2026 must not pass under the wrong order, and money with three decimals must not be rounded to two.",
+            "evidence": "registry/blocks/import-helpers.ts (parseDateText, checkCell)"
+          }
+        ],
+        "regions": [
+          "content",
+          "review"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error"
+        ],
+        "archetypes": [
+          "wizard"
+        ],
+        "whenToUse": "The mapping and the review steps of an import: a file already read by the upload control, its columns matched to the fields of one record, and its rows checked before the commit.",
+        "whenNotToUse": "Choosing and uploading the file (use FileUpload); a list of records already stored (use DataTable); an editable grid of lines typed by hand (use LineItemsEditor)."
+      }
+    },
+    {
+      "name": "litespec-reconciliation-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Reconciliation Helpers",
+      "description": "Pure helpers of the reconciliation matcher: suggested pairs by exact amount and currency, the exact split and difference of amounts, and the matches the reader accepts, unmatches and counts.",
+      "registryDependencies": [
+        "litespec-table-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/reconciliation-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/reconciliation-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the reconciliation-helpers item",
+        "source": "LiteSpec convention, no published pattern, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that pairs statement lines with ledger entries, checks an exact split, or reads the exact difference of unmatched amounts.",
+        "whenNotToUse": "Code that draws the matcher; use ReconciliationMatcher."
+      }
+    },
+    {
+      "name": "litespec-reconciliation-matcher",
+      "type": "registry:block",
+      "title": "LiteSpec Reconciliation Matcher",
+      "description": "Reconciliation matcher: statement lines and ledger entries in two lists of toggle rows, one suggested pair for the selected line accepted in one action, an exact split of one line over entries, create and unmatch, and the exact difference of the unmatched amounts.",
+      "registryDependencies": [
+        "button",
+        "litespec-reconciliation-helpers",
+        "litespec-money",
+        "litespec-status-badge",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/ReconciliationMatcher.svelte",
+          "type": "registry:block",
+          "target": "src/lib/components/blocks/ReconciliationMatcher.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "two-list matcher: each row a toggle button, the selected line's suggestion accepted in one action, an exact split over entries, and the exact difference of the unmatched amounts in a summary",
+        "source": "W3C WAI-ARIA Authoring Practices Guide, Button pattern (toggle button: aria-pressed true or false; Space and Enter activate), read 2026-12-13 (https://www.w3.org/WAI/ARIA/apg/patterns/button/)",
+        "departures": [
+          {
+            "what": "A suggestion needs the same currency and the exact amount, and a split is offered only when the entries sum exactly to the line. Nothing is rounded.",
+            "why": "A reconciliation that accepts a near amount hides a real difference, and a cent error in a ledger is a defect.",
+            "evidence": "registry/blocks/reconciliation-helpers.ts (suggestMatches, canSplit)"
+          },
+          {
+            "what": "The item creates no entry. The create action hands the statement line to the consumer through onCreate.",
+            "why": "Creating a ledger entry is a command the consumer owns, with its own validation and permissions.",
+            "evidence": "registry/blocks/ReconciliationMatcher.svelte (create)"
+          }
+        ],
+        "regions": [
+          "summary",
+          "content",
+          "actions"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "loading",
+          "empty",
+          "error"
+        ],
+        "archetypes": [
+          "workbench"
+        ],
+        "whenToUse": "A workbench that matches the lines of an imported statement to ledger entries, one line at a time, with suggestions the reader accepts or changes.",
+        "whenNotToUse": "The facts of one record, which use FactList; a flat list of records that is not matched, which uses DataTable."
+      }
+    },
+    {
+      "name": "litespec-chart-recipe-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Chart Recipe Helpers",
+      "description": "Pure helpers of the chart recipes: time-series rows and ticks by span, funnel conversion rates in whole percent, sparkline points, and the trend of a series.",
+      "registryDependencies": [],
+      "files": [
+        {
+          "path": "registry/blocks/chart-recipe-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/chart-recipe-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the chart-recipe-helpers item",
+        "source": "LiteSpec convention for the arithmetic of the recipes: whole-percent rates by integer math, tick units by the span of the data, read 2026-12-13",
+        "departures": [],
+        "whenToUse": "Code that prepares the rows, ticks, funnel rates or sparkline points that a chart recipe draws.",
+        "whenNotToUse": "Code that draws a chart; use TimeSeriesChart, FunnelChart or Sparkline."
+      }
+    },
+    {
+      "name": "litespec-time-series-chart",
+      "type": "registry:component",
+      "title": "LiteSpec Time Series Chart",
+      "description": "Line or area chart of one to three series over calendar days, with a gap policy, a reference line, a text legend and a data table view of every period.",
+      "dependencies": [
+        "layerchart",
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "card",
+        "chart",
+        "button",
+        "table",
+        "empty",
+        "skeleton",
+        "toggle-group",
+        "litespec-chart-helpers",
+        "litespec-chart-recipe-helpers",
+        "litespec-table-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/TimeSeriesChart.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/TimeSeriesChart.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "time series chart: a line or area over dated periods, with a text alternative and a table of every period",
+        "source": "Nielsen Norman Group, Dashboards: Making Charts and Graphs Easier to Understand, dated 2017-06-18, read 2026-12-13 (https://www.nngroup.com/articles/dashboards-preattentive/)",
+        "departures": [
+          {
+            "what": "A period with no data is a gap in the line under break, and the line runs across it under connect.",
+            "why": "A month with no figures is not a zero. A line drawn through it reads as a value that was never recorded.",
+            "evidence": "registry/blocks/chart-recipe-helpers.ts (timeSeriesOf, gap), registry/blocks/TimeSeriesChart.svelte (props.spline.defined)"
+          },
+          {
+            "what": "The table view lists every period, including the gaps, whatever the gap policy.",
+            "why": "The text alternative must carry every point the chart is read for, so a reader sees the gap as no value.",
+            "evidence": "registry/blocks/TimeSeriesChart.svelte (complete rows in the table branch)"
+          }
+        ],
+        "regions": [
+          "summary",
+          "sections"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": true,
+        "headingPolicy": "section",
+        "states": [
+          "ready",
+          "empty",
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "home",
+          "report",
+          "detail"
+        ],
+        "whenToUse": "A measure over dated periods, such as monthly reimbursed totals, where the trend and its gaps matter.",
+        "whenNotToUse": "Categories that do not follow each other in time, which use ChartCard; a single figure, which uses a metric strip."
+      }
+    },
+    {
+      "name": "litespec-funnel-chart",
+      "type": "registry:component",
+      "title": "LiteSpec Funnel Chart",
+      "description": "Horizontal bars of decreasing stage counts, each with its share of the stage before and of the first stage as text.",
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "card",
+        "button",
+        "empty",
+        "skeleton",
+        "litespec-chart-helpers",
+        "litespec-chart-recipe-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/FunnelChart.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/FunnelChart.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "funnel: stages of one process as bars of their counts, with the conversion between stages printed on each bar",
+        "source": "Nielsen Norman Group, Dashboards: Making Charts and Graphs Easier to Understand, dated 2017-06-18, read 2026-12-13 (https://www.nngroup.com/articles/dashboards-preattentive/)",
+        "departures": [
+          {
+            "what": "Each stage prints its count and both conversions as text, and draws a bar, not a trapezoid.",
+            "why": "A bar of length is read more accurately than a trapezoid's area, and the printed rates carry the meaning without colour.",
+            "evidence": "registry/blocks/FunnelChart.svelte (frameState list rows), registry/blocks/chart-recipe-helpers.ts (funnelStepsOf)"
+          }
+        ],
+        "regions": [
+          "summary",
+          "sections"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": true,
+        "headingPolicy": "section",
+        "states": [
+          "ready",
+          "empty",
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "home",
+          "report"
+        ],
+        "whenToUse": "Stages of one process where the reader needs the drop between stages, such as an approval flow from submission to payment.",
+        "whenNotToUse": "Stages that are not in order, which use ChartCard with bars; a pie or donut, which the source advises against."
+      }
+    },
+    {
+      "name": "litespec-sparkline",
+      "type": "registry:component",
+      "title": "LiteSpec Sparkline",
+      "description": "Inline line of a short series, 24 px high, with the last value as text beside it and an accessible summary of its first value, last value and direction.",
+      "dependencies": [],
+      "registryDependencies": [
+        "skeleton",
+        "litespec-chart-helpers",
+        "litespec-chart-recipe-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/Sparkline.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/Sparkline.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "sparkline: a word-sized line of a series with no axes, placed in a table cell, a metric or a fact row",
+        "source": "Nielsen Norman Group, Dashboards: Making Charts and Graphs Easier to Understand, dated 2017-06-18, read 2026-12-13 (https://www.nngroup.com/articles/dashboards-preattentive/)",
+        "departures": [
+          {
+            "what": "The line has no axes, and its first value, last value and direction are in the accessible name, with the last value printed beside it.",
+            "why": "A sparkline shows the shape of a series, not its values. The printed last value and the name carry what the line cannot show alone.",
+            "evidence": "registry/blocks/Sparkline.svelte (summary, last value span)"
+          }
+        ],
+        "regions": [
+          "summary",
+          "sections"
+        ],
+        "minContainerWidth": "sm",
+        "ownsChrome": false,
+        "headingPolicy": "none",
+        "states": [
+          "ready",
+          "empty",
+          "loading",
+          "error"
+        ],
+        "archetypes": [
+          "home",
+          "report",
+          "detail"
+        ],
+        "whenToUse": "The shape of a short series beside a value, such as a table cell or a metric.",
+        "whenNotToUse": "A series the reader must read values from, which uses TimeSeriesChart or ChartCard."
+      }
+    },
+    {
+      "name": "litespec-date-time-helpers",
+      "type": "registry:lib",
+      "title": "LiteSpec Date Time Helpers",
+      "description": "Pure helpers for a wall time in an IANA zone: its instant, a gap or an overlap at a clock change, the reverse, the zone offset text, and the 24-hour and 12-hour text of a time.",
+      "files": [
+        {
+          "path": "registry/blocks/date-time-helpers.ts",
+          "type": "registry:lib",
+          "target": "src/lib/components/blocks/date-time-helpers.ts"
+        }
+      ],
+      "meta": {
+        "pattern": "pure helpers of the date-time-helpers item, resolving wall times against the zone rules of the runtime",
+        "source": "IANA time zone database, https://www.iana.org/time-zones, read 2026-12-13 (the zone rules whose offset changes a wall time resolves against)",
+        "departures": [],
+        "whenToUse": "Code that resolves a wall time in a zone to an instant, reads an instant as a wall time, or parses and writes a time of day.",
+        "whenNotToUse": "Code that draws a date or time field; use DateTimeInput or TimeInput."
+      }
+    },
+    {
+      "name": "litespec-time-input",
+      "type": "registry:component",
+      "title": "LiteSpec Time Input",
+      "description": "Typed time of day in a stock field: 24-hour or 12-hour text, parsed on blur or Enter, with optional step buttons and a hidden field carrying the HH:mm value.",
+      "dependencies": [
+        "@lucide/svelte"
+      ],
+      "registryDependencies": [
+        "button",
+        "input",
+        "field",
+        "litespec-date-time-helpers"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/TimeInput.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/TimeInput.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "time input (one typed time of day, read in 24-hour or 12-hour text and checked on blur or Enter, with step buttons for a regular interval)",
+        "source": "MDN Web Docs, input type time, https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/time, read 2026-12-13 (the value is always a 24-hour HH:mm)",
+        "departures": [
+          {
+            "what": "A text field with inputmode numeric, not a native time control, and the typed text is kept as typed until it parses.",
+            "why": "A native time control shows the browser's own format and picker, which the item cannot label in the consumer's language. The bound value stays the 24-hour HH:mm the source defines.",
+            "evidence": "registry/blocks/TimeInput.svelte (inputmode, commit); registry/blocks/date-time-helpers.ts (parseTimeText)"
+          }
+        ],
+        "regions": [
+          "field-groups",
+          "parameters"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": true,
+        "headingPolicy": "none",
+        "states": [
+          "error"
+        ],
+        "archetypes": [
+          "form",
+          "settings"
+        ],
+        "whenToUse": "Typing one time of day in a form or a setting, such as an opening hour or a send time without its date.",
+        "whenNotToUse": "A date with a time or a zone, which DateTimeInput takes; or a length of time, which is not a time of day."
+      }
+    },
+    {
+      "name": "litespec-date-time-input",
+      "type": "registry:component",
+      "title": "LiteSpec Date Time Input",
+      "description": "One moment typed as a date, a time and a named zone, resolved to an ISO instant with its offset; a gap or an overlap at a clock change is explained and the overlap choice is asked, never picked for the user.",
+      "registryDependencies": [
+        "button",
+        "field",
+        "native-select",
+        "litespec-date-input",
+        "litespec-time-input",
+        "litespec-date-time-helpers",
+        "litespec-value-format"
+      ],
+      "files": [
+        {
+          "path": "registry/blocks/DateTimeInput.svelte",
+          "type": "registry:component",
+          "target": "src/lib/components/blocks/DateTimeInput.svelte"
+        }
+      ],
+      "meta": {
+        "pattern": "date-time input (one moment: a calendar date and a time of day in a named zone, resolved to an instant, with a clock change explained and the choice of an overlap asked)",
+        "source": "IANA time zone database, https://www.iana.org/time-zones, read 2026-12-13 (zone names, and the daylight-saving transitions that make a wall time a gap or an overlap)",
+        "departures": [
+          {
+            "what": "A gap is not moved to the next valid time, and an overlap is not picked for the user; the bound value stays as it was until the user resolves the wall time.",
+            "why": "Moving the time silently changes the moment the user typed, so a scheduled send would fire an hour off without the user seeing it. The item asks instead.",
+            "evidence": "registry/blocks/DateTimeInput.svelte (resolve, choose); registry/blocks/date-time-helpers.ts (instantOf)"
+          },
+          {
+            "what": "The offset text of a zone is read at the bound moment, or at 12:00 UTC of the entered date, and never at the clock time.",
+            "why": "A clock read gives the same markup different offsets on different days and makes the tests depend on the day they run. The entered date gives a stable offset that matches the day the user typed.",
+            "evidence": "registry/blocks/DateTimeInput.svelte (reference, zoneOptions)"
+          }
+        ],
+        "regions": [
+          "field-groups",
+          "parameters"
+        ],
+        "minContainerWidth": "xs",
+        "ownsChrome": true,
+        "headingPolicy": "none",
+        "states": [
+          "error"
+        ],
+        "archetypes": [
+          "form",
+          "settings"
+        ],
+        "whenToUse": "Typing one moment in a form: a date and a time in a named zone, such as a scheduled send or an event start.",
+        "whenNotToUse": "A calendar date alone, which DateInput takes, or a time alone, which TimeInput takes."
       }
     }
   ]

@@ -40,8 +40,8 @@ export default [
 			'@litespec/no-sm-container-in-blocks': 'error',
 			'@litespec/block-imports': 'error',
 			'@litespec/logical-direction': 'error',
-			'@litespec/no-block-outer-margin': 'warn',
-			'@litespec/block-chrome': 'warn'
+			'@litespec/no-block-outer-margin': 'error',
+			'@litespec/block-chrome': 'error'
 		}
 	},
 	{

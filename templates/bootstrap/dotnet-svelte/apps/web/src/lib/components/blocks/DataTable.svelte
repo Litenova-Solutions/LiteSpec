@@ -315,7 +315,7 @@
   const tableTextClass = $derived(density === 'compact' ? 'text-xs' : 'text-sm');
   const surfaceClass = $derived(
     surface === 'framed'
-      ? 'rounded-lg border border-border/80 bg-card overflow-hidden'
+      ? 'rounded-lg border border-border/80 bg-card overflow-hidden print:overflow-visible'
       : surface === 'plain'
         ? ''
         : 'border-y border-border/70',
@@ -420,7 +420,7 @@
     data-state={selectedSet.has(rowId) ? 'selected' : undefined}
     class={cn(
       rowHeightClass,
-      'border-border/60 hover:bg-muted/35 data-[state=selected]:bg-muted/55',
+      'border-border/60 print:break-inside-avoid hover:bg-muted/35 data-[state=selected]:bg-muted/55',
       onRowClick !== undefined && 'cursor-pointer',
       rowLinked && 'relative',
     )}
@@ -446,7 +446,7 @@
       </Table.Cell>
     {/if}
     {#if selectable}
-      <Table.Cell class={cn(cellPadClass, rowLinked && 'relative z-10')}>
+      <Table.Cell class={cn(cellPadClass, 'print:hidden', rowLinked && 'relative z-10')}>
         <label class="flex min-h-11 min-w-11 cursor-pointer items-center justify-center @md:min-h-6 @md:min-w-6">
           <Checkbox.Root
             class="min-h-6 min-w-6"
@@ -497,7 +497,7 @@
       </Table.Cell>
     {/each}
     {#if rowActions !== undefined}
-      <Table.Cell class={cn('w-auto text-end', cellPadClass, rowLinked && 'relative z-10')}>
+      <Table.Cell class={cn('w-auto text-end print:hidden', cellPadClass, rowLinked && 'relative z-10')}>
         {#if actionControl === 'inline'}
           <div class="flex items-center justify-end gap-1">
             {#each actions as action, actionIndex (actionIndex)}
@@ -578,10 +578,12 @@
 
 <div class={cn('@container w-full min-w-0', className)}>
   {#if selectable && bulkBar !== undefined && selectedIds.length > 0}
-    {@render bulkBar(selectedIds, clearSelection)}
+    <div class="print:hidden">
+      {@render bulkBar(selectedIds, clearSelection)}
+    </div>
   {/if}
   {#if toolbar !== undefined}
-    <div class="mb-3 flex flex-wrap items-center gap-2">
+    <div class="mb-3 flex flex-wrap items-center gap-2 print:hidden">
       {@render toolbar()}
     </div>
   {/if}
@@ -589,7 +591,7 @@
     <!-- Keyboard-scrollable region required by WCAG scrollable-region-focusable -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
-      class="relative overflow-x-auto overflow-y-hidden focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset"
+      class="relative overflow-x-auto overflow-y-hidden print:overflow-visible focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset"
       role="region"
       aria-label={caption ?? 'Data table'}
       aria-busy={loading ? true : undefined}
@@ -609,7 +611,7 @@
       {#if caption !== undefined}
         <Table.Caption class="sr-only">{caption}</Table.Caption>
       {/if}
-      <Table.Header>
+      <Table.Header class="print:table-header-group">
         <Table.Row class={headerRowClass}>
           {#if expandableRow !== undefined}
             <Table.Head class={cn('w-14 px-1 @md:w-11', headClass, headTextClass)}>
@@ -617,7 +619,7 @@
             </Table.Head>
           {/if}
           {#if selectable}
-            <Table.Head class={cn(headClass, headTextClass)}>
+            <Table.Head class={cn(headClass, headTextClass, 'print:hidden')}>
               <label class="flex min-h-11 min-w-11 cursor-pointer items-center justify-center @md:min-h-6 @md:min-w-6">
                 <Checkbox.Root
                   class="min-h-6 min-w-6"
@@ -675,7 +677,7 @@
             </Table.Head>
           {/each}
           {#if rowActions !== undefined}
-            <Table.Head class={cn(headClass, headTextClass)}>
+            <Table.Head class={cn(headClass, headTextClass, 'print:hidden')}>
               <span class="sr-only">{actionsLabel}</span>
             </Table.Head>
           {/if}
@@ -833,7 +835,7 @@
     </div>
   {/if}
   {#if !loading && hasMore}
-    <div class="mt-3 flex justify-center">
+    <div class="mt-3 flex justify-center print:hidden">
       <Button.Root variant="outline" size="sm" disabled={loadingMore} onclick={() => onLoadMore?.()}>
         {#if loadingMore}
           <LoaderCircle class="animate-spin motion-reduce:animate-none" aria-hidden="true" />

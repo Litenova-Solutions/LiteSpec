@@ -31,7 +31,7 @@ Claimwick's home joins the period spending summary with the waiting approvals qu
 
 ### Workbench
 
-`workbench` names a dense screen for one complex task, mutually exclusive branches, or repeated decision work. Claimwick's flagged-expense review separates match, split, and reject work; a library checkout desk combines ready holds, checkout, and returns for staff.
+`workbench` names a dense screen for one complex task, mutually exclusive branches, or repeated decision work. Claimwick's flagged-expense review separates match, split, and reject work; a library checkout desk combines ready holds, checkout, and returns for staff. Work that is not the facts of one record, such as a reconciliation matcher, is passed as the workspace: it replaces the record view in the content region, and the route marks its unsaved work so the unsaved-changes guard counts it.
 
 ### Wizard
 
@@ -42,7 +42,7 @@ Claimwick reviews the computed period figures and locks the period from that sin
 
 ### Report
 
-`report` names period results with breakdowns, charts, summaries, exports, or drill-down screens. A Claimwick spend report groups expenses over a period; a library circulation report summarizes loans, returns, and holds over a period.
+`report` names period results with breakdowns, charts, summaries, exports, or drill-down screens. A Claimwick spend report groups expenses over a period; a library circulation report summarizes loans, returns, and holds over a period. A report with a period draws its two date parameters with the period picker. A report whose rows nest draws its results as a tree with exact subtotals, not as a table. A report prints from its own page: the shell navigation, the header commands, the parameters and the export buttons are left out of print, and table rows are not split across pages.
 
 ### Settings
 
@@ -72,11 +72,15 @@ A list screen also carries `columns`, one per field of its list query, with the 
 
 A detail screen carries `detail`: its `read` query, the route parameter that names the record as `identity`, and its `facts`. The read query is the first offered query that is not paged and takes a caller identity, and the facts are its scalar output fields in record order, each with the kind the list columns use. A choice fact is a `status`. Object and list output fields are left out, so a nested approval record does not show as a fact. Claimwick's expense record reads `use-case/spending.read-expense` by `expenseId`, with the facts `expenseId`, `description` and `state`. The `detail` block is absent when the screen offers no such query.
 
-A form screen carries `form`: the `command` it submits and its `fields`. The command is the one command the screen offers; when it offers several, the first in record order is taken, because the screen record does not say which one its form submits. Each field is a caller input of that command in record order. The input the command's `created` route names is left out, because the app mints that identity. Each field states its `kind` (the record type), `required`, and the `choices`, `identifies`, `contentTypes`, `maxSize` (in bytes), `fields` and `item` its record type carries. Claimwick's new expense form takes `amount`, `currency`, `description` and an optional `receipt`, and leaves out the minted `expenseId`.
+A form screen carries `form`: the `command` it submits and its `fields`. The command is the one command the screen offers; when it offers several, the first in record order is taken, because the screen record does not say which one its form submits. Each field is a caller input of that command in record order. The input the command's `created` route names is left out, because the app mints that identity. Each field states its `kind` (the record type), `required`, and the `choices`, `identifies`, `contentTypes`, `maxSize` (in bytes), `fields` and `item` its record type carries, and `fromRoute` when the route supplies it. Claimwick's new expense form takes `amount`, `currency`, `description` and an optional `receipt`, and leaves out the minted `expenseId`.
+
+An id field that identifies aggregate A is route-bound when the screen's route has a parameter named after A (its name in camelCase with `Id`, so `expenseId` for `aggregate/spending.expense`) and the command takes exactly one field that identifies A. The field then carries `fromRoute` with that parameter's name. A command with two fields that identify the same aggregate gets none, because the route cannot tell which one it names. The rule is computed from the route and the command's inputs, so the record does not change.
+
+A route-bound field draws no control, takes no part in required validation, the error summary or the unsaved-changes comparison, and the route fills it from the address. Claimwick's erasure form takes its `expense` from `/expenses/{expenseId}/erasure` this way. The same rule holds for the decision fields of a workbench and the section fields of a settings screen.
 
 A wizard screen carries `form` in the same way: the one command the wizard offers and its fields. A wizard has no step list in the record, so its steps are passed to the page as data.
 
-A settings screen carries `settings`: its `sections`, one for each command the screen offers, in record order. Each section holds the command and its `fields`, derived as a form's fields are. A settings screen that offers no command carries an empty `sections` list. Claimwick's settings screen has a section for `use-case/spending.change-receipt-threshold`, with its `threshold` field, and one for `use-case/spending.change-reminder-preference`.
+A settings screen carries `settings`: its `sections`, one for each command the screen offers, in record order. Each section holds the command and its `fields`, derived as a form's fields are. A settings screen that offers no command carries an empty `sections` list. Claimwick's settings screen has a section for `use-case/spending.change-receipt-threshold`, with its `threshold` field, and one for `use-case/spending.change-reminder-preference`. A section with no `fields` draws only its route-owned body: the route draws a permission matrix or a rule builder in it through the page's section body, marks the section changed, and saves it through the section's own Save. Discard puts the section back to its saved state.
 
 A report screen carries `report`: its `query`, its `parameters`, its `columns` and its `exports`. The query is the first offered query that is not a read of one record (an unpaged query that takes a caller identity, the rule the detail read uses) and that either pages its result or returns a list. The `parameters` are its caller inputs as form fields, the `columns` are its list output fields with the list column kinds, and the `exports` are the commands the screen offers, in record order. A report screen that offers no such query carries no `report` block.
 
@@ -88,6 +92,16 @@ The `template` line names the default page template of the archetype: the UI Reg
 
 ### Open Record Gaps
 
+A money field draws two inputs, an amount and a currency code, because its record carries no fixed currency. The amount is kept as typed: a value with more decimals than its currency takes is refused, and never rounded.
+
+A file field draws a file control when the route supplies an upload for it in `uploads`, checking the chosen file against its `contentTypes` and `maxSize` as the record states them. Without an upload the field draws a text input.
+
+A list of objects draws a line editor when the route supplies its line configuration in `lineItems`. Each nested field becomes one column, and a failed cell is listed in the error summary. A money column named as the total column is summed into a total. Without that configuration the list draws a text input.
+
+A date-time field draws a date, a time and a zone when the route supplies its configuration in `dateTimes`: the zones it lists, the zone it starts in, the hour cycle and the labels. Without that configuration it draws a text input for the local date and time. Its value is the instant with its UTC offset, such as `2026-12-14T09:30:00+01:00`, or `''` when empty.
+
+A wall time that the clocks skip is not moved to a valid time: the field stays invalid and holds `null`, so the form refuses it. A wall time that happens twice is not picked for the user: the field offers both instants and binds the one chosen. Example: a Claimwick reminder at 02:30 on 2026-03-29 in Europe/Amsterdam is a skipped wall time, and the field asks for another time.
+
 The record does not yet state the facts below. The contract covers each one with the rule shown, or leaves it out; none is extended in this release.
 
 - A wizard has no step list, so the route passes its steps as data.
@@ -95,7 +109,7 @@ The record does not yet state the facts below. The contract covers each one with
 - A form screen states no command, so the form takes the first command the screen offers in record order.
 - A choice input says nothing about taking several values, so the contract never states a multiple-choice control.
 - Fields have no display order, so they follow the command's record order.
-- A money input is one value, with no currency and amount pair.
+- A money field has no currency in its record, so its control holds an amount and a currency code.
 - An id reference has no server search, so its control is a plain choice of the referenced records.
 - A text input has no long-text marker, so every text field is a single-line control.
 - A date has no known-past-date marker, so a birth date takes the same control as any other date.

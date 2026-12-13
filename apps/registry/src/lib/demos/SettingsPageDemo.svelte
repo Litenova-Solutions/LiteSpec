@@ -1,5 +1,12 @@
 <script lang="ts">
-	import SettingsPage, { type SettingsContract, type SettingsPageLabels, type SettingsRefusal } from '#blocks/SettingsPage.svelte';
+	import SettingsPage, {
+		type SectionBodyContext,
+		type SettingsContract,
+		type SettingsPageLabels,
+		type SettingsRefusal
+	} from '#blocks/SettingsPage.svelte';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
 	import type { FormValue, FormValues, TemplateCommand } from '#blocks/template-helpers.js';
 	import type { DemoProps } from './types.js';
 
@@ -8,8 +15,10 @@
 	const THRESHOLD = 'demo.change-threshold';
 	const REMINDERS = 'demo.change-reminders';
 	const DIGEST = 'demo.change-digest';
+	const SCOPE = 'demo.change-scope';
 
-	// Three sections: a money section, a section with a switch that applies at once, and a section that saves all its fields.
+	// Four sections: a money section, a section with a switch that applies at once, a section that saves all its fields,
+	// and a section with no fields whose body is route-owned and marks the section changed.
 	const contract: SettingsContract = {
 		settings: {
 			sections: [
@@ -29,7 +38,8 @@
 						{ name: 'frequency', kind: 'choice', required: true, choices: ['daily', 'weekly'] },
 						{ name: 'includeApproved', kind: 'boolean', required: false }
 					]
-				}
+				},
+				{ command: SCOPE }
 			]
 		},
 		states: ['loading', 'submitting', 'refused', 'error', 'forbidden']
@@ -66,6 +76,15 @@
 				saving: 'Saving summary',
 				saved: 'Summary saved.',
 				applying: 'Applying'
+			},
+			[SCOPE]: {
+				title: 'Scope',
+				description: 'Which teams the summary covers. Its checkbox is drawn by the route, not by a field.',
+				save: 'Save scope',
+				saving: 'Saving scope',
+				saved: 'Scope saved.',
+				applying: 'Applying',
+				discard: 'Discard changes'
 			}
 		},
 		fields: {
@@ -106,8 +125,9 @@
 
 	// A threshold above the limit is refused beside its field and the draft stays as typed.
 	async function onSave(sectionId: string, draft: FormValues): Promise<void> {
+		if (sectionId === SCOPE) savedSubTeams = subTeams;
 		const amount = draft.threshold;
-		if (sectionId === THRESHOLD && typeof amount === 'object' && amount !== null && !Array.isArray(amount)) {
+		if (sectionId === THRESHOLD && typeof amount === 'object' && amount !== null && 'amount' in amount) {
 			if (Number(amount.amount) > LIMIT) {
 				refusals = {
 					...refusals,
@@ -122,6 +142,14 @@
 			}
 		}
 		refusals = Object.fromEntries(Object.entries(refusals).filter(([id]) => id !== sectionId));
+	}
+
+	// The scope section's body: one checkbox the route holds. Changing it marks the section changed; Discard puts it back.
+	let subTeams = $state(false);
+	let savedSubTeams = $state(false);
+
+	function onDiscard(sectionId: string): void {
+		if (sectionId === SCOPE) subTeams = savedSubTeams;
 	}
 
 	// The switch applies at once; the demo shows the value it applied.
@@ -139,6 +167,24 @@
 	];
 </script>
 
+{#snippet scopeBody(context: SectionBodyContext)}
+	{#if context.sectionId === SCOPE}
+		<div class="flex items-center gap-2">
+			<Checkbox
+				id="demo-include-sub-teams"
+				checked={subTeams}
+				disabled={context.disabled}
+				class="min-h-11 min-w-11"
+				onCheckedChange={(checked) => {
+					subTeams = checked === true;
+					context.markChanged();
+				}}
+			/>
+			<Label for="demo-include-sub-teams">Include sub-teams</Label>
+		</div>
+	{/if}
+{/snippet}
+
 <SettingsPage
 	bind:this={settings}
 	{contract}
@@ -149,8 +195,10 @@
 	{commands}
 	options={{ manager: [{ value: 'EMP-101', label: 'Ava Brandt' }, { value: 'EMP-102', label: 'Jonas Reyes' }] }}
 	backHref="#back"
+	sectionBody={scopeBody}
 	{onSave}
 	{onChange}
+	{onDiscard}
 />
 
 {#if left}

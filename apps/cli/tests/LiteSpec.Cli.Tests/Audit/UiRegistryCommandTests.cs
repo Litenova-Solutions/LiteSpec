@@ -388,4 +388,206 @@ public sealed class UiRegistryCommandTests
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown UI Registry item 'no-such-block'.", result.Stderr, StringComparison.Ordinal);
     }
+
+    /// <summary>Writes a carried LiteSpec release that holds one project extension and four items: a core item, an extension item that depends on it, a core item that depends on the extension item, and the files the items copy.</summary>
+    /// <returns>The release folder, which the test disposes.</returns>
+    static TempFolder ExtensionRelease()
+    {
+        var home = TestCli.Temp("registry-extension-home");
+        File.WriteAllText(
+            Path.Combine(home.Path, "litespec.manifest.yaml"),
+            """{"version":"7.0.0","extensions":{"fixture-ext":{"path":"docs/ext/fixture-ext.md","activationScope":"project","registryItems":["litespec-fixture-ext"]}}}""");
+        Directory.CreateDirectory(Path.Combine(home.Path, "registry", "blocks"));
+        File.WriteAllText(
+            Path.Combine(home.Path, "registry", "registry.json"),
+            """
+            {"name":"litespec","items":[
+              {"name":"litespec-fixture-core","type":"registry:block","title":"Fixture Core","description":"A core item.","dependencies":[],"registryDependencies":[],"files":[{"path":"registry/blocks/FixtureCore.svelte","target":"src/lib/components/blocks/FixtureCore.svelte"}]},
+              {"name":"litespec-fixture-ext","type":"registry:block","title":"Fixture Extension","description":"An extension item.","dependencies":[],"registryDependencies":["litespec-fixture-core"],"files":[{"path":"registry/blocks/FixtureExt.svelte","target":"src/lib/components/blocks/FixtureExt.svelte"}],"meta":{"pattern":"Fixture pattern","source":"Fixture source, read 2026-12-13","extension":"fixture-ext"}},
+              {"name":"litespec-fixture-bad","type":"registry:block","title":"Fixture Bad","description":"A core item that depends on an extension item.","dependencies":[],"registryDependencies":["litespec-fixture-ext"],"files":[{"path":"registry/blocks/FixtureBad.svelte","target":"src/lib/components/blocks/FixtureBad.svelte"}]}
+            ]}
+            """);
+        foreach (var file in new[] { "FixtureCore", "FixtureExt", "FixtureBad" })
+        {
+            File.WriteAllText(Path.Combine(home.Path, "registry", "blocks", file + ".svelte"), "<div>" + file + " block.</div>\n");
+        }
+
+        return home;
+    }
+
+    /// <summary>Runs a registry operation against a carried release folder.</summary>
+    /// <param name="home">The carried release folder.</param>
+    /// <param name="args">The registry operation and its arguments.</param>
+    /// <returns>The exit code and the output of the run.</returns>
+    static CliResult RunRegistry(TempFolder home, params string[] args) =>
+        TestCli.Run(["ui", "registry", .. args], environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
+
+    /// <summary>Writes a consumer project file that selects the given extensions.</summary>
+    /// <param name="consumer">The consumer folder.</param>
+    /// <param name="extension">The extension the project selects.</param>
+    static void SelectExtension(TempFolder consumer, string extension)
+    {
+        Directory.CreateDirectory(Path.Combine(consumer.Path, ".litespec"));
+        File.WriteAllText(Path.Combine(consumer.Path, ".litespec", "project.yaml"), "selectedExtensions:\n- " + extension + "\n");
+    }
+
+    /// <summary>List in JSON carries an extension field on every item: the owning extension, or empty for a core item.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "list in JSON names the extension of each item, empty for core")]
+    public void ListJsonNamesTheExtension()
+    {
+        using var home = ExtensionRelease();
+
+        var result = RunRegistry(home, "list", "--format", "json");
+
+        Assert.Equal(0, result.Status);
+        var items = System.Text.Json.Nodes.JsonNode.Parse(result.Stdout)!.AsArray();
+        var extensions = items.ToDictionary(item => item!["name"]!.GetValue<string>(), item => item!["extension"]!.GetValue<string>(), StringComparer.Ordinal);
+        Assert.Equal("fixture-ext", extensions["litespec-fixture-ext"]);
+        Assert.Equal("", extensions["litespec-fixture-core"]);
+    }
+
+    /// <summary>List in text prints the extension of each item, and a dash for a core item.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "list in text prints the extension of each item")]
+    public void ListTextPrintsTheExtension()
+    {
+        using var home = ExtensionRelease();
+
+        var result = RunRegistry(home, "list");
+
+        Assert.Equal(0, result.Status);
+        var lines = result.Stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        Assert.Contains(lines, line => line.StartsWith("litespec-fixture-ext\t", StringComparison.Ordinal) && line.EndsWith("extension: fixture-ext", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.StartsWith("litespec-fixture-core\t", StringComparison.Ordinal) && line.EndsWith("extension: -", StringComparison.Ordinal));
+    }
+
+    /// <summary>Show prints the extension of an extension item and its page from the manifest.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "show prints the extension of an item and its page")]
+    public void ShowPrintsTheExtensionAndPage()
+    {
+        using var home = ExtensionRelease();
+
+        var result = RunRegistry(home, "show", "litespec-fixture-ext");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("Extension: fixture-ext", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Extension page: docs/ext/fixture-ext.md", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Show of a core item names no extension and no page.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "show of a core item names no extension")]
+    public void ShowOfCoreItemNamesNoExtension()
+    {
+        using var home = ExtensionRelease();
+
+        var result = RunRegistry(home, "show", "litespec-fixture-core");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("Extension: -", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Extension page: -", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Add refuses an extension item when the project does not select its extension, names the extension and its page, and writes nothing.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "add refuses an extension item the project does not select")]
+    public void AddRefusesUnselectedExtensionItem()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+        var target = At(consumer.Path, "src/lib/components/blocks/FixtureExt.svelte");
+
+        var result = RunRegistry(home, "add", "litespec-fixture-ext", "--root", consumer.Path);
+
+        Assert.Equal(1, result.Status);
+        Assert.Contains("fixture-ext", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("docs/ext/fixture-ext.md", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("selectedExtensions", result.Stderr, StringComparison.Ordinal);
+        Assert.False(File.Exists(target));
+    }
+
+    /// <summary>Add installs an extension item once the project selects its extension.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "add installs an extension item once the project selects its extension")]
+    public void AddInstallsSelectedExtensionItem()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+        SelectExtension(consumer, "fixture-ext");
+        var target = At(consumer.Path, "src/lib/components/blocks/FixtureExt.svelte");
+
+        var result = RunRegistry(home, "add", "litespec-fixture-ext", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.True(File.Exists(target));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(home.Path, "registry", "blocks", "FixtureExt.svelte")), File.ReadAllBytes(target));
+        Assert.True(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte")));
+    }
+
+    /// <summary>Add of a core item needs no extension selection, so a project that selects none still installs it.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "add installs a core item without any extension selected")]
+    public void AddInstallsCoreItemWithoutSelection()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+
+        var result = RunRegistry(home, "add", "litespec-fixture-core", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.True(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte")));
+    }
+
+    /// <summary>A closure that reaches an extension item the project does not select is refused before any file is written.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "a closure reaching an unselected extension item is refused before writing")]
+    public void ClosureReachingUnselectedExtensionItemIsRefused()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+
+        var result = RunRegistry(home, "add", "litespec-fixture-bad", "--root", consumer.Path);
+
+        Assert.Equal(1, result.Status);
+        Assert.Contains("fixture-ext", result.Stderr, StringComparison.Ordinal);
+        Assert.False(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureBad.svelte")));
+        Assert.False(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte")));
+        Assert.False(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureExt.svelte")));
+    }
+
+    /// <summary>Diff without a name checks only the items the project may install: core items, and extension items of selected extensions.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "diff without a name skips extension items the project does not select")]
+    public void DiffWithoutNameSkipsUnselectedExtensionItems()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+
+        var unselected = RunRegistry(home, "diff", "--root", consumer.Path);
+
+        Assert.Contains("missing\tsrc/lib/components/blocks/FixtureCore.svelte", unselected.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("FixtureExt.svelte", unselected.Stdout, StringComparison.Ordinal);
+
+        SelectExtension(consumer, "fixture-ext");
+        var selected = RunRegistry(home, "diff", "--root", consumer.Path);
+
+        Assert.Contains("missing\tsrc/lib/components/blocks/FixtureExt.svelte", selected.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Diff of a named extension item the project does not select says so, names the extension and its page, and exits one.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "diff of a named extension item the project does not select is refused")]
+    public void DiffNamedUnselectedExtensionItemIsRefused()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+
+        var result = RunRegistry(home, "diff", "litespec-fixture-ext", "--root", consumer.Path);
+
+        Assert.Equal(1, result.Status);
+        Assert.Contains("fixture-ext", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("docs/ext/fixture-ext.md", result.Stderr, StringComparison.Ordinal);
+    }
 }

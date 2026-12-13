@@ -1,10 +1,40 @@
 <script lang="ts">
 	import MetricStrip from '#blocks/MetricStrip.svelte';
 	import type { MetricStripItem } from '#blocks/MetricStrip.svelte';
+	import Sparkline, { type SparklineLabels } from '#blocks/Sparkline.svelte';
+	import type { TrendWord } from '#blocks/chart-recipe-helpers.js';
 	import { formatAmountText, formatCountText } from '#lib/catalog.js';
 	import type { DemoProps } from './types.js';
 
 	let { stress = false, locale = 'en' }: DemoProps = $props();
+
+	const nl = $derived(locale === 'nl');
+	const trendWords: Record<TrendWord, string> = $derived(
+		nl ? { up: 'stijgend', down: 'dalend', flat: 'vlak' } : { up: 'rising', down: 'falling', flat: 'flat' }
+	);
+
+	const sparkLabels = $derived<SparklineLabels>(
+		nl
+			? {
+					summary: (first: string, last: string, trend: TrendWord) =>
+						`Eerste ${first}, laatste ${last}, ${trendWords[trend]}`,
+					loading: 'Trend laden',
+					empty: 'Geen gegevens'
+				}
+			: {
+					summary: (first: string, last: string, trend: TrendWord) =>
+						`First ${first}, last ${last}, ${trendWords[trend]}`,
+					loading: 'Loading the trend',
+					empty: 'No data'
+				}
+	);
+
+	// The trend of each metric that carries a figure, oldest value first.
+	const trends = $derived<Record<string, number[]>>(
+		stress
+			? { projects: [1102, 1148, 1190, 1231, 1262, 1284] }
+			: { projects: [18, 19, 21, 20, 22, 24] }
+	);
 
 	const items: MetricStripItem[] = $derived(
 		stress
@@ -142,10 +172,16 @@
 	);
 </script>
 
+{#snippet figure(item: MetricStripItem)}
+	{#if trends[item.id] !== undefined}
+		<Sparkline values={trends[item.id] ?? []} formatValue={(value) => formatCountText(locale, value)} labels={sparkLabels} />
+	{/if}
+{/snippet}
+
 <div class="space-y-4">
 	<div class="space-y-2">
-		<p class="text-xs font-medium text-muted-foreground">Figures with comparisons, help and links</p>
-		<MetricStrip {items} />
+		<p class="text-xs font-medium text-muted-foreground">Figures with comparisons, help and links, and a trend beside the first value</p>
+		<MetricStrip {items} {figure} />
 	</div>
 	<div class="space-y-2">
 		<p class="text-xs font-medium text-muted-foreground">Badge as the value</p>
@@ -154,7 +190,7 @@
 	<div class="space-y-2">
 		<p class="text-xs font-medium text-muted-foreground">Narrow container: the grid reflows by minimum width</p>
 		<div class="max-w-xs">
-			<MetricStrip items={items.slice(0, 3)} explainLabel={(label) => `About ${label}`} />
+			<MetricStrip items={items.slice(0, 3)} explainLabel={(label) => `About ${label}`} {figure} />
 		</div>
 	</div>
 </div>

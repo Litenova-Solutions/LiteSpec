@@ -94,6 +94,15 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
 		states: ['ready', 'refused', 'error']
 	},
 	{
+		slug: 'claimwick-import',
+		product: 'claimwick',
+		current: '#expenses',
+		trail: ['Expenses', 'Import'],
+		title: 'Import expenses',
+		archetype: 'wizard',
+		states: ['ready', 'refused', 'error']
+	},
+	{
 		slug: 'expense-decision',
 		product: 'claimwick',
 		current: '#expenses',
@@ -101,6 +110,15 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
 		title: 'Expense decision',
 		archetype: 'workbench',
 		states: ['ready', 'refused', 'error']
+	},
+	{
+		slug: 'claimwick-reconciliation',
+		product: 'claimwick',
+		current: '#statements',
+		trail: ['Statements', 'December', 'Reconciliation'],
+		title: 'Reconciliation',
+		archetype: 'workbench',
+		states: ['ready', 'loading', 'error', 'refused']
 	},
 	{
 		slug: 'sign-in',
@@ -146,6 +164,15 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
 		title: 'Reimbursed expenses',
 		archetype: 'report',
 		states: ['ready', 'empty', 'error']
+	},
+	{
+		slug: 'claimwick-spend-report',
+		product: 'claimwick',
+		current: '#report',
+		trail: ['Report', 'Spend by category'],
+		title: 'Spend by category',
+		archetype: 'report',
+		states: ['ready', 'empty', 'loading', 'error']
 	}
 ];
 

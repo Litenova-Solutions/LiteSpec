@@ -6,10 +6,8 @@
 
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import PageFrame from "#lib/components/blocks/PageFrame.svelte";
-  import StatusBadge from "#lib/components/blocks/StatusBadge.svelte";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Alert from "#lib/components/ui/alert/index.js";
+  import DetailPage, { type DetailPageLabels, type DetailRecord } from "#lib/components/blocks/DetailPage.svelte";
+  import type { TemplateCommand, TemplateState } from "#lib/components/blocks/template-helpers.js";
   import {
     attachReceiptCommand,
     readExpenseQueryOptions,
@@ -20,10 +18,13 @@
   import type { ExpenseCommand } from "#lib/modules/spending/index.ts";
   import { resolve } from "$app/paths";
   import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
+  import { entryPointFormats, screens } from "#lib/app/screen-contracts.generated.ts";
   import type { PageProps } from "./$types";
 
+  const contract = screens["screen/claimwick-app.expense-record"];
   const words = readerWords();
   const screen = $derived(words.current.screens["expense-record"]);
+  const stateWords = $derived(words.current.screens["expense-list"].filters.state.options);
 
   let { data }: PageProps = $props();
 
@@ -32,6 +33,17 @@
 
   const expense = createQuery(() => readExpenseQueryOptions({ expenseId: data.expenseId }));
   const record = $derived(expense.data == null ? null : toReadExpenseRecord(expense.data));
+  const detail = $derived<DetailRecord | null>(
+    record === null
+      ? null
+      : {
+          expenseId: record.expenseId,
+          description: record.description,
+          state: record.state.label,
+          amount: record.amount,
+          submittedAt: record.submittedAt,
+        },
+  );
 
   let busy = $state(false);
   let notice = $state<string | null>(null);
@@ -47,9 +59,59 @@
   const reimburse = (): Promise<void> =>
     post("reimburse", () => reimburseExpenseCommand({ expense: data.expenseId }, queryClient), words.current.expenses.reimburseFailed);
 
-  const frameState = $derived(
-    expense.isPending ? "loading" : expense.isError ? "error" : record == null ? "empty" : "ready",
+  const shown = $derived<TemplateState>(
+    expense.isPending ? "loading" : expense.isError ? "error" : record === null ? "not-found" : notice !== null ? "refused" : "ready",
   );
+
+  const labels = $derived<DetailPageLabels>({
+    title: screen.title,
+    back: screen.backToList,
+    retry: screen.retry,
+    factsLabel: screen.factsLabel,
+    activityLabel: screen.activityLabel,
+    listLabel: screen.listLabel,
+    openFullPage: screen.openFullPage,
+    backToList: screen.backToList,
+    emptyDetail: screen.emptyDetail,
+    titleFact: "description",
+    statusFact: "state",
+    facts: screen.facts,
+    choices: { state: stateWords },
+    tones: { state: record === null ? {} : { [record.state.label]: record.state.tone } },
+    states: {
+      "not-found": { title: screen.missing },
+      error: { title: screen.errorTitle, description: screen.failed },
+      refused: notice === null ? { title: screen.notDone } : { title: screen.notDone, description: notice },
+    },
+  });
+
+  const commands = $derived<TemplateCommand[]>([
+    {
+      id: "use-case/spending.approve-expense",
+      label: screen.commands.approveExpense,
+      href: resolve("/expenses/[expenseId]/decision", { expenseId: data.expenseId }),
+    },
+    {
+      id: "use-case/spending.refuse-expense",
+      label: screen.commands.refuseExpense,
+      href: resolve("/expenses/[expenseId]/decision", { expenseId: data.expenseId }) + "?mode=refuse",
+    },
+    {
+      id: "use-case/spending.attach-receipt",
+      label: screen.commands.attachReceipt,
+      onclick: () => {
+        if (!busy) void attach();
+      },
+    },
+    {
+      id: "use-case/spending.reimburse-expense",
+      label: screen.commands.reimburseExpense,
+      primary: true,
+      onclick: () => {
+        if (!busy) void reimburse();
+      },
+    },
+  ]);
 </script>
 
 <svelte:head>
@@ -57,50 +119,13 @@
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<PageFrame
-  title={record === null ? screen.missing : record.description}
-  state={frameState}
+<DetailPage
+  {contract}
+  entryFormats={entryPointFormats}
+  {labels}
+  record={detail}
+  state={shown}
+  {commands}
   backHref={listHref}
-  backLabel={screen.backToList}
-  emptyTitle={screen.missing}
-  emptyDescription={screen.missing}
-  errorMessage={screen.failed}
   onRetry={() => void expense.refetch()}
->
-  {#snippet actions()}
-    <Button variant="outline" href={resolve("/expenses/[expenseId]/decision", { expenseId: data.expenseId })}>{screen.commands.approveExpense}</Button>
-    <Button variant="outline" href={resolve("/expenses/[expenseId]/decision", { expenseId: data.expenseId }) + "?mode=refuse"}>{screen.commands.refuseExpense}</Button>
-    <Button variant="outline" disabled={busy} onclick={() => void attach()}>{screen.commands.attachReceipt}</Button>
-    <Button disabled={busy} onclick={() => void reimburse()}>{screen.commands.reimburseExpense}</Button>
-  {/snippet}
-  {#snippet emptyAction()}
-    <Button variant="outline" href={listHref}>{screen.backToList}</Button>
-  {/snippet}
-  {#snippet children()}
-    {#if notice !== null}
-      <Alert.Root variant="destructive" class="mb-3">
-        <Alert.Description>{notice}</Alert.Description>
-      </Alert.Root>
-    {/if}
-    {#if record !== null}
-      <dl class="grid gap-3">
-        <div class="grid gap-1">
-          <dt class="text-muted-foreground text-sm">{screen.sections.expense.expenseId}</dt>
-          <dd class="text-sm">{record.expenseId}</dd>
-        </div>
-        <div class="grid gap-1">
-          <dt class="text-muted-foreground text-sm">{screen.sections.expense.submittedAt}</dt>
-          <dd class="text-sm">{record.submittedAt}</dd>
-        </div>
-        <div class="grid gap-1">
-          <dt class="text-muted-foreground text-sm">{screen.sections.expense.amount}</dt>
-          <dd class="text-sm tabular-nums">{record.amount.amount} {record.amount.currency}</dd>
-        </div>
-        <div class="grid gap-1">
-          <dt class="text-muted-foreground text-sm">{screen.sections.expense.state}</dt>
-          <dd><StatusBadge label={record.state.label} tone={record.state.tone} /></dd>
-        </div>
-      </dl>
-    {/if}
-  {/snippet}
-</PageFrame>
+/>

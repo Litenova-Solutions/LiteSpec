@@ -29,7 +29,8 @@ internal sealed class SubmitExpenseCommandHandler : ICommandHandler<SubmitExpens
             command.Description,
             Money.Create(command.Amount, command.Currency),
             command.ReceiptId,
-            policy.ReceiptThreshold);
+            policy.ReceiptThreshold,
+            command.SubmittedAt);
         var expense = Expense.Submit(command.ExpenseId, input);
         _expenses.Store(expense);
         return new SubmitExpenseCommandResult(expense.Id);

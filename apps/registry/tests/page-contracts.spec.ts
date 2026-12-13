@@ -81,7 +81,8 @@ function probeFocus(): FocusStop {
 
 async function openPage(page: Page, slug: string, state: string, theme: string): Promise<void> {
 	await page.goto(`/pages/${slug}/?state=${state}&theme=${theme}&controls=0`);
-	await expect(page.locator('div[data-state]:not([data-slot])')).toHaveAttribute('data-state', state);
+	// The page root comes first in the document; a block inside it may carry its own data-state.
+	await expect(page.locator('div[data-state]:not([data-slot])').first()).toHaveAttribute('data-state', state);
 	if (theme === 'dark') {
 		await expect(page.locator('html')).toHaveClass(/(^|\s)dark(\s|$)/);
 	} else {

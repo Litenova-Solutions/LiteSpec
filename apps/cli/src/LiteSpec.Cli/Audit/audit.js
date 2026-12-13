@@ -246,7 +246,7 @@
     const focusables = Array.from(
       document.querySelectorAll('a[href],button,input,select,textarea,[tabindex]'))
       .filter((el) => visible(el)
-        && !el.hasAttribute('disabled')
+        && !el.matches(':disabled')
         && el.getAttribute('aria-disabled') !== 'true'
         && el.getAttribute('tabindex') !== '-1'
         && (el.tagName !== 'INPUT' || el.type !== 'hidden'));

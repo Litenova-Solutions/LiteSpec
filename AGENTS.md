@@ -165,7 +165,7 @@ Read the full provision before you apply any of these:
 - Publish integration events only from the domain events they translate, never from user code. (`litespec/core/backend-application#stage-declared-module-and-integration-events-in-the-commit`)
 - Read another module's state through the module's own read model, or ask one question through a decision port. (`litespec/core/backend-application#read-another-modules-state-through-a-read-model`, `litespec/core/backend-application#ask-another-module-one-question-through-a-decision-port`)
 - Derive the actor from verified claims, and authorize each target from declared permissions. (`litespec/core/backend-application#enforce-target-authorization-in-the-pipeline`)
-- Compose Svelte routes through the frame from upstream primitives, UI Registry items, and domain pieces, and keep every route import inside its boundary. (`litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`, `litespec/packs/svelte/ui-package#refuse-thin-wrappers-around-upstream-primitives`, `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry`, `litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary`)
+- Render each Svelte route as the one page template its generated screen contract names, and keep every route import inside its boundary. (`litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`, `litespec/packs/svelte/ui-package#refuse-thin-wrappers-around-upstream-primitives`, `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry`, `litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary`)
 
 ## User Interfaces
 

@@ -98,7 +98,7 @@
 	);
 </script>
 
-<div class={cn('@container w-full min-w-0', className)}>
+<div class={cn('@container w-full min-w-0 print:max-w-none', className)}>
 	{#if hideHeader}
 		<h1 class="sr-only">{title}</h1>
 	{:else}
@@ -108,7 +108,7 @@
 		>
 			<div class="min-w-0 flex-1">
 				{#if backHref}
-					<Button variant="ghost" size="sm" href={backHref} class="mb-1 -ms-2 min-h-11 @md:min-h-8">
+					<Button variant="ghost" size="sm" href={backHref} class="mb-1 -ms-2 min-h-11 print:hidden @md:min-h-8">
 						<ArrowLeftIcon class="size-4" aria-hidden="true" />
 						{backLabel}
 					</Button>
@@ -125,7 +125,7 @@
 				<div
 					bind:this={actionsRegion}
 					data-region="actions"
-					class="flex max-w-full min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-11 [&_a]:min-h-11 @md:[&_button]:min-h-8 @md:[&_a]:min-h-8"
+					class="flex max-w-full min-w-0 flex-wrap items-center gap-2 print:hidden [&_button]:min-h-11 [&_a]:min-h-11 @md:[&_button]:min-h-8 @md:[&_a]:min-h-8"
 				>
 					{@render actions()}
 				</div>
@@ -133,7 +133,7 @@
 		</div>
 	{/if}
 
-	<div data-region="body" class="w-full min-w-0">
+	<div data-region="body" class="w-full min-w-0 print:[&_*]:shadow-none">
 		{#if frameState === 'loading'}
 			<div class="grid gap-3" role="status" aria-busy="true">
 				<Skeleton class="h-24 w-full" />
@@ -172,7 +172,7 @@
 					{/if}
 				</Alert.Root>
 				{#if onRetry}
-					<div>
+					<div class="print:hidden">
 						<Button variant="outline" size="sm" class="min-h-11 @md:min-h-8" onclick={() => onRetry?.()}>
 							<RefreshCwIcon class="size-4" aria-hidden="true" />
 							{retryLabel}

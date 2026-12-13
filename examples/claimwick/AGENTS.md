@@ -73,7 +73,7 @@ This example holds no solution file, C# project file or package manifest, so its
 
 Run metadata and model checks for each changed record, source, or test. Run `dotnet litespec model check` and query the model again after the change, and report what stays red. (litespec/core/system#update-records-with-behavior, litespec/core/model#hold-every-record-file-and-frontmatter-block-to-the-schema)
 
-Compose each route from the PageFrame frame with inline upstream primitives and copied registry blocks, navigating through typed SvelteKit route ids. (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks, litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary)
+Render each route as the page template its generated screen contract names, from copied registry blocks and inline upstream primitives, navigating through typed SvelteKit route ids. (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks, litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary)
 
 Reach each declared refusal in an evidence specification and assert it by its result's code. (litespec/frontend/testing#assert-each-declared-refusal-by-its-code)
 

@@ -1,4 +1,12 @@
 // The Dutch dictionary of the Claimwick web frontend.
+// The leave guard of the expense forms: the words a form asks before it is left with entries in it.
+const formLeave = {
+  title: "Pagina verlaten zonder af te ronden?",
+  description: "De gegevens op deze pagina worden niet bewaard en gaan verloren als u weggaat.",
+  stay: "Op de pagina blijven",
+  leave: "Pagina verlaten",
+};
+
 export const words = {
   shell: {
     appName: "Claimwick",
@@ -27,6 +35,7 @@ export const words = {
       title: "Declaraties",
       primary: "Nieuwe declaratie",
       columns: {
+        expenseId: "Declaratie",
         submittedAt: "Ingediend",
         description: "Omschrijving",
         amount: "Bedrag",
@@ -52,7 +61,22 @@ export const words = {
           },
         },
       },
-      empty: "De lijst is leeg. Dien een eerste declaratie in.",
+      count: { one: "declaratie", other: "declaraties" },
+      zone: "Tijden in",
+      states: {
+        "first-use": {
+          title: "Nog geen declaraties",
+          description: "Dien een eerste declaratie in om je bon in te sturen.",
+        },
+        "no-results": {
+          title: "Geen declaraties gevonden",
+          description: "Wis het statusfilter om alle declaraties te zien.",
+        },
+        error: {
+          title: "Declaraties niet geladen",
+          description: "De declaraties konden niet worden geladen. Probeer het zo opnieuw.",
+        },
+      },
       failed: "De declaraties konden niet worden geladen. Probeer het zo opnieuw.",
     },
     "expense-record": {
@@ -60,76 +84,128 @@ export const words = {
       missing: "Deze declaratie bestaat niet.",
       failed: "De declaratie kon niet worden geladen. Probeer het zo opnieuw.",
       backToList: "Terug naar declaraties",
+      retry: "Probeer opnieuw",
+      factsLabel: "Gegevens van de declaratie",
+      activityLabel: "Activiteit",
+      listLabel: "Declaraties",
+      openFullPage: "Open volledige pagina",
+      emptyDetail: "Kies een declaratie om de details te zien.",
+      errorTitle: "Declaratie niet geladen",
+      notDone: "De wijziging is niet doorgevoerd.",
+      facts: {
+        expenseId: "Declaratie",
+        description: "Omschrijving",
+        state: "Status",
+        amount: "Bedrag",
+        submittedAt: "Ingediend",
+      },
       commands: {
         approveExpense: "Goedkeuren",
         refuseExpense: "Afwijzen",
         attachReceipt: "Bon toevoegen",
         reimburseExpense: "Uitbetalen",
       },
-      sections: {
-        expense: {
-          title: "Declaratie",
-          expenseId: "Declaratie",
-          submittedAt: "Ingediend",
-          amount: "Bedrag",
-          state: "Status",
-        },
-      },
     },
     "new-expense": {
       title: "Nieuwe declaratie",
-      command: "Declaratie indienen",
-      cancelTo: "Terug naar declaraties",
-      sections: {
-        expense: {
-          title: "Declaratie",
-          description: "Omschrijving",
-          amount: "Bedrag",
-          currency: "Valuta",
-          receipt: "Bon",
+      back: "Terug naar declaraties",
+      fields: {
+        description: { label: "Omschrijving" },
+        amount: { label: "Bedrag" },
+        currency: { label: "Valuta" },
+        receipt: { label: "Bon", hint: "Voor declaraties boven EUR 25,00 is een bon vereist." },
+      },
+      submit: "Declaratie indienen",
+      submitting: "Declaratie wordt ingediend",
+      required: (label: string) => `${label} is verplicht`,
+      invalid: (label: string) => `${label} is niet juist ingevuld`,
+      errorSummaryTitle: "Er is een probleem met deze declaratie",
+      leave: formLeave,
+      states: {
+        error: {
+          title: "De declaratie kon niet worden ingediend.",
+          description: "Alle gegevens staan nog ingevuld. Dien de declaratie opnieuw in.",
         },
       },
       failed: "De declaratie kon niet worden ingediend. Probeer het opnieuw.",
     },
     "expense-erasure": {
       title: "Persoonsgegevens wissen",
-      command: "Persoonsgegevens wissen",
-      cancelTo: "Terug naar de declaratie",
-      details:
+      back: "Terug naar de declaratie",
+      description:
         "Wissen verwijdert de persoonsgegevens van deze declaratie zodra de bewaartermijn eindigt. De declaratiegegevens blijven bewaard voor de controle.",
+      fields: {
+        expense: { label: "Declaratie" },
+      },
+      submit: "Persoonsgegevens wissen",
+      submitting: "Persoonsgegevens worden gewist",
+      required: (label: string) => `${label} is verplicht`,
+      invalid: (label: string) => `${label} is niet juist ingevuld`,
+      leave: formLeave,
+      states: {
+        error: { title: "De persoonsgegevens konden niet worden gewist.", description: "Probeer het zo opnieuw." },
+      },
       dialog: {
         title: "Persoonsgegevens wissen",
         description: "Dit wist de persoonsgegevens nu. Dit kan niet ongedaan worden gemaakt.",
         confirm: "Persoonsgegevens wissen",
         cancel: "Annuleren",
       },
-      sections: {
-        expense: {
-          title: "Declaratie",
-          expense: "Declaratie",
-        },
-      },
       failed: "De persoonsgegevens konden niet worden gewist. Probeer het zo opnieuw.",
     },
     "expense-decision": {
       title: "Beslissing over declaratie",
-      failed: "De declaratie kon niet worden geladen. Probeer het zo opnieuw.",
-      missing: "Deze declaratie bestaat niet.",
-      backToRecord: "Terug naar de declaratie",
-      decision: {
-        approve: {
-          label: "Goedkeuren",
-          approveExpense: "Declaratie goedkeuren",
-          failed: "De declaratie kon niet worden goedgekeurd. Probeer het zo opnieuw.",
-        },
-        refuse: {
-          label: "Afwijzen",
-          refuseExpense: "Declaratie afwijzen",
-          reason: "Reden",
-          refused: "De declaratie is afgewezen.",
-          failed: "De declaratie kon niet worden afgewezen. Probeer het zo opnieuw.",
+      back: "Terug naar de declaratie",
+      factsLabel: "Gegevens van de declaratie",
+      decisionLabel: "Beslissing",
+      facts: {
+        expenseId: "Declaratienummer",
+        description: "Omschrijving",
+        state: "Status",
+        amount: "Bedrag",
+        submittedAt: "Ingediend",
+      },
+      choices: {
+        state: {
+          Submitted: "Ingediend",
+          Approved: "Goedgekeurd",
+          Refused: "Afgewezen",
+          Reimbursed: "Uitbetaald",
+          Erased: "Gewist",
         },
       },
+      fields: {
+        expense: { label: "Declaratie" },
+        reason: { label: "Reden" },
+      },
+      decisions: {
+        "use-case/spending.approve-expense": {
+          label: "Goedkeuren",
+          sentence: "Goedkeuren stuurt de declaratie door naar uitbetaling.",
+        },
+        "use-case/spending.refuse-expense": {
+          label: "Afwijzen",
+          sentence: "Afwijzen stuurt de declaratie terug naar de medewerker, met de reden die u geeft.",
+        },
+      },
+      submitting: "De beslissing wordt verstuurd",
+      errorSummaryTitle: "Er is een probleem met deze beslissing",
+      required: (label: string) => `${label} is verplicht`,
+      invalid: (label: string) => `${label} is ongeldig`,
+      leave: {
+        title: "Zonder beslissing verlaten?",
+        description: "De ingevulde reden wordt niet opgeslagen en gaat verloren als u de pagina verlaat.",
+        stay: "Op de pagina blijven",
+        leave: "De pagina verlaten",
+      },
+      states: {
+        "not-found": { title: "Deze declaratie bestaat niet." },
+        error: { title: "De declaratie kon niet worden geladen.", description: "Probeer het zo opnieuw." },
+      },
+      retry: "Opnieuw proberen",
+      refused: "De declaratie is afgewezen.",
+      approveFailed: "De declaratie kon niet worden goedgekeurd. Probeer het zo opnieuw.",
+      refuseFailed: "De declaratie kon niet worden afgewezen. Probeer het zo opnieuw.",
     },
     home: {
       title: "Start",
@@ -139,6 +215,9 @@ export const words = {
         reports: "Uitbetalingen",
         settings: "Instellingen",
       },
+      attention: "Punten die aandacht vragen",
+      queue: "Jouw wachtrij",
+      retry: "Probeer opnieuw",
       columns: {
         submittedAt: "Ingediend",
         description: "Omschrijving",
@@ -152,52 +231,97 @@ export const words = {
         title: "Onlangs uitbetaald",
         empty: "Nog geen declaratie is uitbetaald.",
       },
+      states: {
+        empty: {
+          title: "Er vraagt niets om aandacht",
+          description: "Dien een eerste declaratie in om je bon in te sturen.",
+        },
+        error: {
+          title: "De startpagina kon niet worden geladen",
+          description: "De declaraties konden niet worden geladen. Probeer het zo opnieuw.",
+        },
+      },
       failed: "De declaraties konden niet worden geladen. Probeer het zo opnieuw.",
     },
     report: {
       title: "Uitbetalingsoverzicht",
       description: "Elke uitbetaalde declaratie, nieuwste eerst, met de medewerker aan wie zij is betaald.",
+      resultsTitle: "Uitbetaalde declaraties",
+      columns: {
+        expenseId: "Declaratienummer",
+        employeeId: "Medewerker",
+        amount: "Bedrag",
+        currency: "Valuta",
+        reimbursedAt: "Uitbetaald op",
+      },
+      apply: "Toepassen",
+      totals: "Totaal",
+      applied: "Elke uitbetaalde declaratie",
+      zone: "Tijden zijn in de tijdzone {zone}.",
       export: "Goedgekeurde declaraties exporteren",
       exporting: "Exporteren",
-      columns: {
-        reimbursedAt: "Uitbetaald op",
-        employee: "Medewerker",
-        amount: "Bedrag",
+      retry: "Opnieuw proberen",
+      states: {
+        empty: { title: "Nog geen declaratie is uitbetaald." },
+        error: { title: "Het overzicht is niet beschikbaar.", description: "Probeer het zo opnieuw." },
       },
-      empty: "Nog geen declaratie is uitbetaald.",
-      failed: "Het overzicht kon niet worden geladen. Probeer het zo opnieuw.",
       exportFailed: "De goedgekeurde declaraties konden niet worden geexporteerd. Probeer het zo opnieuw.",
     },
     settings: {
       title: "Instellingen",
       description: "De bondrempel voor het bedrijf en uw herinneringen voor goedkeuring.",
-      threshold: {
-        title: "Bondrempel",
-        description: "Een declaratie boven dit bedrag heeft een bon nodig.",
-        amount: "Bedrag",
-        currency: "Valuta",
-        command: "Drempel opslaan",
-        saved: "De bondrempel is opgeslagen.",
+      railLabel: "Onderdelen van de instellingen",
+      sections: {
+        "use-case/spending.change-receipt-threshold": {
+          title: "Bondrempel",
+          description: "Een declaratie boven dit bedrag heeft een bon nodig.",
+          save: "Drempel opslaan",
+          saving: "Opslaan",
+          saved: "De bondrempel is opgeslagen.",
+          applying: "Opslaan",
+        },
+        "use-case/spending.change-reminder-preference": {
+          title: "Herinneringen voor goedkeuring",
+          save: "Voorkeur opslaan",
+          saving: "Opslaan",
+          saved: "Uw herinneringsvoorkeur is opgeslagen.",
+          applying: "Opslaan",
+        },
       },
-      reminders: {
-        title: "Herinneringen voor goedkeuring",
-        receives: "Stuur mij een herinnering voor een wachtende declaratie",
-        reason: "Reden",
-        command: "Voorkeur opslaan",
-        saved: "Uw herinneringsvoorkeur is opgeslagen.",
-        signedOut: "Meld u aan als manager om uw herinneringsvoorkeur te wijzigen.",
+      fields: {
+        threshold: { label: "Drempel" },
+        receivesReminders: { label: "Stuur mij een herinnering voor een wachtende declaratie" },
+        reason: { label: "Reden" },
       },
-      working: "Opslaan",
+      moneyParts: { amount: "Bedrag", currency: "Valuta" },
+      required: (label: string) => `Vul ${label.toLowerCase()} in`,
+      invalid: (label: string) => `${label} is ongeldig`,
+      leave: {
+        title: "Zonder opslaan verlaten?",
+        description: "Wijzigingen die u niet hebt opgeslagen, gaan verloren als u de pagina verlaat.",
+        stay: "Op de pagina blijven",
+        leave: "De pagina verlaten",
+      },
+      states: {
+        error: { title: "De instelling kon niet worden opgeslagen.", description: "Probeer het zo opnieuw." },
+      },
+      thresholdInvalid: "Voer het bedrag in met cijfers en hooguit twee decimalen.",
+      signedOut: "Meld u aan als manager om uw herinneringsvoorkeur te wijzigen.",
       failed: "De instelling kon niet worden opgeslagen. Probeer het zo opnieuw.",
     },
     "expense-submitted": {
-      title: "Declaratie ingediend",
-      heading: "Uw declaratie is ingediend",
-      body: "Zij wacht op een beslissing van een manager.",
+      title: "Uw declaratie is ingediend",
+      documentTitle: "Declaratie ingediend",
+      description: "Zij wacht op een beslissing van een manager.",
+      tones: { success: "Ingediend", info: "Informatie", warning: "Niet gevonden", danger: "Mislukt" },
+      facts: "Declaratiegegevens",
+      states: {
+        "not-found": { title: "Deze declaratie bestaat niet." },
+        error: { title: "De declaratie kon niet worden geladen.", description: "Probeer het zo opnieuw." },
+      },
       viewExpense: "Declaratie bekijken",
       backToList: "Terug naar declaraties",
-      missing: "Deze declaratie bestaat niet.",
-      failed: "De declaratie kon niet worden geladen. Probeer het zo opnieuw.",
+      retry: "Opnieuw proberen",
       sections: {
         expense: {
           description: "Omschrijving",

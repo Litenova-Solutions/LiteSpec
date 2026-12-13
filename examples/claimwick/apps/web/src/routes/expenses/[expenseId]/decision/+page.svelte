@@ -5,26 +5,35 @@
 </script>
 
 <script lang="ts">
-  import { goto } from "$app/navigation";
+  import { beforeNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import PageFrame from "#lib/components/blocks/PageFrame.svelte";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import { Label } from "#lib/components/ui/label/index.js";
-  import { Textarea } from "#lib/components/ui/textarea/index.js";
+  import { untrack } from "svelte";
+  import type { StatusTone } from "#lib/components/blocks/status-tone.js";
+  import type { FormValues, TemplateState } from "#lib/components/blocks/template-helpers.js";
+  import WorkbenchPage, {
+    type WorkbenchPageLabels,
+    type WorkbenchRecord,
+    type WorkbenchRefusal,
+  } from "#lib/components/blocks/WorkbenchPage.svelte";
+  import { screens, entryPointFormats } from "#lib/app/screen-contracts.generated.ts";
   import {
     approveExpenseCommand,
     readExpenseQueryOptions,
+    toReadExpenseRecord,
     refuseExpenseCommand,
     runExpenseCommand,
   } from "#lib/modules/spending/index.ts";
-  import type { ExpenseCommand } from "#lib/modules/spending/index.ts";
   import { resolve } from "$app/paths";
   import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
   import type { PageProps } from "./$types";
 
   const words = readerWords();
   const screen = $derived(words.current.screens["expense-decision"]);
+  const contract = screens["screen/claimwick-app.expense-decision"];
+
+  const approveCommand = "use-case/spending.approve-expense";
+  const refuseCommand = "use-case/spending.refuse-expense";
 
   let { data }: PageProps = $props();
 
@@ -32,69 +41,107 @@
 
   const queryClient = useQueryClient();
   const expense = createQuery(() => readExpenseQueryOptions({ expenseId: data.expenseId }));
+  // The record is the expense shaped for the page; its state reads as the label the choices name.
+  const record = $derived.by<WorkbenchRecord | null>(() => {
+    const shaped = expense.data == null ? null : toReadExpenseRecord(expense.data);
+    return shaped === null ? null : { ...shaped, state: shaped.state.label };
+  });
   const missing = $derived(expense.isSuccess && expense.data === null);
-  const mode = $derived(page.url.searchParams.get("mode") === "refuse" ? "refuse" : "approve");
+  const pageState = $derived<TemplateState>(
+    expense.isPending ? "loading" : expense.isError ? "error" : missing ? "not-found" : "ready",
+  );
 
-  let reason = $state("");
-  let busy = $state(false);
-  let refused = $state(false);
-  let notice = $state<string | null>(null);
+  // The deep link ?mode=refuse opens the refuse decision; the decisions are the modes of this page.
+  let decision = $state<string>(
+    page.url.searchParams.get("mode") === "refuse" ? refuseCommand : approveCommand,
+  );
 
-  async function decide(kind: ExpenseCommand, failed: string): Promise<void> {
-    busy = true;
-    if (kind === "refuse") refused = false;
-    const call =
-      kind === "approve"
-        ? () => approveExpenseCommand({ expense: data.expenseId }, queryClient)
-        : () => refuseExpenseCommand({ expense: data.expenseId, reason }, queryClient);
-    notice = await runExpenseCommand(kind, call, failed);
-    busy = false;
-    if (notice !== null) return;
-    if (kind === "approve") await goto(resolve("/expenses/[expenseId]", { expenseId: data.expenseId }));
-    else refused = true;
+  // The expense is the one the address names, so neither decision draws a field for it.
+  let values = $state<Record<string, FormValues>>({
+    [approveCommand]: {},
+    [refuseCommand]: {},
+  });
+
+  let refusal = $state<WorkbenchRefusal | undefined>(undefined);
+  let refusedReason = $state<string | null>(null);
+
+  const tones: Record<string, Record<string, StatusTone>> = {
+    state: {
+      Submitted: "info",
+      Approved: "positive",
+      Refused: "destructive",
+      Reimbursed: "positive",
+      Erased: "caution",
+    },
+  };
+
+  const labels = $derived<WorkbenchPageLabels>({ ...screen, tones });
+
+  async function decide(command: string, draft: FormValues): Promise<void> {
+    refusal = undefined;
+    if (command === approveCommand) {
+      const notice = await runExpenseCommand(
+        "approve",
+        () => approveExpenseCommand({ expense: data.expenseId }, queryClient),
+        screen.approveFailed,
+      );
+      if (notice !== null) {
+        refusal = { command, text: notice };
+        return;
+      }
+      await goto(recordHref);
+      return;
+    }
+    const reason = typeof draft.reason === "string" ? draft.reason : "";
+    const notice = await runExpenseCommand(
+      "refuse",
+      () => refuseExpenseCommand({ expense: data.expenseId, reason }, queryClient),
+      screen.refuseFailed,
+    );
+    if (notice !== null) {
+      refusal = { command, text: notice };
+      return;
+    }
+    refusedReason = reason;
   }
+
+  let leaving = false;
+  let draftPage: { guard: (proceed: () => void) => void } | undefined = $state();
+
+  beforeNavigate((navigation) => {
+    if (leaving || navigation.willUnload || navigation.to === null || !draftPage) return;
+    const target = navigation.to.url;
+    navigation.cancel();
+    draftPage.guard(() => {
+      leaving = true;
+      void goto(target).finally(() => {
+        leaving = false;
+      });
+    });
+  });
 </script>
+
+{#snippet confirmation()}
+  <p role="status">{screen.refused} {refusedReason}</p>
+{/snippet}
 
 <svelte:head>
   <title>{screen.title}</title>
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<PageFrame
-  title={missing ? screen.missing : screen.title}
-  state={expense.isPending ? "loading" : expense.isError ? "error" : missing ? "empty" : "ready"}
-  backHref={recordHref}
-  backLabel={screen.backToRecord}
-  emptyTitle={screen.missing}
-  emptyDescription={screen.missing}
-  errorMessage={screen.failed}
+<WorkbenchPage
+  bind:this={draftPage}
+  {contract}
+  entryFormats={entryPointFormats}
+  {labels}
+  {record}
+  state={pageState}
   onRetry={() => void expense.refetch()}
->
-  {#snippet emptyAction()}
-    <Button variant="outline" href={recordHref}>{screen.backToRecord}</Button>
-  {/snippet}
-  {#snippet children()}
-    <div class="mb-4 flex gap-1.5" role="group" aria-label={screen.title}>
-      <Button variant={mode === "approve" ? "secondary" : "ghost"} size="sm" href={resolve("/expenses/[expenseId]/decision", { expenseId: data.expenseId })}>{screen.decision.approve.label}</Button>
-      <Button variant={mode === "refuse" ? "secondary" : "ghost"} size="sm" href={resolve("/expenses/[expenseId]/decision", { expenseId: data.expenseId }) + "?mode=refuse"}>{screen.decision.refuse.label}</Button>
-    </div>
-    {#if mode === "refuse"}
-      {#if refused}
-        <p>{screen.decision.refuse.refused} {reason}</p>
-      {:else}
-        <div class="grid max-w-md gap-2">
-          <Label for="decision-reason">{screen.decision.refuse.reason}</Label>
-          <Textarea id="decision-reason" value={reason} oninput={(event) => (reason = event.currentTarget.value)} required disabled={busy} />
-        </div>
-        <div class="mt-3">
-          <Button variant="destructive" disabled={busy || reason === ""} onclick={() => void decide("refuse", screen.decision.refuse.failed)}>{screen.decision.refuse.refuseExpense}</Button>
-        </div>
-      {/if}
-    {:else}
-      <div class="mt-1">
-        <Button disabled={busy || missing} onclick={() => void decide("approve", screen.decision.approve.failed)}>{screen.decision.approve.approveExpense}</Button>
-      </div>
-    {/if}
-    {#if notice !== null}<p role="alert" class="text-destructive mt-3 text-sm">{notice}</p>{/if}
-  {/snippet}
-</PageFrame>
+  backHref={recordHref}
+  bind:decision
+  bind:values
+  {refusal}
+  documentBody={refusedReason === null ? undefined : confirmation}
+  onDecide={decide}
+/>

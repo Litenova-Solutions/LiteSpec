@@ -6,12 +6,18 @@ import type { FactListItem } from './fact-list-helpers.js';
 import type { DataTableColumnKind } from './table-helpers.js';
 import {
 	isEmptyValue,
+	isFileValue,
+	isLinesValue,
 	labelFor,
+	lineCellOf,
+	linesValueOf,
 	type FormField,
 	type FormFieldKind,
 	type FormValue,
 	type FormValues,
 } from './template-helpers.js';
+import { lineTotal } from './line-items-helpers.js';
+import { sizeText, type SizeUnit } from './file-upload-helpers.js';
 import type { TemplateValue } from './value-format.js';
 
 export interface UnderlineTabItem {
@@ -175,7 +181,39 @@ export function stepIndexOf(steps: readonly { id: string }[], id: string | undef
  * @returns the zero-based index of the first step that lists an errored field, or -1 when no step does.
  */
 export function firstStepWithErrorOf(steps: readonly WizardPageStep[], errors: Readonly<Record<string, string>>): number {
-	return steps.findIndex((step) => step.fields.some((name) => errors[name] !== undefined));
+	const failing = new Set(Object.keys(errors).map((key) => lineCellOf(key)?.field ?? key));
+	return steps.findIndex((step) => step.fields.some((name) => failing.has(name)));
+}
+
+/**
+ * The size units of each file field, from the upload labels the route passes.
+ * @param uploads the upload of each file field, by field name.
+ * @returns the units by field name, for the review fact of each file.
+ */
+export function fileUnitsOf(
+	uploads: Readonly<Record<string, { labels: { units: Readonly<Record<SizeUnit, string>> } }>> = {},
+): Record<string, Readonly<Record<SizeUnit, string>>> {
+	return Object.fromEntries(
+		Object.entries(uploads).map(([name, upload]): [string, Readonly<Record<SizeUnit, string>>] => [name, upload.labels.units]),
+	);
+}
+
+/**
+ * The review words of each list that has them, from the line configuration the route passes. A list without review words gives no fact.
+ * @param lineItems the line configuration of each list, by field name.
+ * @returns the words by list name.
+ */
+export function reviewLinesOf(
+	lineItems: Readonly<
+		Record<string, { currency: string; totalColumn?: string | undefined; review?: { count: (lines: number) => string; total: string } | undefined }>
+	> = {},
+): Record<string, ReviewLineWords> {
+	const words: Record<string, ReviewLineWords> = {};
+	for (const [name, config] of Object.entries(lineItems)) {
+		if (config.review === undefined) continue;
+		words[name] = { currency: config.currency, totalColumn: config.totalColumn, count: config.review.count, total: config.review.total };
+	}
+	return words;
 }
 
 /** The record type kind of a form field, as the fact list formats it. */
@@ -214,6 +252,8 @@ function answerOf(
 	choices: Readonly<Record<string, string>>,
 ): TemplateValue {
 	if (typeof value === 'boolean') return value ? labels.yes : labels.no;
+	// A file and a list read as facts of their own in reviewFactsOf, so their answer is no text.
+	if (isFileValue(value) || isLinesValue(value)) return null;
 	if (Array.isArray(value)) {
 		if (value.length === 0) return null;
 		return value.map((item) => choices[item] ?? item).join(', ');
@@ -227,6 +267,14 @@ function answerOf(
 	return value ?? null;
 }
 
+/** The words a list fact reads: its line count, and the total of its money column when the route names one. */
+export interface ReviewLineWords {
+	currency: string;
+	totalColumn?: string | undefined;
+	count: (lines: number) => string;
+	total: string;
+}
+
 /** The labels and values the review reads from the wizard, with the change action of each step. */
 export interface ReviewFactsInput {
 	steps: readonly WizardPageStep[];
@@ -235,7 +283,19 @@ export interface ReviewFactsInput {
 	labels: Readonly<Record<string, { label?: string; choices?: Readonly<Record<string, string>> }>>;
 	options: Readonly<Record<string, readonly { value: string; label: string }[]>>;
 	review: WizardReviewLabels;
+	// The size units of each file field, by field name. A file with none reads as its name alone.
+	fileUnits?: Readonly<Record<string, Readonly<Record<SizeUnit, string>>>>;
+	// The words of each list field. A list with none gives no fact.
+	lines?: Readonly<Record<string, ReviewLineWords>>;
 	onChange: (stepId: string) => void;
+}
+
+// The name and size text of a file, or null when the draft holds none.
+function fileAnswerOf(value: FormValue | undefined, units: Readonly<Record<SizeUnit, string>> | undefined): string | null {
+	if (!isFileValue(value)) return null;
+	if (units === undefined) return value.name;
+	const size = sizeText(value.size);
+	return `${value.name} (${size.value} ${units[size.unit]})`;
 }
 
 /**
@@ -251,13 +311,44 @@ export function reviewFactsOf(input: ReviewFactsInput): FactListItem[] {
 			const field = input.fields.find((candidate) => candidate.name === name);
 			if (field === undefined) continue;
 			const label = labelFor(name, input.labels[name]?.label);
+			const changeLabel = input.review.change(label);
+			const onChange = () => input.onChange(step.id);
+			if (field.kind === 'file') {
+				facts.push({
+					name,
+					kind: 'text',
+					label,
+					value: fileAnswerOf(input.values[name], input.fileUnits?.[name]),
+					changeLabel,
+					onChange,
+				});
+				continue;
+			}
+			const words = input.lines?.[name];
+			if (field.kind === 'list') {
+				if (words === undefined || field.item?.kind !== 'object') continue;
+				const rows = linesValueOf(input.values[name]);
+				facts.push({ name, kind: 'quantity', label, value: words.count(rows.length), changeLabel, onChange });
+				if (words.totalColumn !== undefined) {
+					const { total } = lineTotal(rows, words.totalColumn, words.currency);
+					facts.push({
+						name: `${name}.total`,
+						kind: 'money',
+						label: words.total,
+						value: { amount: total, currency: words.currency },
+						changeLabel,
+						onChange,
+					});
+				}
+				continue;
+			}
 			facts.push({
 				name,
 				kind: factKindOf(field.kind),
 				label,
 				value: answerOf(field, input.values[name], input.options, input.review, input.labels[name]?.choices ?? {}),
-				changeLabel: input.review.change(label),
-				onChange: () => input.onChange(step.id),
+				changeLabel,
+				onChange,
 			});
 		}
 	}

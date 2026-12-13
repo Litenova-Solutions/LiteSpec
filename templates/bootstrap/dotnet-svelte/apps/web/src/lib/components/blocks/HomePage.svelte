@@ -52,7 +52,7 @@
 	import AttentionChips from './AttentionChips.svelte';
 	import Cluster from './Cluster.svelte';
 	import EmptyState from './EmptyState.svelte';
-	import MetricStrip from './MetricStrip.svelte';
+	import MetricStrip, { type MetricStripItem } from './MetricStrip.svelte';
 	import PageFrame, { type PageFrameState } from './PageFrame.svelte';
 	import QueueList from './QueueList.svelte';
 	import Split from './Split.svelte';
@@ -79,6 +79,7 @@
 		banner = undefined,
 		controls = undefined,
 		figures = [],
+		figure = undefined,
 		queues = [],
 		primary = undefined,
 		secondary = undefined,
@@ -101,6 +102,8 @@
 		banner?: Snippet | undefined;
 		controls?: Snippet | undefined;
 		figures?: readonly HomeFigure[] | undefined;
+		// Drawn beside the value of each figure, for example a Sparkline of its trend. Without it the strip draws no figure.
+		figure?: Snippet<[HomeFigure]> | undefined;
 		queues?: readonly QueueListSection[] | undefined;
 		primary?: Snippet | undefined;
 		secondary?: Snippet | undefined;
@@ -134,6 +137,9 @@
 			subtext: figure.hint,
 		})),
 	);
+	function figureOf(id: string): HomeFigure | undefined {
+		return figures.find((candidate) => candidate.label === id);
+	}
 	const unlinkedChipIds = $derived(attentionChipsWithoutLink(attention));
 
 	// A chip that shows a count must link to the list it counts. The check runs when the chips
@@ -153,6 +159,13 @@
 	);
 	const copyFor = (token: State) => labels.states[token] ?? { title: labels.title };
 </script>
+
+{#snippet metricFigure(item: MetricStripItem)}
+	{@const source = figureOf(item.id)}
+	{#if source !== undefined && figure !== undefined}
+		{@render figure(source)}
+	{/if}
+{/snippet}
 
 <div data-state={shown} class={cn('@container w-full min-w-0', className)}>
 	<PageFrame
@@ -178,6 +191,7 @@
 					variant={command.primary ? 'default' : 'outline'}
 					href={command.href}
 					onclick={command.onclick}
+					disabled={command.disabled}
 					data-command={command.id}>{command.label}</Button
 				>
 			{/each}
@@ -223,7 +237,7 @@
 								<Cluster gap="tight">{@render controls()}</Cluster>
 							{/if}
 							{#if hasFigures}
-								<MetricStrip items={figureItems} />
+								<MetricStrip items={figureItems} figure={figure === undefined ? undefined : metricFigure} />
 							{/if}
 						{/if}
 					</Stack>

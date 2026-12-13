@@ -2,7 +2,9 @@
 // set on every run, so a golden image changes only when the gallery or a
 // UI Registry item changes. Amounts are exact decimal text in one currency.
 
-export type ExpenseStatus = 'Draft' | 'Submitted' | 'Approved' | 'Returned';
+import type { TargetField } from '#blocks/import-helpers.js';
+
+export type ExpenseStatus ='Draft' | 'Submitted' | 'Approved' | 'Returned';
 
 export interface SeedExpense {
 	id: string;
@@ -133,3 +135,44 @@ export function categoryTotals(rows: readonly SeedExpense[]): CategoryShare[] {
 			sharePercent: grand === 0 ? 0 : Math.round((cents * 1000) / grand) / 10
 		}));
 }
+
+// The CSV file the import wizard reads: Dutch headers, semicolon delimiter, EUR amounts with two places.
+// It holds one quoted field with a line break, and three planted row errors: a decimal amount with three
+// places (row 4), a date that is not a day (row 5) and a category that is not one of the choices (row 6).
+export const SEED_IMPORT_CSV = [
+	'Omschrijving;Bedrag;Datum;Categorie;Bon',
+	'Client lunch, Lisbon;84.20;03-11-2026;Meals;RCT-2001',
+	'"Trein naar Porto',
+	'retour, tweede klas";39.90;05-11-2026;Travel;',
+	'Hotel Porto (two nights);412.00;06-11-2026;Travel;RCT-2002',
+	'Laptop charger;58.755;10-11-2026;Equipment;',
+	'Conference ticket;650.00;31-02-2026;Training;',
+	'Printer toner;119.99;20-11-2026;Telephone;'
+].join('\n');
+
+// The fields the import fills, and the header names each one matches. The choices of the category are the seeded categories.
+export const SEED_IMPORT_TARGETS: readonly TargetField[] = [
+	{ name: 'description', kind: 'text', required: true, aliases: ['Omschrijving'] },
+	{ name: 'amount', kind: 'money', required: true, aliases: ['Bedrag'] },
+	{ name: 'spentOn', kind: 'date', required: true, aliases: ['Datum'] },
+	{ name: 'category', kind: 'choice', required: false, choices: [...new Set(SEED_EXPENSES.map((row) => row.category))], aliases: ['Categorie'] },
+	{ name: 'receipt', kind: 'text', required: false, aliases: ['Bon'] }
+];
+
+// The December reimbursement statement and the expense entries it settles. Amounts are exact decimal text in EUR.
+// The lines cover one exact pair, one line split over two entries, one near miss that must not suggest (76.40
+// against 76.04), and one line with no entry.
+export const SEED_STATEMENT_LINES = [
+	{ id: 'bank-taxi', date: '2026-12-02', reference: 'Reimbursement NL-4471 taxi airport', amount: '48.90', currency: 'EUR' },
+	{ id: 'bank-hotel', date: '2026-12-03', reference: 'Hotel Zeeland two nights', amount: '182.00', currency: 'EUR' },
+	{ id: 'bank-dinner', date: '2026-12-05', reference: 'Client dinner Amsterdam', amount: '76.40', currency: 'EUR' },
+	{ id: 'bank-charge', date: '2026-12-11', reference: 'Bank charge', amount: '9.99', currency: 'EUR' }
+] as const;
+
+export const SEED_LEDGER_ENTRIES = [
+	{ id: 'exp-taxi', date: '2026-12-02', reference: 'Taxi from the airport', amount: '48.90', currency: 'EUR', account: 'Travel' },
+	{ id: 'exp-hotel-1', date: '2026-12-03', reference: 'Hotel, night 1', amount: '91.00', currency: 'EUR', account: 'Lodging' },
+	{ id: 'exp-hotel-2', date: '2026-12-04', reference: 'Hotel, night 2', amount: '91.00', currency: 'EUR', account: 'Lodging' },
+	{ id: 'exp-dinner', date: '2026-12-05', reference: 'Client dinner', amount: '76.04', currency: 'EUR', account: 'Meals' },
+	{ id: 'exp-parking', date: '2026-12-10', reference: 'Parking fee Rotterdam', amount: '12.00', currency: 'EUR', account: 'Travel' }
+] as const;

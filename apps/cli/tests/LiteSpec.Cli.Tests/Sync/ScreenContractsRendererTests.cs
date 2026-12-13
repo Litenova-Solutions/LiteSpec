@@ -440,6 +440,43 @@ public sealed class ScreenContractsRendererTests
             "Fields render in record order.");
     }
 
+    /// <summary>A route-bound id field renders the route parameter that supplies it as its last property, and a field the caller sets renders none.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RouteBoundFieldRendersItsRouteParameterLast()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.expense-erasure",
+                "/expenses/{expenseId}/erasure",
+                "form",
+                "FormPage",
+                ["use-case/spending.erase-personal-data"],
+                [],
+                [],
+                ["submitting", "refused", "error"],
+                Form: new ScreenContractsRenderer.ScreenCommand(
+                    "use-case/spending.erase-personal-data",
+                    [
+                        new ScreenContractsRenderer.ScreenFormField(
+                            "expense",
+                            "id",
+                            true,
+                            Identifies: "aggregate/spending.expense",
+                            FromRoute: "expenseId"),
+                        new ScreenContractsRenderer.ScreenFormField("reason", "text", false),
+                    ])),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains(
+            "        { name: \"expense\", kind: \"id\", required: true, identifies: \"aggregate/spending.expense\", fromRoute: \"expenseId\" },\n",
+            text);
+        Assert.Contains("        { name: \"reason\", kind: \"text\", required: false },\n", text);
+    }
+
     /// <summary>A form whose command takes no caller input renders an empty fields tuple, and a non-form screen renders no form block.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

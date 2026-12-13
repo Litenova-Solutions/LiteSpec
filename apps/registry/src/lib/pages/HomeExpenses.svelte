@@ -7,6 +7,8 @@
 	} from '#blocks/HomePage.svelte';
 	import type { AttentionChipItem } from '#blocks/AttentionChips.svelte';
 	import type { QueueListSection } from '#blocks/QueueList.svelte';
+	import Sparkline, { type SparklineLabels } from '#blocks/Sparkline.svelte';
+	import type { TrendWord } from '#blocks/chart-recipe-helpers.js';
 	import type { TemplateCommand } from '#blocks/template-helpers.js';
 	import { formatMoney } from '#blocks/value-format.js';
 	import { SEED_CURRENCY, SEED_EXPENSES, totalsOf, type SeedExpense } from './seed.js';
@@ -75,6 +77,15 @@
 		{ label: 'Refused this month', value: String(refused), kind: 'quantity' }
 	]);
 
+	// The expenses submitted in each of the last eight weeks, oldest first, beside the open expenses.
+	const weeklySubmitted = [3, 4, 2, 5, 6, 5, 7, 9];
+	const trendWords: Record<TrendWord, string> = { up: 'rising', down: 'falling', flat: 'steady' };
+	const sparklineLabels: SparklineLabels = {
+		summary: (first, last, trend) => `Submitted per week: first ${first}, last ${last}, ${trendWords[trend]}`,
+		loading: 'Loading the trend',
+		empty: 'No weekly figures'
+	};
+
 	// The oldest expenses that wait for a decision come first, as the seed lists them by date.
 	const queues = $derived<QueueListSection[]>(
 		waiting.length > 0
@@ -106,5 +117,12 @@
 	{commands}
 	{attention}
 	{figures}
+	figure={weeklyTrend}
 	{queues}
 />
+
+{#snippet weeklyTrend(figure: HomeFigure)}
+	{#if figure.label === 'Open expenses'}
+		<Sparkline values={weeklySubmitted} formatValue={(value) => String(value)} labels={sparklineLabels} />
+	{/if}
+{/snippet}

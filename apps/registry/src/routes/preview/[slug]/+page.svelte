@@ -174,7 +174,7 @@
 </svelte:head>
 
 {#if isStandalone}
-	<div class="flex items-center justify-between gap-3 border-b bg-background px-4 py-2 text-foreground">
+	<div class="flex items-center justify-between gap-3 border-b bg-background px-4 py-2 text-foreground print:hidden">
 		<p class="min-w-0 truncate text-sm font-medium">{data.title}</p>
 		<a
 			href={resolve('/')}

@@ -22,7 +22,7 @@ for (const entry of GALLERY_ENTRIES) {
 				await page.clock.setFixedTime(FIXED_TIME);
 				await page.setViewportSize({ width, height: 900 });
 				await page.goto(`/pages/${entry.slug}/?state=${state}&theme=light&controls=0`);
-				await expect(page.locator('div[data-state]:not([data-slot])')).toHaveAttribute('data-state', state);
+				await expect(page.locator('div[data-state]:not([data-slot])').first()).toHaveAttribute('data-state', state);
 				await expect(page.locator('html')).not.toHaveClass(/(^|\s)dark(\s|$)/);
 				// The controls strip is server-rendered and removed on hydration; wait for that before the image.
 				await expect(page.getByRole('navigation', { name: 'Gallery controls' })).toHaveCount(0);

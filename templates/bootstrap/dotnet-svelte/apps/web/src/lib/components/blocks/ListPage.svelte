@@ -41,6 +41,8 @@
 		// The tab that clears a tab filter.
 		all: string;
 		count: (total: number) => string;
+		// Text of the retry button of the error state.
+		retry?: string | undefined;
 		zone: (zone: string) => string;
 		states: Partial<Record<TemplateState, ListStateCopy>>;
 	}
@@ -74,6 +76,7 @@
 		state: stateProp = 'ready',
 		commands = [],
 		onFilter = undefined,
+		onRetry = undefined,
 		onPage = undefined,
 		rowHref = undefined,
 		summary = undefined,
@@ -91,6 +94,8 @@
 		state?: State | undefined;
 		commands?: readonly TemplateCommand[] | undefined;
 		onFilter?: ((name: string, value: string | null) => void) | undefined;
+		// Runs when the reader presses the retry button of the error state. No button is drawn without it.
+		onRetry?: (() => void) | undefined;
 		onPage?: ((pageIndex: number) => void) | undefined;
 		rowHref?: ((row: ListRow) => string | null | undefined) | undefined;
 		summary?: Snippet | undefined;
@@ -207,6 +212,8 @@
 		state={frameState}
 		errorTitle={labels.states.error?.title}
 		errorMessage={labels.states.error?.description ?? null}
+		{onRetry}
+		retryLabel={labels.retry}
 		guardTitle={labels.states.forbidden?.title}
 		guardDescription={labels.states.forbidden?.description}
 	>
@@ -216,6 +223,7 @@
 					variant={command.primary ? 'default' : 'outline'}
 					href={command.href}
 					onclick={command.onclick}
+					disabled={command.disabled}
 					data-command={command.id}>{command.label}</Button
 				>
 			{/each}

@@ -52,6 +52,7 @@ static class ScreenContractsRenderer
     /// <param name="MaxSize">The largest file in bytes.</param>
     /// <param name="Fields">The fields of an object field, in record order.</param>
     /// <param name="Item">The item shape of a list field.</param>
+    /// <param name="FromRoute">The route parameter that supplies a route-bound id field, or null when the caller sets it.</param>
     public sealed record ScreenFormField(
         string Name,
         string Kind,
@@ -61,7 +62,8 @@ static class ScreenContractsRenderer
         IReadOnlyList<string>? ContentTypes = null,
         long? MaxSize = null,
         IReadOnlyList<ScreenFormField>? Fields = null,
-        ScreenFormField? Item = null);
+        ScreenFormField? Item = null,
+        string? FromRoute = null);
 
     /// <summary>One command a screen offers, with the caller inputs it takes.</summary>
     /// <param name="Command">The use-case id of the command.</param>
@@ -576,6 +578,11 @@ static class ScreenContractsRenderer
         if (field.Item is { } item)
         {
             parts.Add($"item: {FieldLiteral(item)}");
+        }
+
+        if (field.FromRoute is { Length: > 0 } fromRoute)
+        {
+            parts.Add($"fromRoute: \"{SyncNaming.EscapeLiteral(fromRoute)}\"");
         }
 
         return "{ " + string.Join(", ", parts) + " }";

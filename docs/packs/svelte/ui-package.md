@@ -28,7 +28,7 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Application Shells | AuthPage | `litespec-auth-page` | Auth page template: one centered card with one h1, the sign-in fields with their autocomplete values and a password reveal toggle, an error summary that takes focus, a refusal sentence, and a recovery link; states ready, submitting, refused, error and forbidden |
 | Page Layouts | PageFrame | `litespec-page-frame` | Page header with one heading, description, back link, badge, actions, and tabs, plus a state surface for ready, loading, empty, error, signed out, no business, and forbidden; no width option |
 | Page Layouts | FormPage | `litespec-form-page` | Form page template: a header, an error summary that takes focus, field groups whose controls come from each record type, an optional review, one submit with secondary commands, and an unsaved-changes guard; states ready, submitting, refused, error, and forbidden; the body is capped at the form width |
-| Page Layouts | ReportPage | `litespec-report-page` | Report page template: a header with one command zone and the export buttons, the parameters applied on Apply, the results as a table with a totals row drawn from the rows, a section for charts and breakdowns, and the states ready, loading, empty, refused, error, and forbidden; no width option |
+| Page Layouts | ReportPage | `litespec-report-page` | Report page template: a header with one command zone and the export buttons, the parameters applied on Apply, with an optional period picker for two date parameters, the results as a table with a totals row drawn from the rows or as a report tree with exact subtotals, a summary region for charts and figures, a section for charts and breakdowns, and the states ready, loading, empty, refused, error, and forbidden; print hides the parameters and exports; no width option |
 | Page Layouts | ListPage | `litespec-list-page` | List page template: one command zone in the header, a toolbar with the filters and the count, the rows as a table drawn from the column kinds, a summary above the table, a bulk bar, and a pager shown past one page; states ready, loading, first-use, no-results, error, and forbidden; no width option |
 | Page Layouts | HomePage | `litespec-home-page` | Home page template: one command zone in the header, attention chips and the queues that need the person first, a banner, summary figures in one metric strip, and content as cards of equal height; states ready, loading, empty, error, and forbidden; no width option |
 | Page Layouts | WizardPage | `litespec-wizard-page` | Wizard page template: the header with a back link, one step list, one step's fields drawn through the form fields or the step's own content, a review of the answers with change links before the last command, one primary command per step, and the unsaved-changes guard; states ready, loading, submitting, refused, error, and forbidden; no width option |
@@ -43,17 +43,36 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Layout Primitives | Section | `litespec-section` | Titled region with a heading level taken from its nesting depth, an optional description and actions, and an optional text measure |
 | Data Display | DataTable | `litespec-data-table` | Sortable table with column kinds, exact decimal totals, group subtotals, row links, row selection named by row text, inline or menu row actions decided per table, a status column that stays visible, fixed row height by density, and an announced error state |
 | Data Display | ChartCard | `litespec-chart-card` | Chart with a text alternative and a table view, chart type and view switches as toggle groups, and loading, empty, and error states |
+| Data Display | TimeSeriesChart | `litespec-time-series-chart` | Line or area over dated periods, one to three series, a gap policy (a period with no data breaks the line or is run across), a reference line, a text legend, and a table view of every period, with loading, empty, and error states |
+| Data Display | FunnelChart | `litespec-funnel-chart` | Horizontal bars of decreasing stage counts, each with its count and its whole-percent share of the stage before and of the first stage as text, with loading, empty, and error states |
+| Data Display | Sparkline | `litespec-sparkline` | Inline line of a short series in a 24 px box, with the last value printed beside it and an accessible name giving the first value, last value, and direction |
 | Data Display | MetricStrip | `litespec-metric-strip` | Figure list of any count with an optional typed comparison, badges, help text, and a truncate or wrap label mode |
 | Data Display | BreakdownList | `litespec-breakdown-list` | Amount breakdown with a share bar per row and an optional prior value with a change badge |
+| Data Display | CapacityMeter | `litespec-capacity-meter` | Capacity per entry as a bar of used and held counts, each with its count, room left and a state word beside the bar, grouped under headings with an optional total row, and loading, empty and error states in one frame that keeps its height |
 | Data Display | QueueList | `litespec-queue-list` | Work queue in sections shown as tabs, each row with one inline action and the rest in a menu, with per-section loading, empty, and error states |
 | Data Display | EmptyState | `litespec-empty-state` | Empty state with a first-use or no-results kind, density variants, an optional icon and description, and an actions slot, built on the stock Empty parts |
 | Data Display | FactList | `litespec-fact-list` | Record facts as a label and a value in a description list, formatted by column kind: money and moments by the entry point patterns, a status as a badge, and a missing value as a dash; an optional change link per fact, an anchor or a button |
+| Data Display | ReconciliationMatcher | `litespec-reconciliation-matcher` | Statement lines and ledger entries in two lists of toggle rows: a suggested pair for the selected line accepted in one action, an exact split of one line over entries, create and unmatch, and the exact difference of the unmatched amounts; suggestions need the same currency and exact amount |
+| Data Display | ReportTree | `litespec-report-tree` | Report tree of hierarchical rows that expand and collapse in a native table with disclosure buttons, each parent with its exact subtotal in the money and quantity columns, a total at the foot, a drill link or button on each leaf, Expand all and Collapse all, and loading, empty and error states in one frame |
+| Data Display | Money | `litespec-money` | One exact amount with its currency code in the entry point's money pattern, in tabular figures and neutral colour, a dash with a screen reader name for no amount, and a red true minus only under the red pattern |
+| Data Display | DocumentViewer | `litespec-document-viewer` | One carried document beside its record in one frame that keeps its height in every state: an image with zoom, a PDF in an object with an Open fallback, a file card for other types, and none, loading, and unavailable states; SVG is a file card, and an address with a script scheme is unavailable |
+| Data Display | Timeline | `litespec-timeline` | What happened to one record in order: an ordered list of immutable entries, each with its moment as a time element, its actor, a tone shown as a marker and a word, and an optional detail; optional day groups, a More button that keeps focus on the first new entry, and loading, empty and error states |
+| Data Display | CalendarView | `litespec-calendar-view` | Dated items by month, week or agenda in one frame: each day cell names its date and item count and lists its items up to a limit, then a More control that opens the day in the agenda; a multi-day item shows on each day it covers; on a narrow container the agenda replaces the month grid; loading, empty and error states |
 | Data Display | StatusBadge | `litespec-status-badge` | Closed state to badge mapping with one icon per state and a truncate or wrap label mode |
 | Filters and Pagination | Table Toolbar | `litespec-table-toolbar` | Search, view tabs, faceted and range filters, applied chips, view and export controls, group-by over the whole filtered set, and pagination for table screens; the range filter applies on Apply |
 | Input Controls | Combobox | `litespec-combobox` | Single-select grouped list in a popover with a search field; the label is required and description and error sit in a Field |
 | Input Controls | MultiSelectCombobox | `litespec-multi-select-combobox` | Multi-select grouped list with removable badges, an optional maximum, and an error state; the label is required and sits in a Field |
 | Input Controls | DateRangePicker | `litespec-date-range-picker` | ISO date range with presets, a clear control, and a range check, built on popover and range-calendar primitives with Date Input for its ends |
+| Input Controls | PeriodPicker | `litespec-period-picker` | Calendar period by month, quarter, fiscal year, year or custom range, with previous and next stepping, the period drawn as text, and an optional comparison period (previous period or same period last year) |
 | Input Controls | DateInput | `litespec-date-input` | Typed date entry in the locale's date format or ISO `YYYY-MM-DD`, with an optional calendar popover, min and max bounds, and an invalid state |
+| Input Controls | TimeInput | `litespec-time-input` | Typed time of day, 24-hour or 12-hour, checked on blur or Enter, with optional step buttons that round onto a minute grid; the value is HH:mm |
+| Input Controls | DateTimeInput | `litespec-date-time-input` | One moment as a date, a time and a named zone, resolved to an ISO instant with its offset; a gap or an overlap at a clock change is explained, and the overlap choice is asked, not picked |
+| Input Controls | MoneyInput | `litespec-money-input` | Typed exact amount in the locale's separators, with the currency's own decimals, the currency code at the end of the field, and a parse error; the amount binds on blur or Enter and is never rounded |
+| Input Controls | LineItemsEditor | `litespec-line-items-editor` | Editable table of lines with one stock input per cell, a running exact total or a debit and credit balance in the footer, Remove with Undo on each line, and Add up to a maximum; a native table, not a grid, with Enter in the last cell adding a line |
+| Input Controls | PermissionMatrix | `litespec-permission-matrix` | Roles by capabilities as a native table of stock checkboxes, a tri-state box per row and per column, locked cells that cannot change and say why, a read-only mode, and a changes summary; at phone width a role selector with one role's capabilities as a checkbox list |
+| Input Controls | FileUpload | `litespec-file-upload` | One file per field: a Choose button and a drop area, type and size checks before the upload starts, progress announced at quarters, replace, and remove with Undo; an optional Open action for the held file |
+| Input Controls | ImportMapper | `litespec-import-mapper` | Import mapping and review of a parsed CSV file: one native select per field with a sample of its values, then the counts, the errors by row and field linked to the preview, and the first rows as typed; review is held while a required field has no column |
+| Input Controls | ConditionBuilder | `litespec-condition-builder` | Segment rule builder: nested groups of conditions joined by all or any, each condition a field, an operator and a value of the field's kind, Remove and Undo, Move up and Move down, a depth and a condition limit with the reason drawn, and a sentence that describes the rule |
 | Input Controls | FormFields | `litespec-form-fields` | The fields of a form: one wrapped control per caller input, each drawn with the control its record type and option count give, with its label, hint, and error, a secret text field with its reveal toggle, and a prefix so two forms on one page never share an id |
 | Overlays and Commands | ConfirmDialog | `litespec-confirm-dialog` | Standard and destructive confirmation with a typed-name gate for irreversible deletes, pending state, and refusal display; an outside click does not dismiss a destructive confirm |
 | Overlays and Commands | CompanionSheet | `litespec-companion-sheet` | Assistant sheet with messages, sourced answers, starter prompts, and ask, stop, and retry controls; the Stop control stays visible while an answer is in flight |
@@ -63,17 +82,25 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Workflow and Feedback | ReadinessChecklist | `litespec-readiness-checklist` | Task list with a visible state word per step, a progress bar over the step counts, and an optional dismiss action |
 | Workflow and Feedback | AttentionChips | `litespec-attention-chips` | Count chips that link to the lists they count or call a handler, and an optional View all action |
 | Workflow and Feedback | ErrorSummary | `litespec-error-summary` | Form error summary: a labelled region with one link to each field that has a message, focused when it appears; a message that names no field is plain text |
+| Workflow and Feedback | ReviewAndConfirm | `litespec-review-and-confirm` | Check answers before a final command: each section's answers with a change link per answer, a declaration the reader accepts by confirming, one primary confirm command, a refusal or failed-check alert before the heading, and a pending state that holds a second press |
 | Workflow and Feedback | UnsavedChangesGuard | `litespec-unsaved-changes-guard` | Unsaved-changes guard: while the draft differs from its saved value, leaving asks to stay or leave in a dialog, and the browser asks before the tab closes |
 | Workflow and Feedback | ActionBannerStrip | `litespec-action-banner-strip` | Tonal banner, as an inline alert or a call-to-action bar, with a title, description, attention-chip pills, and actions |
+| Headless Library | Capacity Helpers | `litespec-capacity-helpers` | Pure helpers of the capacity meter: the state of an entry against its capacity, the room left, whole-percent bar widths, the meter value and the grouping of entries |
 | Headless Library | Layout Helpers | `litespec-layout-helpers` | Pure maps from gap, justify, item width, and aside width tokens to static class strings, and the heading level of a nesting depth |
+| Headless Library | Money Input Helpers | `litespec-money-input-helpers` | Parse a typed amount into exact decimal text in the currency's decimals, draw an amount for editing in the locale's separator, and compare two amounts by value |
+| Headless Library | Line Items Helpers | `litespec-line-items-helpers` | Row model of the line items editor: exact money totals and debit and credit balance, one check per cell, and add, remove, restore and move of lines at their bounds |
+| Headless Library | Import Helpers | `litespec-import-helpers` | RFC 4180 CSV reader, the column each field takes by its name or alias, one check per cell by field kind, and the typed preview of the rows |
+| Headless Library | Condition Helpers | `litespec-condition-helpers` | Rule tree of the condition builder: operators of each field kind, add, remove, insert, move and match edits that return a new tree, the completeness of each condition, and the sentence that describes a rule |
+| Headless Library | Permission Matrix Helpers | `litespec-permission-matrix-helpers` | Grants by capability with the state of each row and column, the toggle, row and column changes that leave locked cells alone, the diff against the saved grants, and the grouping of capabilities |
 | Headless Library | Value Format | `litespec-value-format` | Exact money from decimal text in the record pattern, and instants in the record moment pattern, with the zone stated once when a table shares one offset |
 | Headless Library | Template Helpers | `litespec-template-helpers` | State tokens, the forced-state address read, the command shape, and the filter control and column priority rules that the page templates read |
+| Headless Library | Review and Confirm Helpers | `litespec-review-and-confirm-helpers` | Pure helpers of the review: the sections that hold answers, the change link of each answer, the press guard of confirm, and the text of the one alert |
 | Headless Library | Home Page Helpers | `litespec-home-page-helpers` | Text of one summary figure: money by the money pattern, and dates by the day and moment formats |
 | Headless Library | Table Helpers | `litespec-table-helpers` | Pure sort, group, summary, and CSV helpers that read column kinds and sum money exactly, plus the client table query for bounded in-memory data |
 
 The table above names each UI Registry item with the behavior that earns its place, grouped by the job a route reaches for first. Date entry is one UI Registry item, DateInput, because typed entry and the calendar are two ways to set one value and share one validation. Combobox chooses one grouped value, MultiSelectCombobox chooses many values shown as removable badges, and DateRangePicker chooses a start and end with presets.
 
-Fifteen helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-helpers`, `table-toolbar-helpers`, `fact-list-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, `layout-flow-helpers`, `home-page-helpers`, `layout-roles`, `template-helpers`, and `value-format` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
+Thirty-two helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-helpers`, `table-toolbar-helpers`, `fact-list-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, `layout-flow-helpers`, `home-page-helpers`, `layout-roles`, `template-helpers`, `money-input-helpers`, `line-items-helpers`, `file-upload-helpers`, `document-viewer-helpers`, `timeline-helpers`, `review-and-confirm-helpers`, `permission-matrix-helpers`, `capacity-helpers`, `period-helpers`, `calendar-helpers`, `condition-helpers`, `report-tree-helpers`, `import-helpers`, `reconciliation-helpers`, `chart-recipe-helpers`, `date-time-helpers`, `report-page-helpers`, and `value-format` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
 
 Eleven page templates draw a page each from the screen contract and the typed data a route passes: ListPage, DetailPage, HomePage, FormPage, WizardPage, SettingsPage, WorkbenchPage, ReportPage, AuthPage, OutcomePage and LandingPage. A route fills a template's inputs instead of hand-drawing the page frame again, and a page that no template fits composes PageFrame with the layout primitives.
 
@@ -103,6 +130,7 @@ Each item in `registry/registry.json` carries a usage contract in `meta` beside 
 | `headingPolicy` | Whether the item draws a heading | `none`, `section`, or `page` |
 | `states` | The states the item draws itself | Any of `ready`, `empty`, `loading`, `error`, `forbidden`, `first-use`, `no-results` |
 | `archetypes` | The screen archetypes the item serves | Any of the twelve archetypes, `custom` included |
+| `extension` | The extension that owns the item, when one does | The name of an extension in `litespec.manifest.yaml` that lists the item in `registryItems`; absent for a core item. `litespec ui registry add` installs an extension item only after the project selects the extension |
 | `whenToUse` and `whenNotToUse` | One plain sentence each | Text |
 
 A helper module carries `whenToUse` and `whenNotToUse` beside its provenance, because it draws nothing. The `DataTable` contract says it owns its chrome, serves the `results` region of the `list`, `report`, and `workbench` archetypes, and is not for a few facts about one record.
@@ -222,13 +250,13 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Applies to:** artifact: route
 
-**Statement:** A route MUST compose its screen from the shared frame and the named UI Registry items with hand-written markup that reads its typed screen contract.
+**Statement:** A route MUST render the one page template that its generated screen contract names, filled from that contract, or `PageFrame` with the layout primitives when the contract names `PageFrame`.
 
-**Rationale:** Hand-written markup keeps each address readable while typed contracts fail the build when an identifier or permission drifts, so the record stays the source of truth and the route stays plain code.
+**Rationale:** The template draws the heading, the commands, the states and the layout of its archetype, so a route holds only the words, the data and the commands of its screen, and every screen of one archetype looks and behaves alike. The mapping from archetype to template lives in the contract, and typed contracts fail the build when an identifier or permission drifts, so the record stays the source of truth and the route stays plain code.
 
-**Example:** The Claimwick expense list composes PageFrame with DataTable and TableToolbar and reads `screen-contracts.generated.ts` for its route, offers, and permissions, so a renamed use case fails the build at the route.
+**Example:** The Claimwick expense list renders `ListPage` with its columns, filters, rows and commands and reads `screen-contracts.generated.ts` for its route, offers, permissions and template, so a renamed use case fails the build at the route and a route that renders `DetailPage` instead fails lint.
 
-**Reviewed for:** Does each route compose frame and UI Registry items in hand-written markup bound to its generated contract? Check the route sources beside the generated contracts.
+**Checked by:** `pnpm eslint` fails a route that renders another page template than the one its generated screen contract names (`@litespec/route-template`).
 
 ### Refuse Thin Wrappers Around Upstream Primitives
 
@@ -726,6 +754,22 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Checked by:** `litespec-maintain validate` reports `SCHEMA_INVALID` for each UI Registry item with a missing or blank field, a value outside its vocabulary, an undated source, or a departure without `what`, `why`, and `evidence`, scoped to `registry/registry.json`.
 
+### Keep Core UI Registry Items Free of Extension Dependencies
+
+**ID:** `litespec/packs/svelte/ui-package#keep-core-ui-registry-items-free-of-extension-dependencies`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A core UI Registry item MUST NOT depend on an item an extension owns, and an extension item depends only on core items and items of its own extension.
+
+**Rationale:** A project that does not select an extension never receives its items, so a core item that imports one would install broken, and an item that imports another extension's item would install under the wrong switch.
+
+**Example:** A door-work extension's check-in panel may import `litespec-stack` and its own sync status item. `litespec-list-page` may not import the check-in panel, because a project without the extension would receive a list page that fails to build.
+
+**Checked by:** `litespec-maintain validate` reports `REGISTRY_EXTENSION_DEPENDENCY` for a core item or a foreign extension item in the dependencies of an item, scoped to `registry/registry.json`.
+
 ### Name One Default Page Template for Each Archetype
 
 **ID:** `litespec/packs/svelte/ui-package#name-one-default-page-template-for-each-archetype`
@@ -950,6 +994,70 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Reviewed for:** Does each item in `registry/registry.json` carry all three fields, with a dated source and a reason for every departure? Where no published norm exists, does `pattern` say so and mark the item a LiteSpec convention at `default` strength?
 
+### Draw Only the Documents the Viewer Lists as Safe
+
+**ID:** `litespec/packs/svelte/ui-package#draw-only-the-documents-the-viewer-lists-as-safe`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A document viewer MUST embed only a png, jpeg, gif or webp image, or an `application/pdf` document in an object, and only from an http, https, blob or data address; every other document draws a file card, and an address with another scheme draws the unavailable state.
+
+**Rationale:** A stored document is data from outside the product. An SVG or an HTML file embedded in a page can carry script, and a `javascript:` address runs one when it is followed, so the viewer lists what it draws and shows the rest as a file the reader opens or downloads.
+
+**Example:** Claimwick's expense record shows a receipt photo as an image and a scanned receipt as a PDF beside the facts, and draws a spreadsheet attachment as a file card with Open and Download.
+
+**Reviewed for:** Does the item that draws a record's document pass its media type and address through `documentKindOf` and `isSafeDocumentUrl` of `document-viewer-helpers`, and does no route embed a document in an iframe or an unlisted type in an object? Check `DocumentViewer` and its unit tests.
+
+### Keep a Typed Amount Exact and Refuse Extra Decimals
+
+**ID:** `litespec/packs/svelte/ui-package#keep-a-typed-amount-exact-and-refuse-extra-decimals`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** An amount input MUST keep the typed amount as exact decimal text and refuse a value with more decimals than its currency has, without rounding it.
+
+**Rationale:** Rounding a typed amount changes money without the person seeing it, and a number input or a float turns `0.1` and `0.2` into a sum that is not `0.3`. The refusal tells the person what the currency allows and leaves the amount they had.
+
+**Example:** In Claimwick's expense form a person who types `12.345` in a euro field gets the message that euros take two decimals, and the field keeps `12.30`, the amount it held.
+
+**Reviewed for:** Does each amount field keep the typed text exact, with no `type="number"` and no rounding, and refuse a value with one decimal too many? `MoneyInput` parses through `parseMoneyText` of `money-input-helpers` on blur and on Enter, and the money control of `FormFields` checks the amount with `isMoneyExact` when the form is validated. Type an amount with one decimal too many and check the message.
+
+### Bind a Moment as an Instant with Its Offset
+
+**ID:** `litespec/packs/svelte/ui-package#bind-a-moment-as-an-instant-with-its-offset`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A date-time input MUST bind an ISO 8601 instant with its offset, or null, and never a wall time without a zone.
+
+**Rationale:** A wall time such as `09:30` pins down no moment until a zone says which clock it reads, so a backend that receives it guesses the zone. An instant with its offset names the same moment for every reader, and the zone select shows the person which clock they chose.
+
+**Example:** In Claimwick a reminder set for 09:30 in Europe/Amsterdam binds `2026-12-14T09:30:00+01:00`, and a library event that starts at 09:00 in America/New_York binds `2026-01-15T09:00:00-05:00`.
+
+**Reviewed for:** Does each date-time field bind an instant with its offset through `DateTimeInput`, with the zones the product lists, and send that text to the command? Type a time in two zones and compare the bound values.
+
+### Refuse a Skipped Wall Time and Ask Which Instant a Repeated One Means
+
+**ID:** `litespec/packs/svelte/ui-package#refuse-a-skipped-wall-time-and-ask-which-instant-a-repeated-one-means`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A date-time input MUST refuse a wall time that its zone skips, and ask which instant is meant when its zone repeats the wall time, and never choose for the person.
+
+**Rationale:** On the day the clocks go forward a wall time does not exist, and on the day they go back one wall time happens twice. Moving a skipped time or picking one of two instants changes the moment the person asked for without telling them.
+
+**Example:** In Claimwick, 02:30 in Europe/Amsterdam on 2026-03-29 is skipped, so the field leaves the bound value as it was and says to choose another time; 02:30 on 2026-10-25 happens twice, so the field offers the first and the second time with their offsets and binds only the one the person picks.
+
+**Reviewed for:** Does a date-time field use `DateTimeInput`, so the skipped and repeated wall times of the product's zones are handled? Type the two times above and check that the first is refused and the second asks which one.
+
 ## Conventions
 
 ### Decide Row Actions per Table
@@ -978,13 +1086,13 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Applies to:** artifact: component, route
 
-**Default:** A form draws each field with the control that its record type and option count select: a single choice of two to five options as a radio group, six to fifteen as a select, and more as a combobox; several values up to seven options as a checkbox group, and more as a multi-select combobox; a decimal or integer as a numeric input; a boolean as a checkbox; a reference to another record as a combobox.
+**Default:** A form draws each field with the control that its record type and option count select: a single choice of two to five options as a radio group, six to fifteen as a select, and more as a combobox; several values up to seven options as a checkbox group, and more as a multi-select combobox; a decimal or integer as a numeric input; a boolean as a checkbox; a reference to another record as a combobox; an amount as a money field with its currency; a file as an upload field; a list of objects as a line editor; and a date with a time as a date and time field that holds one instant.
 
 **Replacement:** A consumer can replace this default with an explicit local convention that states other option counts.
 
 **Rationale:** The record already states the type, so a route that picks its own control lets two forms in one product ask for the same value in two ways. The option counts are defaults that match no published source, so a product with long option labels can move them.
 
-**Example:** Claimwick's submit expense form draws the description as a text input, the amount as a numeric input, and the receipt, a reference to a receipt record, as a combobox.
+**Example:** Claimwick's submit expense form draws the description as a text input, the amount as a money field, and the receipt, a reference to a receipt record, as a combobox.
 
 **Reviewed for:** Does each form field use the control that `controlOf` returns for its type and option count, with no route choice? Compare the form's controls with its command inputs.
 
@@ -1023,3 +1131,75 @@ The template draws the state token it is given, and marks its root `data-state` 
 **Example:** The Claimwick home page shows its pending expenses once, in the attention chips, and its one command zone is the page header.
 
 **Reviewed for:** Does each UI Registry Preview demo state each fact once and hold one command zone? Check the demo file under `apps/registry/src/lib/demos/`.
+
+### Check a Chosen File Before It Uploads and Keep the Previous One on a Refusal
+
+**ID:** `litespec/packs/svelte/ui-package#check-a-chosen-file-before-it-uploads-and-keep-the-previous-one-on-a-refusal`
+
+**Strength:** default
+
+**Applies to:** artifact: component
+
+**Default:** A file field checks the chosen file's type and size against its limits before the upload starts, and keeps the file it already holds when it refuses the new one.
+
+**Replacement:** A consumer can replace this default with an explicit local convention, such as a check by the document service after the upload.
+
+**Rationale:** An upload that fails after a long transfer wastes the person's time, and a refusal that clears the field loses a file that was fine. The GOV.UK file upload page states the accepted types and size in the hint, and `FileUpload` follows it and adds the check, which that page does not describe.
+
+**Example:** Claimwick's expense form states a PDF or an image of up to 5 MB, refuses a 12 MB photo before it uploads, and keeps the receipt that was already attached.
+
+**Reviewed for:** Does the field run `validateFile` before any upload, show a refusal as the field's error, and keep the previous file? Choose a file of a refused type and one that is too large, and check both.
+
+### Show a Record's Activity as Read-Only Entries in Time Order
+
+**ID:** `litespec/packs/svelte/ui-package#show-a-records-activity-as-read-only-entries-in-time-order`
+
+**Strength:** default
+
+**Applies to:** artifact: component
+
+**Default:** A record's activity draws as an ordered list of entries, newest first, each moment in a `time` element that carries its instant, with no control that edits or deletes an entry.
+
+**Replacement:** A consumer can replace this default with an explicit local convention, such as oldest first for a log that the reader follows from the start.
+
+**Rationale:** Activity is what happened, so an entry the reader can change stops being evidence. A `time` element gives assistive technology and the page's own scripts the instant without parsing the words around it.
+
+**Example:** Claimwick's expense record lists Submitted, Returned for a missing receipt and Approved with their times, and offers no way to remove one.
+
+**Reviewed for:** Does the activity use `Timeline`, with its entries in time order and no edit or delete control? Open the record and check the order and the time elements.
+
+### Commit an Import Only When Its Review Lists No Row Error
+
+**ID:** `litespec/packs/svelte/ui-package#commit-an-import-only-when-its-review-lists-no-row-error`
+
+**Strength:** default
+
+**Applies to:** artifact: route
+
+**Default:** An import wizard refuses its commit until every required field has a column and the review lists no row error, says why beside the commit, and each error line names the row, the field and the reason.
+
+**Replacement:** A consumer can replace this default with an explicit local convention that commits the valid rows and reports the rest, when the product's record states that partial import.
+
+**Rationale:** `ImportMapper` holds the review while a required field has no column but counts and lists row errors without blocking, because some products accept a partial import. A product that does not accept one has to hold the commit itself, so a file with a bad row does not half-load.
+
+**Example:** An expense import in Claimwick would map the Dutch headers, show three rows with a date that does not exist, and refuse Import expenses with the number of rows to fix until the file is corrected and read again.
+
+**Reviewed for:** Does the commit of each import wizard wait on `onReadyChange` and on a review with zero row errors, and refuse with a reason otherwise, unless a local convention names a partial import? Load a file with one bad row and press the commit.
+
+### Draw Part-to-Whole Quantities as Bars, Never as a Pie or Donut
+
+**ID:** `litespec/packs/svelte/ui-package#draw-part-to-whole-quantities-as-bars-never-as-a-pie-or-donut`
+
+**Strength:** default
+
+**Applies to:** artifact: component, route
+
+**Default:** A report or a home screen draws a share of a whole as horizontal bars with each value printed as text, a trend as a line, and a conversion through stages as a funnel, and draws no pie or donut chart.
+
+**Replacement:** A consumer can replace this default with an explicit local convention for a chart that has two slices and a printed value on each.
+
+**Rationale:** Readers compare lengths along a common baseline faster and more exactly than angles or areas, and a chart that shows its numbers as text needs no colour to be read. The Nielsen Norman Group advises avoiding pie and donut charts most of the time (`https://www.nngroup.com/articles/dashboards-preattentive/`, article dated 2017-06-18, read 2026-12-13).
+
+**Example:** A Claimwick report of reimbursed totals draws the totals by category as bars with the euro amount at the end of each bar, the monthly totals as a time series, and the approval stages as a funnel.
+
+**Reviewed for:** Does each chart on a report or home screen use `TimeSeriesChart`, `FunnelChart`, `Sparkline` or a bar chart from `ChartCard`, with its numbers available as text? Search the routes for a pie or donut series.

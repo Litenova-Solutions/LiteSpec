@@ -264,6 +264,7 @@ test.describe("registry manifest", () => {
       "litespec-combobox",
       "litespec-confirm-dialog",
       "litespec-date-range-picker",
+      "litespec-period-picker",
       "litespec-date-input",
       "litespec-multi-select-combobox",
       "litespec-command-palette",
@@ -275,9 +276,18 @@ test.describe("registry manifest", () => {
       "litespec-home-page",
       "litespec-wizard-page",
       "litespec-fact-list",
+      "litespec-report-tree",
+      "litespec-review-and-confirm",
+      "litespec-document-viewer",
+      "litespec-import-mapper",
+      "litespec-timeline",
+      "litespec-calendar-view",
       "litespec-detail-page",
       "litespec-settings-page",
       "litespec-workbench-page",
+      "litespec-capacity-meter",
+      "litespec-permission-matrix",
+      "litespec-reconciliation-matcher",
     ]) {
       expect(PREVIEW_SLUGS, `preview-slug-missing ${slug}`).toContain(slug);
     }
@@ -439,6 +449,85 @@ function longDateName(iso: string): string {
   });
 }
 
+test.describe("litespec-capacity-meter", () => {
+  test("draws the used and held widths of an awkward fraction to its rounded share", async ({ page }) => {
+    await gotoPreview(page, "litespec-capacity-meter", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    // Used 2 of 6 (one part used, one held) is 33 whole percents of the bar; the two widths sum to it.
+    const widths = await page
+      .locator('[role="meter"][aria-valuemax="6"]')
+      .first()
+      .evaluate((meter) =>
+        [...meter.children].map((child) => Number.parseFloat((child as HTMLElement).style.width)),
+      );
+    expect(widths.reduce((sum, width) => sum + width, 0), "capacity-fraction-sum").toBe(
+      Math.round((2 * 100) / 6),
+    );
+    expect(
+      widths.every((width) => width >= 0 && width <= 100),
+      "capacity-width-range",
+    ).toBe(true);
+  });
+
+  test("reads an entry over its capacity as text and holds the meter value at its maximum", async ({
+    page,
+  }) => {
+    await gotoPreview(page, "litespec-capacity-meter", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const meter = page.getByRole("meter", { name: "Study room B", exact: true });
+    await expect(meter, "capacity-over-value").toHaveAttribute("aria-valuemax", "4");
+    await expect(meter, "capacity-over-value").toHaveAttribute("aria-valuenow", "4");
+    const row = page.getByRole("listitem").filter({ has: meter });
+    await expect(row.getByText("Over capacity", { exact: true }), "capacity-over-text").toBeVisible();
+  });
+
+  test("gives a zero capacity a maximum of one and reads it as full", async ({ page }) => {
+    await gotoPreview(page, "litespec-capacity-meter", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const meter = page.getByRole("meter", { name: "Children's corner", exact: true });
+    await expect(meter, "capacity-zero-value").toHaveAttribute("aria-valuemax", "1");
+    await expect(meter, "capacity-zero-value").toHaveAttribute("aria-valuenow", "0");
+    const row = page.getByRole("listitem").filter({ has: meter });
+    await expect(row.getByText("Full", { exact: true }), "capacity-zero-text").toBeVisible();
+  });
+
+  test("sums the used and the capacity of every entry in the total row", async ({ page }) => {
+    await gotoPreview(page, "litespec-capacity-meter", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    // The demo entries sum to 117 used of 171 capacity.
+    const total = page.getByRole("meter", { name: "Total", exact: true });
+    await expect(total, "capacity-total-max").toHaveAttribute("aria-valuemax", "171");
+    await expect(total, "capacity-total-value").toHaveAttribute("aria-valuenow", "117");
+  });
+
+  test("keeps the frame the same height in the loading, empty and error states", async ({ page }) => {
+    await gotoPreview(page, "litespec-capacity-meter", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const heights: number[] = [];
+    for (const name of ["Loading frame", "Empty frame", "Error frame"]) {
+      const box = await page.getByRole("region", { name, exact: true }).boundingBox();
+      heights.push(box?.height ?? 0);
+    }
+    expect(heights[0], "capacity-frame-height").toBeGreaterThan(0);
+    expect(new Set(heights).size, "capacity-frame-height-changes").toBe(1);
+  });
+});
+
 test.describe("date input time zone fidelity", () => {
   test.use({ timezoneId: "America/New_York" });
 
@@ -563,6 +652,167 @@ test.describe("date input time zone fidelity", () => {
       page.getByRole("textbox", { name: "Named for a form field" }),
       "date-input-named-field-missing",
     ).toHaveAttribute("aria-invalid", "false");
+  });
+});
+
+test.describe("litespec-date-time-input and litespec-time-input", () => {
+  test("litespec-time-input refuses a single minute digit and names the invalid text", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-time-input", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const opening = page.getByRole("textbox", { name: "Opening time", exact: true });
+    await opening.fill("9:5");
+    await opening.press("Enter");
+    await expect(opening, "time-input-invalid-not-flagged").toHaveAttribute("aria-invalid", "true");
+    await expect(
+      page.getByText("Enter a valid time, such as 09:30.", { exact: true }),
+      "time-input-invalid-text-missing",
+    ).toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-time-input invalid");
+  });
+
+  test("litespec-time-input reads 0930 as 09:30 and rounds a step onto the quarter hour", async ({
+    page,
+  }) => {
+    await gotoPreview(page, "litespec-time-input", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const send = page.getByRole("textbox", {
+      name: "Send time, in steps of a quarter hour",
+      exact: true,
+    });
+    await send.fill("0930");
+    await send.press("Enter");
+    await expect(send, "time-input-0930-not-read").toHaveValue("09:30");
+    await send.fill("09:07");
+    await send.press("Enter");
+    await page.getByRole("button", { name: "Later by fifteen minutes", exact: true }).click();
+    await expect(send, "time-input-step-not-rounded").toHaveValue("09:15");
+    await page.getByRole("button", { name: "Earlier by fifteen minutes", exact: true }).click();
+    await expect(send, "time-input-step-down-not-rounded").toHaveValue("09:00");
+  });
+
+  test("litespec-date-time-input shows the resolved moment exactly and leaves a gap unbound", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-date-time-input", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const reminder = page.getByRole("group", {
+      name: "Reminder send time",
+      exact: true,
+    });
+    await expect(
+      reminder.getByText("14 Dec 2026, 09:30 UTC+01:00", { exact: true }),
+      "date-time-input-preview-not-exact",
+    ).toBeVisible();
+
+    const event = page.getByRole("group", { name: "Event start", exact: true });
+    await expect(
+      event.getByRole("textbox", { name: "Time", exact: true }),
+      "date-time-input-12h-time-not-shown",
+    ).toHaveValue("9:00 am");
+    await expect(
+      event.getByText("15 Jan 2026, 09:00 UTC-05:00", { exact: true }),
+      "date-time-input-new-york-preview-not-exact",
+    ).toBeVisible();
+
+    const spring = page.getByRole("group", {
+      name: "Send time on the day the clocks go forward",
+      exact: true,
+    });
+    await spring.getByRole("textbox", { name: "Date", exact: true }).fill("2026-03-29");
+    await spring.getByRole("textbox", { name: "Date", exact: true }).press("Enter");
+    await spring.getByRole("textbox", { name: "Time", exact: true }).fill("02:30");
+    await spring.getByRole("textbox", { name: "Time", exact: true }).press("Enter");
+    await expect(
+      spring.getByText(
+        "This time does not exist on this day in this zone. Choose another time.",
+        { exact: true },
+      ),
+      "date-time-input-gap-message-missing",
+    ).toBeVisible();
+    await expect(spring.getByText("Resolved to", { exact: false }), "date-time-input-gap-bound").toHaveCount(0);
+    expectNoCollectedErrors(collected, "litespec-date-time-input gap");
+  });
+
+  test("litespec-date-time-input marks a date without a time invalid instead of dropping it", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-date-time-input", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const spring = page.getByRole("group", {
+      name: "Send time on the day the clocks go forward",
+      exact: true,
+    });
+    await spring.getByRole("textbox", { name: "Date", exact: true }).fill("2026-03-30");
+    await spring.getByRole("textbox", { name: "Date", exact: true }).press("Enter");
+    await expect(
+      spring.getByText("Enter both a date and a time.", { exact: true }),
+      "date-time-input-incomplete-message-missing",
+    ).toBeVisible();
+    await expect(spring.getByText("Resolved to", { exact: false }), "date-time-input-incomplete-bound").toHaveCount(0);
+    expectNoCollectedErrors(collected, "litespec-date-time-input incomplete");
+  });
+
+  test("litespec-date-time-input asks for the choice of an overlap and binds the chosen instant", async ({
+    page,
+  }) => {
+    await gotoPreview(page, "litespec-date-time-input", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const autumn = page.getByRole("group", {
+      name: "Send time on the day the clocks go back",
+      exact: true,
+    });
+    await autumn.getByRole("textbox", { name: "Date", exact: true }).fill("2026-10-25");
+    await autumn.getByRole("textbox", { name: "Date", exact: true }).press("Enter");
+    await autumn.getByRole("textbox", { name: "Time", exact: true }).fill("02:30");
+    await autumn.getByRole("textbox", { name: "Time", exact: true }).press("Enter");
+    const second = autumn.getByRole("button", { name: "Second time (UTC+01:00)", exact: true });
+    await expect(second, "date-time-input-overlap-choice-missing").toBeVisible();
+    await expect(
+      autumn.getByRole("button", { name: "First time (UTC+02:00)", exact: true }),
+      "date-time-input-first-choice-missing",
+    ).toBeVisible();
+    await second.click();
+    await expect(
+      autumn.getByText("25 Oct 2026, 02:30 UTC+01:00", { exact: true }),
+      "date-time-input-chosen-instant-not-bound",
+    ).toBeVisible();
+    await expect(second, "date-time-input-choice-still-open").toHaveCount(0);
+  });
+
+  test("litespec-date-time-input shows the caller error and fits the phone width", async ({
+    page,
+  }) => {
+    await gotoPreview(page, "litespec-date-time-input", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[0],
+    });
+    const windowEnd = page.getByRole("group", { name: "Send window end", exact: true });
+    await expect(
+      windowEnd.getByText("The end is before the start.", { exact: true }),
+      "date-time-input-caller-error-missing",
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-date-time-input at 390 px");
   });
 });
 
@@ -985,6 +1235,11 @@ test.describe("underline tabs keyboard navigation", () => {
     await expect(tabs.nth(firstEnabled), "underline-home-focused").toBeFocused();
   });
 });
+
+/** The section of the condition builder preview that a caption names, so its controls can be reached alone. */
+function conditionSection(page: Page, caption: string) {
+  return page.locator("section", { has: page.getByText(caption, { exact: true }) });
+}
 
 function collectPageErrors(page: Page): { pageErrors: string[]; consoleErrors: string[] } {
   const pageErrors: string[] = [];
@@ -1440,6 +1695,197 @@ test.describe("configurable option interaction contracts", () => {
     expectNoCollectedErrors(collected, "litespec-form-page guard");
   });
 
+  test("litespec-form-page draws no control for a route-bound field and names it in no error", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await expect(page.locator("#field-request"), "form-route-bound-field-drawn").toHaveCount(0);
+    await page.locator('[data-command="demo.submit-form"]').click();
+    await expect(
+      page.getByRole("link", { name: "Work email is required", exact: true }),
+      "form-summary-link-missing",
+    ).toBeVisible();
+    await expect(page.getByText("Request is required", { exact: true }), "form-route-bound-field-in-summary").toHaveCount(0);
+    expectNoCollectedErrors(collected, "litespec-form-page route-bound field in summary");
+  });
+
+  test("litespec-form-page sends with its route-bound field set by the route", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.locator("#field-title").focus();
+    await page.keyboard.type("Taxi to the client");
+    await page.locator("#field-email").focus();
+    await page.keyboard.type("name@example.com");
+    await page.locator("#field-amount").focus();
+    await page.keyboard.type("12.50");
+    await page.locator("#field-agreed").focus();
+    await page.keyboard.press("Space");
+    await page.locator("#field-priority").focus();
+    await page.keyboard.press("Space");
+    await page.locator('[data-command="demo.submit-form"]').click();
+    await expect(page.getByText("Request sent", { exact: false }), "form-route-bound-submit-blocked").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-form-page route-bound submit");
+  });
+
+  test("litespec-form-page with only its route-bound field draws its header and one submit command, with no field region", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("button", { name: "Only the route-bound field", exact: true }).click();
+    await expect(page.getByText("Create a request", { exact: true }), "form-route-only-header-missing").toBeVisible();
+    await expect(page.locator('[data-region="field-groups"]'), "form-route-only-field-region-drawn").toHaveCount(0);
+    await expect(page.locator("form fieldset"), "form-route-only-empty-fieldset-drawn").toHaveCount(0);
+    await expect(page.locator('[data-command="demo.submit-form"]'), "form-route-only-submit-count").toHaveCount(1);
+    await page.locator('[data-command="demo.submit-form"]').click();
+    await expect(page.locator('[data-region="error-summary"]'), "form-route-only-summary-drawn").toHaveCount(0);
+    await expect(page.getByText("Request sent", { exact: false }), "form-route-only-submit-blocked").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-form-page route-only form");
+  });
+
+  test("litespec-form-fields draws no control for a route-bound field", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-fields", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await expect(page.locator("#field-request"), "form-fields-route-bound-field-drawn").toHaveCount(0);
+    await expect(page.locator("#field-title"), "form-fields-other-field-missing").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-form-fields route-bound field");
+  });
+
+  test("litespec-form-fields holds a wall time in a gap as invalid until the time is corrected", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-fields", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const reminder = page.getByRole("group", { name: "Reminder", exact: true });
+    await reminder.getByRole("textbox", { name: "Date", exact: true }).fill("2026-03-29");
+    await reminder.getByRole("textbox", { name: "Date", exact: true }).press("Enter");
+    await reminder.getByRole("textbox", { name: "Time", exact: true }).fill("02:30");
+    await reminder.getByRole("textbox", { name: "Time", exact: true }).press("Enter");
+    await expect(
+      reminder.getByText("This wall time does not exist in the chosen zone. Choose another time.", { exact: true }),
+      "form-fields-gap-message-missing",
+    ).toBeVisible();
+    await expect(reminder.getByText("Resolves to", { exact: false }), "form-fields-gap-resolved").toHaveCount(0);
+    await reminder.getByRole("textbox", { name: "Time", exact: true }).fill("03:30");
+    await reminder.getByRole("textbox", { name: "Time", exact: true }).press("Enter");
+    await expect(reminder.getByText("Resolves to", { exact: false }), "form-fields-gap-not-corrected").toBeVisible();
+    await expect(
+      reminder.getByText("This wall time does not exist in the chosen zone. Choose another time.", { exact: true }),
+      "form-fields-gap-message-left",
+    ).toHaveCount(0);
+    expectNoCollectedErrors(collected, "litespec-form-fields date-time gap");
+  });
+
+  test("litespec-form-fields asks for the choice of a wall time that happens twice", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-fields", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const reminder = page.getByRole("group", { name: "Reminder", exact: true });
+    await reminder.getByRole("textbox", { name: "Date", exact: true }).fill("2026-10-25");
+    await reminder.getByRole("textbox", { name: "Date", exact: true }).press("Enter");
+    await reminder.getByRole("textbox", { name: "Time", exact: true }).fill("02:30");
+    await reminder.getByRole("textbox", { name: "Time", exact: true }).press("Enter");
+    await reminder.getByRole("button", { name: "Second time (UTC+01:00)", exact: true }).click();
+    await expect(reminder.getByRole("button", { name: "Second time (UTC+01:00)", exact: true }), "form-fields-overlap-choice-open").toHaveCount(0);
+    await expect(reminder.getByText("Resolves to", { exact: false }), "form-fields-overlap-not-bound").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-form-fields date-time overlap");
+  });
+
+  test("litespec-form-page refuses a reminder in a gap with its message, and sends nothing", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const reminder = page.getByRole("group", { name: "Reminder", exact: true });
+    await reminder.getByRole("textbox", { name: "Date", exact: true }).fill("2026-03-29");
+    await reminder.getByRole("textbox", { name: "Date", exact: true }).press("Enter");
+    await reminder.getByRole("textbox", { name: "Time", exact: true }).fill("02:30");
+    await reminder.getByRole("textbox", { name: "Time", exact: true }).press("Enter");
+    await page.getByRole("button", { name: "Send request", exact: true }).click();
+    await expect(page.getByText("Reminder is not in the right form", { exact: true }).first(), "form-page-gap-refusal-missing").toBeVisible();
+    await expect(page.getByText("Request sent", { exact: false }), "form-page-gap-sent").toHaveCount(0);
+    expectNoCollectedErrors(collected, "litespec-form-page date-time gap");
+  });
+
+  test("litespec-form-fields keeps the held file when a refused file is chosen", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-fields", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const chooser = page.locator('input[type="file"]').first();
+    await chooser.setInputFiles({ name: "policy.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 demo") });
+    await expect(page.getByText("policy.pdf", { exact: false }).first(), "form-fields-file-not-held").toBeVisible();
+    await chooser.setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from("png demo") });
+    await expect(
+      page.locator('[data-slot="field-error"]', { hasText: "The selected file must be one of: application/pdf." }),
+      "form-fields-file-refusal-missing",
+    ).toBeVisible();
+    await expect(page.getByText("policy.pdf", { exact: false }).first(), "form-fields-refused-file-replaced").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-form-fields refused file");
+  });
+
+  test("litespec-form-fields adds a line that holds the exact total of two amounts", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-fields", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("button", { name: "Add line", exact: true }).click();
+    await page.getByRole("textbox", { name: "Description, line 1", exact: true }).fill("Taxi");
+    await page.getByRole("textbox", { name: "Amount, line 1", exact: true }).fill("0.10");
+    await page.getByRole("button", { name: "Add line", exact: true }).click();
+    await page.getByRole("textbox", { name: "Description, line 2", exact: true }).fill("Parking");
+    await page.getByRole("textbox", { name: "Amount, line 2", exact: true }).fill("0.20");
+    await expect(page.getByText("0.30", { exact: false }).first(), "form-fields-line-total-not-exact").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-form-fields line total");
+  });
+
+  test("litespec-form-page lists an invalid line amount in the error summary", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-form-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("button", { name: "Add line", exact: true }).click();
+    await page.getByRole("textbox", { name: "Description, line 1", exact: true }).fill("Taxi");
+    await page.getByRole("textbox", { name: "Quantity, line 1", exact: true }).fill("1");
+    await page.getByRole("textbox", { name: "Amount, line 1", exact: true }).fill("x");
+    await page.locator('[data-command="demo.submit-form"]').click();
+    await expect(
+      page.getByRole("link", { name: "Amount, line 1: Enter an amount, such as 12.50", exact: true }),
+      "form-page-line-error-missing-from-summary",
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Amount, line 1: Enter an amount, such as 12.50", exact: true }).click();
+    await expect(page.locator("#field-lines-cell-0-2"), "form-page-line-error-link-did-not-focus-cell").toBeFocused();
+    expectNoCollectedErrors(collected, "litespec-form-page line error");
+  });
+
   test("litespec-workbench-page swaps the fields and the primary button when a decision is chosen", async ({ page }) => {
     const collected = collectPageErrors(page);
     await gotoPreview(page, "litespec-workbench-page", {
@@ -1523,6 +1969,22 @@ test.describe("configurable option interaction contracts", () => {
     expectNoCollectedErrors(collected, "litespec-workbench-page evidence and decision");
   });
 
+  test("litespec-workbench-page draws the matcher in the content region and counts an accepted match", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-workbench-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("button", { name: "Matcher", exact: true }).click();
+    await expect(page.getByRole("group", { name: "Statement lines and expense entries" }), "workbench-matcher-not-drawn").toBeVisible();
+    await expect(page.getByText("Request ID", { exact: true }), "workbench-facts-still-drawn-with-workspace").toHaveCount(0);
+    await page.getByRole("button", { name: "Card payment Lisbon lunch" }).click();
+    await page.getByRole("button", { name: "Accept suggestion", exact: true }).click();
+    await expect(page.getByText("1 lines matched", { exact: true }), "workbench-accept-not-counted").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-workbench-page matcher workspace");
+  });
+
   test("litespec-workbench-page completes a refusal by keyboard alone and sends once", async ({ page }) => {
     const collected = collectPageErrors(page);
     await gotoPreview(page, "litespec-workbench-page", {
@@ -1569,6 +2031,9 @@ test.describe("configurable option interaction contracts", () => {
     await page.keyboard.press("Space");
     await page.locator('[id="field-address.city"]').focus();
     await page.keyboard.type("Leeds");
+    // A reference with no options from the route is a typed identifier, not an empty list.
+    await page.locator("#field-receipt").focus();
+    await page.keyboard.type("RCPT-7");
     await page.locator("#field-duration").focus();
     await page.keyboard.type("PT2H");
     // A datetime-local input takes its value whole; keys typed into its segments do not form one.
@@ -1581,6 +2046,7 @@ test.describe("configurable option interaction contracts", () => {
     await expect(page.locator("#field-region"), "form-fields-select-not-chosen").toHaveValue("north");
     await expect(page.locator("#field-channels"), "form-fields-checkbox-group-not-ticked").toBeChecked();
     await expect(page.locator('[id="field-address.city"]'), "form-fields-nested-value-lost").toHaveValue("Leeds");
+    await expect(page.locator("#field-receipt"), "form-fields-reference-without-options-not-typed").toHaveValue("RCPT-7");
     await expect(page.locator("#field-sentAt"), "form-fields-date-time-value-lost").toHaveValue("2026-01-15T09:30");
     expectNoCollectedErrors(collected, "litespec-form-fields keyboard fill");
   });
@@ -1862,6 +2328,125 @@ test.describe("configurable option interaction contracts", () => {
     expectNoCollectedErrors(collected, "litespec-chart-card");
   });
 
+  test("litespec-chart-recipes time series table lists every period and shows a gap as no value", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-time-series-chart", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page
+      .getByRole("group", { name: "Chart or table" })
+      .first()
+      .getByRole("radio", { name: "Table", exact: true })
+      .click();
+    const region = page.getByRole("region", { name: "Reimbursed totals per month" });
+    await expect(region.getByRole("row"), "time-series-table-not-every-period").toHaveCount(13);
+    await expect(region.getByRole("row").filter({ hasText: "Jun" }), "time-series-gap-row-missing").toContainText("-");
+    await expectNoHorizontalOverflow(page, "litespec-time-series-chart table at 1280 px");
+    expectNoCollectedErrors(collected, "litespec-time-series-chart table");
+  });
+
+  test("litespec-chart-recipes time series stress case lists all four hundred days as table rows", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-time-series-chart", {
+      theme: "light",
+      stress: true,
+      viewport: VIEWPORTS[0],
+    });
+    await page
+      .getByRole("group", { name: "Chart or table" })
+      .nth(2)
+      .getByRole("radio", { name: "Table", exact: true })
+      .click();
+    const region = page.getByRole("region", {
+      name: "Daily reimbursements over four hundred days with a long title to stress the card",
+    });
+    await expect(region.getByRole("row"), "time-series-stress-rows-not-four-hundred-one").toHaveCount(401);
+    await expectNoHorizontalOverflow(page, "litespec-time-series-chart stress at 390 px");
+    expectNoCollectedErrors(collected, "litespec-time-series-chart stress");
+  });
+
+  test("litespec-chart-recipes funnel prints each rate as the integer rule gives it at the boundaries", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-funnel-chart", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    // 20 of 30 is 66.67 percent, which rounds to 67; 20 of 40 is 50; a zero stage is 0.
+    await expect(page.getByText("67% of previous", { exact: true }), "funnel-rounding-not-half-up").toBeVisible();
+    await expect(page.getByText("50% of first", { exact: true }), "funnel-first-share-wrong").toBeVisible();
+    await expect(page.getByText("0% of first", { exact: true }), "funnel-zero-stage-not-zero").toBeVisible();
+    // A zero first stage has no base, so its rates read as the no-rate text.
+    await expect(page.getByText("No rate of first", { exact: true }).first(), "funnel-zero-base-has-a-rate").toBeVisible();
+    // A stage that keeps every record is one hundred percent.
+    await expect(page.getByText("100% of previous", { exact: true }).first(), "funnel-hundred-percent-missing").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-funnel-chart at 1280 px");
+    expectNoCollectedErrors(collected, "litespec-funnel-chart rates");
+  });
+
+  test("litespec-chart-recipes funnel stress case wraps long stage names at 390 px", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-funnel-chart", {
+      theme: "light",
+      stress: true,
+      viewport: VIEWPORTS[0],
+    });
+    await expect(
+      page.getByText("Checked by the approver against the policy limits for the trip and its line items", { exact: true }),
+      "funnel-long-stage-name-missing",
+    ).toBeVisible();
+    await expect(page.getByText("9,913", { exact: true }), "funnel-large-count-missing").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-funnel-chart stress at 390 px");
+    expectNoCollectedErrors(collected, "litespec-funnel-chart stress");
+  });
+
+  test("litespec-chart-recipes sparkline names its first value, last value and direction, and draws the edge cases", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-sparkline", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await expect(page.getByRole("img", { name: "First 12, last 26, rising", exact: true }).first(), "sparkline-rising-name-wrong").toBeVisible();
+    await expect(page.getByRole("img", { name: "First 40, last 18, falling", exact: true }).first(), "sparkline-falling-name-wrong").toBeVisible();
+    await expect(page.getByRole("img", { name: "First 5, last 5, flat", exact: true }).first(), "sparkline-constant-name-wrong").toBeVisible();
+    await expect(page.getByRole("img", { name: "First 7, last 7, flat", exact: true }).first(), "sparkline-one-point-name-wrong").toBeVisible();
+    await expect(page.getByText("No data", { exact: true }), "sparkline-empty-label-missing").toBeVisible();
+    await expect(page.getByText("26", { exact: true }).first(), "sparkline-last-value-not-printed").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-sparkline at 1280 px");
+    expectNoCollectedErrors(collected, "litespec-sparkline edge cases");
+  });
+
+  test("litespec-chart-recipes sparkline in a table cell does not widen the table at 390 px", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-sparkline", {
+      theme: "light",
+      stress: true,
+      viewport: VIEWPORTS[0],
+    });
+    const widened = await page
+      .getByRole("region", { name: "Trend per category" })
+      .evaluate((region) => region.scrollWidth - region.clientWidth);
+    // The table scrolls inside its own region; the sparkline must not make the region wider than its content by more than the scroll allowance.
+    expect(widened, "sparkline-table-cell-widens-the-table").toBeLessThanOrEqual(0);
+    await expect(
+      page.getByRole("img", { name: "First 3, last 12, rising", exact: true }),
+      "sparkline-stress-row-missing",
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-sparkline table at 390 px");
+    expectNoCollectedErrors(collected, "litespec-sparkline table");
+  });
+
   test("litespec-metric-strip shows a badge-only KPI and closes help with Escape", async ({
     page,
   }) => {
@@ -1917,6 +2502,116 @@ test.describe("configurable option interaction contracts", () => {
       await expectNoBlockingViolations(page, `litespec-shell-sidebar tinted badge ${theme}`);
     }
     expectNoCollectedErrors(collected, "litespec-shell-sidebar tinted badge");
+  });
+
+  test("litespec-data-table prints its rows whole, without the selection checkboxes", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-data-table", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const checkbox = page.getByRole("checkbox").first();
+    await expect(checkbox, "print-table-checkbox-missing-on-screen").toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(checkbox, "print-table-checkbox-still-drawn").toBeHidden();
+    await expect(
+      page.getByRole("table", { name: "Sample items", exact: true }),
+      "print-table-missing",
+    ).toBeVisible();
+    const region = page.getByRole("region", { name: "Sample items", exact: true });
+    const fits = await region.evaluate((node) => node.scrollWidth <= node.clientWidth);
+    expect(fits, "print-table-region-clipped").toBe(true);
+    await expectNoHorizontalOverflow(page, "litespec-data-table print");
+    await page.screenshot({ path: test.info().outputPath("print-data-table.png"), fullPage: true });
+    expectNoCollectedErrors(collected, "litespec-data-table print");
+  });
+
+  test("litespec-report-tree prints the tree whole, without the drill links and with static first cells", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-tree", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("button", { name: "Expand Travel", exact: true }).click();
+    const drill = page.getByText("Transactions", { exact: true }).first();
+    await expect(drill, "print-tree-drill-missing-on-screen").toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(drill, "print-tree-drill-still-drawn").toBeHidden();
+    const region = page
+      .getByRole("region", { name: "Expense report by category", exact: true })
+      .first();
+    await expect(region, "print-tree-region-missing").toBeVisible();
+    const position = await region
+      .getByRole("rowheader")
+      .first()
+      .evaluate((node) => getComputedStyle(node).position);
+    expect(position, "print-tree-first-cell-sticky").toBe("static");
+    const fits = await region.evaluate((node) => node.scrollWidth <= node.clientWidth);
+    expect(fits, "print-tree-region-clipped").toBe(true);
+    await page.screenshot({ path: test.info().outputPath("print-report-tree.png"), fullPage: true });
+    expectNoCollectedErrors(collected, "litespec-report-tree print");
+  });
+
+  test("litespec-page-frame prints the title and body, without the header commands", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-page-frame", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const command = page.getByRole("button", { name: "New item", exact: true });
+    await expect(command, "print-frame-command-missing-on-screen").toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(command, "print-frame-command-still-drawn").toBeHidden();
+    await expect(
+      page.getByRole("heading", { name: "Project Overview", exact: true }),
+      "print-frame-title-missing",
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-page-frame print");
+    await page.screenshot({ path: test.info().outputPath("print-page-frame.png"), fullPage: true });
+    expectNoCollectedErrors(collected, "litespec-page-frame print");
+  });
+
+  test("litespec-shell-sidebar prints the content without the sidebar", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-shell-sidebar", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const link = page.getByRole("link", { name: "Documents", exact: true }).first();
+    await expect(link, "print-shell-sidebar-link-missing-on-screen").toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(link, "print-shell-sidebar-still-drawn").toBeHidden();
+    await expect(page.getByRole("main"), "print-shell-main-missing").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-shell-sidebar print");
+  });
+
+  test("litespec-metric-strip prints its figures without the help buttons", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-metric-strip", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const help = page.getByRole("button", { name: "Explain Active projects", exact: true }).first();
+    await expect(help, "print-metric-help-missing-on-screen").toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    await expect(help, "print-metric-help-still-drawn").toBeHidden();
+    await expect(
+      page.getByText("Active projects", { exact: true }).first(),
+      "print-metric-label-missing",
+    ).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("print-metric-strip.png"), fullPage: true });
+    expectNoCollectedErrors(collected, "litespec-metric-strip print");
   });
 
   test("litespec-metric-strip keeps each figure's help in a narrow container", async ({
@@ -2079,6 +2774,21 @@ test.describe("configurable option interaction contracts", () => {
       "detail-page-undrawn-state-was-forced",
     ).toHaveAttribute("data-state", "ready");
     expectNoCollectedErrors(collected, "litespec-detail-page forced states");
+  });
+
+  test("litespec-list-page, litespec-report-page and litespec-workbench-page run the retry of their error state", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await page.setViewportSize(VIEWPORTS[1]);
+    await page.goto(`${previewPath("litespec-list-page", "light", NORMAL_MODE)}&litespec-state=error`);
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(page.getByText("Retried the list from the error state.", { exact: true }), "list-page-retry-did-not-run").toBeVisible();
+    await page.goto(`${previewPath("litespec-report-page", "light", NORMAL_MODE)}&litespec-state=error`);
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(page.getByText("Retried 1 times.", { exact: false }), "report-page-retry-did-not-run").toBeVisible();
+    await page.goto(`${previewPath("litespec-workbench-page", "light", NORMAL_MODE)}&litespec-state=error`);
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(page.getByText("Retried the record from the error state.", { exact: true }), "workbench-page-retry-did-not-run").toBeVisible();
+    expectNoCollectedErrors(collected, "list and report page retry");
   });
 
   test("litespec-detail-page shows the list or the record one at a time on a phone and both side by side on a desktop", async ({
@@ -2328,6 +3038,42 @@ test.describe("configurable option interaction contracts", () => {
     expectNoCollectedErrors(collected, "litespec-settings-page keyboard");
   });
 
+  test("litespec-settings-page draws a route body in its section, marks the section changed, and Discard puts the body back", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-settings-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const leftText = page.getByText("Left the page.", { exact: true });
+    const dialog = page.getByRole("alertdialog");
+    const subTeams = page.getByRole("checkbox", { name: "Include sub-teams", exact: true });
+    const saveScope = page.getByRole("button", { name: "Save scope", exact: true });
+    const discard = page.getByRole("button", { name: "Discard changes", exact: true });
+    await page.getByRole("button", { name: "Leave the page", exact: true }).click();
+    await expect(dialog, "settings-body-unchanged-page-asked").toHaveCount(0);
+    await expect(leftText, "settings-body-unchanged-page-did-not-leave").toBeVisible();
+    await expect(saveScope, "settings-body-save-enabled-before-a-change").toBeDisabled();
+    await expect(discard, "settings-body-discard-shown-before-a-change").toHaveCount(0);
+    await subTeams.click();
+    await expect(subTeams, "settings-body-checkbox-did-not-check").toBeChecked();
+    await expect(saveScope, "settings-body-change-did-not-enable-save").toBeEnabled();
+    await expect(discard, "settings-body-discard-hidden-after-a-change").toBeVisible();
+    await page.getByRole("button", { name: "Leave the page", exact: true }).click();
+    await expect(dialog, "settings-body-change-did-not-ask").toBeVisible();
+    await dialog.getByRole("button", { name: "Stay on the page", exact: true }).click();
+    await discard.click();
+    await expect(subTeams, "settings-body-discard-did-not-reset").not.toBeChecked();
+    await expect(saveScope, "settings-body-discard-left-save-enabled").toBeDisabled();
+    await subTeams.click();
+    await saveScope.click();
+    await expect(page.getByRole("status").filter({ hasText: "Scope saved." }), "settings-body-save-did-not-report").toBeVisible();
+    await expect(saveScope, "settings-body-saved-section-still-changed").toBeDisabled();
+    expectNoCollectedErrors(collected, "litespec-settings-page route body");
+  });
+
   test("litespec-settings-page draws each state token the address forces, and marks the root with it", async ({
     page,
   }) => {
@@ -2459,6 +3205,148 @@ test.describe("configurable option interaction contracts", () => {
     expectNoCollectedErrors(collected, "litespec-wizard-page refused");
   });
 
+  test("litespec-period-picker steps back across a year end and forward again, and draws each period in its live text", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-period-picker", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const live = page.locator('p[aria-live="polite"]').first();
+    await expect(live, "period-picker-live-region-not-polite").toHaveText("May 2026");
+    const back = page.getByRole("button", { name: "Step back one period" }).first();
+    for (let step = 0; step < 5; step += 1) await back.click();
+    await expect(live, "period-picker-back-across-year-end").toHaveText("December 2025");
+    await page.getByRole("button", { name: "Step forward one period" }).first().click();
+    await expect(live, "period-picker-forward-across-year-end").toHaveText("January 2026");
+    await page.setViewportSize(VIEWPORTS[0]);
+    await expectNoHorizontalOverflow(page, "litespec-period-picker at 390 px");
+    expectNoCollectedErrors(collected, "litespec-period-picker stepping");
+  });
+
+  test("litespec-period-picker sets the quarter and the fiscal year to their exact bounds in the comparison text", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-period-picker", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByLabel("Compare with").first().selectOption({ label: "Previous period" });
+    await expect(
+      page.getByText("Compared with Apr 1, 2026 to Apr 30, 2026, previous period", { exact: true }),
+      "period-picker-month-previous-bounds",
+    ).toBeVisible();
+    await page.getByText("Quarter", { exact: true }).first().click();
+    await expect(page.locator('p[aria-live="polite"]').first(), "period-picker-quarter-text").toHaveText("Q2 2026");
+    await expect(
+      page.getByText("Compared with Jan 1, 2026 to Mar 31, 2026, previous period", { exact: true }).first(),
+      "period-picker-quarter-previous-bounds",
+    ).toBeVisible();
+    await expect(
+      page.getByText("Compared with Apr 1, 2025 to Mar 31, 2026, previous period", { exact: true }),
+      "period-picker-fiscal-previous-bounds",
+    ).toBeVisible();
+    await expect(page.getByText("Fiscal year 2026/27", { exact: true }), "period-picker-fiscal-text").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-period-picker quarter");
+  });
+
+  test("litespec-period-picker clamps 29 February to 28 February for the same period last year", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-period-picker", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await expect(page.getByText("Feb 1, 2028 to Feb 29, 2028", { exact: true }), "period-picker-leap-period").toBeVisible();
+    await expect(
+      page.getByText("Compared with Feb 1, 2027 to Feb 28, 2027, same period last year", { exact: true }),
+      "period-picker-leap-clamp",
+    ).toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-period-picker leap day");
+  });
+
+  test("litespec-period-picker keeps the last valid period when a custom start falls after its end", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-period-picker", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByLabel("Period start").first().fill("2028-03-05");
+    await page.getByLabel("Period start").first().press("Tab");
+    await expect(
+      page.getByText("The end date comes before the start date.", { exact: true }),
+      "period-picker-reversed-range-not-refused",
+    ).toBeVisible();
+    await expect(
+      page.getByText("Feb 1, 2028 to Feb 29, 2028", { exact: true }),
+      "period-picker-reversed-range-changed-the-period",
+    ).toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-period-picker reversed range");
+  });
+
+  test("litespec-period-picker announces the drawn period once for each change", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-period-picker", {
+      theme: "light",
+      stress: true,
+      viewport: VIEWPORTS[2],
+    });
+    const live = page.locator('p[aria-live="polite"]').first();
+    await expect(live, "period-picker-stress-start").toHaveText("May 2026");
+    await live.evaluate((element) => {
+      const seen: string[] = [element.textContent?.trim() ?? ""];
+      (window as unknown as { __periodSeen: string[] }).__periodSeen = seen;
+      new MutationObserver(() => seen.push(element.textContent?.trim() ?? "")).observe(element, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    });
+    await page.getByRole("button", { name: "Step forward one period" }).first().click();
+    await expect(live, "period-picker-stress-next").toHaveText("June 2026");
+    const seen = await page.evaluate(
+      () => (window as unknown as { __periodSeen: string[] }).__periodSeen,
+    );
+    const changes = seen.filter((text, index) => index === 0 || text !== seen[index - 1]);
+    expect(changes, "period-picker-announcement-changed-more-than-once").toEqual(["May 2026", "June 2026"]);
+    await expectNoHorizontalOverflow(page, "litespec-period-picker stress at 1280 px");
+    expectNoCollectedErrors(collected, "litespec-period-picker announcement");
+  });
+
+  test("litespec-period-picker moves between presets with the arrow keys and disables stepping when disabled", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-period-picker", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByText("Month", { exact: true }).first().focus();
+    await page.keyboard.press("ArrowRight");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent?.trim() ?? ""), "period-picker-arrow-focus")
+      .toBe("Quarter");
+    await page.keyboard.press("Enter");
+    await expect(page.locator('p[aria-live="polite"]').first(), "period-picker-keyboard-select").toHaveText("Q2 2026");
+    await expect(
+      page.getByRole("button", { name: "Step back one period" }).last(),
+      "period-picker-disabled-step-enabled",
+    ).toBeDisabled();
+    expectNoCollectedErrors(collected, "litespec-period-picker keyboard");
+  });
+
   test("litespec-fact-list draws each kind as its record reads, a dash for no value, and a change link of each kind", async ({
     page,
   }) => {
@@ -2481,6 +3369,1137 @@ test.describe("configurable option interaction contracts", () => {
     await page.setViewportSize(VIEWPORTS[0]);
     await expectNoHorizontalOverflow(page, "litespec-fact-list at 390 px");
     expectNoCollectedErrors(collected, "litespec-fact-list");
+  });
+
+  // Expected values come from the report data: Travel 186.40 + 24.50 + 240.00 is 450.90, Meals 0.10 + 0.20 + 46.80
+  // is 47.10, and the foot is their exact sum, 498.00. Expense n in sub-category s of category c is n + 0.(c)(s),
+  // so a sub-category of twenty expenses totals 212.20 (sub 1) and 212.40 (sub 2), and category 1 totals 424.60.
+  test("litespec-report-tree expands and collapses rows in sibling order and closes the descendants of a closed parent", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-tree", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const tree = page.getByRole("region", { name: "Expense report by category", exact: true }).nth(0);
+    const travel = page.getByRole("button", { name: "Expand Travel", exact: true }).nth(0);
+    await expect(travel, "report-tree-expand-missing").toHaveAttribute("aria-expanded", "false");
+    await expect(tree.getByText("Flight to Lisbon", { exact: true }), "report-tree-leaf-drawn-while-closed").toHaveCount(0);
+    await travel.click();
+    await expect(page.getByRole("button", { name: "Collapse Travel", exact: true }).nth(0), "report-tree-collapse-name-missing").toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    const lines = async (): Promise<string[]> =>
+      tree.locator("tbody tr").evaluateAll((rows) => rows.map((row) => (row.querySelector("th")?.textContent ?? "").trim()));
+    expect(await lines(), "report-tree-sibling-order").toEqual(
+      expect.arrayContaining(["Travel", "Flights", "Lodging", "Meals"]),
+    );
+    const flights = page.getByRole("button", { name: "Expand Flights", exact: true }).nth(0);
+    await flights.click();
+    const order = await lines();
+    expect(
+      order.indexOf("Flight to Lisbon") > order.indexOf("Flights") &&
+        order.indexOf("Airport transfer") > order.indexOf("Flight to Lisbon") &&
+        order.indexOf("Lodging") > order.indexOf("Airport transfer"),
+      "report-tree-children-out-of-order",
+    ).toBe(true);
+    await page.getByRole("button", { name: "Collapse Travel", exact: true }).nth(0).click();
+    await expect(tree.getByText("Flight to Lisbon", { exact: true }), "report-tree-descendant-still-drawn").toHaveCount(0);
+    await expect(tree.getByText("Lodging", { exact: true }), "report-tree-child-still-drawn").toHaveCount(0);
+    expectNoCollectedErrors(collected, "litespec-report-tree expand");
+  });
+
+  test("litespec-report-tree states the exact subtotal of each parent and the exact total at the foot", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-tree", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    // The second instance is expanded, so every subtotal and the foot are on screen.
+    const tree = page.getByRole("region", { name: "Expense report by category", exact: true }).nth(1);
+    const coffee = tree.getByRole("row", { name: "Collapse Coffee" });
+    await expect(coffee, "report-tree-coffee-subtotal").toContainText("EUR 0.30");
+    const meals = tree.getByRole("row", { name: "Collapse Meals" });
+    await expect(meals, "report-tree-meals-subtotal").toContainText("EUR 47.10");
+    await expect(tree.locator("tfoot"), "report-tree-foot-total").toContainText("EUR 498.00");
+    await expect(tree.locator("tfoot"), "report-tree-foot-quantity").toContainText("7");
+    expectNoCollectedErrors(collected, "litespec-report-tree totals");
+  });
+
+  test("litespec-report-tree draws the drill of a leaf as a named link or button", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-tree", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    // The first instance links its leaves: open Meals and Client lunches, then the link names its address.
+    await page.getByRole("button", { name: "Expand Meals", exact: true }).nth(0).click();
+    await page.getByRole("button", { name: "Expand Client lunches", exact: true }).nth(0).click();
+    const link = page.getByRole("link", { name: "Open the transactions of Lunch with supplier", exact: true });
+    await expect(link, "report-tree-drill-link-missing").toHaveAttribute("href", "#expense-lunch-supplier");
+    // The second instance is expanded and draws a button, and pressing it reports the line it opened.
+    await page.getByRole("button", { name: "Open the transactions of Coffee at the station", exact: true }).nth(0).click();
+    await expect(page.getByText("Drill pressed on Coffee at the station.", { exact: true }), "report-tree-drill-did-not-run").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-report-tree drill");
+  });
+
+  test("litespec-report-tree Expand all and Collapse all open and close every parent, and Enter and Space toggle a row", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-tree", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const tree = page.getByRole("region", { name: "Expense report by category", exact: true }).nth(0);
+    await page.getByRole("button", { name: "Expand all", exact: true }).nth(0).click();
+    await expect(tree.getByText("Coffee at the station", { exact: true }), "report-tree-expand-all").toBeVisible();
+    await page.getByRole("button", { name: "Collapse all", exact: true }).nth(0).click();
+    await expect(tree.getByText("Coffee at the station", { exact: true }), "report-tree-collapse-all").toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Expand Meals", exact: true }).nth(0), "report-tree-roots-not-shown").toBeVisible();
+    const meals = page.getByRole("button", { name: "Expand Meals", exact: true }).nth(0);
+    await meals.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "Collapse Meals", exact: true }).nth(0), "report-tree-enter-did-not-toggle").toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("button", { name: "Expand Meals", exact: true }).nth(0), "report-tree-space-did-not-toggle").toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expectNoCollectedErrors(collected, "litespec-report-tree keyboard");
+  });
+
+  test("litespec-report-tree draws 200 expenses with exact subtotals, and its loading, empty and error states", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-tree", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const large = page.getByRole("region", { name: "Expense report by category", exact: true }).nth(2);
+    // Five categories, ten sub-categories and two hundred expenses, all drawn when expanded.
+    await expect(large.locator("tbody tr"), "report-tree-large-row-count").toHaveCount(215);
+    await expect(large.locator("tbody tr", { hasText: "EUR 424.60" }), "report-tree-large-category-total").toHaveCount(1);
+    await expect(large.locator("tbody tr", { hasText: "EUR 212.20" }), "report-tree-large-sub-total").toHaveCount(1);
+    await expect(page.getByText("No expenses in this report.", { exact: true }), "report-tree-empty-missing").toBeVisible();
+    await expect(page.getByText("Loading the report", { exact: true }), "report-tree-loading-missing").toBeAttached();
+    await expect(
+      page.getByRole("alert").filter({ hasText: "could not be drawn" }),
+      "report-tree-cycle-error-missing",
+    ).toHaveCount(2);
+    expectNoCollectedErrors(collected, "litespec-report-tree states");
+  });
+
+  test("litespec-report-tree at 390 px scrolls its table inside its own region with no page overflow, also in stress mode", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-tree", {
+      theme: "dark",
+      stress: true,
+      viewport: VIEWPORTS[0],
+    });
+    await expectNoHorizontalOverflow(page, "litespec-report-tree at 390 px");
+    await expectNoBlockingViolations(page, "litespec-report-tree at 390 px");
+    expectNoCollectedErrors(collected, "litespec-report-tree phone");
+  });
+
+  test("litespec-line-items-editor keeps Tab order, Enter adds a line, Remove then Undo restores it, and the totals are exact", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-line-items-editor", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const section = (name: string) =>
+      page.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) });
+    const ready = section("Ready");
+    await expect(ready.getByRole("table", { name: "Expense lines", exact: true }), "line-items-table-missing").toBeVisible();
+    await expect(ready.getByRole("columnheader", { name: "Description", exact: true }), "line-items-header-missing").toBeVisible();
+    await expect(ready.getByRole("textbox", { name: "Description, line 1", exact: true }), "line-items-cell-name-missing").toHaveValue(
+      "Taxi from the airport",
+    );
+    await expect(ready.getByText("EUR 208.90", { exact: true }), "line-items-total-not-exact").toBeVisible();
+    await ready.getByRole("textbox", { name: "Line amount, line 3", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(ready.getByRole("textbox", { name: "Description, line 4", exact: true }), "line-items-enter-did-not-add-and-focus").toBeFocused();
+    await ready.getByRole("button", { name: "Remove line 4", exact: true }).click();
+    await ready.getByRole("button", { name: "Remove line 2", exact: true }).click();
+    await expect(ready.getByRole("textbox", { name: "Description, line 2", exact: true }), "line-items-remove-did-not-shift").toHaveValue(
+      "Hotel, one night",
+    );
+    await ready.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(ready.getByRole("textbox", { name: "Description, line 2", exact: true }), "line-items-undo-not-at-index").toHaveValue(
+      "Dinner with the client",
+    );
+    const errors = section("With errors");
+    const unitAmount = errors.getByRole("textbox", { name: "Unit amount, line 2", exact: true });
+    await expect(unitAmount, "line-items-invalid-amount-not-marked").toHaveAttribute("aria-invalid", "true");
+    const describedBy = await unitAmount.getAttribute("aria-describedby");
+    await expect(page.locator(`[id="${describedBy ?? ""}"]`), "line-items-error-not-linked-to-cell").toHaveText("Enter an amount.");
+    await expect(errors.getByText("Amounts above EUR 25.00 need a receipt.", { exact: true }), "line-items-server-error-missing").toBeVisible();
+    const maximum = section("At maximum");
+    await expect(maximum.getByRole("button", { name: "Add line", exact: true }), "line-items-add-not-disabled-at-max").toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await expect(maximum.getByText("Up to 3 lines.", { exact: true }), "line-items-max-reason-missing").toBeVisible();
+    const journal = section("Journal");
+    await expect(journal.getByText("Out of balance by EUR 0.01", { exact: true }), "line-items-balance-not-exact").toBeVisible();
+    await expect(journal.getByText("Balanced", { exact: true }), "line-items-balanced-shown-when-out").toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectNoHorizontalOverflow(page, "litespec-line-items-editor at 320 px");
+    await expectNoBlockingViolations(page, "litespec-line-items-editor at 320 px");
+    expectNoCollectedErrors(collected, "litespec-line-items-editor");
+  });
+
+  test("litespec-condition-builder states the rule, takes a value and updates the sentence", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-condition-builder", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const empty = conditionSection(page, "Empty rule");
+    await expect(empty.getByRole("status"), "condition-builder-empty-sentence-missing").toContainText("no conditions");
+    await empty.getByRole("button", { name: "Add condition", exact: true }).click();
+    await expect(empty.getByRole("combobox", { name: "Field", exact: true }), "condition-builder-add-did-not-focus-new-node").toBeFocused();
+    await empty.getByRole("textbox", { name: "Value", exact: true }).fill("250");
+    await expect(empty.getByRole("status"), "condition-builder-value-not-in-sentence").toContainText("250");
+    await expect(empty.getByRole("status"), "condition-builder-field-not-in-sentence").toContainText("Amount");
+    expectNoCollectedErrors(collected, "litespec-condition-builder edit");
+  });
+
+  test("litespec-condition-builder refuses a group past the depth limit and a condition past the condition limit, with the reason drawn", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-condition-builder", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const deep = conditionSection(page, "Depth limit reached");
+    const nested = deep.locator('[data-node-id="deep-group"]');
+    await expect(nested.getByRole("button", { name: "Add group", exact: true }), "condition-builder-depth-add-not-disabled").toBeDisabled();
+    await expect(nested.getByText("Groups go up to 2 levels deep.", { exact: true }), "condition-builder-depth-reason-missing").toBeVisible();
+    await expect(deep.getByRole("button", { name: "Add group", exact: true }).last(), "condition-builder-root-add-group-disabled").toBeEnabled();
+
+    const empty = conditionSection(page, "Empty rule");
+    for (let added = 0; added < 3; added++) {
+      await empty.getByRole("button", { name: "Add condition", exact: true }).click();
+    }
+    await expect(empty.getByRole("button", { name: "Add condition", exact: true }), "condition-builder-condition-add-not-disabled").toBeDisabled();
+    await expect(empty.getByText("A rule holds up to 3 conditions.", { exact: true }), "condition-builder-condition-reason-missing").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-condition-builder bounds");
+  });
+
+  test("litespec-condition-builder removes a condition, offers Undo and restores it to its place", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-condition-builder", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const populated = conditionSection(page, "Expense segment");
+    await populated.getByRole("button", { name: "Remove Amount", exact: true }).click();
+    await expect(populated.getByText("Amount removed.", { exact: true }), "condition-builder-removal-not-announced").toBeVisible();
+    await populated.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(populated.getByText("Amount removed.", { exact: true }), "condition-builder-undo-notice-kept").toHaveCount(0);
+    await expect(
+      populated.locator("ol > li").first().locator('[data-node-id="segment-amount"]'),
+      "condition-builder-undo-did-not-restore-position",
+    ).toHaveCount(1);
+    expectNoCollectedErrors(collected, "litespec-condition-builder undo");
+  });
+
+  test("litespec-condition-builder draws between as two values and any-of as checkboxes, and the sentence holds them", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-condition-builder", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[0],
+    });
+    const populated = conditionSection(page, "Expense segment");
+    const dateRow = populated.locator('[data-node-id="segment-date"]');
+    await expect(dateRow.getByRole("textbox", { name: "From", exact: true }), "condition-builder-between-from-missing").toHaveCount(1);
+    await expect(dateRow.getByRole("textbox", { name: "To", exact: true }), "condition-builder-between-to-missing").toHaveCount(1);
+    const stateRow = populated.locator('[data-node-id="segment-state"]');
+    await expect(stateRow.getByRole("checkbox", { name: "submitted", exact: true }), "condition-builder-any-of-not-checked").toBeChecked();
+    await expect(stateRow.getByRole("checkbox", { name: "draft", exact: true }), "condition-builder-any-of-unchecked-choice-checked").not.toBeChecked();
+    const sentence = populated.getByRole("status").first();
+    for (const part of ["2026-01-01", "2026-03-31", "submitted", "approved", "Travel", "Meals", "100"]) {
+      await expect(sentence, `condition-builder-sentence-missing ${part}`).toContainText(part);
+    }
+    await expectNoHorizontalOverflow(page, "litespec-condition-builder at 390 px");
+    expectNoCollectedErrors(collected, "litespec-condition-builder between");
+  });
+
+  test("litespec-condition-builder draws each error under its node and the count of incomplete conditions", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-condition-builder", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const incomplete = conditionSection(page, "Incomplete rule with errors");
+    await expect(incomplete.getByText("Enter an amount.", { exact: true }), "condition-builder-amount-error-missing").toBeVisible();
+    await expect(incomplete.getByText("Enter a valid date.", { exact: true }), "condition-builder-date-error-missing").toBeVisible();
+    await expect(incomplete.getByText("2 conditions need a value.", { exact: true }), "condition-builder-incomplete-count-missing").toBeVisible();
+    const disabled = conditionSection(page, "Disabled");
+    await expect(disabled.getByRole("button", { name: "Add condition", exact: true }), "condition-builder-disabled-add-enabled").toBeDisabled();
+    expectNoCollectedErrors(collected, "litespec-condition-builder errors");
+  });
+
+  test("litespec-reconciliation-matcher accepts a suggested pair, moves focus to the next line and updates the counts", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-reconciliation-matcher", {
+      theme: "light",
+      stress: false,
+      viewport: { width: 1280, height: 900 },
+    });
+    const ready = page.locator("section").filter({ has: page.getByRole("heading", { name: "Ready", exact: true }) });
+    const lines = ready.getByRole("region", { name: "Statement lines", exact: true });
+    const entries = ready.getByRole("region", { name: "Expense entries", exact: true });
+    await lines.getByRole("button", { name: /Reimbursement NL-4471 taxi airport/ }).click();
+    await expect(ready.getByText("Suggested: Taxi from the airport", { exact: true }), "reconciliation-suggestion-not-shown").toBeVisible();
+    await ready.getByRole("button", { name: "Accept suggestion", exact: true }).click();
+    await expect(ready.getByText("1 lines matched", { exact: true }), "reconciliation-matched-count-not-updated").toBeVisible();
+    await expect(ready.getByText("7 lines unmatched", { exact: true }), "reconciliation-unmatched-count-not-updated").toBeVisible();
+    await expect(entries.getByRole("button", { name: /Taxi from the airport/ }), "reconciliation-entry-not-held-by-match").toBeDisabled();
+    await expect(lines.getByRole("button", { name: /Hotel Zeeland two nights/ }), "reconciliation-focus-not-on-next-line").toBeFocused();
+    await lines.getByRole("button", { name: /Client dinner Amsterdam/ }).click();
+    await expect(ready.getByText("No entry has this exact amount and currency.", { exact: true }), "reconciliation-near-miss-suggested").toBeVisible();
+    await expect(ready.getByRole("button", { name: "Accept suggestion", exact: true }), "reconciliation-accept-enabled-without-suggestion").toBeDisabled();
+    expectNoCollectedErrors(collected, "litespec-reconciliation-matcher accept");
+  });
+
+  test("litespec-reconciliation-matcher enables a split only at the exact sum, refuses a currency mismatch and unmatch restores the counts", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-reconciliation-matcher", {
+      theme: "light",
+      stress: false,
+      viewport: { width: 1280, height: 900 },
+    });
+    const ready = page.locator("section").filter({ has: page.getByRole("heading", { name: "Ready", exact: true }) });
+    const lines = ready.getByRole("region", { name: "Statement lines", exact: true });
+    const entries = ready.getByRole("region", { name: "Expense entries", exact: true });
+    await lines.getByRole("button", { name: /Hotel Zeeland two nights/ }).click();
+    await entries.getByRole("button", { name: /Hotel, night 1/ }).click();
+    await expect(entries.getByRole("button", { name: /Hotel, night 1/ }), "reconciliation-entry-not-selected").toHaveAttribute("aria-pressed", "true");
+    await expect(ready.getByRole("button", { name: "Match selected", exact: true }), "reconciliation-split-enabled-short").toBeDisabled();
+    await expect(ready.getByText("The entries differ from the line by EUR 91.00.", { exact: true }), "reconciliation-split-reason-missing").toBeVisible();
+    await entries.getByRole("button", { name: /Hotel, night 2/ }).click();
+    await expect(ready.getByRole("button", { name: "Match selected", exact: true }), "reconciliation-split-disabled-at-sum").toBeEnabled();
+    await ready.getByRole("button", { name: "Match selected", exact: true }).click();
+    await expect(ready.getByText("1 lines matched", { exact: true }), "reconciliation-split-not-matched").toBeVisible();
+    await lines.getByRole("button", { name: /Hotel Zeeland two nights/ }).click();
+    await ready.getByRole("button", { name: "Unmatch", exact: true }).click();
+    await expect(ready.getByText("0 lines matched", { exact: true }), "reconciliation-unmatch-did-not-restore").toBeVisible();
+    await expect(entries.getByRole("button", { name: /Hotel, night 1/ }), "reconciliation-entry-still-held").toBeEnabled();
+    await lines.getByRole("button", { name: /Train ticket Utrecht/ }).click();
+    await entries.getByRole("button", { name: /Train ticket Utrecht/ }).click();
+    await expect(ready.getByText("The line and the entries have different currencies.", { exact: true }), "reconciliation-currency-mismatch-allowed").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-reconciliation-matcher split");
+  });
+
+  test("litespec-reconciliation-matcher draws the exact difference of the unmatched amounts and the sixty-line matcher counts them", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-reconciliation-matcher", {
+      theme: "light",
+      stress: false,
+      viewport: { width: 390, height: 844 },
+    });
+    const ready = page.locator("section").filter({ has: page.getByRole("heading", { name: "Ready", exact: true }) });
+    await expect(ready.getByText("Unmatched items in more than one currency.", { exact: true }), "reconciliation-mixed-difference-not-drawn").toBeVisible();
+    const sixty = page.locator("section").filter({ has: page.getByRole("heading", { name: "Sixty lines", exact: true }) });
+    await expect(sixty.getByText("60 lines unmatched", { exact: true }), "reconciliation-sixty-count-wrong").toBeVisible();
+    await expect(sixty.getByText("EUR 3230.00", { exact: true }), "reconciliation-difference-not-exact").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-reconciliation-matcher at 390 px");
+    await expectNoBlockingViolations(page, "litespec-reconciliation-matcher at 390 px");
+    expectNoCollectedErrors(collected, "litespec-reconciliation-matcher difference");
+  });
+
+  test("litespec-reconciliation-matcher completes a match from the keyboard: Space selects the line and Enter accepts the suggestion", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-reconciliation-matcher", {
+      theme: "light",
+      stress: false,
+      viewport: { width: 1280, height: 900 },
+    });
+    const ready = page.locator("section").filter({ has: page.getByRole("heading", { name: "Ready", exact: true }) });
+    const lines = ready.getByRole("region", { name: "Statement lines", exact: true });
+    const line = lines.getByRole("button", { name: /Reimbursement NL-4471 taxi airport/ });
+    await line.focus();
+    await page.keyboard.press("Space");
+    await expect(line, "reconciliation-space-did-not-select").toHaveAttribute("aria-pressed", "true");
+    await ready.getByRole("button", { name: "Accept suggestion", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(ready.getByText("1 lines matched", { exact: true }), "reconciliation-enter-did-not-accept").toBeVisible();
+    await expect(lines.getByRole("button", { name: /Hotel Zeeland two nights/ }), "reconciliation-keyboard-focus-lost").toBeFocused();
+    expectNoCollectedErrors(collected, "litespec-reconciliation-matcher keyboard");
+  });
+
+  test("litespec-reconciliation-matcher shows one list at a time on a phone and the switch moves between them", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-reconciliation-matcher", {
+      theme: "dark",
+      stress: true,
+      viewport: { width: 390, height: 844 },
+    });
+    const ready = page.locator("section").filter({ has: page.getByRole("heading", { name: "Ready", exact: true }) });
+    await expect(ready.getByRole("region", { name: "Statement lines", exact: true }), "reconciliation-phone-lines-hidden").toBeVisible();
+    await expect(ready.getByRole("region", { name: "Expense entries", exact: true }), "reconciliation-phone-entries-visible").toBeHidden();
+    await ready.getByRole("button", { name: "Expense entries", exact: true }).click();
+    await expect(ready.getByRole("region", { name: "Expense entries", exact: true }), "reconciliation-phone-switch-did-not-show-entries").toBeVisible();
+    await expect(ready.getByRole("region", { name: "Statement lines", exact: true }), "reconciliation-phone-lines-still-visible").toBeHidden();
+    await expectNoHorizontalOverflow(page, "litespec-reconciliation-matcher phone stress");
+    await expectNoBlockingViolations(page, "litespec-reconciliation-matcher phone stress");
+    expectNoCollectedErrors(collected, "litespec-reconciliation-matcher phone");
+  });
+
+  test("litespec-permission-matrix toggles a cell, a row and a column, counts the unsaved changes, and keeps a locked cell fixed", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-permission-matrix", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const editable = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Editable", exact: true }),
+    });
+    const summary = editable.getByRole("status");
+    await expect(summary, "permission-matrix-summary-not-empty").toHaveText("No changes");
+    const auditorAbove = editable.getByRole("checkbox", {
+      name: "Auditor, Approve expenses above the threshold",
+      exact: true,
+    });
+    await expect(auditorAbove, "permission-matrix-cell-not-unchecked").not.toBeChecked();
+    await auditorAbove.click();
+    await expect(auditorAbove, "permission-matrix-cell-did-not-grant").toBeChecked();
+    await expect(summary, "permission-matrix-diff-count-not-one").toHaveText("1 change not saved");
+    await auditorAbove.click();
+    await expect(summary, "permission-matrix-diff-count-not-back-to-none").toHaveText("No changes");
+
+    const viewOwnRow = editable.getByRole("checkbox", { name: "All roles for View own expenses", exact: true });
+    await expect(viewOwnRow, "permission-matrix-row-not-all").toHaveAttribute("aria-checked", "true");
+    await viewOwnRow.click();
+    await expect(viewOwnRow, "permission-matrix-row-not-mixed-with-locked-cell").toHaveAttribute("aria-checked", "mixed");
+    await viewOwnRow.click();
+    await expect(viewOwnRow, "permission-matrix-row-not-all-again").toHaveAttribute("aria-checked", "true");
+
+    await expect(
+      editable.getByRole("checkbox", { name: "All roles for Request an expense", exact: true }),
+      "permission-matrix-row-with-locked-cell-not-mixed",
+    ).toHaveAttribute("aria-checked", "mixed");
+
+    const auditorColumn = editable.getByRole("checkbox", { name: "All capabilities for Auditor", exact: true });
+    await expect(auditorColumn, "permission-matrix-column-not-mixed").toHaveAttribute("aria-checked", "mixed");
+    await auditorColumn.click();
+    await expect(auditorColumn, "permission-matrix-column-not-all").toHaveAttribute("aria-checked", "true");
+    await expect(summary, "permission-matrix-column-changes-not-counted").toContainText("changes not saved");
+
+    const employeeRequest = editable.getByRole("checkbox", { name: "Employee, Request an expense", exact: true });
+    await expect(employeeRequest, "permission-matrix-locked-cell-not-disabled").toBeDisabled();
+    await expect(employeeRequest, "permission-matrix-locked-cell-not-granted").toBeChecked();
+    await expect(employeeRequest, "permission-matrix-locked-reason-not-described").toHaveAccessibleDescription(
+      "Every employee may request an expense, by policy.",
+    );
+    await expectNoHorizontalOverflow(page, "litespec-permission-matrix at 1280 px");
+    await expectNoBlockingViolations(page, "litespec-permission-matrix at 1280 px");
+    expectNoCollectedErrors(collected, "litespec-permission-matrix");
+  });
+
+  test("litespec-permission-matrix changes a cell with Space from the keyboard and draws one role's list at phone width", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-permission-matrix", {
+      theme: "dark",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const editable = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Editable", exact: true }),
+    });
+    const rejectCell = editable.getByRole("checkbox", { name: "Manager, Reject an expense with a reason", exact: true });
+    await expect(rejectCell, "permission-matrix-reject-not-granted-to-manager").toBeChecked();
+    await rejectCell.focus();
+    await page.keyboard.press("Space");
+    await expect(rejectCell, "permission-matrix-space-did-not-toggle").not.toBeChecked();
+    await expect(editable.getByRole("status"), "permission-matrix-space-not-counted").toHaveText("1 change not saved");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(
+      editable.getByRole("table", { name: "Permissions by role", exact: true }),
+      "permission-matrix-grid-shown-at-phone-width",
+    ).toBeHidden();
+    const roleSelect = editable.getByRole("combobox", { name: "Role", exact: true });
+    await roleSelect.selectOption({ label: "Auditor" });
+    const auditLog = editable.getByRole("checkbox", { name: "Auditor, View the audit log", exact: true });
+    await expect(auditLog, "permission-matrix-phone-list-missing-capability").toBeVisible();
+    await expect(auditLog, "permission-matrix-phone-locked-cell-not-disabled").toBeDisabled();
+    await expect(auditLog, "permission-matrix-phone-locked-cell-not-granted").toBeChecked();
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectNoHorizontalOverflow(page, "litespec-permission-matrix at 320 px");
+    await expectNoBlockingViolations(page, "litespec-permission-matrix at 320 px");
+    expectNoCollectedErrors(collected, "litespec-permission-matrix");
+  });
+
+  test("litespec-timeline draws an ordered list of entries, time elements with datetime, both orders and every state", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-timeline", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const newest = page.getByRole("region", { name: "Activity" }).first();
+    const oldest = page.getByRole("region", { name: "Activity" }).nth(1);
+    await expect(newest.locator("ol").first(), "timeline-list-not-an-ol").toBeVisible();
+    await expect(newest.locator("li[data-entry-id]"), "timeline-entry-count").toHaveCount(6);
+    await expect(newest.locator("time").first(), "timeline-time-without-datetime").toHaveAttribute(
+      "datetime",
+      "2026-12-12T09:15:00+01:00",
+    );
+    await expect(newest.getByText("UTC+01:00", { exact: true }), "timeline-zone-not-stated-once").toHaveCount(1);
+    await expect(oldest.locator("li[data-entry-id]").first(), "timeline-oldest-first-order").toContainText("Submitted");
+    await expect(newest.getByText("Returned for a missing receipt"), "timeline-tone-word-missing").toBeVisible();
+    await expect(page.getByText("No activity yet", { exact: true }), "timeline-empty-state-missing").toBeVisible();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(page.getByText("Retry pressed", { exact: true }), "timeline-retry-did-not-run").toBeVisible();
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectNoHorizontalOverflow(page, "litespec-timeline at 320 px");
+    expectNoCollectedErrors(collected, "litespec-timeline");
+  });
+
+  test("litespec-timeline More keeps focus on the first entry drawn after it loads", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-timeline", {
+      theme: "dark",
+      stress: false,
+      viewport: VIEWPORTS[0],
+    });
+    const newest = page.getByRole("region", { name: "Activity" }).first();
+    await page.getByRole("button", { name: "Show earlier activity", exact: true }).click();
+    await expect(newest.locator("li[data-entry-id]"), "timeline-more-did-not-load").toHaveCount(8);
+    await expect(newest.locator('li[data-entry-id="c1"]'), "timeline-more-focus-lost").toBeFocused();
+    await expectNoHorizontalOverflow(page, "litespec-timeline More at 390 px");
+    expectNoCollectedErrors(collected, "litespec-timeline More");
+  });
+
+  test("litespec-calendar-view month grid has four to six weeks of seven cells, starts on the right weekday and shows a multi-day item on each day", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-calendar-view", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    // December 2026 starts on Monday 30 November, so the first row's first cell is that day.
+    const december = page.getByRole("table", { name: "December 2026", exact: true }).first();
+    await expect(december.locator("tbody > tr"), "calendar-month-weeks-out-of-range").toHaveCount(5);
+    await expect(december.locator("tbody > tr").first().locator("td").first(), "calendar-month-first-cell-wrong").toHaveAttribute(
+      "aria-label",
+      "Monday, 30 November 2026",
+    );
+    await expect(december.locator("tbody > tr").first().locator("td"), "calendar-month-row-not-seven").toHaveCount(7);
+    // Trip to Utrecht runs from 8 to 10 December and is shown on each of those days, not on the 11th.
+    for (const day of ["Tuesday, 8 December 2026", "Wednesday, 9 December 2026", "Thursday, 10 December 2026"]) {
+      await expect(december.getByRole("cell", { name: new RegExp(`^${day}`) }).getByText("Trip to Utrecht"), `calendar-multi-day-missing ${day}`).toBeVisible();
+    }
+    await expect(december.getByRole("cell", { name: /^Friday, 11 December 2026/ }).getByText("Trip to Utrecht"), "calendar-multi-day-overrun").toHaveCount(0);
+    await expectNoHorizontalOverflow(page, "litespec-calendar-view month at 1280 px");
+    expectNoCollectedErrors(collected, "litespec-calendar-view month");
+  });
+
+  test("litespec-calendar-view More opens its day in the agenda, Today returns to the anchor and Next moves the month", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-calendar-view", {
+      theme: "dark",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    // The first live region of the page is the period title of the first frame.
+    const period = page.locator('p[aria-live="polite"]').first();
+    await page.getByRole("button", { name: "Next", exact: true }).first().click();
+    await expect(period, "calendar-next-did-not-move").toHaveText("January 2027");
+    await page.getByRole("button", { name: "Today", exact: true }).first().click();
+    await expect(period, "calendar-today-did-not-return").toHaveText("December 2026");
+    // Four items on 10 December with two shown: the More control holds back two and opens that day in the agenda.
+    const december = page.getByRole("table", { name: "December 2026", exact: true }).first();
+    const thursday = december.getByRole("cell", { name: /^Thursday, 10 December 2026, 4 items$/ });
+    await expect(thursday.getByRole("button", { name: "+2 more", exact: true }), "calendar-more-missing").toBeVisible();
+    await thursday.getByRole("button", { name: "+2 more", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Thursday, 10 December 2026", exact: true }).first(), "calendar-more-did-not-open-agenda").toBeVisible();
+    await expect(page.getByText("Card statement closes", { exact: true }).first(), "calendar-more-item-missing").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-calendar-view More and Today");
+  });
+
+  test("litespec-calendar-view keeps the items reachable by Tab and draws the month grid, not the agenda, at desktop width", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-calendar-view", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const today = page.getByRole("button", { name: "Today", exact: true }).first();
+    await today.focus();
+    const reading = page.getByRole("link", { name: "Reading group", exact: true }).first();
+    let reached = false;
+    for (let press = 0; press < 40 && !reached; press += 1) {
+      await page.keyboard.press("Tab");
+      reached = await reading.evaluate((element) => element === document.activeElement);
+    }
+    expect(reached, "calendar-item-not-reached-by-tab").toBe(true);
+    await expect(page.getByRole("table", { name: "December 2026", exact: true }).first(), "calendar-desktop-grid-missing").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-calendar-view keyboard");
+  });
+
+  test("litespec-calendar-view at 390 px draws the agenda in place of the month grid and keeps every item in it", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-calendar-view", {
+      theme: "light",
+      stress: true,
+      viewport: VIEWPORTS[0],
+    });
+    await expect(page.getByRole("table", { name: "December 2026", exact: true }).first(), "calendar-phone-grid-visible").toBeHidden();
+    await expect(page.getByRole("region", { name: "Thursday, 10 December 2026", exact: true }).first(), "calendar-phone-agenda-missing").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-calendar-view at 390 px");
+    expectNoCollectedErrors(collected, "litespec-calendar-view phone");
+  });
+
+  test("litespec-calendar-view week starting Sunday, the agenda headings and the leap day draw in their own frames", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-calendar-view", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    // The week of 9 December with Sunday first runs from Sunday 6 to Saturday 12 December.
+    await expect(page.getByRole("columnheader", { name: "Sunday, 6 December 2026", exact: true }), "calendar-week-start-wrong").toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Saturday, 12 December 2026", exact: true }), "calendar-week-end-wrong").toBeVisible();
+    // The agenda from 8 December has a heading level 3 for each day with items.
+    await expect(page.getByRole("heading", { level: 3, name: "Tuesday, 8 December 2026", exact: true }), "calendar-agenda-heading-missing").toBeVisible();
+    await expect(page.getByRole("heading", { level: 3, name: "Friday, 11 December 2026", exact: true }), "calendar-agenda-empty-day-shown").toHaveCount(0);
+    // 29 February 2028 is a Tuesday and has one all-day item.
+    await expect(page.getByRole("cell", { name: /^Tuesday, 29 February 2028, 1 item$/ }), "calendar-leap-day-missing").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-calendar-view week and leap day");
+  });
+
+  test("litespec-calendar-view draws the other time zone, the empty month and every state", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-calendar-view", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[1],
+    });
+    // 14:30 UTC on 10 December is 01:30 on 11 December in Sydney.
+    await expect(page.getByRole("cell", { name: /^Friday, 11 December 2026, 1 item$/ }), "calendar-zone-day-wrong").toBeVisible();
+    // July 2026 starts on Monday 29 June and ends on Sunday 2 August: five weeks.
+    await expect(page.getByRole("table", { name: "July 2026", exact: true }).first().locator("tbody > tr"), "calendar-empty-month-weeks").toHaveCount(5);
+    await expect(page.getByText("Dates did not load", { exact: true }), "calendar-error-missing").toBeVisible();
+    await expect(page.getByText("Nothing dated yet", { exact: true }), "calendar-empty-missing").toBeVisible();
+    await expect(page.getByText("Loading dates", { exact: true }).first(), "calendar-loading-missing").toBeAttached();
+    await expectNoHorizontalOverflow(page, "litespec-calendar-view states at 768 px");
+    expectNoCollectedErrors(collected, "litespec-calendar-view states");
+  });
+
+  test("litespec-document-viewer keeps one frame height in every state and draws each kind as its media type reads", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-document-viewer", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const frames = page.locator("section[aria-label='Receipt'] > div:last-child");
+    await expect(frames, "document-viewer-frame-count").toHaveCount(8);
+    const heights = await frames.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
+    expect(new Set(heights).size, "document-viewer-frame-height-differs-between-states").toBe(1);
+    await expect(page.getByText("No document attached").first(), "document-viewer-none-missing").toBeVisible();
+    await expect(page.getByText("The document cannot be shown").first(), "document-viewer-broken-image-not-unavailable").toBeVisible();
+    await expect(page.getByRole("button", { name: "Attach receipt" }).first(), "document-viewer-none-action-missing").toBeVisible();
+    await expect(page.getByText("Trip-expenses.xlsx", { exact: true }), "document-viewer-file-name-missing").toBeVisible();
+    await expect(page.getByRole("link", { name: "Open" }).first(), "document-viewer-open-link-missing").toHaveAttribute("rel", "noopener noreferrer");
+    await expectNoHorizontalOverflow(page, "litespec-document-viewer at 1280 px");
+    expectNoCollectedErrors(collected, "litespec-document-viewer");
+  });
+
+  test("litespec-document-viewer zoom stops at 50 and 300 percent and the keyboard operates the zoom and fit controls", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-document-viewer", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const zoomIn = page.getByRole("button", { name: "Zoom in" }).first();
+    await zoomIn.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("125%", { exact: true }).first(), "document-viewer-zoom-in-by-keyboard").toBeVisible();
+    for (let step = 0; step < 10; step += 1) await zoomIn.click();
+    await expect(page.getByText("300%", { exact: true }).first(), "document-viewer-zoom-maximum").toBeVisible();
+    const zoomOut = page.getByRole("button", { name: "Zoom out" }).first();
+    for (let step = 0; step < 12; step += 1) await zoomOut.click();
+    await expect(page.getByText("50%", { exact: true }).first(), "document-viewer-zoom-minimum").toBeVisible();
+    await page.getByRole("button", { name: "Fit to frame" }).first().focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("100%", { exact: true }).first(), "document-viewer-fit-by-keyboard").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-document-viewer zoom at 390 px");
+    expectNoCollectedErrors(collected, "litespec-document-viewer zoom");
+  });
+
+  test("litespec-document-viewer runs its Retry control by keyboard and draws no overflow at 320 px", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-document-viewer", {
+      theme: "dark",
+      stress: true,
+      viewport: { width: 320, height: 800 },
+    });
+    const retry = page.getByRole("button", { name: "Try again" }).first();
+    await retry.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Try again pressed.", { exact: true }).first(), "document-viewer-retry-by-keyboard").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-document-viewer at 320 px");
+    expectNoCollectedErrors(collected, "litespec-document-viewer 320 px");
+  });
+
+  test("litespec-import-mapper matches columns by alias and a remap updates the sample of the field", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-import-mapper", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const mapping = page.locator("section[aria-label='Mapping']");
+    const category = mapping.getByLabel("Category", { exact: false });
+    await expect(category, "import-mapper-alias-category-not-matched").toHaveValue("2");
+    await expect(mapping.getByText("Travel, Meals, Lodging"), "import-mapper-sample-missing").toBeVisible();
+    await category.selectOption({ label: "Bedrag" });
+    await expect(mapping.getByText("42.00, 37.00, 129.90"), "import-mapper-remap-sample-not-updated").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-import-mapper map stage at 1280 px");
+    expectNoCollectedErrors(collected, "litespec-import-mapper map stage");
+  });
+
+  test("litespec-import-mapper holds review while a required field has no column and names it", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-import-mapper", {
+      theme: "dark",
+      stress: false,
+      viewport: VIEWPORTS[0],
+    });
+    const blocked = page.locator("section[aria-label='Blocked review']");
+    await expect(blocked.getByText("Map a column to continue: Category", { exact: false }), "import-mapper-blocked-notice-missing").toBeVisible();
+    await expect(blocked.getByText("Not ready to commit", { exact: true }), "import-mapper-unmapped-required-not-blocked").toBeVisible();
+    const ready = page.locator("section[aria-label='Review']");
+    await expect(ready.getByText("Ready to commit", { exact: true }), "import-mapper-complete-mapping-not-ready").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-import-mapper blocked review at 390 px");
+    expectNoCollectedErrors(collected, "litespec-import-mapper blocked review");
+  });
+
+  test("litespec-import-mapper names each error by row, field and reason, and counts the rows", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-import-mapper", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const review = page.locator("section[aria-label='Review']");
+    await expect(review.getByText("4 rows", { exact: true }), "import-mapper-row-count-wrong").toBeVisible();
+    await expect(review.getByText("2 valid", { exact: true }), "import-mapper-valid-count-wrong").toBeVisible();
+    await expect(review.getByText("2 with an error", { exact: true }), "import-mapper-error-count-wrong").toBeVisible();
+    await expect(review.getByRole("link", { name: "Row 3, Date: Not a valid date", exact: true }), "import-mapper-date-error-missing").toBeVisible();
+    await expect(review.getByRole("link", { name: "Row 4, Category: Not one of the choices", exact: true }), "import-mapper-choice-error-missing").toBeVisible();
+    await expect(review.getByRole("link", { name: "Row 4, Amount: Too many decimals for the currency", exact: true }), "import-mapper-decimal-error-missing").toBeVisible();
+    await expect(review.getByText("more errors", { exact: false }), "import-mapper-more-line-at-limit").toHaveCount(0);
+    await expect(review.getByText("Error: Not a valid date", { exact: true }), "import-mapper-invalid-cell-not-marked").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-import-mapper review at 1280 px");
+    expectNoCollectedErrors(collected, "litespec-import-mapper review");
+  });
+
+  test("litespec-import-mapper shows only the preview rows at its limit of a 5,000 line file", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-import-mapper", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[0],
+    });
+    const long = page.locator("section[aria-label='Long file']");
+    await expect(long.locator("tbody tr"), "import-mapper-preview-not-at-limit").toHaveCount(5);
+    await expect(long.getByText("5 of 5000 rows shown", { exact: true }), "import-mapper-preview-count-missing").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-import-mapper long file at 390 px");
+    expectNoCollectedErrors(collected, "litespec-import-mapper long file");
+  });
+
+  test("litespec-import-mapper draws its empty, loading and error states with no overflow at 320 px", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-import-mapper", {
+      theme: "dark",
+      stress: true,
+      viewport: { width: 320, height: 800 },
+    });
+    await expect(page.getByText("The file is empty", { exact: true }), "import-mapper-empty-state-missing").toBeVisible();
+    await expect(page.getByText("Reading the file", { exact: true }), "import-mapper-loading-state-missing").toBeVisible();
+    await expect(page.getByText("The file could not be read", { exact: true }), "import-mapper-error-state-missing").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-import-mapper states at 320 px");
+    expectNoCollectedErrors(collected, "litespec-import-mapper states 320 px");
+  });
+
+  test("litespec-review-and-confirm presses confirm once on a double activation", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-review-and-confirm", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("button", { name: "Submit expense", exact: true }).dblclick();
+    await expect(page.getByText("Confirmed: 1", { exact: true }), "review-confirm-double-press-not-once").toBeVisible();
+    await expect(page.getByRole("button", { name: "Submit expense", exact: true }), "review-confirm-not-enabled-after-press").toBeEnabled();
+    await expect(page.getByText("Confirmed: 2", { exact: true }), "review-confirm-second-press-ran").toHaveCount(0);
+    expectNoCollectedErrors(collected, "litespec-review-and-confirm double press");
+  });
+
+  test("litespec-review-and-confirm names each change link by its answer and runs a button change with its name", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-review-and-confirm", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await expect(page.getByRole("link", { name: "Change Amount", exact: true }), "review-confirm-anchor-change-unnamed").toHaveAttribute(
+      "href",
+      "#amount",
+    );
+    await expect(page.getByRole("link", { name: "Change Account", exact: true }), "review-confirm-account-change-unnamed").toBeVisible();
+    await page.getByRole("button", { name: "Change File", exact: true }).click();
+    await expect(page.getByText("receipt change pressed", { exact: true }), "review-confirm-button-change-did-not-run").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-review-and-confirm change links");
+  });
+
+  test("litespec-review-and-confirm moves focus to the refusal when it appears", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-review-and-confirm", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[0],
+    });
+    await page.getByRole("button", { name: "Refused", exact: true }).click();
+    await expect(page.locator('[data-slot="review-alert"]'), "review-confirm-refusal-not-focused").toBeFocused();
+    await expect(page.getByText("Attach a receipt", { exact: true }), "review-confirm-refusal-text-missing").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-review-and-confirm refusal focus");
+  });
+
+  test("litespec-review-and-confirm tabs through the answers, then back, then confirm", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-review-and-confirm", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("link", { name: "Change Description", exact: true }).focus();
+    const order = [
+      page.getByRole("link", { name: "Change Amount", exact: true }),
+      page.getByRole("button", { name: "Change File", exact: true }),
+      page.getByRole("link", { name: "Change Account", exact: true }),
+      page.getByRole("button", { name: "Back", exact: true }),
+      page.getByRole("button", { name: "Submit expense", exact: true }),
+    ];
+    for (const next of order) {
+      await page.keyboard.press("Tab");
+      await expect(next, "review-confirm-keyboard-order").toBeFocused();
+    }
+    expectNoCollectedErrors(collected, "litespec-review-and-confirm keyboard order");
+  });
+
+  test("litespec-review-and-confirm draws long text and money without overflow at 320 px", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-review-and-confirm", {
+      theme: "dark",
+      stress: true,
+      viewport: { width: 320, height: 800 },
+    });
+    await expect(page.locator("dd", { hasText: "EUR 48.90" }), "review-confirm-money-not-formatted").toBeVisible();
+    await expectNoHorizontalOverflow(page, "litespec-review-and-confirm at 320 px");
+    expectNoCollectedErrors(collected, "litespec-review-and-confirm stress 320 px");
+  });
+
+  test("litespec-file-upload opens the picker from Choose by keyboard alone", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-file-upload", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const choose = page.getByRole("button", { name: "Choose file", exact: true }).first();
+    for (let step = 0; step < 60; step++) {
+      if ((await page.evaluate(() => document.activeElement?.textContent?.trim())) === "Choose file") break;
+      await page.keyboard.press("Tab");
+    }
+    await expect(choose, "file-upload-choose-not-reachable-by-tab").toBeFocused();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Enter")]);
+    expect(chooser, "file-upload-enter-did-not-open-picker").toBeTruthy();
+    expectNoCollectedErrors(collected, "litespec-file-upload keyboard");
+  });
+
+  test("litespec-file-upload uploads a chosen file, announces progress at quarters and names it when done", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-file-upload", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: "contract.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.alloc(2048),
+    });
+    await expect(page.getByText("Uploading, 25 percent", { exact: true }).first(), "file-upload-quarter-not-announced").toBeAttached({ timeout: 3000 });
+    await expect(page.getByText("Upload complete", { exact: true }).first(), "file-upload-done-missing").toBeVisible({ timeout: 6000 });
+    await expect(page.getByText("contract.pdf", { exact: true }).first(), "file-upload-name-missing").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-file-upload upload");
+  });
+
+  test("litespec-file-upload cancels an upload and returns to the choice with no value", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-file-upload", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.locator('input[type="file"]').nth(3).setInputFiles({
+      name: "hold.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.alloc(2048),
+    });
+    await page.getByRole("button", { name: "Cancel upload", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Choose file", exact: true }).nth(2), "file-upload-cancel-did-not-return").toBeVisible();
+    await expect(page.getByText("hold.pdf", { exact: true }), "file-upload-cancelled-file-still-shown").toHaveCount(0);
+    expectNoCollectedErrors(collected, "litespec-file-upload cancel");
+  });
+
+  test("litespec-file-upload removes a held file, offers Undo and restores it", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-file-upload", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("button", { name: "Remove file", exact: true }).first().click();
+    await expect(page.getByText("receipt-march.pdf removed.", { exact: true }), "file-upload-removal-not-announced").toBeVisible();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByText("receipt-march.pdf", { exact: true }).first(), "file-upload-undo-did-not-restore").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-file-upload undo");
+  });
+
+  test("litespec-file-upload refuses a wrong type and a large file before upload and keeps the previous file", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-file-upload", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.locator('input[type="file"]').nth(1).setInputFiles({
+      name: "setup.exe",
+      mimeType: "application/x-msdownload",
+      buffer: Buffer.alloc(2048),
+    });
+    await expect(page.getByText("The selected file must be one of: application/pdf.", { exact: true }).first(), "file-upload-wrong-type-not-shown").toBeVisible();
+    await expect(page.getByText("receipt-march.pdf", { exact: true }).first(), "file-upload-previous-file-lost").toBeVisible();
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: "scan.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.alloc(6 * 1024 * 1024),
+    });
+    await expect(page.getByText("The selected file must be smaller than 5 MB.", { exact: true }).first(), "file-upload-too-large-not-shown").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-file-upload refusals");
+  });
+
+  test("litespec-file-upload shows the failure of an upload and keeps the previous value", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-file-upload", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.locator('input[type="file"]').nth(2).setInputFiles({
+      name: "broken.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.alloc(2048),
+    });
+    await expect(page.getByText("The file could not be uploaded. Try again.", { exact: true }).first(), "file-upload-failure-not-shown").toBeVisible({ timeout: 6000 });
+    expectNoCollectedErrors(collected, "litespec-file-upload failure");
+  });
+
+  test("litespec-file-upload opens the held file through its Open action", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-file-upload", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await page.getByRole("button", { name: "Open document", exact: true }).first().click();
+    await expect(page.getByText("Opened:", { exact: false }).getByText("receipt-march.pdf", { exact: true }), "file-upload-open-not-run").toBeVisible();
+    expectNoCollectedErrors(collected, "litespec-file-upload open");
+  });
+
+  test("litespec-file-upload with a long name and a large size keeps no overflow at 320 px and 390 px", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-file-upload", {
+      theme: "light",
+      stress: true,
+      viewport: { width: 320, height: 800 },
+    });
+    await expectNoHorizontalOverflow(page, "litespec-file-upload at 320 px");
+    await page.setViewportSize(VIEWPORTS[0]);
+    await expectNoHorizontalOverflow(page, "litespec-file-upload at 390 px");
+    expectNoCollectedErrors(collected, "litespec-file-upload long");
+  });
+
+  test("litespec-money draws each pattern, a negative in red only under the red pattern, a dash for no amount, and the total", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-money", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    await expect(page.getByText("EUR 48.90", { exact: true }).first(), "money-amount-not-formatted").toBeVisible();
+    await expect(page.getByText("JPY 1200", { exact: true }).first(), "money-zero-decimals-not-formatted").toBeVisible();
+    const redNegative = page.getByText("USD \u221212.50", { exact: true }).first();
+    const plainNegative = page.getByText("USD -12.50", { exact: true }).first();
+    await expect(redNegative, "money-true-minus-missing").toBeVisible();
+    const redColor = await redNegative.evaluate((el) => getComputedStyle(el).color);
+    const plainColor = await plainNegative.evaluate((el) => getComputedStyle(el).color);
+    expect(redColor, "money-negative-not-red").not.toBe(plainColor);
+    await expect(page.getByText("USD 60.40", { exact: true }), "money-total-not-shown").toBeVisible();
+    await expect(page.getByText("No amount", { exact: true }).first(), "money-null-name-missing").toBeAttached();
+    await expectNoHorizontalOverflow(page, "litespec-money at 1280 px");
+    await page.setViewportSize(VIEWPORTS[0]);
+    await expectNoHorizontalOverflow(page, "litespec-money at 390 px");
+    expectNoCollectedErrors(collected, "litespec-money");
+  });
+
+  test("litespec-money-input rejects a third decimal in USD, binds a valid amount on blur, and reads a Dutch paste", async ({
+    page,
+  }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-money-input", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const usd = page.getByRole("textbox", { name: "Amount in US dollars", exact: true });
+    await expect(usd, "money-input-textbox-missing").toBeVisible();
+    await usd.fill("12.345");
+    await usd.blur();
+    await expect(usd, "money-input-too-many-not-flagged").toHaveAttribute("aria-invalid", "true");
+    const errorIds = (await usd.getAttribute("aria-describedby")) ?? "";
+    const errorText = await page.evaluate(
+      (ids) => ids.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "),
+      errorIds,
+    );
+    expect(errorText, "money-input-error-not-described").toContain("Enter no more decimals than the currency has.");
+    await expect(page.getByText("USD amount: (none)"), "money-input-invalid-bound").toBeVisible();
+
+    await usd.fill("12.34");
+    await usd.blur();
+    await expect(usd, "money-input-valid-flagged").not.toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByText("USD amount: 12.34"), "money-input-valid-not-bound").toBeVisible();
+    await expect(page.locator('input[name="usd"]'), "money-input-hidden-value").toHaveValue("12.34");
+
+    const dutch = page.getByRole("textbox", { name: "Amount in Dutch format", exact: true });
+    await dutch.fill("1.234,50");
+    await dutch.blur();
+    await expect(dutch, "money-input-dutch-not-normalized").toHaveValue("1234,50");
+    await expect(page.locator('input[name="usd"]'), "money-input-dutch-binding").toHaveValue("12.34");
+
+    await expectNoHorizontalOverflow(page, "litespec-money-input at 1280 px");
+    await page.setViewportSize(VIEWPORTS[0]);
+    await expectNoHorizontalOverflow(page, "litespec-money-input at 390 px");
+    expectNoCollectedErrors(collected, "litespec-money-input");
+  });
+
+  test("litespec-money-input is reached by Tab and names a caller error through its description", async ({
+    page,
+  }) => {
+    await gotoPreview(page, "litespec-money-input", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const usd = page.getByRole("textbox", { name: "Amount in US dollars", exact: true });
+    let reached = false;
+    for (let press = 0; press < 40 && !reached; press += 1) {
+      await page.keyboard.press("Tab");
+      reached = await usd.evaluate((el) => el === document.activeElement);
+    }
+    expect(reached, "money-input-not-reachable-by-tab").toBe(true);
+
+    const caller = page.getByRole("textbox", { name: "Amount with an error from the form", exact: true });
+    await expect(caller, "money-input-caller-error-not-flagged").toHaveAttribute("aria-invalid", "true");
+    const ids = (await caller.getAttribute("aria-describedby")) ?? "";
+    const described = await page.evaluate(
+      (value) => value.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "),
+      ids,
+    );
+    expect(described, "money-input-caller-error-not-described").toContain("The approver has already paid this amount.");
   });
 
   test("litespec-wizard-stepper shows nine steps, one current step and one progress bar", async ({
@@ -2875,7 +4894,7 @@ test.describe("litespec-report-page", () => {
     await page.getByLabel("May", { exact: true }).check();
     await expect(apply, "report-apply-disabled-after-a-change").toBeEnabled();
     await apply.click();
-    await expect(page.getByText("Applied 1 times. Exported 0 times.", { exact: true }), "report-apply-not-run-once").toBeVisible();
+    await expect(page.getByText("Applied 1 times. Exported 0 times. Retried 0 times.", { exact: true }), "report-apply-not-run-once").toBeVisible();
     await expect(apply, "report-apply-enabled-after-running").toBeDisabled();
     await expect(page.getByText(/^Showing /), "report-applied-sentence-not-stated-once").toHaveCount(1);
     await expect(page.getByText("Showing May, refunds left out.", { exact: true })).toBeVisible();
@@ -2935,8 +4954,21 @@ test.describe("litespec-report-page", () => {
     const exportButton = page.locator('[data-command="use-case/reporting.export-report"]');
     await expect(exportButton, "report-export-command-missing").toBeVisible();
     await exportButton.click();
-    await expect(page.getByText("Applied 0 times. Exported 1 times.", { exact: true }), "report-export-not-run").toBeVisible();
+    await expect(page.getByText("Applied 0 times. Exported 1 times. Retried 0 times.", { exact: true }), "report-export-not-run").toBeVisible();
     expectNoCollectedErrors(collected, "litespec-report-page export");
+  });
+
+  test("a disabled command draws disabled and does not run", async ({ page }) => {
+    const collected = collectPageErrors(page);
+    await gotoPreview(page, "litespec-report-page", {
+      theme: "light",
+      stress: false,
+      viewport: VIEWPORTS[2],
+    });
+    const archive = page.locator('[data-command="use-case/reporting.archive-report"]');
+    await expect(archive, "report-disabled-command-missing").toBeVisible();
+    await expect(archive, "report-disabled-command-enabled").toBeDisabled();
+    expectNoCollectedErrors(collected, "litespec-report-page disabled command");
   });
 
   test("a wide report with long text keeps its table inside 390 px", async ({ page }) => {

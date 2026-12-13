@@ -6,22 +6,25 @@
 
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import PageFrame from "#lib/components/blocks/PageFrame.svelte";
-  import DataTable from "#lib/components/blocks/DataTable.svelte";
-  import { Button } from "#lib/components/ui/button/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
-  import type { DataTableColumn } from "#lib/components/blocks/table-helpers.js";
+  import type { TemplateCommand, TemplateState } from "#lib/components/blocks/template-helpers.js";
+  import ReportPage, { type ReportPageLabels } from "#lib/components/blocks/ReportPage.svelte";
+  import { screens, entryPointFormats } from "#lib/app/screen-contracts.generated.ts";
   import { exportExpensesDownload, runExpenseCommand } from "#lib/modules/spending/index.ts";
   import { listReimbursedExpensesQueryOptions, toReimbursedExpenseRows } from "#lib/modules/reporting/index.ts";
-  import type { ReimbursedExpenseDisplayRow } from "#lib/modules/reporting/index.ts";
-  import { resolve } from "$app/paths";
   import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
 
   const words = readerWords();
   const screen = $derived(words.current.screens["report"]);
+  const contract = screens["screen/claimwick-app.report"];
+
+  const exportId = "use-case/spending.export-expenses";
 
   const reimbursed = createQuery(() => listReimbursedExpensesQueryOptions());
   const rows = $derived(reimbursed.data == null ? [] : toReimbursedExpenseRows(reimbursed.data));
+  const pageState = $derived<TemplateState>(
+    reimbursed.isPending ? "loading" : reimbursed.isError ? "error" : rows.length === 0 ? "empty" : "ready",
+  );
 
   let exporting = $state(false);
   let notice = $state<string | null>(null);
@@ -32,55 +35,42 @@
     exporting = false;
   }
 
-  const columns = $derived<DataTableColumn<ReimbursedExpenseDisplayRow>[]>([
-    { id: "reimbursedAt", header: screen.columns.reimbursedAt, accessor: (row) => row.reimbursedAt },
-    { id: "employee", header: screen.columns.employee, accessor: (row) => row.employeeId ?? "" },
-    {
-      id: "amount",
-      header: screen.columns.amount,
-      accessor: (row) => `${row.amount.amount} ${row.amount.currency}`,
-      align: "right",
-    },
+  const labels = $derived<ReportPageLabels>({
+    ...screen,
+    fields: {},
+    exports: {},
+    applied: () => screen.applied,
+    zone: (zone: string) => screen.zone.replace("{zone}", zone),
+  });
+
+  // The export saves a file and the record names it as no command, so the route adds it as a download link.
+  const exportLinks = $derived<TemplateCommand[]>([
+    { id: exportId, label: exporting ? screen.exporting : screen.export, onclick: () => void exportApproved() },
   ]);
 
-  const frameState = $derived(
-    reimbursed.isPending ? "loading" : reimbursed.isError ? "error" : "ready",
-  );
 </script>
+
+{#snippet notices()}
+  {#if notice !== null}
+    <Alert.Root variant="destructive">
+      <Alert.Description>{notice}</Alert.Description>
+    </Alert.Root>
+  {/if}
+{/snippet}
 
 <svelte:head>
   <title>{screen.title}</title>
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<PageFrame
-  title={screen.title}
-  description={screen.description}
-  state={frameState}
-  emptyTitle={screen.title}
-  emptyDescription={screen.empty}
-  errorMessage={screen.failed}
+<ReportPage
+  {contract}
+  entryFormats={entryPointFormats}
+  {labels}
+  {rows}
+  state={pageState}
+  {exportLinks}
   onRetry={() => void reimbursed.refetch()}
->
-  {#snippet actions()}
-    <Button variant="outline" disabled={exporting} onclick={() => void exportApproved()}>
-      {exporting ? screen.exporting : screen.export}
-    </Button>
-  {/snippet}
-  {#snippet children()}
-    {#if notice !== null}
-      <Alert.Root variant="destructive" class="mb-3">
-        <Alert.Description>{notice}</Alert.Description>
-      </Alert.Root>
-    {/if}
-    <DataTable
-      rows={rows}
-      {columns}
-      caption={screen.title}
-      getRowId={(row) => row.expenseId}
-      rowHref={(row) => resolve("/expenses/[expenseId]", { expenseId: row.expenseId })}
-      emptyTitle={screen.title}
-      emptyDescription={screen.empty}
-    />
-  {/snippet}
-</PageFrame>
+  onApply={() => void reimbursed.refetch()}
+  sections={notices}
+/>

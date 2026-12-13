@@ -171,6 +171,7 @@
 			variant={command.primary ? 'default' : 'outline'}
 			href={command.href}
 			onclick={command.onclick}
+			disabled={command.disabled}
 			data-command={command.id}>{command.label}</Button
 		>
 	{/each}

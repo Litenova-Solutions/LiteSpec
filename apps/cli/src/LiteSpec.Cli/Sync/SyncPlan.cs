@@ -291,7 +291,7 @@ static class SyncPlan
             }
 
             var recordOffers = screen.Ids(RecordFields.Offers).Distinct(StringComparer.Ordinal).ToList();
-            var commands = CommandsOf(model, recordOffers);
+            var commands = CommandsOf(model, recordOffers, route);
             var read = archetype is DetailArchetype or WorkbenchArchetype ? DetailOf(model, offers, route) : null;
             var form = archetype is FormArchetype or WizardArchetype ? commands.FirstOrDefault() : null;
             var settings = archetype == SettingsArchetype ? new ScreenContractsRenderer.ScreenSettings(commands) : null;
@@ -438,8 +438,9 @@ static class SyncPlan
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="recordOffers">The offered use-case ids in record order.</param>
+    /// <param name="route">The screen route, which supplies the route-bound fields.</param>
     /// <returns>The offered commands in record order; empty when the screen offers none.</returns>
-    private static List<ScreenContractsRenderer.ScreenCommand> CommandsOf(ProjectModel model, IReadOnlyList<string> recordOffers)
+    private static List<ScreenContractsRenderer.ScreenCommand> CommandsOf(ProjectModel model, IReadOnlyList<string> recordOffers, string route)
     {
         var commands = new List<ScreenContractsRenderer.ScreenCommand>();
 
@@ -459,10 +460,50 @@ static class SyncPlan
                 .Select(input => FormFieldOf(input, ""))
                 .ToList();
 
-            commands.Add(new ScreenContractsRenderer.ScreenCommand(offered, fields));
+            commands.Add(new ScreenContractsRenderer.ScreenCommand(offered, RouteBound(fields, route)));
         }
 
         return commands;
+    }
+
+    /// <summary>
+    ///     Marks the id fields the route supplies. An id field that identifies aggregate A is route-bound when the
+    ///     route has a parameter named after A (its name in camelCase with Id, such as expenseId for the expense
+    ///     aggregate) and the command takes exactly one field that identifies A. A command with two fields that
+    ///     identify A gets none, because the route cannot tell which one it names.
+    /// </summary>
+    /// <param name="fields">The caller fields of the command in record order.</param>
+    /// <param name="route">The screen route.</param>
+    /// <returns>The fields, with the route parameter set on each route-bound field.</returns>
+    private static List<ScreenContractsRenderer.ScreenFormField> RouteBound(
+        IReadOnlyList<ScreenContractsRenderer.ScreenFormField> fields,
+        string route)
+    {
+        var parameters = ScreenContractsRenderer.RouteParameters(route);
+
+        return fields.Select(field =>
+        {
+            if (field.Kind != RecordFields.Id || field.Identifies is null)
+            {
+                return field;
+            }
+
+            var parameter = RouteParameterOf(field.Identifies);
+            var identifying = fields.Count(other => other.Kind == RecordFields.Id && other.Identifies == field.Identifies);
+
+            return identifying == 1 && parameters.Contains(parameter, StringComparer.Ordinal)
+                ? field with { FromRoute = parameter }
+                : field;
+        }).ToList();
+    }
+
+    /// <summary>The route parameter that names an aggregate: its name in camelCase with an Id suffix.</summary>
+    /// <param name="identifies">The aggregate reference, such as aggregate/spending.expense.</param>
+    /// <returns>The parameter name, such as expenseId.</returns>
+    private static string RouteParameterOf(string identifies)
+    {
+        var name = Naming.Pascal(identifies.Split('/')[^1].Split('.')[^1]);
+        return char.ToLowerInvariant(name[0]) + name[1..] + "Id";
     }
 
     /// <summary>

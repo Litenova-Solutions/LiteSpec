@@ -61,6 +61,12 @@ inputs:
   origin: verified-claim
   verifiedBy: entry-point/claimwick-app
   classification: personal
+- name: submittedAt
+  meaning: The time the expense is submitted, read from the clock.
+  type: date-time
+  required: false
+  origin: derived
+  classification: internal
 outputs:
 - name: expenseId
   meaning: The submitted expense.

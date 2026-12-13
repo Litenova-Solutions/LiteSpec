@@ -1,9 +1,8 @@
-// The query behind the Claimwick expense record: one key the record loader
-// prefetches and the record page reads back. The detail query has no
-// endpoint of its own, so the loader reads the list and keeps the row the
-// record address names; an unknown identifier reads back as null, so the
-// page shows its missing state.
-import { listExpenses, type ExpenseRow } from "@claimwick/api";
+// The query behind the Claimwick expense record and decision pages: one key
+// the record loader prefetches and both pages read back. An unknown
+// identifier answers 404, which reads back as null so the page shows its
+// missing state; any other failure is thrown.
+import { readExpense, type ReadExpenseResponse } from "@claimwick/api";
 
 export const readExpenseQueryKey = ["spending", "read-expense"] as const;
 
@@ -18,7 +17,13 @@ export function readExpenseQueryOptions(input: ReadExpenseQueryInput) {
   };
 }
 
-async function loadExpense(expenseId: string): Promise<ExpenseRow | null> {
-  const result = await listExpenses({ throwOnError: true });
-  return result.expenses.find((expense) => expense.expenseId === expenseId) ?? null;
+async function loadExpense(expenseId: string): Promise<ReadExpenseResponse | null> {
+  const result = await readExpense({ path: { expenseId } });
+  if (result.response.status === 404) {
+    return null;
+  }
+  if (result.data === undefined) {
+    throw result.error;
+  }
+  return result.data;
 }

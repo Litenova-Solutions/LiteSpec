@@ -265,6 +265,41 @@ static class TemplateRoute
         }
     }
 
+    /// <summary>
+    ///     Adds the route-bound values of the commands a route submits: a table of the route parameter each
+    ///     route-bound field takes, by command. A route-bound field is never drawn, so the route fills it from the
+    ///     address in the submitted values. Adds nothing when no command has a route-bound field.
+    /// </summary>
+    /// <param name="parts">The route parts receiving the table.</param>
+    /// <param name="commands">The commands the route submits, each with its fields.</param>
+    /// <returns>True when the table was added.</returns>
+    internal static bool AddRouteBoundValues(RouteParts parts, IEnumerable<ScreenContractsRenderer.ScreenCommand> commands)
+    {
+        var bound = commands
+            .Select(command => (command.Command, Fields: command.Fields.Where(field => field.FromRoute is not null).ToList()))
+            .Where(entry => entry.Fields.Count > 0)
+            .ToList();
+
+        if (bound.Count == 0)
+        {
+            return false;
+        }
+
+        parts.ExtraImports.Add("import { page } from \"$app/state\";");
+        parts.Body.Add("// The route fills each route-bound field of a command from the address.");
+        parts.Body.Add("const fromRoute: Record<string, FormValues> = {");
+
+        foreach (var (command, fields) in bound)
+        {
+            var values = fields.Select(field => $"{Key(field.Name)}: page.params.{field.FromRoute}");
+            parts.Body.Add($"  {Str(command)}: {{ {string.Join(", ", values)} }},");
+        }
+
+        parts.Body.Add("};");
+        parts.Body.Add("");
+        return true;
+    }
+
     /// <summary>Adds the unsaved-changes wiring of a form-like route: the page is asked before SvelteKit leaves it.</summary>
     /// <param name="parts">The route parts receiving the wiring.</param>
     internal static void AddLeaveGuard(RouteParts parts)

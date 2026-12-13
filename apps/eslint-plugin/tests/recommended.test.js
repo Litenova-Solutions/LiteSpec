@@ -70,12 +70,12 @@ describe("configs.recommended", () => {
     ]);
   });
 
-  it("enables the layout rules and the route template rule at warn", () => {
+  it("enables the layout rules and the route template rule as errors", () => {
     const enabled = Object.assign({}, ...litespec.configs.recommended.map((entry) => entry.rules ?? {}));
-    expect(enabled["@litespec/route-layout-vocabulary"]).toBe("warn");
-    expect(enabled["@litespec/no-block-outer-margin"]).toBe("warn");
-    expect(enabled["@litespec/block-chrome"]).toBe("warn");
-    expect(enabled["@litespec/route-template"]).toBe("warn");
+    expect(enabled["@litespec/route-layout-vocabulary"]).toBe("error");
+    expect(enabled["@litespec/no-block-outer-margin"]).toBe("error");
+    expect(enabled["@litespec/block-chrome"]).toBe("error");
+    expect(enabled["@litespec/route-template"]).toBe("error");
   });
 
   it("scopes the route template rule to route page files", () => {
@@ -83,13 +83,13 @@ describe("configs.recommended", () => {
     expect(entry.files).toEqual(["src/routes/**/+page.svelte"]);
   });
 
-  it("reports a route class that sets spacing as a warning", async () => {
+  it("reports a route class that sets spacing as an error", async () => {
     const [result] = await lint(
       `<script>\n  let total = 0;\n</script>\n\n<div class="p-4">{total}</div>\n`,
       "src/routes/expenses/+page.svelte",
     );
     const vocabulary = result.messages.filter((m) => m.ruleId === "@litespec/route-layout-vocabulary");
-    expect(vocabulary.map((m) => m.severity)).toEqual([1]);
+    expect(vocabulary.map((m) => m.severity)).toEqual([2]);
   });
 
   it("reports physical direction classes in reusable blocks only", async () => {

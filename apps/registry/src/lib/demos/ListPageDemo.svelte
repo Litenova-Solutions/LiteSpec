@@ -81,6 +81,7 @@
 		},
 		all: 'All',
 		count: (total) => `${total} expenses`,
+		retry: 'Try again',
 		zone: (zone) => `Times in ${zone}`,
 		states: {
 			'first-use': {
@@ -156,6 +157,7 @@
 		state={drawn}
 		{commands}
 		onFilter={setFilter}
+		onRetry={() => (status = 'Retried the list from the error state.')}
 		onPage={(next) => (pageIndex = next)}
 		rowHref={(row) => `#${row.reference}`}
 	>

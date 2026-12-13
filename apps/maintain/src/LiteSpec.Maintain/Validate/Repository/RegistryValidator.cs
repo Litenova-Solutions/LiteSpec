@@ -12,8 +12,9 @@ namespace LiteSpec.Maintain.Validate.Repository;
 ///     copy-in UI Registry item list, every UI Registry item file on disk is registered in it, each
 ///     item's declared dependencies and registryDependencies match the imports
 ///     of its files, no UI Registry item file names a consumer product, and each starter
-///     template copy of a UI Registry item matches the UI Registry item, and each archetype of the
-///     record schema has exactly one default page template.
+///     template copy of a UI Registry item matches the UI Registry item, each archetype of the
+///     record schema has exactly one default page template, and each UI Registry item an extension owns
+///     is listed by that extension and depends only on core items and items of its own extension.
 /// </summary>
 /// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal sealed class RegistryValidator
@@ -185,6 +186,7 @@ internal sealed class RegistryValidator
             CheckCompleteness(registeredPaths);
             CheckTemplateMapping(parsedItems);
             CheckItemImports(parsedItems);
+            CheckExtensionItems(parsedItems);
             CheckStarterCopies(parsedItems);
             CheckShowcaseCoverage(parsedItems);
         }
@@ -219,6 +221,7 @@ internal sealed class RegistryValidator
         }
 
         CheckItemMeta(item, name);
+        var extension = ReadExtension(item, name);
         var defaultTemplateFor = ReadDefaultTemplate(item, name);
         var dependencies = ReadStringArray(item, "dependencies", name);
         var registryDependencies = ReadStringArray(item, "registryDependencies", name);
@@ -226,7 +229,7 @@ internal sealed class RegistryValidator
         if (!item.TryGetProperty("files", out var fileArray) || fileArray.ValueKind != JsonValueKind.Array || fileArray.GetArrayLength() == 0)
         {
             add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI registry item `{name}` names no files");
-            return new RegistryItemRecord(name, files, dependencies, registryDependencies, defaultTemplateFor);
+            return new RegistryItemRecord(name, files, dependencies, registryDependencies, defaultTemplateFor, extension);
         }
 
         foreach (var entry in fileArray.EnumerateArray())
@@ -260,7 +263,114 @@ internal sealed class RegistryValidator
             }
         }
 
-        return new RegistryItemRecord(name, files, dependencies, registryDependencies, defaultTemplateFor);
+        return new RegistryItemRecord(name, files, dependencies, registryDependencies, defaultTemplateFor, extension);
+    }
+
+    /// <summary>Reads the extension a UI Registry item belongs to from its meta object, reporting a field that is no text.</summary>
+    /// <param name="item">The registry item.</param>
+    /// <param name="name">The item name, for the diagnostic.</param>
+    /// <returns>The extension name, or null when the item is core or names no usable extension.</returns>
+    private string? ReadExtension(JsonElement item, string name)
+    {
+        if (!item.TryGetProperty("meta", out var meta) || meta.ValueKind != JsonValueKind.Object || !meta.TryGetProperty("extension", out var node))
+        {
+            return null;
+        }
+
+        if (node.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(node.GetString()))
+        {
+            Context.Add(RegistryRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"UI Registry item `{name}` holds `extension` that is no text");
+            return null;
+        }
+
+        return node.GetString();
+    }
+
+    /// <summary>Reads the extensions the manifest declares, each with the UI Registry items it lists in registryItems.</summary>
+    /// <returns>The listed item names by extension name, or null when the manifest cannot be read (its own checks report that).</returns>
+    private Dictionary<string, List<string>>? ReadExtensionItems()
+    {
+        var declared = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        if (!File.Exists(JoinRoot(Context.Root, LiteSpecHome.ManifestFile)))
+        {
+            return declared;
+        }
+
+        JsonObject manifest;
+        try
+        {
+            manifest = LiteSpecHome.ReadManifest(Context.Root);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or LiteSpec.Model.JsonTextException)
+        {
+            return null;
+        }
+
+        if (manifest["extensions"] is JsonObject extensions)
+        {
+            foreach (var (extension, node) in extensions)
+            {
+                declared[extension] = node is JsonObject entry ? ManifestValidator.JsonStrings(entry["registryItems"]) : [];
+            }
+        }
+
+        return declared;
+    }
+
+    /// <summary>
+    ///     Checks which UI Registry items each extension owns: an item names an extension the manifest declares, the
+    ///     extension lists that item and no other, and an item depends only on core items and on items of its own extension.
+    /// </summary>
+    /// <param name="items">The parsed registry items.</param>
+    private void CheckExtensionItems(List<RegistryItemRecord> items)
+    {
+        var declared = ReadExtensionItems();
+        if (declared is null)
+        {
+            return;
+        }
+
+        var add = Context.Add;
+        var byName = new Dictionary<string, RegistryItemRecord>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            byName.TryAdd(item.Name, item);
+        }
+
+        foreach (var item in items)
+        {
+            if (item.Extension is { } unknown && !declared.ContainsKey(unknown))
+            {
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.RegistryExtensionUnknown, $"UI Registry item `{item.Name}` names extension `{unknown}`, which the manifest does not declare");
+            }
+            else if (item.Extension is { } owner && !declared[owner].Contains(item.Name, StringComparer.Ordinal))
+            {
+                add(RegistryRelative, 1, MaintainerDiagnostics.Codes.RegistryExtensionListing, $"UI Registry item `{item.Name}` names extension `{owner}`, whose registryItems do not list it");
+            }
+
+            foreach (var dependency in item.RegistryDependencies)
+            {
+                if (byName.TryGetValue(dependency, out var target) && target.Extension is { } required && required != item.Extension)
+                {
+                    add(RegistryRelative, 1, MaintainerDiagnostics.Codes.RegistryExtensionDependency, $"UI Registry item `{item.Name}` depends on `{dependency}`, which extension `{required}` owns; an item depends only on core items and on items of its own extension");
+                }
+            }
+        }
+
+        foreach (var (extension, names) in declared)
+        {
+            foreach (var name in names)
+            {
+                if (!byName.TryGetValue(name, out var listed))
+                {
+                    add(LiteSpecHome.ManifestFile, 1, MaintainerDiagnostics.Codes.RegistryExtensionListing, $"extension `{extension}` lists UI Registry item `{name}`, which the registry does not hold");
+                }
+                else if (listed.Extension != extension)
+                {
+                    add(LiteSpecHome.ManifestFile, 1, MaintainerDiagnostics.Codes.RegistryExtensionListing, $"extension `{extension}` lists `{name}`, whose meta.extension is {(listed.Extension is { } other ? $"`{other}`" : "absent")}");
+                }
+            }
+        }
     }
 
     /// <summary>Reads the archetype a page template item is the default for (plan 5.4, the archetype-to-template mapping).</summary>
@@ -1076,5 +1186,6 @@ internal sealed class RegistryValidator
     /// <param name="Dependencies">The declared package dependencies, as written.</param>
     /// <param name="RegistryDependencies">The declared registry dependencies, as written.</param>
     /// <param name="DefaultTemplateFor">The archetype the item is the default page template for, or null.</param>
-    private sealed record RegistryItemRecord(string Name, List<RegistryFileRecord> Files, List<string> Dependencies, List<string> RegistryDependencies, string? DefaultTemplateFor);
+    /// <param name="Extension">The extension that owns the item, or null for a core item.</param>
+    private sealed record RegistryItemRecord(string Name, List<RegistryFileRecord> Files, List<string> Dependencies, List<string> RegistryDependencies, string? DefaultTemplateFor, string? Extension);
 }

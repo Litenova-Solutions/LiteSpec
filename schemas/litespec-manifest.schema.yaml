@@ -171,6 +171,9 @@ $defs:
   provisionId:
     type: string
     pattern: '^litespec/[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*#[a-z0-9]+(?:-[a-z0-9]+)*$'
+  registryItemName:
+    type: string
+    pattern: '^litespec-[a-z0-9]+(?:-[a-z0-9]+)*$'
   extension:
     type: object
     additionalProperties: false
@@ -201,6 +204,12 @@ $defs:
         uniqueItems: true
         items:
           $ref: '#/$defs/recordType'
+      registryItems:
+        description: The UI Registry items the extension owns. Only a project-scoped extension may list them.
+        type: array
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/registryItemName'
     allOf:
     - if:
         properties:
@@ -215,6 +224,13 @@ $defs:
         not:
           required:
           - applicableKinds
+    - if:
+        required:
+        - registryItems
+      then:
+        properties:
+          activationScope:
+            const: project
   uiBaseline:
     type: object
     additionalProperties: false

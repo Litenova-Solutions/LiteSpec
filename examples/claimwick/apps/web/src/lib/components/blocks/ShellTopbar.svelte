@@ -40,11 +40,11 @@
 <div class={cn('@container flex min-h-screen flex-col bg-background text-foreground', className)}>
 	<a
 		href="#main-content"
-		class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:start-2 focus:z-50 focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-sm focus:text-foreground focus:shadow-sm"
+		class="print:hidden sr-only focus:not-sr-only focus:absolute focus:top-2 focus:start-2 focus:z-50 focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-sm focus:text-foreground focus:shadow-sm"
 	>
 		{skipToContentLabel}
 	</a>
-	<header class="sticky top-0 z-10 w-full border-b bg-background">
+	<header class="sticky top-0 z-10 w-full border-b bg-background print:hidden">
 		<!-- At narrow width the navigation takes the second row and scrolls on its own; from the medium container up it shares the first row. -->
 		<div class="flex w-full max-w-7xl min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 min-h-14 @md:px-6">
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
@@ -90,7 +90,7 @@
 			{/if}
 		</div>
 	</header>
-	<main id="main-content" tabindex="-1" class="w-full max-w-7xl min-w-0 flex-1 p-4 @md:p-6">
+	<main id="main-content" tabindex="-1" class="w-full max-w-7xl min-w-0 flex-1 p-4 print:max-w-none @md:p-6">
 		{@render children()}
 	</main>
 </div>

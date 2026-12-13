@@ -75,6 +75,9 @@ internal static class MaintainerDiagnostics
         Codes.RecordSource,
         Codes.RecordUnknownReference,
         Codes.ReferenceExampleDeclaration,
+        Codes.RegistryExtensionDependency,
+        Codes.RegistryExtensionListing,
+        Codes.RegistryExtensionUnknown,
         Codes.SchemaId,
         Codes.SchemaInvalid,
         Codes.SchemaUnsupportedKeyword,
@@ -353,6 +356,15 @@ internal static class MaintainerDiagnostics
 
         /// <summary>A reference example declaration problem.</summary>
         public const string ReferenceExampleDeclaration = "REFERENCE_EXAMPLE_DECLARATION";
+
+        /// <summary>A core UI Registry item, or an item of another extension, that depends on an extension item it may not use.</summary>
+        public const string RegistryExtensionDependency = "REGISTRY_EXTENSION_DEPENDENCY";
+
+        /// <summary>An extension whose registryItems and the items meta.extension names disagree.</summary>
+        public const string RegistryExtensionListing = "REGISTRY_EXTENSION_LISTING";
+
+        /// <summary>A UI Registry item whose meta.extension names no extension the manifest declares.</summary>
+        public const string RegistryExtensionUnknown = "REGISTRY_EXTENSION_UNKNOWN";
 
         /// <summary>A schema $id that does not match its published location.</summary>
         public const string SchemaId = "SCHEMA_ID";

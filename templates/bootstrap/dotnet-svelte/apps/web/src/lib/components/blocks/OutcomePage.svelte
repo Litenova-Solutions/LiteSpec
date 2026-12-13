@@ -147,6 +147,7 @@
 							href={command.href}
 							type={command.href === undefined ? 'button' : undefined}
 							onclick={command.onclick}
+							disabled={command.disabled}
 							data-command={command.id}
 							data-primary={command.primary ? '' : undefined}
 							class="min-h-11 @md:min-h-8">{command.label}</Button

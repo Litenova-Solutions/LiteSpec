@@ -25,7 +25,7 @@ public sealed class AuditRoutesTests
         Assert.Equal(
             [
                 "/ screen/claimwick-app.home use-case/spending.list-expenses",
-                "/expenses screen/claimwick-app.expense-list use-case/spending.list-expenses,use-case/spending.submit-expense",
+                "/expenses screen/claimwick-app.expense-list use-case/spending.list-expenses",
                 "/expenses/new screen/claimwick-app.new-expense use-case/spending.submit-expense,use-case/spending.list-expenses",
                 "/reports screen/claimwick-app.report use-case/reporting.list-reimbursed-expenses,use-case/spending.export-expenses",
                 "/settings screen/claimwick-app.settings use-case/spending.change-receipt-threshold,use-case/spending.change-reminder-preference",

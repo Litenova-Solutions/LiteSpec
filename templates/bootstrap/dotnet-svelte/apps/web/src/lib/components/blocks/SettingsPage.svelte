@@ -1,6 +1,7 @@
 <script lang="ts" module>
 	import type { ComboboxOption } from './Combobox.svelte';
-	import type { FormEntryFormats, FormFieldsLabels } from './FormFields.svelte';
+	import type { DateTimeFieldConfig, FormEntryFormats, FormFieldLineItems, FormFieldUpload, FormFieldsLabels } from './FormFields.svelte';
+	import type { Snippet } from 'svelte';
 	import type { UnsavedChangesLabels } from './UnsavedChangesGuard.svelte';
 	import type { FormField, FormValue, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
 
@@ -14,9 +15,20 @@
 	export interface SettingsSection {
 		// The use case id of the command. It names the section, its Save button and its values.
 		command: string;
-		fields: readonly FormField[];
+		// The fields the section draws. A section with no fields draws only its body.
+		fields?: readonly FormField[];
 		// True when Save sends every field, booleans included. Otherwise a boolean applies at once through a switch.
 		saveAll?: boolean;
+	}
+
+	// What a section body receives: the section it is drawn in, whether it is busy, and a way to mark the section changed.
+	export interface SectionBodyContext {
+		sectionId: string;
+		// True while the section saves or a switch applies. The body disables its controls.
+		disabled: boolean;
+		saving: boolean;
+		// Makes the section count as changed, so its Save enables and the unsaved-changes guard asks before a leave.
+		markChanged: () => void;
 	}
 
 	// The part of a settings screen contract the template reads. The generated contract carries more fields.
@@ -35,6 +47,8 @@
 		saved: string;
 		// Shown while a switch of the section applies.
 		applying: string;
+		// Text of the Discard button. It draws only while the section is changed, and only when given.
+		discard?: string;
 	}
 
 	export interface SettingsPageLabels {
@@ -70,7 +84,7 @@
 		settingsHasSave,
 		settingsSectionAnchorOf
 	} from './layout-flow-helpers.js';
-	import { labelFor, readForcedState, validationErrorsOf } from './template-helpers.js';
+	import { labelFor, lineValidationsOf, payloadOf, readForcedState, routeBoundNamesOf, validationErrorsOf } from './template-helpers.js';
 
 	let {
 		contract,
@@ -82,9 +96,14 @@
 		state: stateProp = 'ready',
 		commands = [],
 		options = {},
+		uploads = {},
+		lineItems = {},
+		dateTimes = {},
 		backHref = undefined,
+		sectionBody = undefined,
 		onSave,
 		onChange,
+		onDiscard = undefined,
 		class: className = ''
 	}: {
 		contract: SettingsContract;
@@ -100,15 +119,26 @@
 		commands?: readonly TemplateCommand[] | undefined;
 		// The options of each reference field, by field name.
 		options?: Record<string, readonly ComboboxOption[]> | undefined;
+		// The upload of each file field, and the line configuration of each list, by field name.
+		uploads?: Record<string, FormFieldUpload> | undefined;
+		lineItems?: Record<string, FormFieldLineItems> | undefined;
+		dateTimes?: Record<string, DateTimeFieldConfig> | undefined;
 		backHref?: string | undefined;
+		// Route-owned content of each section, drawn after its fields. It receives the section id, so the route draws its own content for one section.
+		// When a body is given, every section draws Save, because the body may change any section.
+		sectionBody?: Snippet<[SectionBodyContext]> | undefined;
 		// Saves one section's draft. The route must not throw: it reports a refusal through refusals.
 		onSave: (sectionId: string, values: FormValues) => void | Promise<void>;
 		// Applies one boolean of a section that does not save all at once. A rejected change reverts the switch.
 		onChange: (sectionId: string, name: string, value: FormValue) => void | Promise<void>;
+		// Runs after Discard resets a section's draft to its saved value. The route resets the state its body holds.
+		onDiscard?: ((sectionId: string) => void) | undefined;
 		class?: string | undefined;
 	} = $props();
 
-	const sections = $derived(contract.settings.sections);
+	// A section as the page draws it: a section with no fields in the contract has an empty list.
+	type DrawnSection = SettingsSection & { fields: readonly FormField[] };
+	const sections = $derived<DrawnSection[]>(contract.settings.sections.map((section) => ({ ...section, fields: section.fields ?? [] })));
 
 	function copyOf(id: string): SettingsSectionLabels {
 		const copy = labels.sections[id];
@@ -124,8 +154,23 @@
 	}
 
 	let saved = $state<Record<string, FormValues>>(untrack(() => savedDraftsOf(values)));
-	// The sections whose draft differs from its saved value. The guard asks only while one is changed.
-	const changedIds = $derived(settingsChangedIds(sections, saved, values));
+	// A route-bound field takes no part in the unsaved-changes comparison, so both drafts drop it first.
+	function withoutRouteBound(drafts: Readonly<Record<string, FormValues>>): Record<string, FormValues> {
+		return Object.fromEntries(
+			sections.map((section) => {
+				const bound = routeBoundNamesOf(section.fields);
+				const draft = Object.entries(drafts[section.command] ?? {}).filter(([name]) => !bound.includes(name));
+				return [section.command, Object.fromEntries(draft)];
+			})
+		);
+	}
+	// The sections a body marked changed, until their save or discard.
+	let bodyChanged = $state<Record<string, boolean>>({});
+	// The sections whose draft differs from its saved value, or that a body marked changed. The guard asks only while one is changed.
+	const changedIds = $derived.by(() => {
+		const fieldChanged = settingsChangedIds(sections, withoutRouteBound(saved), withoutRouteBound(values));
+		return sections.map((section) => section.command).filter((id) => fieldChanged.includes(id) || bodyChanged[id] === true);
+	});
 	const dirty = $derived(changedIds.length > 0);
 
 	// A section always has a draft to bind its fields to.
@@ -181,27 +226,42 @@
 		return saveDone[id] === true && !changed ? copy.saved : '';
 	}
 
-	async function save(section: SettingsSection): Promise<void> {
+	async function save(section: DrawnSection): Promise<void> {
 		const id = section.command;
 		if (busyOf(id)) return;
 		const problems = validationErrorsOf(section.fields, values[id] ?? {}, labelOf, {
 			required: requiredText,
-			invalid: invalidText
+			invalid: invalidText,
+			lines: lineValidationsOf(lineItems)
 		});
 		localErrors = { ...localErrors, [id]: problems };
 		if (Object.keys(problems).length > 0) return;
 		busy = { ...busy, [id]: true };
 		saveDone = { ...saveDone, [id]: false };
 		try {
-			await onSave(id, $state.snapshot(values[id] ?? {}) as FormValues);
+			await onSave(id, payloadOf($state.snapshot(values[id] ?? {}) as FormValues));
 			// A refused draft stays changed, so the route's refusal is read after the save returns.
 			if (refusals[id] === undefined) {
 				saved = { ...saved, [id]: $state.snapshot(values[id] ?? {}) as FormValues };
+				bodyChanged = { ...bodyChanged, [id]: false };
 				saveDone = { ...saveDone, [id]: true };
 			}
 		} finally {
 			busy = { ...busy, [id]: false };
 		}
+	}
+
+	function markBodyChanged(id: string): void {
+		bodyChanged = { ...bodyChanged, [id]: true };
+	}
+
+	// Resets a section's fields to the saved draft, clears its messages and its body mark, then lets the route reset its body.
+	async function discard(id: string): Promise<void> {
+		if (busyOf(id)) return;
+		values[id] = $state.snapshot(saved[id] ?? {}) as FormValues;
+		localErrors = { ...localErrors, [id]: {} };
+		bodyChanged = { ...bodyChanged, [id]: false };
+		await onDiscard?.(id);
 	}
 
 	// A boolean of a section that does not save all at once applies when it changes.
@@ -247,6 +307,7 @@
 	 */
 	export function markSaved(sectionId: string): void {
 		saved = { ...saved, [sectionId]: $state.snapshot(values[sectionId] ?? {}) as FormValues };
+		bodyChanged = { ...bodyChanged, [sectionId]: false };
 	}
 
 	const errorCopy = $derived(labels.states.error);
@@ -254,44 +315,63 @@
 		'inline-flex h-11 shrink-0 items-center rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @2xl:h-auto @2xl:w-full @2xl:min-w-0 @2xl:rounded-lg @2xl:px-3 @2xl:py-2 @2xl:text-start @2xl:whitespace-normal [overflow-wrap:anywhere]';
 </script>
 
-{#snippet settingsSection(section: SettingsSection)}
+{#snippet settingsSection(section: DrawnSection)}
 	{@const id = section.command}
 	{@const copy = copyOf(id)}
 	{@const anchor = settingsSectionAnchorOf(id)}
 	{@const changed = changedIds.includes(id)}
 	{@const refusal = refusals[id]}
-	{@const hasSave = settingsHasSave(section)}
+	{@const hasSave = settingsHasSave(section) || sectionBody !== undefined}
+	{@const formId = `${anchor}-form`}
 	<div id={anchor} class="scroll-mt-20">
 		<Section title={copy.title} description={copy.description}>
-			<form
-				class="flex min-w-0 flex-col gap-group"
-				onsubmit={(event) => {
-					event.preventDefault();
-					void save(section);
-				}}
-				novalidate
-			>
+			<div class="flex min-w-0 flex-col gap-group">
 				{#if refusal !== undefined && refusal.field === undefined}
 					<Alert.Root variant="destructive">
 						<Alert.Description>{refusal.text}</Alert.Description>
 					</Alert.Root>
 				{/if}
-				<FormFields
-					fields={section.fields}
-					bind:values={values[id]}
-					errors={messagesOf(id)}
-					labels={labels.fields}
-					options={options}
-					{entryFormats}
-					moneyParts={labels.moneyParts}
-					disabled={busyOf(id) || applying[id] === true}
-					booleanControl={section.saveAll === true ? 'checkbox' : 'switch'}
-					idPrefix={`${anchor}-`}
-				/>
+				<!-- The body sits outside the form, so its buttons never submit the section. The Save button reaches the form by its id. -->
+				<form
+					id={formId}
+					class={cn('flex min-w-0 flex-col gap-group', section.fields.length === 0 && 'hidden')}
+					onsubmit={(event) => {
+						event.preventDefault();
+						void save(section);
+					}}
+					novalidate
+				>
+					<FormFields
+						fields={section.fields}
+						bind:values={values[id]}
+						errors={messagesOf(id)}
+						labels={labels.fields}
+						options={options}
+						{uploads}
+						{lineItems}
+						{dateTimes}
+						{entryFormats}
+						moneyParts={labels.moneyParts}
+						disabled={busyOf(id) || applying[id] === true}
+						booleanControl={section.saveAll === true ? 'checkbox' : 'switch'}
+						idPrefix={`${anchor}-`}
+					/>
+				</form>
+				{#if sectionBody !== undefined}
+					<div class="flex min-w-0 flex-col gap-group">
+						{@render sectionBody({
+							sectionId: id,
+							disabled: busyOf(id) || applying[id] === true,
+							saving: busyOf(id),
+							markChanged: () => markBodyChanged(id)
+						})}
+					</div>
+				{/if}
 				<div class="flex flex-wrap items-center gap-3">
 					{#if hasSave}
 						<Button
 							type="submit"
+							form={formId}
 							variant={changed ? 'default' : 'outline'}
 							disabled={!changed || busyOf(id) || applying[id] === true}
 							aria-busy={busyOf(id) || undefined}
@@ -300,9 +380,14 @@
 							{busyOf(id) ? copy.saving : copy.save}
 						</Button>
 					{/if}
+					{#if changed && copy.discard !== undefined}
+						<Button type="button" variant="ghost" disabled={busyOf(id) || applying[id] === true} onclick={() => void discard(id)} data-discard={id}>
+							{copy.discard}
+						</Button>
+					{/if}
 					<p role="status" class="min-w-0 text-sm text-muted-foreground">{statusOf(id, changed)}</p>
 				</div>
-			</form>
+			</div>
 		</Section>
 	</div>
 {/snippet}
@@ -324,6 +409,7 @@
 					href={command.href}
 					type={command.href === undefined ? 'button' : undefined}
 					onclick={command.onclick}
+					disabled={command.disabled}
 					data-command={command.id}>{command.label}</Button
 				>
 			{/each}

@@ -17,9 +17,16 @@ static class SettingsRoute
         parts.TemplateTypes.Add("SettingsPageLabels");
         parts.HelperTypes.AddRange(["FormValue", "FormValues", "TemplateState"]);
 
+        var bound = TemplateRoute.AddRouteBoundValues(parts, sections);
         parts.Body.Add("// Saves the draft of one section to its command. A refusal goes to the page through refusals.");
         parts.Body.Add("function save(sectionId: string, submitted: FormValues): void {");
-        parts.Body.Add("  // The route calls the command of sectionId here with the submitted values.");
+
+        if (bound)
+        {
+            parts.Body.Add("  const payload: FormValues = { ...submitted, ...fromRoute[sectionId] };");
+        }
+
+        parts.Body.Add(bound ? "  // The route calls the command of sectionId here with the payload." : "  // The route calls the command of sectionId here with the submitted values.");
         parts.Body.Add("}");
         parts.Body.Add("");
         parts.Body.Add("// Applies one switch of a section at once. A rejected change reverts the switch.");

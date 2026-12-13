@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  fileUnitsOf,
+  firstStepWithErrorOf,
   pillToChip,
   readinessPercent,
   resolveWizardStatus,
+  reviewFactsOf,
+  reviewLinesOf,
   stepProgressPercent,
   tabCountText,
   type ActionBannerPill,
@@ -173,5 +177,115 @@ describe('pillToChip', () => {
     const chip = pillToChip(pill({ href: '#open', onSelect }), 'info');
     expect(chip.href).toBe('#open');
     expect(chip.onSelect).toBe(onSelect);
+  });
+});
+
+describe('firstStepWithErrorOf', () => {
+  const wizardSteps = [
+    { id: 'trip', label: 'Trip', fields: ['title'] },
+    { id: 'lines', label: 'Lines', fields: ['lines'] }
+  ];
+
+  it('finds the step that asks a field, or a cell of a list the step asks', () => {
+    expect(firstStepWithErrorOf(wizardSteps, { title: 'required' })).toBe(0);
+    expect(firstStepWithErrorOf(wizardSteps, { 'lines.2.amount': 'bad amount' })).toBe(1);
+  });
+
+  it('returns -1 when no step asks an errored field', () => {
+    expect(firstStepWithErrorOf(wizardSteps, { other: 'unknown' })).toBe(-1);
+  });
+});
+
+describe('reviewFactsOf with a file and a list', () => {
+  const units = { B: 'bytes', KB: 'KB', MB: 'MB', GB: 'GB' };
+  const fields = [
+    { name: 'receipt', kind: 'file' as const, required: false, contentTypes: ['application/pdf'], maxSize: 5000000 },
+    {
+      name: 'lines',
+      kind: 'list' as const,
+      required: false,
+      item: {
+        name: 'line',
+        kind: 'object' as const,
+        required: false,
+        fields: [{ name: 'amount', kind: 'money' as const, required: true }]
+      }
+    }
+  ];
+  const steps = [
+    { id: 'answers', label: 'Answers', fields: ['receipt', 'lines'] },
+    { id: 'review', label: 'Review', fields: [] }
+  ];
+  const review = { yes: 'Yes', no: 'No', change: (label: string) => `Change ${label}` };
+
+  it('shows a file by its name and size text, and a list by its line count and its money total', () => {
+    const facts = reviewFactsOf({
+      steps,
+      fields,
+      values: {
+        receipt: { name: 'receipt.pdf', size: 2048, type: 'application/pdf' },
+        lines: [
+          { $lineId: 'line-1', amount: '0.10' },
+          { $lineId: 'line-2', amount: '0.20' }
+        ]
+      },
+      labels: {},
+      options: {},
+      review,
+      fileUnits: fileUnitsOf({ receipt: { labels: { units } } }),
+      lines: reviewLinesOf({
+        lines: {
+          currency: 'EUR',
+          totalColumn: 'amount',
+          review: { count: (count) => `${count} lines`, total: 'Total' }
+        }
+      }),
+      onChange: () => undefined
+    });
+    expect(facts.map((fact) => [fact.name, fact.label, fact.value])).toEqual([
+      ['receipt', 'receipt', 'receipt.pdf (2 KB)'],
+      ['lines', 'lines', '2 lines'],
+      ['lines.total', 'Total', { amount: '0.30', currency: 'EUR' }]
+    ]);
+  });
+
+  it('shows a file by its name alone without units, and gives no fact for a list with no review words', () => {
+    const facts = reviewFactsOf({
+      steps,
+      fields,
+      values: { receipt: { name: 'receipt.pdf', size: 2048, type: 'application/pdf' }, lines: [] },
+      labels: {},
+      options: {},
+      review,
+      onChange: () => undefined
+    });
+    expect(facts.map((fact) => [fact.name, fact.value])).toEqual([['receipt', 'receipt.pdf']]);
+  });
+
+  it('gives no answer for a file that is not held', () => {
+    const facts = reviewFactsOf({
+      steps,
+      fields,
+      values: { receipt: null, lines: [] },
+      labels: {},
+      options: {},
+      review,
+      onChange: () => undefined
+    });
+    expect(facts[0]?.value).toBeNull();
+  });
+
+  it('reviews no money total when the list names no total column', () => {
+    const facts = reviewFactsOf({
+      steps,
+      fields,
+      values: { lines: [{ $lineId: 'line-1', amount: '1.00' }] },
+      labels: {},
+      options: {},
+      review,
+      lines: reviewLinesOf({ lines: { currency: 'EUR', review: { count: (count) => `${count}`, total: 'Total' } } }),
+      onChange: () => undefined
+    });
+    expect(facts.map((fact) => fact.name)).toEqual(['receipt', 'lines']);
   });
 });

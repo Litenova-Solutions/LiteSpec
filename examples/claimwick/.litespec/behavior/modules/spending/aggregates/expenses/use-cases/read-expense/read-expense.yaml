@@ -10,7 +10,11 @@ fulfills:
 - requirement/approval.reimbursed-expenses-listed
 via:
 - module/reporting
+- entry-point/claimwick-app
 raises: []
+http:
+  method: GET
+  route: /api/expenses/{expenseId}
 inputs:
 - name: expense
   meaning: The expense to read.
@@ -33,6 +37,12 @@ outputs:
       - name: state
         meaning: The latest lifecycle state of the expense.
         type: text
+      - name: amount
+        meaning: Spending returns the exact amount of the expense with its ISO 4217 currency code.
+        type: money
+      - name: submittedAt
+        meaning: Spending returns the time the expense was submitted.
+        type: date-time
       - type: object
         fields:
         - name: approvedAt

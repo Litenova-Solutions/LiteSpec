@@ -5,7 +5,6 @@ summary: A manager clears one submitted expense by approving or refusing it.
 route: /expenses/{expenseId}/decision
 offers:
 - use-case/spending.approve-expense
-- use-case/spending.list-expenses
 - use-case/spending.read-expense
 - use-case/spending.refuse-expense
 serves:
@@ -21,3 +20,5 @@ states:
   shows: The page says the expense does not exist and links back to the expense record.
 - name: refused
   shows: The refusal sentence appears beside the branch the manager chose.
+- name: error
+  shows: The page says the expense could not be loaded and offers to try again.

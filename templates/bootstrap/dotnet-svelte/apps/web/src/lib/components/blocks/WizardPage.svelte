@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	import type { ComboboxOption } from './Combobox.svelte';
-	import type { FormFieldsLabels, FormEntryFormats } from './FormFields.svelte';
+	import type { DateTimeFieldConfig, FormFieldsLabels, FormEntryFormats, FormFieldLineItems, FormFieldUpload } from './FormFields.svelte';
 	import type { UnsavedChangesLabels } from './UnsavedChangesGuard.svelte';
 	import type { FormField, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
 	import type { MomentPattern } from './value-format.js';
@@ -68,13 +68,25 @@
 	import { wizardIsLastStep, wizardSubmitLabel } from './layout-flow-helpers.js';
 	import {
 		draftChanged,
-		fieldAnchorOf,
+		routeBoundNamesOf,
+		summaryTargetOf,
 		formErrorItemsOf,
 		labelFor,
+		lineCellOf,
+		lineValidationsOf,
+		messagesByFieldOf,
+		payloadOf,
 		readForcedState,
 		validationErrorsOf
 	} from './template-helpers.js';
-	import { firstStepWithErrorOf, reviewFactsOf, stepFieldsOf, stepIndexOf } from './workflow-helpers.js';
+	import {
+		fileUnitsOf,
+		firstStepWithErrorOf,
+		reviewFactsOf,
+		reviewLinesOf,
+		stepFieldsOf,
+		stepIndexOf
+	} from './workflow-helpers.js';
 
 	let {
 		contract,
@@ -88,6 +100,9 @@
 		state: stateProp = 'ready',
 		commands = [],
 		options = {},
+		uploads = {},
+		lineItems = {},
+		dateTimes = {},
 		backHref = undefined,
 		alert = undefined,
 		readiness = undefined,
@@ -111,6 +126,11 @@
 		commands?: readonly TemplateCommand[] | undefined;
 		// The options of each reference field, by field name.
 		options?: Record<string, readonly ComboboxOption[]> | undefined;
+		// The upload of each file field, and the line configuration of each list, by field name.
+		uploads?: Record<string, FormFieldUpload> | undefined;
+		lineItems?: Record<string, FormFieldLineItems> | undefined;
+		// The configuration of each date-time field, by field name.
+		dateTimes?: Record<string, DateTimeFieldConfig> | undefined;
 		backHref?: string | undefined;
 		// Drawn above the step list, such as a notice about the whole wizard.
 		alert?: Snippet | undefined;
@@ -126,7 +146,7 @@
 
 	// The draft as the wizard was first drawn. A save that keeps the page calls markSaved.
 	let initial = $state<FormValues>(untrack(() => $state.snapshot(values) as FormValues));
-	const dirty = $derived(draftChanged(initial, values));
+	const dirty = $derived(draftChanged(initial, values, routeBoundNamesOf(contract.form.fields)));
 
 	// The states this template draws. A forced state from the address is honored only when the contract allows it.
 	const drawable = $derived<readonly TemplateState[]>(
@@ -162,6 +182,7 @@
 	const messages = $derived({
 		required: labels.required ?? ((label: string) => `Enter ${label.toLowerCase()}`),
 		invalid: labels.invalid ?? ((label: string) => `${label} is not valid`),
+		lines: lineValidationsOf(lineItems),
 	});
 
 	// The refusal sits beside its field only on the step that asks that field; on another step it stands in the summary.
@@ -174,18 +195,17 @@
 	);
 	const stepErrors = $derived<Record<string, string>>(
 		Object.fromEntries(
-			Object.entries({ ...errors, ...localErrors }).filter(([name]) =>
-				currentFields.some((field) => field.name === name),
-			),
+			Object.entries({ ...errors, ...localErrors }).filter(([name]) => {
+				const cell = lineCellOf(name);
+				return currentFields.some((field) => field.name === name || field.name === cell?.field);
+			}),
 		),
 	);
 	const items = $derived(formErrorItemsOf(currentFields, stepErrors, refusalHere));
 	const summaryItems = $derived<ErrorSummaryItem[]>(
-		items.map((item) => ({ target: item.field === null ? null : fieldAnchorOf(item.field), text: item.text })),
+		items.map((item) => ({ target: summaryTargetOf(currentFields, item), text: item.text })),
 	);
-	const messageByField = $derived<Record<string, string>>(
-		Object.fromEntries(items.flatMap((item) => (item.field === null ? [] : [[item.field, item.text]]))),
-	);
+	const messageByField = $derived(messagesByFieldOf(items));
 
 	// The steps are the field names of every step, so the final submit checks each of them.
 	const stepFieldNames = $derived(steps.flatMap((step) => [...step.fields]));
@@ -230,7 +250,7 @@
 		}
 		busy = true;
 		try {
-			await onSubmit($state.snapshot(values) as FormValues);
+			await onSubmit(payloadOf($state.snapshot(values) as FormValues));
 		} finally {
 			busy = false;
 		}
@@ -250,6 +270,8 @@
 			values,
 			labels: labels.fields,
 			options,
+			fileUnits: fileUnitsOf(uploads),
+			lines: reviewLinesOf(lineItems),
 			review: labels.review,
 			onChange: (id) => goTo(steps.findIndex((step) => step.id === id)),
 		}),
@@ -318,6 +340,9 @@
 				errors={messageByField}
 				labels={labels.fields}
 				{options}
+				{uploads}
+				{lineItems}
+				{dateTimes}
 				{entryFormats}
 				moneyParts={labels.moneyParts}
 				disabled={locked}
@@ -351,6 +376,7 @@
 				href={command.href}
 				type={command.href === undefined ? 'button' : undefined}
 				onclick={command.onclick}
+				disabled={command.disabled}
 				data-command={command.id}>{command.label}</Button
 			>
 		{/each}

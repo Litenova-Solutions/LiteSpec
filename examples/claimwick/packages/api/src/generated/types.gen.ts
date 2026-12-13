@@ -37,6 +37,24 @@ export type ListExpensesData = {
   };
 };
 
+export type ReadExpenseData = {
+  path: {
+    expenseId: string;
+  };
+};
+
+export type ReadExpenseResponse = {
+  expenseId: string;
+  description: string;
+  state: string;
+  amount: Money;
+  submittedAt: string;
+  approval?: {
+    approvedAt: string;
+    approvedBy: string;
+  } | null;
+};
+
 export type ApproveExpenseData = {
   path: {
     expenseId: string;

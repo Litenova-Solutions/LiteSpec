@@ -1,5 +1,10 @@
 <script lang="ts">
 	import FormPage, { type FormContract, type FormPageLabels } from '#blocks/FormPage.svelte';
+	import type { DateTimeFieldConfig, FormFieldLineItems, FormFieldUpload } from '#blocks/FormFields.svelte';
+	import type { DateTimeInputLabels } from '#blocks/DateTimeInput.svelte';
+	import type { FileUploadHooks, FileUploadLabels } from '#blocks/FileUpload.svelte';
+	import type { UploadedFile } from '#blocks/file-upload-helpers.js';
+	import type { LineItemsEditorLabels } from '#blocks/LineItemsEditor.svelte';
 	import type { FormRefusal } from '#blocks/template-helpers.js';
 	import type { FormField, FormValues, TemplateCommand, TemplateState } from '#blocks/template-helpers.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -7,8 +12,18 @@
 
 	let { stress = false }: DemoProps = $props();
 
+	// The request the route names. The route fills it, so the form draws no control for it.
+	const requestField: FormField = {
+		name: 'request',
+		kind: 'id',
+		required: true,
+		identifies: 'aggregate/demo.request',
+		fromRoute: 'requestId'
+	};
+
 	// One field of every control kind the registry draws, in record order.
 	const fields: FormField[] = [
+		requestField,
 		{ name: 'title', kind: 'text', required: true },
 		{ name: 'email', kind: 'email', required: true },
 		{ name: 'amount', kind: 'decimal', required: true },
@@ -16,6 +31,7 @@
 		{ name: 'agreed', kind: 'boolean', required: true },
 		{ name: 'dueDate', kind: 'date', required: false },
 		{ name: 'sentAt', kind: 'date-time', required: false },
+		{ name: 'remindAt', kind: 'date-time', required: false },
 		{ name: 'duration', kind: 'duration', required: false },
 		{ name: 'priority', kind: 'choice', required: true, choices: ['low', 'normal', 'high'] },
 		{
@@ -48,14 +64,144 @@
 				{ name: 'zip', kind: 'text', required: false }
 			]
 		},
-		{ name: 'lines', kind: 'list', required: false },
+		{
+			name: 'lines',
+			kind: 'list',
+			required: false,
+			item: {
+				name: 'line',
+				kind: 'object',
+				required: false,
+				fields: [
+					{ name: 'description', kind: 'text', required: true },
+					{ name: 'quantity', kind: 'integer', required: true },
+					{ name: 'amount', kind: 'money', required: true }
+				]
+			}
+		},
 		{ name: 'file', kind: 'file', required: false, contentTypes: ['application/pdf'], maxSize: 5_000_000 }
 	];
+
+	const fileLabels: FileUploadLabels = {
+		choose: 'Choose file',
+		replace: 'Replace file',
+		remove: 'Remove file',
+		cancel: 'Cancel upload',
+		open: 'Open document',
+		undo: 'Undo',
+		drop: 'or drop a file here',
+		dropActive: 'Release to upload this file',
+		noFile: 'No file chosen',
+		units: { B: 'bytes', KB: 'KB', MB: 'MB', GB: 'GB' },
+		uploading: (percent) => `Uploading, ${percent} percent`,
+		done: 'Upload complete',
+		uploadFailed: 'The file could not be uploaded. Try again.',
+		wrongType: (accepted) => `The selected file must be one of: ${accepted}.`,
+		tooLarge: (maxSize) => `The selected file must be smaller than ${maxSize}.`,
+		tooSmall: (minSize) => `The selected file must be larger than ${minSize}.`,
+		empty: 'The selected file is empty.',
+		removed: (name) => `${name} removed.`
+	};
+
+	// The upload resolves after about one second, with progress in quarters.
+	function resolvingUpload(file: File, hooks: FileUploadHooks): Promise<UploadedFile> {
+		return new Promise<UploadedFile>((resolve) => {
+			let fraction = 0;
+			const timer = setInterval(() => {
+				fraction = Math.min(1, fraction + 0.25);
+				hooks.onProgress(fraction);
+				if (fraction < 1) return;
+				clearInterval(timer);
+				resolve({ name: file.name, size: file.size, type: file.type, id: `stored-${file.name}` });
+			}, 250);
+			hooks.signal.addEventListener('abort', () => clearInterval(timer));
+		});
+	}
+
+	const uploads: Record<string, FormFieldUpload> = {
+		file: { upload: resolvingUpload, labels: fileLabels, locale: 'en' }
+	};
+
+	const lineLabels: Omit<LineItemsEditorLabels, 'columns'> = {
+		caption: 'Lines',
+		cellName: (header, line) => `${header}, line ${line}`,
+		add: 'Add line',
+		remove: (line) => `Remove line ${line}`,
+		moveUp: (line) => `Move line ${line} up`,
+		moveDown: (line) => `Move line ${line} down`,
+		total: 'Total',
+		debit: 'Debit',
+		credit: 'Credit',
+		difference: 'Difference',
+		balanced: 'Balanced',
+		outOfBalance: (amount) => `Out of balance by ${amount}`,
+		skipped: (count) => `${count} amounts are not counted`,
+		errors: {
+			required: 'Enter a value',
+			'invalid-amount': 'Enter an amount, such as 12.50',
+			'too-many-decimals': 'This currency has fewer decimals',
+			negative: 'Enter a positive amount',
+			'invalid-quantity': 'Enter a whole number above zero'
+		},
+		removed: (line) => `Line ${line} removed`,
+		undo: 'Undo',
+		empty: 'No lines yet.',
+		maxReached: (max) => `At most ${max} lines`,
+		choose: 'Choose',
+		none: 'No amount'
+	};
+
+	const lineItems: Record<string, FormFieldLineItems> = {
+		lines: { currency: 'EUR', totalColumn: 'amount', labels: lineLabels, locale: 'en-GB' }
+	};
+
+	// The reminder time, as in the form fields demo: Europe/Amsterdam or America/New_York.
+	const reminderLabels: DateTimeInputLabels = {
+		date: 'Date',
+		time: 'Time',
+		zone: 'Time zone',
+		calendar: 'Open calendar',
+		clear: 'Clear date',
+		dateInvalid: 'Enter a date as YYYY-MM-DD',
+		incomplete: 'Enter both a date and a time',
+		resolved: 'Resolves to',
+		gap: 'This wall time does not exist in the chosen zone. Choose another time.',
+		overlap: 'This wall time happens twice in the chosen zone. Choose which one applies.',
+		earlier: 'First time',
+		later: 'Second time',
+		timeWords: {
+			invalid: 'Enter a time such as 09:30',
+			increase: 'Later by 15 minutes',
+			decrease: 'Earlier by 15 minutes',
+			am: 'a.m.',
+			pm: 'p.m.'
+		}
+	};
+
+	const dateTimes: Record<string, DateTimeFieldConfig> = {
+		remindAt: {
+			zones: [
+				{ id: 'Europe/Amsterdam', label: 'Amsterdam' },
+				{ id: 'America/New_York', label: 'New York' }
+			],
+			zone: 'Europe/Amsterdam',
+			hourCycle: 24,
+			labels: reminderLabels
+		}
+	};
 
 	const contract: FormContract = {
 		form: { command: 'demo.submit-form', fields },
 		states: ['ready', 'submitting', 'refused', 'error', 'forbidden']
 	};
+
+	// The same command with its route-bound field alone: a form with nothing for the reader to set.
+	const routeOnlyContract: FormContract = {
+		form: { command: 'demo.submit-form', fields: [requestField] },
+		states: contract.states
+	};
+	let onlyRouteBound = $state(false);
+	const shownContract = $derived(onlyRouteBound ? routeOnlyContract : contract);
 
 	const owners = [
 		{ value: 'EMP-101', label: 'Ava Brandt' },
@@ -72,6 +218,7 @@
 		description: 'One form with every control the page draws, in record order.',
 		back: 'Back to requests',
 		fields: {
+			request: { label: 'Request' },
 			title: { label: longLabel, hint: 'A short name for the request.' },
 			email: { label: 'Work email', placeholder: 'name@example.com' },
 			amount: { label: 'Amount', hint: 'Decimal text, without a currency sign.' },
@@ -79,6 +226,7 @@
 			agreed: { label: 'I confirm the details are correct' },
 			dueDate: { label: 'Due date' },
 			sentAt: { label: 'Sent at' },
+			remindAt: { label: 'Reminder', hint: 'Sent at this wall time in the chosen zone.' },
 			duration: { label: 'Duration', hint: 'Such as PT2H for two hours.' },
 			priority: { label: 'Priority', choices: { low: 'Low', normal: 'Normal', high: 'High' } },
 			region: { label: 'Region', placeholder: 'Choose a region' },
@@ -89,7 +237,10 @@
 			address: { label: 'Address' },
 			'address.city': { label: 'City' },
 			'address.zip': { label: 'Postcode' },
-			lines: { label: 'Lines' },
+			lines: { label: 'Expense lines' },
+			'lines.description': { label: 'Description' },
+			'lines.quantity': { label: 'Quantity' },
+			'lines.amount': { label: 'Amount' },
 			file: { label: 'Supporting file' }
 		},
 		moneyParts: { amount: 'Amount', currency: 'Currency' },
@@ -121,6 +272,7 @@
 	const states: readonly TemplateState[] = ['ready', 'submitting', 'refused', 'error', 'forbidden'];
 	let chosen = $state<TemplateState>('ready');
 	let values = $state<FormValues>({
+		request: '',
 		title: '',
 		email: '',
 		amount: '',
@@ -128,6 +280,7 @@
 		agreed: false,
 		dueDate: '',
 		sentAt: '',
+		remindAt: '',
 		duration: '',
 		priority: '',
 		region: '',
@@ -137,8 +290,8 @@
 		owner: '',
 		'address.city': '',
 		'address.zip': '',
-		lines: '',
-		file: ''
+		lines: [],
+		file: null
 	});
 	let form = $state<{ guard: (proceed: () => void) => void; markSaved: () => void } | undefined>(undefined);
 	let status = $state('');
@@ -163,19 +316,28 @@
 		>
 	{/each}
 	<Button size="sm" variant="outline" onclick={() => form?.guard(() => (status = 'Left the page.'))}>Leave the page</Button>
+	<Button
+		size="sm"
+		variant={onlyRouteBound ? 'default' : 'outline'}
+		aria-pressed={onlyRouteBound}
+		onclick={() => (onlyRouteBound = !onlyRouteBound)}>Only the route-bound field</Button
+	>
 </div>
 
 <div class="mt-3">
 	<FormPage
 		bind:this={form}
-		{contract}
-		entryFormats={{ money: 'code-and-the-currency-s-own-decimals' }}
+		contract={shownContract}
+		entryFormats={{ money: 'code-and-the-currency-s-own-decimals', moment: 'a-time-with-the-zone-on-every-value' }}
 		{labels}
 		bind:values
 		{refusal}
 		state={chosen}
 		{commands}
 		options={{ owner: owners }}
+		{uploads}
+		{lineItems}
+		{dateTimes}
 		{onSubmit}
 	/>
 </div>

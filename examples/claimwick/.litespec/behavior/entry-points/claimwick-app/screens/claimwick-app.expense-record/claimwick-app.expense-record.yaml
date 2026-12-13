@@ -4,15 +4,11 @@ title: Expense Record
 summary: A reader sees one expense with its state and the actions that state permits.
 route: /expenses/{expenseId}
 offers:
-- use-case/spending.approve-expense
 - use-case/spending.attach-receipt
-- use-case/spending.list-expenses
 - use-case/spending.read-expense
-- use-case/spending.refuse-expense
 - use-case/spending.reimburse-expense
 serves:
 - step/submit-and-reimburse.attach-receipt
-- step/submit-and-reimburse.decide-expense
 - step/submit-and-reimburse.reimburse-expense
 fulfills:
 - requirement/ui-focus-indicator

@@ -10,6 +10,8 @@ Each extension page states its activation criterion and whether it applies to th
 
 List each selection in `selectedExtensions` in `.litespec/project.yaml`, with the criterion it met. The manifest repeats each activation scope, replacement list, and switched-on record type where checks read it.
 
+An extension with project activation can own UI Registry items, which it lists in `registryItems` in the manifest. `litespec ui registry add` installs those items only after the project selects the extension.
+
 ## Project Extensions
 
 Selected once for the whole project:

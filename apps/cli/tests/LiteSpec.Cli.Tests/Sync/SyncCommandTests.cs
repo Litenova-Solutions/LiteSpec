@@ -211,6 +211,76 @@ public sealed class SyncCommandTests
         Assert.Contains("    archetype: \"\",\n    template: \"PageFrame\",\n", text, StringComparison.Ordinal);
     }
 
+    /// <summary>An id field the route names by its aggregate's parameter is route-bound, and the other field the caller sets is not.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RouteBindsTheIdFieldOfTheAggregateItsParameterNames()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        ReplaceFrontends(temp.Path);
+        MakeBrowserEntryPoint(temp.Path);
+        WriteFormScreen(temp.Path, "/loans/{loanId}/extend", "use-case/lending.extend-loan");
+
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
+
+        var text = File.ReadAllText(ScreenContractsFile(temp.Path));
+        Assert.Contains("{ name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\", fromRoute: \"loanId\" },", text);
+        Assert.Contains("{ name: \"days\", kind: \"integer\", required: true },", text);
+    }
+
+    /// <summary>A route with no parameter named after the aggregate binds no field.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RouteWithNoParameterForTheAggregateBindsNoField()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        ReplaceFrontends(temp.Path);
+        MakeBrowserEntryPoint(temp.Path);
+        WriteFormScreen(temp.Path, "/loans/extend", "use-case/lending.extend-loan");
+
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
+
+        var text = File.ReadAllText(ScreenContractsFile(temp.Path));
+        Assert.Contains("{ name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\" },", text);
+        Assert.DoesNotContain("fromRoute", text);
+    }
+
+    /// <summary>A route parameter that names one aggregate does not bind an id field that identifies another.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RouteBindsNoIdFieldOfAnotherAggregate()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        ReplaceFrontends(temp.Path);
+        MakeBrowserEntryPoint(temp.Path);
+        WriteFormScreen(temp.Path, "/loans/{loanId}/borrow", "use-case/lending.borrow-copy");
+
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
+
+        var text = File.ReadAllText(ScreenContractsFile(temp.Path));
+        Assert.Contains("{ name: \"copyId\", kind: \"id\", required: true, identifies: \"aggregate/lending.copy\" },", text);
+        Assert.DoesNotContain("fromRoute", text);
+    }
+
+    /// <summary>A command with two id fields that identify one aggregate binds neither, since the route cannot tell which one it names.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RouteBindsNeitherOfTwoIdFieldsOfOneAggregate()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        ReplaceFrontends(temp.Path);
+        MakeBrowserEntryPoint(temp.Path);
+        WriteCompareLoans(temp.Path);
+        WriteFormScreen(temp.Path, "/loans/{loanId}/compare", "use-case/lending.compare-loans");
+
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
+
+        var text = File.ReadAllText(ScreenContractsFile(temp.Path));
+        Assert.Contains("{ name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\" },", text);
+        Assert.Contains("{ name: \"otherLoanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\" },", text);
+        Assert.DoesNotContain("fromRoute", text);
+    }
+
     /// <summary>Sync --check exits 1 naming the contract file when a template line names another template than the UI Registry maps, and a resync clears it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -506,6 +576,70 @@ public sealed class SyncCommandTests
                     generated: packages/api/src/generated
                 """,
                 StringComparison.Ordinal));
+    }
+
+    /// <summary>Writes a form screen at a route that offers one use case.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="route">The screen route.</param>
+    /// <param name="useCase">The use case the screen offers.</param>
+    static void WriteFormScreen(string root, string route, string useCase)
+    {
+        var folder = Path.Combine(root, ".litespec", "behavior", "entry-points", "library-app", "screens", "form-screen");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "form-screen.yaml"),
+            $"""
+            type: screen
+            id: screen/library-app.form-screen
+            title: Form Screen
+            summary: A reader submits one form.
+            route: {route}
+            archetype: form
+            offers:
+            - {useCase}
+            """);
+    }
+
+    /// <summary>Writes a command that takes two loan identifiers, so the route cannot tell which one it names.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    static void WriteCompareLoans(string root)
+    {
+        var folder = Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "compare-loans");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "compare-loans.yaml"),
+            """
+            type: use-case
+            id: use-case/lending.compare-loans
+            title: Compare loans
+            summary: A reader compares two of their loans.
+            kind: command
+            access:
+              grant: permission/borrow-copy
+              tenant: own
+            via:
+            - entry-point/library-app
+            inputs:
+            - name: loanId
+              meaning: The loan the reader compares.
+              type: id
+              identifies: aggregate/lending.loan
+              required: true
+              origin: caller
+              classification: internal
+            - name: otherLoanId
+              meaning: The loan the reader compares it with.
+              type: id
+              identifies: aggregate/lending.loan
+              required: true
+              origin: caller
+              classification: internal
+            idempotency:
+              mode: none
+              reason: Each call only reads the two loans.
+            audit:
+              exemptBecause: Comparing loans changes nothing.
+            """);
     }
 
     /// <summary>Writes a screen offering the list-loans use case, so the capabilities table has one route.</summary>

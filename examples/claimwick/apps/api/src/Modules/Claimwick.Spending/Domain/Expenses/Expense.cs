@@ -13,13 +13,14 @@ namespace Claimwick.Spending.Domain.Expenses;
 /// <implements>aggregate/spending.expense</implements>
 internal sealed partial class Expense : AggregateRoot<ExpenseId>
 {
-    private Expense(ExpenseId id, Guid employeeId, string description, Money total, ReceiptId? receiptId)
+    private Expense(ExpenseId id, Guid employeeId, string description, Money total, ReceiptId? receiptId, DateTimeOffset submittedAt)
     {
         Id = id;
         EmployeeId = employeeId;
         Description = description;
         Total = total;
         ReceiptId = receiptId;
+        SubmittedAt = submittedAt;
         State = new ExpenseSubmittedState();
     }
 
@@ -31,6 +32,9 @@ internal sealed partial class Expense : AggregateRoot<ExpenseId>
 
     /// <summary>The exact amount with its currency.</summary>
     public Money Total { get; }
+
+    /// <summary>The moment the employee submitted the expense.</summary>
+    public DateTimeOffset SubmittedAt { get; }
 
     /// <summary>The attached receipt, when one is attached.</summary>
     public ReceiptId? ReceiptId { get; private set; }

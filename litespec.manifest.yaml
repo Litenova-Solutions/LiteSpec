@@ -22,6 +22,7 @@ shapes:
     - docs/core/backend-architecture.md
     - docs/core/backend-domain.md
     - docs/core/backend-application.md
+# An extension with activationScope project may list registryItems: the UI Registry items it owns, which registry add installs only when a project selects it.
 extensions:
   delivery:
     path: docs/ext/delivery.md

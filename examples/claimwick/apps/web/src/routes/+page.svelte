@@ -6,10 +6,13 @@
 
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import PageFrame from "#lib/components/blocks/PageFrame.svelte";
+  import HomePage, { type HomePageLabels } from "#lib/components/blocks/HomePage.svelte";
   import DataTable from "#lib/components/blocks/DataTable.svelte";
-  import { Button } from "#lib/components/ui/button/index.js";
+  import Section from "#lib/components/blocks/Section.svelte";
   import type { DataTableColumn } from "#lib/components/blocks/table-helpers.js";
+  import type { QueueListSection } from "#lib/components/blocks/QueueList.svelte";
+  import type { TemplateCommand, TemplateState } from "#lib/components/blocks/template-helpers.js";
+  import { cellTextOf } from "#lib/components/blocks/value-format.js";
   import {
     listExpensesQueryOptions,
     toListExpensesRows,
@@ -17,7 +20,9 @@
   import type { ListExpensesRow } from "#lib/modules/spending/index.ts";
   import { resolve } from "$app/paths";
   import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
+  import { entryPointFormats, screens } from "#lib/app/screen-contracts.generated.ts";
 
+  const contract = screens["screen/claimwick-app.home"];
   const words = readerWords();
   const screen = $derived(words.current.screens["home"]);
 
@@ -26,24 +31,61 @@
   const waitingRows = $derived(toListExpensesRows(waiting.data?.expenses ?? []));
   const reimbursedRows = $derived(toListExpensesRows(reimbursed.data?.expenses ?? []));
 
-  const columns = $derived<DataTableColumn<ListExpensesRow>[]>([
-    { id: "submittedAt", header: screen.columns.submittedAt, accessor: (row) => row.submittedAt },
-    { id: "description", header: screen.columns.description, accessor: (row) => row.description },
-    {
-      id: "amount",
-      header: screen.columns.amount,
-      accessor: (row) => `${row.amount.amount} ${row.amount.currency}`,
-      align: "right",
-    },
-  ]);
-
-  const frameState = $derived(
+  const shown = $derived<TemplateState>(
     waiting.isPending || reimbursed.isPending
       ? "loading"
       : waiting.isError || reimbursed.isError
         ? "error"
-        : "ready",
+        : waitingRows.length === 0 && reimbursedRows.length === 0
+          ? "empty"
+          : "ready",
   );
+
+  const queues = $derived<QueueListSection[]>([
+    {
+      id: "waiting",
+      label: screen.waiting.title,
+      emptyText: screen.waiting.empty,
+      items: waitingRows.map((row) => ({
+        id: row.expenseId,
+        title: row.description,
+        meta: cellTextOf("date-time", row.submittedAt, entryPointFormats),
+        amountText: cellTextOf("money", row.amount, entryPointFormats),
+        href: resolve("/expenses/[expenseId]", { expenseId: row.expenseId }),
+      })),
+    },
+  ]);
+
+  const columns = $derived<DataTableColumn<ListExpensesRow>[]>([
+    {
+      id: "submittedAt",
+      header: screen.columns.submittedAt,
+      kind: "date-time",
+      accessor: (row) => cellTextOf("date-time", row.submittedAt, entryPointFormats),
+    },
+    { id: "description", header: screen.columns.description, kind: "text", accessor: (row) => row.description },
+    {
+      id: "amount",
+      header: screen.columns.amount,
+      kind: "money",
+      accessor: (row) => cellTextOf("money", row.amount, entryPointFormats),
+    },
+  ]);
+
+  const labels = $derived<HomePageLabels>({
+    title: screen.title,
+    description: screen.description,
+    attention: screen.attention,
+    queues: screen.queue,
+    retry: screen.retry,
+    states: screen.states,
+  });
+
+  const commands: TemplateCommand[] = [
+    { id: "new-expense", label: screen.primary, href: resolve("/expenses/new"), primary: true },
+    { id: "reports", label: screen.links.reports, href: resolve("/reports") },
+    { id: "settings", label: screen.links.settings, href: resolve("/settings") },
+  ];
 
   function retry(): void {
     void waiting.refetch();
@@ -56,44 +98,27 @@
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<PageFrame
-  title={screen.title}
-  description={screen.description}
-  state={frameState}
-  errorMessage={screen.failed}
+{#snippet reimbursedTable()}
+  <Section title={screen.reimbursed.title}>
+    <DataTable
+      rows={reimbursedRows}
+      {columns}
+      caption={screen.reimbursed.title}
+      getRowId={(row) => row.expenseId}
+      rowHref={(row) => resolve("/expenses/[expenseId]", { expenseId: row.expenseId })}
+      emptyTitle={screen.reimbursed.title}
+      emptyDescription={screen.reimbursed.empty}
+    />
+  </Section>
+{/snippet}
+
+<HomePage
+  {contract}
+  entryFormats={entryPointFormats}
+  {labels}
+  state={shown}
+  {commands}
+  {queues}
+  content={reimbursedTable}
   onRetry={retry}
->
-  {#snippet actions()}
-    <Button href={resolve("/expenses/new")}>{screen.primary}</Button>
-    <Button variant="outline" href={resolve("/reports")}>{screen.links.reports}</Button>
-    <Button variant="outline" href={resolve("/settings")}>{screen.links.settings}</Button>
-  {/snippet}
-  {#snippet children()}
-    <section class="grid gap-6">
-      <div class="grid gap-3">
-        <h2 class="text-base font-medium">{screen.waiting.title}</h2>
-        <DataTable
-          rows={waitingRows}
-          {columns}
-          caption={screen.waiting.title}
-          getRowId={(row) => row.expenseId}
-          rowHref={(row) => resolve("/expenses/[expenseId]", { expenseId: row.expenseId })}
-          emptyTitle={screen.waiting.title}
-          emptyDescription={screen.waiting.empty}
-        />
-      </div>
-      <div class="grid gap-3">
-        <h2 class="text-base font-medium">{screen.reimbursed.title}</h2>
-        <DataTable
-          rows={reimbursedRows}
-          {columns}
-          caption={screen.reimbursed.title}
-          getRowId={(row) => row.expenseId}
-          rowHref={(row) => resolve("/expenses/[expenseId]", { expenseId: row.expenseId })}
-          emptyTitle={screen.reimbursed.title}
-          emptyDescription={screen.reimbursed.empty}
-        />
-      </div>
-    </section>
-  {/snippet}
-</PageFrame>
+/>

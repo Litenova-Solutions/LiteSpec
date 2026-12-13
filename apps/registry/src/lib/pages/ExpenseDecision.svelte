@@ -1,6 +1,8 @@
 <script lang="ts">
 	import WorkbenchPage, { type WorkbenchContract, type WorkbenchPageLabels, type WorkbenchRecord, type WorkbenchRefusal } from '#blocks/WorkbenchPage.svelte';
 	import type { FormValues } from '#blocks/template-helpers.js';
+	import DocumentViewer from '#blocks/DocumentViewer.svelte';
+	import { documentLabels, receipt } from './DetailExpense.svelte';
 	import type { GalleryState } from './gallery.js';
 
 	let { state: stateProp = 'ready' }: { state?: GalleryState } = $props();
@@ -121,4 +123,8 @@
 	options={{ expense: expenseOptions }}
 	backHref="#expenses"
 	onDecide={() => undefined}
-/>
+>
+	{#snippet documentBody()}
+		<DocumentViewer document={receipt} labels={documentLabels} />
+	{/snippet}
+</WorkbenchPage>

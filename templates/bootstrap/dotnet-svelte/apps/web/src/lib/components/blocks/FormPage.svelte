@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	import type { ComboboxOption } from './Combobox.svelte';
-	import type { FormFieldsLabels, FormEntryFormats } from './FormFields.svelte';
+	import type { DateTimeFieldConfig, FormFieldsLabels, FormEntryFormats, FormFieldLineItems, FormFieldUpload } from './FormFields.svelte';
 	import type { UnsavedChangesLabels } from './UnsavedChangesGuard.svelte';
 	import type { FormField, FormRefusal, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
 
@@ -45,10 +45,15 @@
 	import UnsavedChangesGuard from './UnsavedChangesGuard.svelte';
 	import {
 		draftChanged,
-		fieldAnchorOf,
+		drawnFieldsOf,
+		summaryTargetOf,
 		formErrorItemsOf,
 		labelFor,
+		lineValidationsOf,
+		messagesByFieldOf,
+		payloadOf,
 		readForcedState,
+		routeBoundNamesOf,
 		validationErrorsOf
 	} from './template-helpers.js';
 
@@ -62,6 +67,9 @@
 		state: stateProp = 'ready',
 		commands = [],
 		options = {},
+		uploads = {},
+		lineItems = {},
+		dateTimes = {},
 		review = undefined,
 		onSubmit,
 		documentTitle = undefined,
@@ -78,6 +86,11 @@
 		commands?: readonly TemplateCommand[] | undefined;
 		// The options of each reference field, by field name.
 		options?: Record<string, readonly ComboboxOption[]> | undefined;
+		// The upload of each file field, and the line configuration of each list, by field name.
+		uploads?: Record<string, FormFieldUpload> | undefined;
+		lineItems?: Record<string, FormFieldLineItems> | undefined;
+		// The configuration of each date-time field, by field name.
+		dateTimes?: Record<string, DateTimeFieldConfig> | undefined;
 		review?: Snippet | undefined;
 		onSubmit: (values: FormValues) => void | Promise<void>;
 		// Builds the document title from the page title. Without it the template sets no title.
@@ -88,7 +101,8 @@
 
 	// The draft as the form was first drawn. A save that keeps the page calls markSaved.
 	let initial = $state<FormValues>(untrack(() => $state.snapshot(values) as FormValues));
-	const dirty = $derived(draftChanged(initial, values));
+	// A route-bound field takes no part in the unsaved-changes comparison: the route fills it, not the reader.
+	const dirty = $derived(draftChanged(initial, values, routeBoundNamesOf(contract.form.fields)));
 
 	// The states this template draws. A forced state from the address is honored only when the contract allows it.
 	const drawable = $derived<readonly TemplateState[]>(
@@ -112,6 +126,7 @@
 	let attempt = $state(0);
 
 	const fields = $derived(contract.form.fields);
+	const drawnFields = $derived(drawnFieldsOf(fields));
 	const requiredText = $derived(labels.required ?? ((label: string) => `Enter ${label.toLowerCase()}`));
 	const invalidText = $derived(labels.invalid ?? ((label: string) => `${label} is not valid`));
 
@@ -123,24 +138,23 @@
 		formErrorItemsOf(fields, { ...errors, ...localErrors }, refusal)
 	);
 	const summaryItems = $derived<ErrorSummaryItem[]>(
-		items.map((item) => ({ target: item.field === null ? null : fieldAnchorOf(item.field), text: item.text }))
+		items.map((item) => ({ target: summaryTargetOf(fields, item), text: item.text }))
 	);
-	const messageByField = $derived<Record<string, string>>(
-		Object.fromEntries(items.flatMap((item) => (item.field === null ? [] : [[item.field, item.text]])))
-	);
+	const messageByField = $derived(messagesByFieldOf(items));
 
 	async function submit(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
 		if (locked) return;
 		localErrors = validationErrorsOf(fields, values, labelOf, {
 			required: requiredText,
-			invalid: invalidText
+			invalid: invalidText,
+			lines: lineValidationsOf(lineItems)
 		});
 		attempt += 1;
 		if (Object.keys(localErrors).length > 0) return;
 		busy = true;
 		try {
-			await onSubmit($state.snapshot(values) as FormValues);
+			await onSubmit(payloadOf($state.snapshot(values) as FormValues));
 		} finally {
 			busy = false;
 		}
@@ -200,18 +214,23 @@
 					</div>
 				{/if}
 
-				<div data-region="field-groups">
-					<FormFields
-						{fields}
-						bind:values
-						errors={messageByField}
-						labels={labels.fields}
-						{options}
-						{entryFormats}
-						moneyParts={labels.moneyParts}
-						disabled={locked}
-					/>
-				</div>
+				{#if drawnFields.length > 0}
+					<div data-region="field-groups">
+						<FormFields
+							{fields}
+							bind:values
+							errors={messageByField}
+							labels={labels.fields}
+							{options}
+							{uploads}
+							{lineItems}
+							{dateTimes}
+							{entryFormats}
+							moneyParts={labels.moneyParts}
+							disabled={locked}
+						/>
+					</div>
+				{/if}
 
 				{#if review !== undefined}
 					<div data-region="review">
@@ -229,6 +248,7 @@
 							href={command.href}
 							type={command.href === undefined ? 'button' : undefined}
 							onclick={command.onclick}
+							disabled={command.disabled}
 							data-command={command.id}>{command.label}</Button
 						>
 					{/each}

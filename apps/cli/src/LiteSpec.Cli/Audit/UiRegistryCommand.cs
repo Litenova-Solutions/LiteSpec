@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.CommandLine;
+using LiteSpec.Model;
 using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Audit;
@@ -24,6 +26,7 @@ static class UiRegistryCommand
         add writes the closure in dependency order: the named item and each UI Registry item it names, transitively.
         It writes nothing when a target file already holds different content, and names each such file. It installs
         nothing: it lists the upstream primitives and the npm packages the closure needs that the consumer lacks.
+        An item an extension owns installs only when the project's selectedExtensions names that extension.
 
           <name>            A UI Registry item name, such as litespec-data-table. show requires it; diff without a name checks every UI Registry item.
           --root            The consumer folder add writes to and diff reads from. Defaults to the working directory.
@@ -48,6 +51,7 @@ static class UiRegistryCommand
     /// <param name="PackageDependencies">The npm packages the UI Registry item imports.</param>
     /// <param name="Files">The files the UI Registry item copies.</param>
     /// <param name="Meta">The meta object: pattern provenance and the usage contract, or null when the item carries none.</param>
+    /// <param name="Extension">The extension that owns the item, or empty for a core item.</param>
     internal sealed record RegistryItem(
         string Name,
         string Type,
@@ -56,7 +60,8 @@ static class UiRegistryCommand
         IReadOnlyList<string> RegistryDependencies,
         IReadOnlyList<string> PackageDependencies,
         IReadOnlyList<RegistryFile> Files,
-        JsonObject? Meta);
+        JsonObject? Meta,
+        string Extension);
 
     /// <summary>Runs the registry subcommand its first argument names.</summary>
     /// <param name="args">The command arguments after registry, the operation first.</param>
@@ -134,6 +139,7 @@ static class UiRegistryCommand
                     ["title"] = item.Title.Length > 0 ? item.Title : null,
                     ["description"] = item.Description.Length > 0 ? item.Description : null,
                     ["meta"] = item.Meta?.DeepClone(),
+                    ["extension"] = item.Extension,
                 });
             }
 
@@ -187,6 +193,8 @@ static class UiRegistryCommand
             $"Description: {Or(item.Description)}",
             $"Pattern: {Or(Text(meta, "pattern"))}",
             $"Source: {Or(Text(meta, "source"))}",
+            $"Extension: {Or(item.Extension)}",
+            $"Extension page: {Or(ExtensionPage(item.Extension))}",
         };
         if (item.Type != "registry:lib")
         {
@@ -229,11 +237,11 @@ static class UiRegistryCommand
         return 0;
     }
 
-    /// <summary>One line of the list operation: the name, the title, the type, and the regions and archetypes the item serves.</summary>
+    /// <summary>One line of the list operation: the name, the title, the type, the regions and archetypes the item serves, and its extension.</summary>
     /// <param name="item">The UI Registry item.</param>
     /// <returns>The tab-separated line.</returns>
     static string ListLine(RegistryItem item) =>
-        string.Join('\t', item.Name, Or(item.Title), item.Type, $"regions: {Words(item.Meta, "regions")}", $"archetypes: {Words(item.Meta, "archetypes")}");
+        string.Join('\t', item.Name, Or(item.Title), item.Type, $"regions: {Words(item.Meta, "regions")}", $"archetypes: {Words(item.Meta, "archetypes")}", $"extension: {Or(item.Extension)}");
 
     /// <summary>Joins the string entries of one list field of a meta object.</summary>
     /// <param name="meta">The meta object, or null.</param>
@@ -293,6 +301,11 @@ static class UiRegistryCommand
         var primitives = new List<string>();
         var packages = new List<string>();
         var closure = Closure(items, item, primitives, packages);
+        var selected = SelectedExtensions(root);
+        if (closure.FirstOrDefault(member => !MayInstall(member, selected)) is { } unselected)
+        {
+            return CommandFailure.Fail(UnselectedMessage(unselected), parsed.Json, 1);
+        }
 
         var planned = new List<(RegistryFile File, string Source, string Target, bool Same)>();
         var differing = new List<string>();
@@ -518,9 +531,15 @@ static class UiRegistryCommand
         }
 
         var root = RootOf(parsed);
+        var selected = SelectedExtensions(root);
+        if (only is not null && Find(items, only) is { } named && !MayInstall(named, selected))
+        {
+            return CommandFailure.Fail(UnselectedMessage(named), parsed.Json, 1);
+        }
+
         var drift = false;
         var results = new JsonArray();
-        foreach (var item in Items(items, only))
+        foreach (var item in Items(items, only).Where(item => MayInstall(item, selected)))
         {
             foreach (var file in item.Files)
             {
@@ -566,6 +585,76 @@ static class UiRegistryCommand
         }
 
         return drift ? 1 : 0;
+    }
+
+    /// <summary>Whether the project may install an item: a core item, or an item of an extension the project selects.</summary>
+    /// <param name="item">The UI Registry item.</param>
+    /// <param name="selected">The extension ids the project selects.</param>
+    /// <returns>True when the project may install the item.</returns>
+    static bool MayInstall(RegistryItem item, HashSet<string> selected) => item.Extension.Length == 0 || selected.Contains(item.Extension);
+
+    /// <summary>The refusal for an item whose extension the project does not select, naming the extension, its page and the selection to add.</summary>
+    /// <param name="item">The extension item.</param>
+    /// <returns>The message.</returns>
+    static string UnselectedMessage(RegistryItem item) =>
+        $"UI Registry item '{item.Name}' belongs to extension '{item.Extension}', which this project does not select. "
+        + $"Its page is {Or(ExtensionPage(item.Extension))}. Add '{item.Extension}' to selectedExtensions in {ConsumerRoot.ProjectFileDisplay}, then run the command again.";
+
+    /// <summary>The extension ids the project at the consumer root selects in selectedExtensions; none when the project file is missing or unreadable.</summary>
+    /// <param name="root">The full consumer root.</param>
+    /// <returns>The selected extension ids.</returns>
+    static HashSet<string> SelectedExtensions(string root)
+    {
+        var selected = new HashSet<string>(StringComparer.Ordinal);
+        var file = ConsumerRoot.ProjectFile(root);
+        if (!File.Exists(file))
+        {
+            return selected;
+        }
+
+        JsonNode? project;
+        try
+        {
+            project = RecordText.Parse(File.ReadAllText(file), RecordText.IsYaml(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonTextException)
+        {
+            return selected;
+        }
+
+        if (project is JsonObject document && document["selectedExtensions"] is JsonArray entries)
+        {
+            foreach (var entry in entries)
+            {
+                var id = JsonValues.AsString(entry) ?? (entry is JsonObject container ? JsonValues.PropString(container, "id") : null);
+                if (!string.IsNullOrEmpty(id))
+                {
+                    selected.Add(id);
+                }
+            }
+        }
+
+        return selected;
+    }
+
+    /// <summary>The page path the release manifest gives an extension.</summary>
+    /// <param name="name">The extension name, or empty for a core item.</param>
+    /// <returns>The page path, or null when the extension is empty or the manifest names no page for it.</returns>
+    static string? ExtensionPage(string name)
+    {
+        if (name.Length == 0 || LiteSpecHome.Root is not { } home)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Text(LiteSpecHome.ReadManifest(home)["extensions"]?[name] as JsonObject, "path");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonTextException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The items to act on: every item, or the one named.</summary>
@@ -675,7 +764,8 @@ static class UiRegistryCommand
                     Names(item, "registryDependencies"),
                     Names(item, "dependencies"),
                     files,
-                    item["meta"] as JsonObject));
+                    item["meta"] as JsonObject,
+                    Text(item["meta"] as JsonObject, "extension") ?? ""));
             }
         }
 

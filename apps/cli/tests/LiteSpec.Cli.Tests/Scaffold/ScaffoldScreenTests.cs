@@ -167,6 +167,25 @@ public sealed class ScaffoldScreenTests
         Assert.True(File.Exists(RoutePath(temp.Path, "expenses/[expenseId]")), "parameterized route file");
     }
 
+    /// <summary>A form route fills its route-bound field from the route parameter, and a form with no route-bound field reads no route.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ScaffoldFillsARouteBoundFieldFromTheRouteParameter()
+    {
+        using var temp = PrepareClaimwick();
+
+        Assert.Equal(0, TestCli.Run("scaffold", "screen/claimwick-app.expense-erasure", "--root", temp.Path).Status);
+        var bound = File.ReadAllText(RoutePath(temp.Path, "expenses/[expenseId]/erasure"));
+        Assert.Contains("import { page } from \"$app/state\";", bound, StringComparison.Ordinal);
+        Assert.Contains("  \"use-case/spending.erase-personal-data\": { expense: page.params.expenseId },", bound, StringComparison.Ordinal);
+        Assert.Contains("const payload: FormValues = { ...submitted, ...fromRoute[\"use-case/spending.erase-personal-data\"] };", bound, StringComparison.Ordinal);
+
+        Assert.Equal(0, TestCli.Run("scaffold", "screen/claimwick-app.new-expense", "--root", temp.Path).Status);
+        var unbound = File.ReadAllText(RoutePath(temp.Path, "expenses/new"));
+        Assert.DoesNotContain("$app/state", unbound, StringComparison.Ordinal);
+        Assert.DoesNotContain("fromRoute", unbound, StringComparison.Ordinal);
+    }
+
     /// <summary>A screen whose entry point declares no money and moment formats is refused, since its page template formats its tables with them.</summary>
     [Fact]
     public void ScaffoldRefusesAScreenWhoseEntryPointDeclaresNoFormats()

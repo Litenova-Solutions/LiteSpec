@@ -16,12 +16,15 @@
 	import PlaceHold from './PlaceHold.svelte';
 	import HomeExpenses from './HomeExpenses.svelte';
 	import ListExpenses from './ListExpenses.svelte';
+	import ClaimwickImport from './ClaimwickImport.svelte';
+	import ClaimwickReconciliation from './ClaimwickReconciliation.svelte';
 	import ClaimwickReport from './ClaimwickReport.svelte';
+	import ClaimwickSpendReport from './ClaimwickSpendReport.svelte';
 	import GalleryControls from './GalleryControls.svelte';
 	import { galleryEntryOf, galleryStateOf, galleryThemeOf, type GalleryArchetype, type GalleryEntry, type GalleryState } from './gallery.js';
 	import type { Component } from 'svelte';
 
-	// One page per archetype. A page template adds its page here with its entry in gallery.ts.
+	// The page an archetype draws unless its entry names another by slug. A page template adds its page here with its entry in gallery.ts.
 	const pages: Record<GalleryArchetype, Component<{ state?: GalleryState }>> = {
 		auth: LibrarySignIn,
 		landing: LibraryStart,
@@ -35,6 +38,13 @@
 		list: ListExpenses,
 		report: ClaimwickReport,
 		wizard: PlaceHold
+	};
+
+	// A second page of an archetype, by the slug of its entry.
+	const pageBySlug: Record<string, Component<{ state?: GalleryState }>> = {
+		'claimwick-import': ClaimwickImport,
+		'claimwick-reconciliation': ClaimwickReconciliation,
+		'claimwick-spend-report': ClaimwickSpendReport
 	};
 
 	const entry = $derived(galleryEntryOf(page.params.slug ?? ''));
@@ -71,7 +81,10 @@
 			},
 			{
 				label: 'Finance audit',
-				items: [{ href: '#report', label: 'Report' }]
+				items: [
+					{ href: '#report', label: 'Report' },
+					{ href: '#statements', label: 'Statements' }
+				]
 			}
 		],
 		footerItems: [{ href: '#settings', label: 'Settings' }]
@@ -125,7 +138,10 @@
 		brandHref={product.homeHref}
 		currentPath={entry.current}
 	>
-		{@const Page = pages[entry.archetype]}
-		<Page state={pageState} />
+		{@const Page = pageBySlug[entry.slug] ?? pages[entry.archetype]}
+		<!-- A fixture that starts from its state (a wizard at its review step) is drawn again when the state changes. -->
+		{#key pageState}
+			<Page state={pageState} />
+		{/key}
 	</AppShell>
 {/if}

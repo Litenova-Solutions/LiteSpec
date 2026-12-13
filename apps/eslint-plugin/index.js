@@ -146,22 +146,22 @@ const recommended = [
     files: ["src/routes/**/*.svelte"],
     plugins: { "@litespec": plugin },
     rules: {
-      "@litespec/route-layout-vocabulary": "warn",
+      "@litespec/route-layout-vocabulary": "error",
     },
   },
   {
     files: ["src/lib/components/blocks/**/*.svelte"],
     plugins: { "@litespec": plugin },
     rules: {
-      "@litespec/no-block-outer-margin": "warn",
-      "@litespec/block-chrome": "warn",
+      "@litespec/no-block-outer-margin": "error",
+      "@litespec/block-chrome": "error",
     },
   },
   {
     files: ["src/routes/**/+page.svelte"],
     plugins: { "@litespec": plugin },
     rules: {
-      "@litespec/route-template": "warn",
+      "@litespec/route-template": "error",
     },
   },
 ];

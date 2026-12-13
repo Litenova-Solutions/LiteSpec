@@ -5,7 +5,6 @@ summary: An employee sees their own expenses, newest first, with what each was f
 route: /expenses
 offers:
 - use-case/spending.list-expenses
-- use-case/spending.submit-expense
 serves:
 - step/submit-and-reimburse.watch-expenses
 fulfills:

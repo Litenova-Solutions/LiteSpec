@@ -385,7 +385,7 @@
 
 {#snippet shellHeader()}
 	<header
-		class="bg-background/95 sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b px-4 backdrop-blur"
+		class="bg-background/95 sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b px-4 backdrop-blur print:hidden"
 	>
 		<Sidebar.Trigger class="min-h-11 min-w-11 @md:min-h-8 @md:min-w-8" />
 		<Separator orientation="vertical" class="h-4" />
@@ -459,15 +459,15 @@
 
 {#snippet shellContent()}
 	<!-- The shell owns the frame: one left-aligned width and one left edge on every route. -->
-	<div data-frame class="w-full max-w-7xl min-w-0">
+	<div data-frame class="w-full max-w-7xl min-w-0 print:max-w-none">
 		{@render children()}
 	</div>
 {/snippet}
 
-<Sidebar.Provider>
+<Sidebar.Provider class="print:[&_[data-slot=sidebar]]:hidden">
 	<a
 		href="#main-content"
-		class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:start-2 focus:z-50 focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-sm focus:text-foreground focus:shadow-sm"
+		class="print:hidden sr-only focus:not-sr-only focus:absolute focus:top-2 focus:start-2 focus:z-50 focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-1.5 focus:text-sm focus:text-foreground focus:shadow-sm"
 	>
 		{skipToContentLabel}
 	</a>

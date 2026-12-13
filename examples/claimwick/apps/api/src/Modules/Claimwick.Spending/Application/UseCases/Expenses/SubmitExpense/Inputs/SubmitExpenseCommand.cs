@@ -5,4 +5,4 @@ using LiteBus.Commands.Abstractions;
 
 namespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;
 
-internal sealed record SubmitExpenseCommand(ExpenseId ExpenseId, Guid EmployeeId, string Description, decimal Amount, string Currency, ReceiptId? ReceiptId) : ICommand<SubmitExpenseCommandResult>;
+internal sealed record SubmitExpenseCommand(ExpenseId ExpenseId, Guid EmployeeId, string Description, decimal Amount, string Currency, ReceiptId? ReceiptId, DateTimeOffset SubmittedAt) : ICommand<SubmitExpenseCommandResult>;

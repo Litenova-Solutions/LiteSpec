@@ -8,7 +8,6 @@ export { toListExpensesRecord } from "./expenses/list-expenses/types.ts";
 export type { ListExpensesRecord } from "./expenses/list-expenses/types.ts";
 export { toListExpensesRows } from "./expenses/list-expenses/types.ts";
 export type { ListExpensesRow } from "./expenses/list-expenses/types.ts";
-export { default as ReceiptMark } from "./screens/expense-list/expense-list-receipt-cell.svelte";
 export { listExpensesQueryKey, listExpensesQueryOptions } from "./expenses/list-expenses/query.ts";
 export { readExpenseQueryKey, readExpenseQueryOptions } from "./expenses/read-expense/query.ts";
 export type { ReadExpenseQueryInput } from "./expenses/read-expense/query.ts";

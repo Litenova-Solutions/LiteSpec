@@ -24,7 +24,9 @@ internal sealed class ReadExpenseQueryHandler : IQueryHandler<ReadExpenseQuery, 
         var expense = await _session.Query<Expense>()
             .Where(expense => expense.Id == query.ExpenseId)
             .FirstOrDefaultAsync(cancellationToken);
-        return expense is null ? null : new ReadExpenseQueryResult(expense.Id, expense.Description, StateName(expense.State), ApprovalOf(expense.State));
+        return expense is null
+            ? null
+            : new ReadExpenseQueryResult(expense.Id, expense.Description, StateName(expense.State), expense.Total, expense.SubmittedAt, ApprovalOf(expense.State));
     }
 
     private static ReadExpenseQueryResultApproval? ApprovalOf(ExpenseState state) => state switch
